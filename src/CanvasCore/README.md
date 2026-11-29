@@ -232,7 +232,7 @@ Loading runs on worker threads, and its results are applied inside `Update`. Whi
 
 ## API Reference
 
-The [API reference](Reference/README.md) describes each public interface and function: what each method does and the results it returns.
+The [API reference](../../docs/CanvasCore/CanvasCore.md) describes each public interface and function: what each method does and the results it returns.
 
 ## Source Layout
 

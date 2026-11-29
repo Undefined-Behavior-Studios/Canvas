@@ -1,6 +1,6 @@
 # XUIGraphNode
 
-A node in a UI graph, the screen-space UI drawn over a [world](../README.md#worlds-and-world-objects) or shown on its own. A node has a position, an ordered list of children, and the UI elements bound to it, such as text and rectangles. A node holds its children and its bound elements, and refers to its parent weakly.
+A node in a UI graph, the screen-space UI drawn over a [world](../../src/CanvasCore/README.md#worlds-and-world-objects) or shown on its own. A node has a position, an ordered list of children, and the UI elements bound to it, such as text and rectangles. A node holds its children and its bound elements, and refers to its parent weakly.
 
 Inherits `XCanvasElement`. Created by `XUIGraph::CreateNode`, which makes the new node the last child of the given parent, or of the graph's root node when the parent is `nullptr`.
 

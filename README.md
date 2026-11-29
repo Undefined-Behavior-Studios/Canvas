@@ -280,7 +280,7 @@ The tests check the JSON files they write, such as package sources and project m
 | `CMakeLists.txt`         | Root build file                                                |
 | `cmake/`                 | CMake modules (WindowsConfig, RuntimeStaging, font/ufbx fetch) |
 | `deps/`                  | Git submodules (GEM, QLog, ThinWin, InCommand, WIL, ...)       |
-| `docs/`                  | Design documents                                               |
+| `docs/`                  | API reference                                                  |
 | `scripts/`               | Utility scripts                                                |
 | `src/Inc/`               | Public headers (CanvasCore.h, CanvasGfx.h, CanvasMath.hpp)     |
 | `src/CanvasCore/`        | Engine spec and core library implementation                    |
