@@ -1237,19 +1237,20 @@ struct XUIGraph : public XCanvasElement
 
 
 //------------------------------------------------------------------------------------------------
-enum TypeId : uint64_t
+// The kinds of object a plugin may create, one for each Canvas type that a plugin may provide.
+// Each value is permanent: a new type takes the next value, and a value is never reused.
+enum class TypeId : uint32_t
 {
-    TypeId_GfxDevice = 0xB3E4D6F1C4A7E5D2,
-    TypeId_GfxBuffer = 0xD4F1A2B3C4D5E6F7,
-    TypeId_GfxSurface = 0xE5F6A7B8C9D0E1F2,
+    Undefined = 0,
+    GfxDevice = 1,
 };
 
 //------------------------------------------------------------------------------------------------
 struct XCanvasPlugin : public Gem::XGeneric
 {
-    GEM_INTERFACE_DECLARE(XCanvasPlugin, 0xB3E4D6F1C4A7E5D2);
+    GEM_INTERFACE_DECLARE(XCanvasPlugin, 0x71974029D6E48055);
 
-    GEMMETHOD(CreateCanvasElement)(XCanvas *pCanvas, uint64_t typeId, const char *name, Gem::InterfaceId iid, void **ppElement) = 0;
+    GEMMETHOD(CreateCanvasElement)(XCanvas *pCanvas, TypeId typeId, const char *name, Gem::InterfaceId iid, void **ppElement) = 0;
 };
 
 //------------------------------------------------------------------------------------------------

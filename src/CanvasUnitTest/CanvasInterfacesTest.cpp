@@ -118,6 +118,29 @@ TEST(CanvasInterfacesTest, SimpleInterfaces)
     EXPECT_TRUE(0 == strncmp(pSceneNode->GetName(), szNodeName, _countof(szNodeName)));
 }
 
+TEST(CanvasInterfacesTest, PluginCreationErrors)
+{
+    Gem::TGemPtr<XCanvas> pCanvas;
+    ASSERT_TRUE(Succeeded(Canvas::CreateCanvas(nullptr, &pCanvas)));
+    Gem::TGemPtr<Canvas::XCanvasPlugin> pPlugin;
+    ASSERT_TRUE(Succeeded(pCanvas->LoadPlugin("CanvasGfx12.dll", &pPlugin)));
+
+    EXPECT_EQ(Gem::Result::BadPointer, pPlugin->CreateCanvasElement(
+        pCanvas, Canvas::TypeId::GfxDevice, "Device", Canvas::XGfxDevice::IId, nullptr));
+
+    // A type the plugin does not provide
+    void *pElement = reinterpret_cast<void *>(1);
+    EXPECT_EQ(Gem::Result::NotFound, pPlugin->CreateCanvasElement(
+        pCanvas, Canvas::TypeId::Undefined, "Undefined", Canvas::XGfxDevice::IId, &pElement));
+    EXPECT_EQ(nullptr, pElement);
+
+    // An interface the object does not have
+    pElement = reinterpret_cast<void *>(1);
+    EXPECT_EQ(Gem::Result::NoInterface, pPlugin->CreateCanvasElement(
+        pCanvas, Canvas::TypeId::GfxDevice, "Device", Canvas::XGfxRenderQueue::IId, &pElement));
+    EXPECT_EQ(nullptr, pElement);
+}
+
 TEST(CanvasInterfacesTest, WorldUIGraphs)
 {
     Gem::TGemPtr<XCanvas> pCanvas;

@@ -752,7 +752,7 @@ public:
             Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
             Gem::ThrowGemError(pGfxPlugin->CreateCanvasElement(
                 pCanvas,
-                Canvas::TypeId::TypeId_GfxDevice,
+                Canvas::TypeId::GfxDevice,
                 "MainDevice",
                 Canvas::XGfxDevice::IId,
                 (void**)&pDevice));
