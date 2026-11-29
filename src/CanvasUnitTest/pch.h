@@ -40,6 +40,6 @@ inline void CreateTestCanvasAndDevice(
     Gem::TGemPtr<Canvas::XCanvasPlugin> pPlugin;
     ASSERT_TRUE(Succeeded(pCanvas->LoadPlugin("CanvasGfx12.dll", &pPlugin)));
     ASSERT_TRUE(Succeeded(pPlugin->CreateCanvasElement(
-        pCanvas, Canvas::TypeId::TypeId_GfxDevice, "TestDevice",
+        pCanvas, Canvas::TypeId::GfxDevice, "TestDevice",
         Canvas::XGfxDevice::IId, reinterpret_cast<void**>(&pDevice))));
 }

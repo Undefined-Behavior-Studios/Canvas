@@ -901,7 +901,7 @@ public:
             initStep = "create_device";
             Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
             Gem::ThrowGemError(pGfxPlugin->CreateCanvasElement(
-                pCanvas, Canvas::TypeId::TypeId_GfxDevice,
+                pCanvas, Canvas::TypeId::GfxDevice,
                 "TerrainDevice", Canvas::XGfxDevice::IId,
                 reinterpret_cast<void**>(&pDevice)));
 

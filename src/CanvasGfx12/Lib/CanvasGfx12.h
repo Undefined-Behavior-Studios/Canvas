@@ -168,5 +168,5 @@ public:
     Gem::Result Initialize() { return Gem::Result::Success; }
     void Uninitialize() {}
 
-    GEMMETHOD(CreateCanvasElement)(Canvas::XCanvas *pCanvas, uint64_t typeId, const char *name, Gem::InterfaceId iid, void **ppElement) final;
+    GEMMETHOD(CreateCanvasElement)(Canvas::XCanvas *pCanvas, Canvas::TypeId typeId, const char *name, Gem::InterfaceId iid, void **ppElement) final;
 };

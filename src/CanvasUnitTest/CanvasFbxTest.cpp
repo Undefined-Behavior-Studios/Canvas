@@ -376,7 +376,7 @@ struct ImportedFixture
         {
             Gem::TGemPtr<XCanvasPlugin> pPlugin;
             ASSERT_TRUE(Succeeded(pCanvas->LoadPlugin("CanvasGfx12.dll", &pPlugin)));
-            ASSERT_TRUE(Succeeded(pPlugin->CreateCanvasElement(pCanvas, TypeId::TypeId_GfxDevice, "TestDevice",
+            ASSERT_TRUE(Succeeded(pPlugin->CreateCanvasElement(pCanvas, TypeId::GfxDevice, "TestDevice",
                 XGfxDevice::IId, reinterpret_cast<void **>(&pDevice))));
         }
 

@@ -38,7 +38,7 @@ int main()
 
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
     result = pPlugin->CreateCanvasElement(
-        pCanvas, Canvas::TypeId::TypeId_GfxDevice, "ConsoleDevice",
+        pCanvas, Canvas::TypeId::GfxDevice, "ConsoleDevice",
         Canvas::XGfxDevice::IId, reinterpret_cast<void**>(&pDevice));
 
     Gem::TGemPtr<Canvas::XWorld> pWorld;

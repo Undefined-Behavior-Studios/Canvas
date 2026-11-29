@@ -97,7 +97,7 @@ pCanvas->LoadPlugin("CanvasGfx12.dll", &pPlugin);
 // 3. Create a graphics device
 Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
 pPlugin->CreateCanvasElement(
-    pCanvas, Canvas::TypeId::TypeId_GfxDevice,
+    pCanvas, Canvas::TypeId::GfxDevice,
     "MyDevice", Canvas::XGfxDevice::IId,
     reinterpret_cast<void**>(&pDevice));
 

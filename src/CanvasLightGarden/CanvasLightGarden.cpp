@@ -571,7 +571,7 @@ public:
 
             step = "create_device";
             Gem::ThrowGemError(m_pGfxPlugin->CreateCanvasElement(
-                m_pCanvas, Canvas::TypeId::TypeId_GfxDevice,
+                m_pCanvas, Canvas::TypeId::GfxDevice,
                 "MainDevice", Canvas::XGfxDevice::IId,
                 reinterpret_cast<void**>(&m_pDevice)));
 

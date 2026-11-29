@@ -11,22 +11,32 @@ Inherits `Gem::XGeneric`. Implemented by a plugin module, and returned by `XCanv
 ## Type IDs
 
 ```cpp
-enum TypeId : uint64_t
+enum class TypeId : uint32_t
 {
-    TypeId_GfxDevice  = 0xB3E4D6F1C4A7E5D2,
-    TypeId_GfxBuffer  = 0xD4F1A2B3C4D5E6F7,
-    TypeId_GfxSurface = 0xE5F6A7B8C9D0E1F2,
+    Undefined = 0,
+    GfxDevice = 1,
 };
 ```
 
-A type ID names a kind of object a plugin may create. A graphics plugin creates an `XGfxDevice` for `TypeId_GfxDevice`.
+A type ID names a kind of object a plugin may create. Canvas reserves a type ID for each Canvas type that a plugin may provide, and each value is permanent: a new type takes the next value, and no value is reused. `TypeId::Undefined` names no type. A graphics plugin creates an `XGfxDevice` for `TypeId::GfxDevice`.
+
+A type ID names the kind of object, and an interface ID names which of the object's interfaces the caller receives, so a plugin that implements a newer interface of a type, such as a later version of `XGfxDevice`, creates the same type for either interface ID.
 
 ## Methods
 
 ### CreateCanvasElement
 
 ```cpp
-Gem::Result CreateCanvasElement(XCanvas *pCanvas, uint64_t typeId, const char *name, Gem::InterfaceId iid, void **ppElement);
+Gem::Result CreateCanvasElement(XCanvas *pCanvas, TypeId typeId, const char *name, Gem::InterfaceId iid, void **ppElement);
 ```
 
-Creates an object of the kind `typeId` names, registered with `pCanvas` and named `name`. `*ppElement` receives the object's interface `iid`, such as `XGfxDevice::IId`. Returns `OutOfMemory` when the object cannot be created, the failure from creating it, or `NoInterface` when it has no interface `iid`.
+Creates an object of the kind `typeId` names, registered with `pCanvas` and named `name`. `*ppElement` receives the object's interface `iid`, such as `XGfxDevice::IId`.
+
+| Result        | When                                               |
+|---------------|----------------------------------------------------|
+| `BadPointer`  | `ppElement` is `nullptr`                           |
+| `NotFound`    | The plugin creates no object of the kind `typeId` names |
+| `NoInterface` | The object has no interface `iid`                  |
+| `OutOfMemory` | The object cannot be created                       |
+
+It also returns the failure from creating the object.

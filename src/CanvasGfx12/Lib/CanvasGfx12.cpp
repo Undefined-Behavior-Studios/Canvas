@@ -107,20 +107,24 @@ CCanvasPlugin::CCanvasPlugin()
 #endif
 }
 
-GEMMETHODIMP CCanvasPlugin::CreateCanvasElement(Canvas::XCanvas *pCanvas, uint64_t typeId, const char *name, Gem::InterfaceId iid, void **ppElement)
+GEMMETHODIMP CCanvasPlugin::CreateCanvasElement(Canvas::XCanvas *pCanvas, Canvas::TypeId typeId, const char *name, Gem::InterfaceId iid, void **ppElement)
 {
+    if (!ppElement)
+        return Gem::Result::BadPointer;
     *ppElement = nullptr;
 
     try
     {
         switch(typeId)
         {
-        case Canvas::TypeId_GfxDevice:
+        case Canvas::TypeId::GfxDevice:
             {
                 Gem::TGemPtr<CDevice12> pDevice;
                 Gem::ThrowGemError(TGfxElement<CDevice12>::CreateAndRegister(&pDevice, pCanvas, name)); // throw(Gem::GemError)
                 return pDevice->QueryInterface(iid, ppElement);
             }
+        default:
+            return Gem::Result::NotFound;
         }
     }
     catch (const std::bad_alloc &)
@@ -131,8 +135,6 @@ GEMMETHODIMP CCanvasPlugin::CreateCanvasElement(Canvas::XCanvas *pCanvas, uint64
     {
         return e.Result();
     }
-
-    return Gem::Result::Success;
 }
 
 extern "C" CANVASGFX12_API Gem::Result CreateCanvasPlugin(Canvas::XCanvasPlugin **ppPlugin)
