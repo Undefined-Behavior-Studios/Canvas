@@ -1,0 +1,70 @@
+# XUIGraph
+
+A tree of [UI graph nodes](XUIGraphNode.md) and the [UI elements](XUIElement.md) bound to them, drawn in screen space over a [world](XWorld.md), such as a HUD or a menu, or on its own, such as a console. The graph holds its root node, and each node holds its children.
+
+Inherits [`XCanvasElement`](XCanvasElement.md). A world's UI graphs are created by [`XWorld::CreateUIGraph`](XWorld.md#createuigraph-removeuigraph), which the world updates and draws; a UI graph shown on its own is created by [`XCanvas::CreateUIGraph`](XCanvas.md#createuigraph), which the app updates and draws.
+
+## Nodes
+
+### GetRootNode
+
+```cpp
+XUIGraphNode *GetRootNode();
+```
+
+Returns a weak pointer to the graph's root node, named `UIRoot`, at position (0, 0). The graph creates its root node the first time it is asked for it.
+
+### CreateNode
+
+```cpp
+Gem::Result CreateNode(XUIGraphNode *pParent, XUIGraphNode **ppNode);
+```
+
+Creates a node named `UINode` at position (0, 0), and makes it the last child of `pParent`, or of the root node when `pParent` is `nullptr`. `*ppNode` receives the node.
+
+| Result        | When                         |
+|---------------|------------------------------|
+| `BadPointer`  | `ppNode` is `nullptr`        |
+| `OutOfMemory` | The node cannot be created   |
+
+### RemoveElement
+
+```cpp
+Gem::Result RemoveElement(XUIElement *pElement);
+```
+
+Unbinds `pElement` from its node, as [`XUIElement::Detach`](XUIElement.md#detach) does.
+
+| Result       | When                     |
+|--------------|--------------------------|
+| `BadPointer` | `pElement` is `nullptr`  |
+
+## Frame
+
+### Update
+
+```cpp
+Gem::Result Update();
+```
+
+Calls [`XUIElement::Update`](XUIElement.md#update) on each visible element of the graph, each node's elements in binding order, a node's before its children's, and the children in order. A failure stops the update and is returned.
+
+### SubmitRenderables
+
+```cpp
+Gem::Result SubmitRenderables(XGfxRenderQueue *pRenderQueue);
+```
+
+Submits each node of the graph that has a visible element with content to `pRenderQueue`, which draws the node's elements over what the queue has drawn before.
+
+| Result       | When                          |
+|--------------|-------------------------------|
+| `BadPointer` | `pRenderQueue` is `nullptr`   |
+
+### GetDevice
+
+```cpp
+XGfxDevice *GetDevice();
+```
+
+Returns a weak pointer to the graphics device the graph renders with.

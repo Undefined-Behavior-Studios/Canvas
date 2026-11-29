@@ -70,7 +70,7 @@ Creates a builder that produces [models](XModel.md) whose GPU resources are on `
 Gem::Result CreateFont(const uint8_t *pTTFData, size_t dataSize, const char *name, XFont **ppFont);
 ```
 
-Creates a font from the `dataSize` bytes of TrueType data at `pTTFData`. Returns `BadPointer` when `pTTFData` is `nullptr`, and the failure from reading the font data.
+Creates a [font](XFont.md) from the `dataSize` bytes of TrueType data at `pTTFData`, named `name`. Unlike the other objects, a font is registered with no canvas. Returns `BadPointer` when `pTTFData` is `nullptr`, and the failure from reading the font data.
 
 ### CreateUIGraph
 
