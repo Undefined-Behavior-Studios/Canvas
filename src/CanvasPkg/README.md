@@ -340,7 +340,7 @@ Every payload stores values in the Canvas engine's own conventions, so they need
 
 - Right-handed, with +Z up.
 - Linear units are meters. This covers translations, positions, bounds, light `Range`, camera clip distances, and displacement `MapScale`/`MapBias`.
-- Matrices use the row-vector convention, `v' = v * M`, with translation in row 3 (see [Row-Vector Matrix Convention](../../README.md#row-vector-matrix-convention)).
+- Matrices use the row-vector convention, `v' = v * M`, with translation in row 3 (see [Matrix and Quaternion Conventions](../../README.md#matrix-and-quaternion-conventions)).
 - Rotations are unit quaternions stored XYZW.
 - A camera or light faces along the local +X axis of the node it attaches to, with +Y to its left and +Z up.
 - A triangle's front face has counter-clockwise winding when viewed from the side its normal points toward.
