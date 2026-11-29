@@ -2,7 +2,7 @@
 
 The object that creates every other CanvasCore object, loads graphics plugins, and logs. Each object it creates is registered with it, and holds a weak pointer to it, which `XCanvasElement::GetCanvas` returns.
 
-Inherits `Gem::XGeneric`. Created by [`CreateCanvas`](README.md#createcanvas).
+Inherits `Gem::XGeneric`. Created by [`CreateCanvas`](CanvasCore.md#createcanvas).
 
 ## Plugins
 
@@ -24,7 +24,7 @@ Each method below creates an object, registers it with the canvas, and gives it 
 Gem::Result CreateWorld(XGfxDevice *pDevice, XWorld **ppWorld, const char *name = nullptr);
 ```
 
-Creates a [world](XWorld.md) that renders with `pDevice`, with a root node and no world objects. The calling thread is the world's [callback thread](../README.md#world-callbacks).
+Creates a [world](XWorld.md) that renders with `pDevice`, with a root node and no world objects. The calling thread is the world's [callback thread](../../src/CanvasCore/README.md#world-callbacks).
 
 ### CreateSceneNode
 
@@ -40,7 +40,7 @@ Creates a [scene node](XSceneNode.md) with the identity transform, no parent, no
 Gem::Result CreateWorldObject(XModel *pModel, XWorldObject **ppObject, const char *name = nullptr);
 ```
 
-Creates a [world object](XWorldObject.md) in no world, which [`XWorld::AddWorldObject`](XWorld.md#addworldobject) adds to a world. When `pModel` is not `nullptr`, the world object is an [instance](../README.md#instantiation) of it: its root node is a new instance root with no parent, under which the instance has one scene node per model node with its elements, and the instance root holds the instance's [animation controller](XAnimationController.md) when the model has animation clips. When `name` is `nullptr`, the world object takes `pModel`'s name. When `pModel` is `nullptr`, the world object is empty: it has no root node until [`XWorldObject::SetRootNode`](XWorldObject.md#getrootnode-setrootnode) gives it one.
+Creates a [world object](XWorldObject.md) in no world, which [`XWorld::AddWorldObject`](XWorld.md#addworldobject) adds to a world. When `pModel` is not `nullptr`, the world object is an [instance](../../src/CanvasCore/README.md#instantiation) of it: its root node is a new instance root with no parent, under which the instance has one scene node per model node with its elements, and the instance root holds the instance's [animation controller](XAnimationController.md) when the model has animation clips. When `name` is `nullptr`, the world object takes `pModel`'s name. When `pModel` is `nullptr`, the world object is empty: it has no root node until [`XWorldObject::SetRootNode`](XWorldObject.md#getrootnode-setrootnode) gives it one.
 
 | Result       | When                                                        |
 |--------------|-------------------------------------------------------------|

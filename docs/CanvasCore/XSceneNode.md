@@ -16,7 +16,7 @@ A node's local transform is a `Transform`: a scale, a rotation, and a translatio
 Gem::Result AddChild(XSceneNode *pChild);
 ```
 
-Makes `pChild` this node's last child. A child that has a parent, this node or another, moves in one step, with its subtree. Moving a world object's root node attaches the world object to this node, as [placing](../README.md#worlds-and-world-objects) it does.
+Makes `pChild` this node's last child. A child that has a parent, this node or another, moves in one step, with its subtree. Moving a world object's root node attaches the world object to this node, as [placing](../../src/CanvasCore/README.md#worlds-and-world-objects) it does.
 
 | Result        | When                                                          |
 |---------------|---------------------------------------------------------------|
@@ -43,7 +43,7 @@ Makes `pChild` a child of this node, placed just before or just after `pSibling`
 Gem::Result RemoveChild(XSceneNode *pChild);
 ```
 
-Takes `pChild`, with its subtree, out of this node's children. `pChild` then has no parent, and its global matrix is its local matrix. This node releases `pChild`, which is destroyed when nothing else holds it. The world objects whose root nodes are in the subtree are [detached](../README.md#worlds-and-world-objects) and stay in their worlds.
+Takes `pChild`, with its subtree, out of this node's children. `pChild` then has no parent, and its global matrix is its local matrix. This node releases `pChild`, which is destroyed when nothing else holds it. The world objects whose root nodes are in the subtree are [detached](../../src/CanvasCore/README.md#worlds-and-world-objects) and stay in their worlds.
 
 | Result        | When                                      |
 |---------------|-------------------------------------------|
@@ -73,7 +73,7 @@ Each returns a weak pointer to one of this node's children, in order: the first 
 XSceneNode *FindChild(const char *name);
 ```
 
-Returns a weak pointer to the first of this node's children whose [name](../README.md#worlds-and-world-objects) is `name`, compared exactly, or `nullptr` when there is none or `name` is `nullptr`. Only direct children are searched.
+Returns a weak pointer to the first of this node's children whose [name](../../src/CanvasCore/README.md#worlds-and-world-objects) is `name`, compared exactly, or `nullptr` when there is none or `name` is `nullptr`. Only direct children are searched.
 
 ## Bound Elements
 
@@ -163,4 +163,4 @@ Returns the rotations of this node and its ancestors composed, without their sca
 XWorldObject *GetWorldObject();
 ```
 
-Returns a weak pointer to the world object this node [belongs to](../README.md#worlds-and-world-objects), or `nullptr` when it belongs to none. A world object's root node belongs to that world object, and every other node belongs to the world object of its parent.
+Returns a weak pointer to the world object this node [belongs to](../../src/CanvasCore/README.md#worlds-and-world-objects), or `nullptr` when it belongs to none. A world object's root node belongs to that world object, and every other node belongs to the world object of its parent.

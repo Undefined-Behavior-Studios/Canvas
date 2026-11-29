@@ -1,6 +1,6 @@
 # XWorld
 
-A world: a scene graph, the [world objects](../README.md#worlds-and-world-objects) in it, and the world-wide state they share: the active camera, the background, and the world's UI graphs. A world holds its root node, its world objects, its UI graphs, and its active camera, and refers to its listeners by pointer.
+A world: a scene graph, the [world objects](../../src/CanvasCore/README.md#worlds-and-world-objects) in it, and the world-wide state they share: the active camera, the background, and the world's UI graphs. A world holds its root node, its world objects, its UI graphs, and its active camera, and refers to its listeners by pointer.
 
 Inherits `XCanvasElement`. Created by `XCanvas::CreateWorld`, which binds the world to a graphics device.
 
@@ -30,7 +30,7 @@ Returns a weak pointer to the graphics device the world was created with.
 Gem::Result AddWorldObject(XWorldObject *pObject);
 ```
 
-Adds `pObject`, which [`XCanvas::CreateWorldObject`](XCanvas.md#createworldobject) created or a world released, to this world, and holds it. The world object starts active. Its place in the scene graph is unchanged: a world object that has no root node, or whose root node is not in this world's scene graph, is not [placed](../README.md#worlds-and-world-objects).
+Adds `pObject`, which [`XCanvas::CreateWorldObject`](XCanvas.md#createworldobject) created or a world released, to this world, and holds it. The world object starts active. Its place in the scene graph is unchanged: a world object that has no root node, or whose root node is not in this world's scene graph, is not [placed](../../src/CanvasCore/README.md#worlds-and-world-objects).
 
 | Result          | When                                                                                                   |
 |-----------------|--------------------------------------------------------------------------------------------------------|
@@ -58,7 +58,7 @@ Make `pObject` active or inactive. `Update` updates the active world objects and
 Gem::Result PlaceObject(XWorldObject *pObject, XSceneNode *pParent, bool keepWorldTransform);
 ```
 
-Places `pObject` by [attaching](../README.md#worlds-and-world-objects) it to `pParent`: its root node, with the root node's subtree, becomes the last child of `pParent`, in one step. When `keepWorldTransform` is true, the root node's local transform changes so that its global matrix stays the same, except for any shear, which a `Transform` cannot hold; otherwise its local transform stays the same. The world objects attached to `pObject`'s nodes move with it. Activation is unchanged.
+Places `pObject` by [attaching](../../src/CanvasCore/README.md#worlds-and-world-objects) it to `pParent`: its root node, with the root node's subtree, becomes the last child of `pParent`, in one step. When `keepWorldTransform` is true, the root node's local transform changes so that its global matrix stays the same, except for any shear, which a `Transform` cannot hold; otherwise its local transform stays the same. The world objects attached to `pObject`'s nodes move with it. Activation is unchanged.
 
 | Result       | When                                                                                             |
 |--------------|--------------------------------------------------------------------------------------------------|
@@ -83,7 +83,7 @@ Detaches `pObject` by taking its root node, with the root node's subtree, out of
 Gem::Result ReleaseWorldObject(XWorldObject *pObject);
 ```
 
-Takes `pObject` out of this world. Its root node's subtree leaves the graph, and each world object attached to one of `pObject`'s nodes is [due for release](../README.md#worlds-and-world-objects): it is attached to the node the release detached from, keeping its world transform, its listeners receive [`OnParentReleased`](WorldListener.md#onparentreleased) at the next `Update`, and that `Update` then releases it unless it was moved or detached first. The world releases `pObject`'s unique name, then `pObject` itself, which ends it unless the app holds it. A world object the app still holds keeps its root node, its `GetWorld` returns `nullptr`, and it can be added to a world again.
+Takes `pObject` out of this world. Its root node's subtree leaves the graph, and each world object attached to one of `pObject`'s nodes is [due for release](../../src/CanvasCore/README.md#worlds-and-world-objects): it is attached to the node the release detached from, keeping its world transform, its listeners receive [`OnParentReleased`](WorldListener.md#onparentreleased) at the next `Update`, and that `Update` then releases it unless it was moved or detached first. The world releases `pObject`'s unique name, then `pObject` itself, which ends it unless the app holds it. A world object the app still holds keeps its root node, its `GetWorld` returns `nullptr`, and it can be added to a world again.
 
 | Result     | When                                               |
 |------------|----------------------------------------------------|
@@ -95,7 +95,7 @@ Takes `pObject` out of this world. Its root node's subtree leaves the graph, and
 Gem::Result SetUniqueName(XWorldObject *pObject, const char *uniqueName);
 ```
 
-Gives `pObject` the [unique name](../README.md#worlds-and-world-objects) `uniqueName`, which no other world object in this world has, and releases its previous unique name. `nullptr` clears its unique name. Unique names are compared exactly, so they are case-sensitive. Giving `pObject` the unique name it has changes nothing.
+Gives `pObject` the [unique name](../../src/CanvasCore/README.md#worlds-and-world-objects) `uniqueName`, which no other world object in this world has, and releases its previous unique name. `nullptr` clears its unique name. Unique names are compared exactly, so they are case-sensitive. Giving `pObject` the unique name it has changes nothing.
 
 | Result          | When                                                     |
 |-----------------|----------------------------------------------------------|
