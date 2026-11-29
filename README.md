@@ -199,16 +199,16 @@ Canvas pulls in the following libraries as Git submodules or via CMake `FetchCon
 
 ### Submodules (`deps/`)
 
-| Submodule                                                 | Description                                                |
-|-----------------------------------------------------------|------------------------------------------------------------|
-| [GEM](https://github.com/wjkristiansen/GEM)               | COM-like interface and smart-pointer framework.            |
-| [QLog](https://github.com/wjkristiansen/QLog)             | Lightweight structured logging.                            |
-| [ThinWin](https://github.com/wjkristiansen/ThinWin)       | Minimal Win32 window wrapper.                              |
-| [InCommand](https://github.com/wjkristiansen/InCommand)   | Command-line argument parsing.                             |
-| [WIL](https://github.com/microsoft/wil)                   | Windows Implementation Libraries (error handling helpers). |
-| [Allocators](https://github.com/wjkristiansen/Allocators) | Header-only allocators (buddy sub-allocator, etc.).        |
-| [ufbx](https://github.com/ufbx/ufbx)                      | Single-file FBX parser.                                    |
-| [FbxAssets](https://github.com/wjkristiansen/FbxAssets)   | Sample FBX models for testing.                             |
+| Submodule                                                              | Description                                                |
+| ---------------------------------------------------------------------- | ---------------------------------------------------------- |
+| [GEM](https://github.com/Undefined-Behavior-Studios/GEM)               | COM-like interface and smart-pointer framework.            |
+| [QLog](https://github.com/Undefined-Behavior-Studios/QLog)             | Lightweight structured logging.                            |
+| [ThinWin](https://github.com/Undefined-Behavior-Studios/ThinWin)       | Minimal Win32 window wrapper.                              |
+| [InCommand](https://github.com/Undefined-Behavior-Studios/InCommand)   | Command-line argument parsing.                             |
+| [WIL](https://github.com/microsoft/wil)                                | Windows Implementation Libraries (error handling helpers). |
+| [Allocators](https://github.com/Undefined-Behavior-Studios/Allocators) | Header-only allocators (buddy sub-allocator, etc.).        |
+| [ufbx](https://github.com/ufbx/ufbx)                                   | Single-file FBX parser.                                    |
+| [FbxAssets](https://github.com/Undefined-Behavior-Studios/FbxAssets)   | Sample FBX models for testing.                             |
 
 ### Fetched at Configure Time
 
@@ -233,7 +233,7 @@ Canvas currently builds and runs on **Windows** with MSVC. The architecture is i
 
 ```bash
 # Clone with submodules
-git clone --recursive https://github.com/wjkristiansen/Canvas.git
+git clone --recursive https://github.com/Undefined-Behavior-Studios/Canvas.git
 cd Canvas
 
 # Configure (Visual Studio generator)
