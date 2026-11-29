@@ -26,6 +26,7 @@ add_library(CanvasCore SHARED
     # Header files (for IDE organization)
     ../Inc/CanvasCore.h
     ../Inc/CanvasGfx.h
+    ../Inc/CanvasEnumFlags.h
     ../Inc/CanvasMath.hpp
     Animation.h
     Camera.h
