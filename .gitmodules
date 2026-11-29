@@ -1,25 +1,25 @@
 [submodule "deps/GEM"]
 	path = deps/GEM
-	url = https://github.com/wjkristiansen/GEM
+	url = https://github.com/Undefined-Behavior-Studios/GEM
 	branch = v0-0-1
 [submodule "deps/ThinWin"]
 	path = deps/ThinWin
-	url = https://github.com/wjkristiansen/ThinWin
+	url = https://github.com/Undefined-Behavior-Studios/ThinWin
 [submodule "deps/QLog"]
 	path = deps/QLog
-	url = https://github.com/wjkristiansen/QLog.git
+	url = https://github.com/Undefined-Behavior-Studios/QLog.git
 [submodule "deps/wil"]
 	path = deps/wil
 	url = https://github.com/microsoft/wil.git
 [submodule "deps/Allocators"]
 	path = deps/Allocators
-	url = https://github.com/wjkristiansen/Allocators
+	url = https://github.com/Undefined-Behavior-Studios/Allocators
 [submodule "deps/InCommand"]
 	path = deps/InCommand
-	url = https://github.com/wjkristiansen/InCommand.git
+	url = https://github.com/Undefined-Behavior-Studios/InCommand.git
 [submodule "deps/FbxAssets"]
 	path = deps/FbxAssets
-	url = https://github.com/wjkristiansen/FbxAssets.git
+	url = https://github.com/Undefined-Behavior-Studios/FbxAssets.git
 [submodule "deps/ufbx"]
 	path = deps/ufbx
 	url = https://github.com/ufbx/ufbx.git
