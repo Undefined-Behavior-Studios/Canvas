@@ -6,16 +6,31 @@ Every interface follows the CanvasCore [thread rules](../../src/CanvasCore/READM
 
 ## Interfaces
 
-| Interface                                         | Description                                   |
-|---------------------------------------------------|-----------------------------------------------|
-| [`XAnimationController`](XAnimationController.md) | The playback of a model instance's clips      |
-| [`XCanvas`](XCanvas.md)                           | The object that creates every other object    |
-| [`XModel`](XModel.md)                             | A template for world objects                  |
-| [`XSceneNode`](XSceneNode.md)                     | A node in a scene graph                       |
-| [`XUIGraphNode`](XUIGraphNode.md)                 | A node in a UI graph                          |
-| [`XWorld`](XWorld.md)                             | A world and its world objects                 |
-| [`XWorldObject`](XWorldObject.md)                 | A world object                                |
-
+| Interface                                         | Description                                |
+|---------------------------------------------------|--------------------------------------------|
+| [`XAnimationController`](XAnimationController.md) | The playback of a model instance's clips   |
+| [`XCamera`](XCamera.md)                           | A perspective camera                       |
+| [`XCanvas`](XCanvas.md)                           | The object that creates every other object |
+| [`XCanvasElement`](XCanvasElement.md)             | An object registered with a canvas         |
+| [`XCanvasPlugin`](XCanvasPlugin.md)               | The entry point of a plugin module         |
+| [`XFont`](XFont.md)                               | A TrueType font                            |
+| [`XLight`](XLight.md)                             | A light                                    |
+| [`XLogger`](XLogger.md)                           | The log sink the app implements            |
+| [`XMeshInstance`](XMeshInstance.md)               | A mesh placed in a world                   |
+| [`XModel`](XModel.md)                             | A template for world objects               |
+| [`XModelBuilder`](XModelBuilder.md)               | Builds models                              |
+| [`XNamedElement`](XNamedElement.md)               | An object with a name                      |
+| [`XSceneElement`](XSceneElement.md)               | Something a scene node places in a world   |
+| [`XSceneNode`](XSceneNode.md)                     | A node in a scene graph                    |
+| [`XSkeletonInstance`](XSkeletonInstance.md)       | The pose of a skeleton in a model instance |
+| [`XUIElement`](XUIElement.md)                     | Something a UI graph node draws            |
+| [`XUIGraph`](XUIGraph.md)                         | A tree of screen-space UI                  |
+| [`XUIGraphNode`](XUIGraphNode.md)                 | A node in a UI graph                       |
+| [`XUIRectElement`](XUIRectElement.md)             | A filled rectangle in a UI graph           |
+| [`XUITextElement`](XUITextElement.md)             | Text in a UI graph                         |
+| [`XWorld`](XWorld.md)                             | A world and its world objects              |
+| [`XWorldObject`](XWorldObject.md)                 | A world object                             |
+| [`WorldListener`](WorldListener.md)               | The callbacks a world delivers to the app  |
 
 ## Functions
 
