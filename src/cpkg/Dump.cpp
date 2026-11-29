@@ -38,12 +38,12 @@ namespace
         }
     }
 
-    const char *TopologyName(GfxPrimitiveTopology value)
+    const char *TopologyName(CpkgPrimitiveTopology value)
     {
         switch (value)
         {
-        case GfxPrimitiveTopology::TriangleList:  return "TriangleList";
-        case GfxPrimitiveTopology::PatchList4CP:  return "PatchList4CP";
+        case CpkgPrimitiveTopology::TriangleList:  return "TriangleList";
+        case CpkgPrimitiveTopology::PatchList4CP:  return "PatchList4CP";
         default:                                  return nullptr;
         }
     }
@@ -83,15 +83,15 @@ namespace
         }
     }
 
-    const char *LightTypeName(LightType value)
+    const char *LightTypeName(CpkgLightType value)
     {
         switch (value)
         {
-        case LightType::Ambient:      return "Ambient";
-        case LightType::Point:        return "Point";
-        case LightType::Directional:  return "Directional";
-        case LightType::Spot:         return "Spot";
-        case LightType::Area:         return "Area";
+        case CpkgLightType::Ambient:      return "Ambient";
+        case CpkgLightType::Point:        return "Point";
+        case CpkgLightType::Directional:  return "Directional";
+        case CpkgLightType::Spot:         return "Spot";
+        case CpkgLightType::Area:         return "Area";
         default:                      return nullptr;
         }
     }
@@ -104,7 +104,7 @@ namespace
         return pText ? std::string(pText) : std::to_string(static_cast<std::underlying_type_t<TEnum>>(value));
     }
 
-    std::string LightFlagsText(LightFlags flags)
+    std::string LightFlagsText(CpkgLightFlags flags)
     {
         uint32_t bits = static_cast<uint32_t>(flags);
         if (bits == 0)
@@ -121,8 +121,8 @@ namespace
                 bits &= ~bit;
             }
         };
-        append(static_cast<uint32_t>(LightFlags::CastsShadows), "CastsShadows");
-        append(static_cast<uint32_t>(LightFlags::Enabled), "Enabled");
+        append(static_cast<uint32_t>(CpkgLightFlags::CastsShadows), "CastsShadows");
+        append(static_cast<uint32_t>(CpkgLightFlags::Enabled), "Enabled");
         if (bits != 0)
         {
             if (!text.empty())

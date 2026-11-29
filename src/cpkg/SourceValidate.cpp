@@ -521,7 +521,7 @@ private:
                 Error(group.Positions.Where, "expected at least one vertex");
             if (!group.Normals)
                 Error(group.Where, "a group needs \"normals\"");
-            if (!group.UV0 && mesh.Topology == Canvas::GfxPrimitiveTopology::PatchList4CP)
+            if (!group.UV0 && mesh.Topology == Canvas::CpkgPrimitiveTopology::PatchList4CP)
                 Error(group.Where, "a group of a \"patchList4CP\" mesh needs \"uv0\"");
             if (skinned && !(group.BoneIndices && group.BoneWeights))
                 Error(group.Where, "a group of a skinned mesh needs \"boneIndices\" and \"boneWeights\"");
@@ -661,7 +661,7 @@ private:
                 + std::to_string(track.Interpolations.size()));
         }
 
-        const bool cubic = std::find(track.Interpolations.begin(), track.Interpolations.end(), Canvas::AnimationInterpolation::Cubic)
+        const bool cubic = std::find(track.Interpolations.begin(), track.Interpolations.end(), Canvas::CpkgInterpolation::Cubic)
             != track.Interpolations.end();
         if (cubic && !track.Tangents)
         {

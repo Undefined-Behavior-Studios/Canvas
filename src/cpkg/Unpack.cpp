@@ -726,21 +726,21 @@ private:
                 Rotation(&values[i]);
         }
 
-        const std::span<const AnimationInterpolation> interpolations = view.Elements(track.Interpolations);
+        const std::span<const CpkgInterpolation> interpolations = view.Elements(track.Interpolations);
         bool cubic = false;
         if (!interpolations.empty())
         {
             const bool same = std::all_of(interpolations.begin(), interpolations.end(),
-                [&](AnimationInterpolation i) { return i == interpolations[0]; });
-            if (same && interpolations[0] == AnimationInterpolation::Linear)
+                [&](CpkgInterpolation i) { return i == interpolations[0]; });
+            if (same && interpolations[0] == CpkgInterpolation::Linear)
                 Problem("a track stores an interpolation for each key, all linear, and a build stores none for such a track");
-            cubic = std::find(interpolations.begin(), interpolations.end(), AnimationInterpolation::Cubic) != interpolations.end();
+            cubic = std::find(interpolations.begin(), interpolations.end(), CpkgInterpolation::Cubic) != interpolations.end();
             if (same && interpolations.size() == times.size())
                 json["interpolation"] = Enum(kInterpolations, interpolations[0], "interpolation");
             else
             {
                 Json list = Json::array();
-                for (AnimationInterpolation interpolation : interpolations)
+                for (CpkgInterpolation interpolation : interpolations)
                     list.push_back(Enum(kInterpolations, interpolation, "interpolation"));
                 json["interpolation"] = std::move(list);
             }
@@ -973,7 +973,7 @@ private:
         ArrayFile *pFile = BeginArrays(numbers, arrays, ".mesh.bin");
 
         Json json = Json::object();
-        if (mesh.Topology != GfxPrimitiveTopology::TriangleList)
+        if (mesh.Topology != CpkgPrimitiveTopology::TriangleList)
             json["topology"] = Enum(kTopologies, mesh.Topology, "topology");
 
         // The bounds a build computes from the positions, as it computes them.
@@ -1208,8 +1208,8 @@ private:
         field("intensity", light.Intensity, defaults.Intensity);
 
         const uint32_t flags = uint32_t(light.Flags);
-        const uint32_t enabled = uint32_t(LightFlags::Enabled);
-        const uint32_t castsShadows = uint32_t(LightFlags::CastsShadows);
+        const uint32_t enabled = uint32_t(CpkgLightFlags::Enabled);
+        const uint32_t castsShadows = uint32_t(CpkgLightFlags::CastsShadows);
         if ((flags & ~(enabled | castsShadows)) != 0)
             Problem("its flags hold bits other than Enabled and CastsShadows, which no source expresses");
         if ((flags & enabled) == 0)

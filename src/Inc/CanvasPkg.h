@@ -6,7 +6,8 @@
 //
 // Every on-disk structure is a struct declared here, and its on-disk form is its sizeof(T)
 // in-memory bytes. Each struct declares every byte it holds, so the static_asserts below fail
-// to compile on any compiler that would insert implicit padding.
+// to compile on any compiler that would insert implicit padding. Every enumerator of an
+// enumeration a struct stores has an explicit value, and changing one changes the format.
 //
 // Canvas uses row vectors throughout; see "Matrix and Quaternion Conventions" in the root README.
 //================================================================================================
@@ -14,8 +15,7 @@
 #pragma once
 
 #include <Gem.hpp>
-#include "CanvasCore.h"
-#include "CanvasGfx.h"
+#include "CanvasEnumFlags.h"
 
 #include <bit>
 #include <cfloat>
@@ -271,6 +271,13 @@ struct CpkgMeshFieldData
 //------------------------------------------------------------------------------------------------
 // Mesh data
 
+// How a mesh's vertices form primitives.
+enum class CpkgPrimitiveTopology : uint32_t
+{
+    TriangleList = 0,   // every three vertices form a triangle
+    PatchList4CP = 1,   // every four vertices are the control points of a quad patch
+};
+
 struct CpkgVertexPosition    { float    XYZ[3];    };
 struct CpkgVertexNormal      { float    XYZ[3];    };
 struct CpkgVertexUV          { float    UV[2];     };
@@ -292,7 +299,7 @@ struct CpkgMeshDataGroup
 
 struct CpkgMeshData
 {
-    GfxPrimitiveTopology            Topology = GfxPrimitiveTopology::TriangleList;  // CanvasGfx.h
+    CpkgPrimitiveTopology           Topology = CpkgPrimitiveTopology::TriangleList;
     CpkgAABB                        LocalBounds;         // empty sentinel = no bounds declared
     uint32_t                        Padding = 0;
     CpkgSpan<CpkgMeshDataGroup>     Groups;
@@ -381,13 +388,21 @@ enum class CpkgAnimationProperty : uint32_t
     Scale       = 2,  // 3 floats: xyz
 };
 
+// How a track's value changes from a key to the next.
+enum class CpkgInterpolation : uint32_t
+{
+    Linear = 0,   // linear; spherical linear for Rotation
+    Step   = 1,   // holds the key's value until the next key
+    Cubic  = 2,   // a cubic Hermite segment from the two keys' tangents
+};
+
 struct CpkgNodeTrack
 {
     int32_t                           NodeIndex = -1;  // asset index of the node this track animates; required
     CpkgAnimationProperty             Property  = CpkgAnimationProperty::Translation;
     CpkgSpan<float>                   Times;
     CpkgSpan<float>                   Values;
-    CpkgSpan<AnimationInterpolation>  Interpolations;
+    CpkgSpan<CpkgInterpolation>       Interpolations;
     CpkgSpan<float>                   Tangents;
 };
 
@@ -413,7 +428,7 @@ struct CpkgBoneTrack
     uint32_t                          Padding  = 0;
     CpkgSpan<float>                   Times;
     CpkgSpan<float>                   Values;
-    CpkgSpan<AnimationInterpolation>  Interpolations;
+    CpkgSpan<CpkgInterpolation>       Interpolations;
     CpkgSpan<float>                   Tangents;
 };
 
@@ -436,6 +451,23 @@ struct CpkgMeshSkinData
 //------------------------------------------------------------------------------------------------
 // Cameras and lights
 
+enum class CpkgLightType : uint32_t
+{
+    Ambient     = 0,
+    Point       = 1,
+    Directional = 2,
+    Spot        = 3,
+    Area        = 4,
+};
+
+enum class CpkgLightFlags : uint32_t
+{
+    None         = 0,
+    CastsShadows = 1 << 0,
+    Enabled      = 1 << 1,
+};
+CANVAS_ENUM_FLAG_OPERATORS(CpkgLightFlags)
+
 struct CpkgCameraData
 {
     int32_t NodeIndex     = -1;         // asset index of the node this camera attaches to; required
@@ -448,10 +480,10 @@ struct CpkgCameraData
 struct CpkgLightData
 {
     int32_t   NodeIndex            = -1;     // asset index of the node this light attaches to; required
-    LightType Type                 = LightType::Point;
+    CpkgLightType Type             = CpkgLightType::Point;
     float     Color[4]             = { 1.0f, 1.0f, 1.0f, 1.0f };  // linear RGBA
     float     Intensity            = 1.0f;
-    LightFlags Flags               = LightFlags::Enabled;
+    CpkgLightFlags Flags           = CpkgLightFlags::Enabled;
 
     // Attenuation (Point and Spot lights)
     float     AttenuationConstant  = 1.0f;

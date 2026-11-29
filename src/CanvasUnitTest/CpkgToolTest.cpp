@@ -319,7 +319,7 @@ TEST_F(CpkgCli, DumpPayloadArrays)
         ASSERT_EQ(writer.AppendAsset(AssetType::ExportList, "", CpkgCodec::None, exports.GetPayload()), Result::Success);
 
         CpkgLightData light;
-        light.Flags = LightFlags::Enabled | LightFlags::CastsShadows;
+        light.Flags = CpkgLightFlags::Enabled | CpkgLightFlags::CastsShadows;
         ASSERT_EQ(writer.AppendAsset(AssetType::Light, "", CpkgCodec::None, BytesOf(light)), Result::Success);
 
         ASSERT_EQ(writer.EndBundle(), Result::Success);

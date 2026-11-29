@@ -6,12 +6,6 @@ CanvasPkg is a static library. API Success/failure codes use type `Gem::Result`.
 
 `CCpkgWriter` writes a package file, and `CCpkgReader` reads one.
 
-## Dependencies
-
-`CanvasPkg.h` includes `CanvasCore.h` and `CanvasGfx.h`. The dependency is header-only and CanvasPkg links no Canvas library, so a program that writes or reads packages can include it without linking the engine.
-
-Engine enumerations are used by name in the record declarations below. Public Canvas enumerations declare an explicit base type; an enumeration field is stored as its base type, holding the enumerator's numeric value, and occupies that many bytes on disk. Because those numeric values are the on-disk encoding, every enumeration a `Cpkg*` record stores assigns each enumerator an explicit value.
-
 ## On-Disk Encoding
 
 This policy governs every structure written to a `.cpkg` file: the file header, the bundle and asset tables, and every asset payload.
@@ -19,6 +13,8 @@ This policy governs every structure written to a `.cpkg` file: the file header, 
 **Every on-disk structure is a C++ struct declared in `CanvasPkg.h`, and its on-disk form is its `sizeof(T)` in-memory bytes.** A structure is written by copying its bytes out and read by copying bytes in (or, inside a payload buffer, by accessing it in place - see [Payload Layout](#payload-layout)). An array of `T` is `sizeof(T)` bytes per element. Sizes and offsets in this document are always expressed as `sizeof`/`alignof` of the declared types, and are never restated as numbers.
 
 Members are fixed-width types only: `float` (IEEE-754 binary32), `int32_t`, `uint32_t`, `uint64_t`, `char`, `uint8_t`, enumerations whose explicit base type is one of these, fixed-size arrays of these, other on-disk structs, and `CpkgSpan<T>`. No pointers, `bool`, `size_t`, `long`, or bit-fields.
+
+An enumeration member holds a value its enumeration names, or for a bit-flag enumeration such as `CpkgLightFlags`, a combination of the bits it names. A record that holds any other value is malformed.
 
 Every member is naturally aligned: its offset within the struct is a multiple of its own `alignof`, and the struct's `sizeof` is a multiple of its `alignof`. **An on-disk struct has no implicit padding.** Wherever natural alignment would leave a gap, including at the end of the struct, the struct declares an explicit `Padding` member that fills it. **Every `Padding` member must be zero**; each is declared with a `= 0` default member initializer, so a struct built from its defaults satisfies this. A reader does not interpret `Padding` members. Every byte of an on-disk struct is therefore a declared member with a defined value.
 
@@ -29,7 +25,7 @@ Every member is naturally aligned: its offset within the struct is a multiple of
 - For each on-disk struct, `alignof(T) <= kCpkgPayloadAlignment`, so the struct can be accessed in place in an aligned payload buffer.
 - Each on-disk struct is trivially copyable and standard-layout.
 
-Changing an on-disk struct changes the format.
+Changing an on-disk struct, or the value of an enumerator a struct stores, changes the format.
 
 All values are little-endian. CanvasPkg supports only little-endian hosts, and `CanvasPkg.h` fails to compile on any other (`static_assert(std::endian::native == std::endian::little)`).
 
@@ -692,6 +688,13 @@ Corresponds to `MeshDataDesc`/`MeshDataGroupDesc`. Each vertex stream is its own
 Variable size. The payload's header is one `CpkgMeshData`. Its `Groups` span refers to an array of `CpkgMeshDataGroup` in the data area, and each group's spans refer to that group's vertex streams (see [Payload Layout](#payload-layout) for an example layout):
 
 ```cpp
+// How a mesh's vertices form primitives.
+enum class CpkgPrimitiveTopology : uint32_t
+{
+    TriangleList = 0,   // every three vertices form a triangle
+    PatchList4CP = 1,   // every four vertices are the control points of a quad patch
+};
+
 struct CpkgVertexPosition    { float    XYZ[3];    };
 struct CpkgVertexNormal      { float    XYZ[3];    };
 struct CpkgVertexUV          { float    UV[2];     };
@@ -719,7 +722,7 @@ struct CpkgMeshDataGroup
 
 struct CpkgMeshData
 {
-    GfxPrimitiveTopology            Topology = GfxPrimitiveTopology::TriangleList;  // CanvasGfx.h
+    CpkgPrimitiveTopology           Topology = CpkgPrimitiveTopology::TriangleList;
     CpkgAABB                        LocalBounds;         // empty sentinel = no bounds declared; see below
     uint32_t                        Padding = 0;
     CpkgSpan<CpkgMeshDataGroup>     Groups;
@@ -860,6 +863,14 @@ enum class CpkgAnimationProperty : uint32_t
     Rotation    = 1,  // 4 floats: a unit quaternion, XYZW
     Scale       = 2,  // 3 floats: xyz
 };
+
+// How a track's value changes from a key to the next.
+enum class CpkgInterpolation : uint32_t
+{
+    Linear = 0,   // linear; spherical linear for Rotation
+    Step   = 1,   // holds the key's value until the next key
+    Cubic  = 2,   // a cubic Hermite segment from the two keys' tangents
+};
 ```
 
 | Track field | Holds |
@@ -867,7 +878,7 @@ enum class CpkgAnimationProperty : uint32_t
 | `Property` | The property the track animates |
 | `Times` | Key times in seconds from clip start, nondecreasing; at least one |
 | `Values` | One value per key, packed |
-| `Interpolations` | One `AnimationInterpolation` per key, from `CanvasCore.h`: how the value changes from the key to the next; empty when every key's is `Linear` |
+| `Interpolations` | One `CpkgInterpolation` per key: how the value changes from the key to the next; empty when every key's is `Linear` |
 | `Tangents` | Two tangents per key, packed: its in tangent, then its out tangent; empty when no key's interpolation is `Cubic` |
 
 A value takes as many floats as its `Property` has, and values are packed: `Values` holds `Times.Count` values, each immediately after the one before. A tangent takes as many floats as a value and is the value's rate of change in units per second, so `Tangents` holds `2 * Times.Count` of them. A track's values and tangents are in the same space as the local transform it animates (see [Conventions](#conventions)).
@@ -895,7 +906,7 @@ struct CpkgNodeTrack
     CpkgAnimationProperty             Property  = CpkgAnimationProperty::Translation;
     CpkgSpan<float>                   Times;           // see Animation Tracks
     CpkgSpan<float>                   Values;
-    CpkgSpan<AnimationInterpolation>  Interpolations;
+    CpkgSpan<CpkgInterpolation>       Interpolations;
     CpkgSpan<float>                   Tangents;
 };
 
@@ -935,7 +946,7 @@ struct CpkgBoneTrack
     uint32_t                          Padding  = 0;
     CpkgSpan<float>                   Times;              // see Animation Tracks
     CpkgSpan<float>                   Values;
-    CpkgSpan<AnimationInterpolation>  Interpolations;
+    CpkgSpan<CpkgInterpolation>       Interpolations;
     CpkgSpan<float>                   Tangents;
 };
 
@@ -986,16 +997,32 @@ struct CpkgCameraData
 
 ### CpkgLightData (AssetType::Light)
 
-Describes a light attached to a node: light type, color/intensity, point/spot attenuation, spot cone angles, and shadow parameters. `Flags` is a `LightFlags` bit set (`CastsShadows`, `Enabled`); the shadow fields take effect only when `CastsShadows` is set. Fixed size: the payload is one `CpkgLightData`.
+Describes a light attached to a node: light type, color/intensity, point/spot attenuation, spot cone angles, and shadow parameters. `Flags` is a `CpkgLightFlags` bit set; the shadow fields take effect only when `CastsShadows` is set. Fixed size: the payload is one `CpkgLightData`.
 
 ```cpp
+enum class CpkgLightType : uint32_t
+{
+    Ambient     = 0,
+    Point       = 1,
+    Directional = 2,
+    Spot        = 3,
+    Area        = 4,
+};
+
+enum class CpkgLightFlags : uint32_t
+{
+    None         = 0,
+    CastsShadows = 1 << 0,
+    Enabled      = 1 << 1,
+};
+
 struct CpkgLightData
 {
     int32_t   NodeIndex            = -1;     // asset index of the node this light attaches to; required
-    LightType Type                 = LightType::Point;
+    CpkgLightType Type             = CpkgLightType::Point;
     float     Color[4]             = { 1.0f, 1.0f, 1.0f, 1.0f };  // linear RGBA
     float     Intensity            = 1.0f;
-    LightFlags Flags               = LightFlags::Enabled;
+    CpkgLightFlags Flags           = CpkgLightFlags::Enabled;
 
     // Attenuation (Point and Spot lights)
     float     AttenuationConstant  = 1.0f;

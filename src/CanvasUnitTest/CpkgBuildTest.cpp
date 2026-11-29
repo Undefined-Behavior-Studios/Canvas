@@ -474,7 +474,7 @@ TEST_F(CpkgBuild, WritesSharedAssets)
     {
         const CPayload payload(reader, 0, 3);
         const CpkgMeshData &tri = payload.Header<CpkgMeshData>();
-        EXPECT_EQ(tri.Topology, GfxPrimitiveTopology::TriangleList);
+        EXPECT_EQ(tri.Topology, CpkgPrimitiveTopology::TriangleList);
         EXPECT_EQ(tri.LocalBounds.Min[0], -1.0f);
         EXPECT_EQ(tri.LocalBounds.Max[1], 2.0f);
         EXPECT_EQ(tri.LocalBounds.Min[2], -3.0f);
@@ -554,9 +554,9 @@ TEST_F(CpkgBuild, WritesSharedAssets)
         EXPECT_EQ(tracks[0].Tangents.Count, 0u);
 
         // One interpolation for every key is stored per key.
-        const std::span<const AnimationInterpolation> steps = payload.Elements<CpkgSkeletalAnimationData>(tracks[1].Interpolations);
+        const std::span<const CpkgInterpolation> steps = payload.Elements<CpkgSkeletalAnimationData>(tracks[1].Interpolations);
         EXPECT_EQ(steps.size(), 2u);
-        EXPECT_EQ(steps[1], AnimationInterpolation::Step);
+        EXPECT_EQ(steps[1], CpkgInterpolation::Step);
 
         EXPECT_EQ(tracks[2].Interpolations.Count, 2u);
         EXPECT_EQ(tracks[2].Tangents.Count, 12u);
@@ -770,10 +770,10 @@ TEST_F(CpkgBuild, WritesBundleStructure)
         const CPayload payload(reader, 0, 11);
         const CpkgLightData &light = payload.Header<CpkgLightData>();
         EXPECT_EQ(light.NodeIndex, 6);
-        EXPECT_EQ(light.Type, LightType::Spot);
+        EXPECT_EQ(light.Type, CpkgLightType::Spot);
         EXPECT_EQ(light.Color[2], 0.25f);
         EXPECT_EQ(light.Color[3], 1.0f);
-        EXPECT_EQ(light.Flags, LightFlags::Enabled | LightFlags::CastsShadows);
+        EXPECT_EQ(light.Flags, CpkgLightFlags::Enabled | CpkgLightFlags::CastsShadows);
         EXPECT_EQ(light.Range, 100.0f);
     }
     {
@@ -1565,7 +1565,7 @@ TEST_F(CpkgBuild, ImportsNodes)
         {
             const CPayload payload(reader, 0, light);
             const CpkgLightData &data = payload.Header<CpkgLightData>();
-            EXPECT_EQ(data.Type, LightType::Point);
+            EXPECT_EQ(data.Type, CpkgLightType::Point);
             EXPECT_EQ(data.Intensity, 2.0f);
             EXPECT_EQ(data.Color[1], 0.5f);
         }
@@ -1771,12 +1771,12 @@ TEST_F(CpkgBuild, ImportsClips)
 
         // The file's step builds one key that holds until the next.
         const std::span<const float> values = payload.Elements<CpkgAnimationClipData>(tracks[0].Values);
-        const std::span<const AnimationInterpolation> interpolations = payload.Elements<CpkgAnimationClipData>(tracks[0].Interpolations);
+        const std::span<const CpkgInterpolation> interpolations = payload.Elements<CpkgAnimationClipData>(tracks[0].Interpolations);
         ASSERT_EQ(values.size(), 6u);
         EXPECT_NEAR(values[1], 0.25f, 1e-6f);
         EXPECT_NEAR(values[4], 0.5f, 1e-6f);
         ASSERT_EQ(interpolations.size(), 2u);
-        EXPECT_EQ(interpolations[0], AnimationInterpolation::Step);
+        EXPECT_EQ(interpolations[0], CpkgInterpolation::Step);
 
         const std::span<const CpkgSkeletalAnimationBinding> bindings = payload.Elements<CpkgAnimationClipData>(data.SkeletalAnimations);
         ASSERT_EQ(bindings.size(), 1u);

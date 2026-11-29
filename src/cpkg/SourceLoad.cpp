@@ -13,14 +13,14 @@ namespace
 
 namespace fs = std::filesystem;
 
-using Canvas::AnimationInterpolation;
+using Canvas::CpkgInterpolation;
 using Canvas::CpkgAnimationProperty;
 using Canvas::CpkgCameraData;
 using Canvas::CpkgImageDimension;
 using Canvas::CpkgLightData;
 using Canvas::CpkgMobility;
-using Canvas::GfxPrimitiveTopology;
-using Canvas::LightType;
+using Canvas::CpkgPrimitiveTopology;
+using Canvas::CpkgLightType;
 
 // The least magnitude a double rounds up from to infinity as a float: FLT_MAX plus half its ULP.
 constexpr double kFloatLimit = 0x1.ffffffp+127;
@@ -1286,7 +1286,7 @@ private:
         ReadRequiredArray(value, "times", pointer, 1, &pTrack->Times);
         ReadRequiredArray(value, "values", pointer, 1, &pTrack->Values);
 
-        pTrack->Interpolations = { AnimationInterpolation::Linear };
+        pTrack->Interpolations = { CpkgInterpolation::Linear };
         if (const Json *pInterpolation = Member(value, "interpolation"))
         {
             const std::string interpolationPointer = Child(pointer, "interpolation");
@@ -1299,7 +1299,7 @@ private:
                     Error(*pInterpolation, interpolationPointer, "expected at least one interpolation");
                 for (size_t i = 0; i < pInterpolation->size(); ++i)
                 {
-                    AnimationInterpolation interpolation = AnimationInterpolation::Linear;
+                    CpkgInterpolation interpolation = CpkgInterpolation::Linear;
                     ReadEnum((*pInterpolation)[i], Child(interpolationPointer, i), kInterpolations, &interpolation);
                     pTrack->Interpolations.push_back(interpolation);
                 }
@@ -1309,7 +1309,7 @@ private:
                 ReadEnum(*pInterpolation, interpolationPointer, kInterpolations, &pTrack->Interpolations[0]);
             }
             const bool linear = std::all_of(pTrack->Interpolations.begin(), pTrack->Interpolations.end(),
-                [](AnimationInterpolation interpolation) { return interpolation == AnimationInterpolation::Linear; });
+                [](CpkgInterpolation interpolation) { return interpolation == CpkgInterpolation::Linear; });
             if (linear && !pTrack->Interpolations.empty())
                 Defaulted(interpolationPointer);
         }
@@ -1499,7 +1499,7 @@ private:
         }
 
         const CpkgLightData defaults;
-        ReadOptionalEnum(value, "type", pointer, kLightTypes, std::optional<LightType>(), &pLight->Type);
+        ReadOptionalEnum(value, "type", pointer, kLightTypes, std::optional<CpkgLightType>(), &pLight->Type);
         ReadOptionalVector(value, "color", pointer, Canvas::Math::FloatVector3{ defaults.Color[0], defaults.Color[1], defaults.Color[2] }, &pLight->Color);
         ReadOptionalNumber(value, "intensity", pointer, defaults.Intensity, &pLight->Intensity);
         ReadOptionalBool(value, "enabled", pointer, true, &pLight->Enabled);

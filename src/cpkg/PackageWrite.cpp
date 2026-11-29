@@ -368,12 +368,12 @@ private:
         // track with a Cubic key.
         const auto &interpolations = source.Interpolations;
         const bool linear = std::all_of(interpolations.begin(), interpolations.end(),
-            [](AnimationInterpolation i) { return i == AnimationInterpolation::Linear; });
-        const bool cubic = std::find(interpolations.begin(), interpolations.end(), AnimationInterpolation::Cubic) != interpolations.end();
+            [](CpkgInterpolation i) { return i == CpkgInterpolation::Linear; });
+        const bool cubic = std::find(interpolations.begin(), interpolations.end(), CpkgInterpolation::Cubic) != interpolations.end();
         if (!linear)
         {
             pTrack->Interpolations = encoder.Append(source.InterpolationPerKey
-                ? interpolations : std::vector<AnimationInterpolation>(keys, interpolations[0]));
+                ? interpolations : std::vector<CpkgInterpolation>(keys, interpolations[0]));
         }
         if (cubic)
             pTrack->Tangents = encoder.Append(source.Tangents->Values);
@@ -532,11 +532,11 @@ private:
         if (light.Color)
             std::memcpy(header.Color, light.Color->V, 3 * sizeof(float));
         header.Intensity = light.Intensity.value_or(header.Intensity);
-        header.Flags = LightFlags::None;
+        header.Flags = CpkgLightFlags::None;
         if (light.Enabled.value_or(true))
-            header.Flags |= LightFlags::Enabled;
+            header.Flags |= CpkgLightFlags::Enabled;
         if (light.CastsShadows.value_or(false))
-            header.Flags |= LightFlags::CastsShadows;
+            header.Flags |= CpkgLightFlags::CastsShadows;
         header.AttenuationConstant = light.AttenuationConstant.value_or(header.AttenuationConstant);
         header.AttenuationLinear = light.AttenuationLinear.value_or(header.AttenuationLinear);
         header.AttenuationQuadratic = light.AttenuationQuadratic.value_or(header.AttenuationQuadratic);
