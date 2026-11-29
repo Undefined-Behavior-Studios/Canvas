@@ -206,7 +206,7 @@ enum class SourceBoundsForm
 
 struct SourceMesh
 {
-    Canvas::GfxPrimitiveTopology Topology = Canvas::GfxPrimitiveTopology::TriangleList;
+    Canvas::CpkgPrimitiveTopology Topology = Canvas::CpkgPrimitiveTopology::TriangleList;
     SourceBoundsForm BoundsForm = SourceBoundsForm::Computed;
     SourceBounds Bounds;                                // when Declared
     std::vector<SourceMeshGroup> Groups;
@@ -243,7 +243,7 @@ struct SourceTrack
     Canvas::CpkgAnimationProperty Property = Canvas::CpkgAnimationProperty::Translation;
     SourceArray<float> Times;
     SourceArray<float> Values;
-    std::vector<Canvas::AnimationInterpolation> Interpolations;  // one for every key, or one per key
+    std::vector<Canvas::CpkgInterpolation> Interpolations;  // one for every key, or one per key
     bool InterpolationPerKey = false;                            // written as an array
     SourceLocation InterpolationWhere;                           // when written
     std::optional<SourceArray<float>> Tangents;
@@ -305,7 +305,7 @@ struct SourceCamera
 // except in an edit of a node that has a light.
 struct SourceLight
 {
-    std::optional<Canvas::LightType> Type;
+    std::optional<Canvas::CpkgLightType> Type;
     std::optional<Canvas::Math::FloatVector3> Color;
     std::optional<float> Intensity;
     std::optional<bool> Enabled;
@@ -503,9 +503,9 @@ inline constexpr EnumName<Canvas::CpkgMobility> kMobilities[] = {
     { "movable", Canvas::CpkgMobility::Movable },
 };
 
-inline constexpr EnumName<Canvas::GfxPrimitiveTopology> kTopologies[] = {
-    { "triangleList", Canvas::GfxPrimitiveTopology::TriangleList },
-    { "patchList4CP", Canvas::GfxPrimitiveTopology::PatchList4CP },
+inline constexpr EnumName<Canvas::CpkgPrimitiveTopology> kTopologies[] = {
+    { "triangleList", Canvas::CpkgPrimitiveTopology::TriangleList },
+    { "patchList4CP", Canvas::CpkgPrimitiveTopology::PatchList4CP },
 };
 
 inline constexpr EnumName<Canvas::CpkgImageDimension> kDimensions[] = {
@@ -521,18 +521,18 @@ inline constexpr EnumName<Canvas::CpkgAnimationProperty> kProperties[] = {
     { "scale", Canvas::CpkgAnimationProperty::Scale },
 };
 
-inline constexpr EnumName<Canvas::AnimationInterpolation> kInterpolations[] = {
-    { "linear", Canvas::AnimationInterpolation::Linear },
-    { "step", Canvas::AnimationInterpolation::Step },
-    { "cubic", Canvas::AnimationInterpolation::Cubic },
+inline constexpr EnumName<Canvas::CpkgInterpolation> kInterpolations[] = {
+    { "linear", Canvas::CpkgInterpolation::Linear },
+    { "step", Canvas::CpkgInterpolation::Step },
+    { "cubic", Canvas::CpkgInterpolation::Cubic },
 };
 
-inline constexpr EnumName<Canvas::LightType> kLightTypes[] = {
-    { "ambient", Canvas::LightType::Ambient },
-    { "point", Canvas::LightType::Point },
-    { "directional", Canvas::LightType::Directional },
-    { "spot", Canvas::LightType::Spot },
-    { "area", Canvas::LightType::Area },
+inline constexpr EnumName<Canvas::CpkgLightType> kLightTypes[] = {
+    { "ambient", Canvas::CpkgLightType::Ambient },
+    { "point", Canvas::CpkgLightType::Point },
+    { "directional", Canvas::CpkgLightType::Directional },
+    { "spot", Canvas::CpkgLightType::Spot },
+    { "area", Canvas::CpkgLightType::Area },
 };
 
 // Keys of a material's "textures", in SourceTextureRole order.

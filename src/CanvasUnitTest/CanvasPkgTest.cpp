@@ -81,7 +81,7 @@ TEST(CanvasPkg, DefaultsZeroEveryPadding)
     EXPECT_EQ(material.RoughMetalAOFactor[2], 1.0f);
     EXPECT_EQ(skybox.Orientation[3], 1.0f);
     EXPECT_EQ(CpkgWorldSettingsData{}.BackgroundColor[3], 1.0f);
-    EXPECT_EQ(CpkgMeshData{}.Topology, GfxPrimitiveTopology::TriangleList);
+    EXPECT_EQ(CpkgMeshData{}.Topology, CpkgPrimitiveTopology::TriangleList);
 
     // The empty bounds sentinel.
     CpkgAABB bounds;
@@ -177,14 +177,14 @@ TEST(CanvasPkg, PayloadBuilderNestedSpans)
     ASSERT_EQ(builder.Append(std::span(normals1), &groups[1].Normals), Result::Success);
 
     CpkgMeshData mesh{};
-    mesh.Topology = GfxPrimitiveTopology::TriangleList;
+    mesh.Topology = CpkgPrimitiveTopology::TriangleList;
     ASSERT_EQ(builder.Append(std::span(groups), &mesh.Groups), Result::Success);
     ASSERT_EQ(builder.SetHeader(mesh), Result::Success);
 
     std::span<const std::byte> payload = builder.GetPayload();
     const CpkgMeshData *pMesh = nullptr;
     ASSERT_EQ(CpkgGetPayloadHeader(payload, &pMesh), Result::Success);
-    EXPECT_EQ(pMesh->Topology, GfxPrimitiveTopology::TriangleList);
+    EXPECT_EQ(pMesh->Topology, CpkgPrimitiveTopology::TriangleList);
     EXPECT_EQ(pMesh->LocalBounds.Min[0], FLT_MAX);
 
     std::span<const CpkgMeshDataGroup> resolvedGroups;

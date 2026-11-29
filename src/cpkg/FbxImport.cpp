@@ -1014,7 +1014,7 @@ private:
     template <class TKeys, class TConvert>
     static void AddKeys(const TKeys &keys, SourceTrack *pTrack, TConvert convert)
     {
-        std::vector<Canvas::AnimationInterpolation> interpolations;
+        std::vector<Canvas::CpkgInterpolation> interpolations;
         std::vector<float> &values = pTrack->Values.Values;
         for (const auto &key : keys)
         {
@@ -1022,7 +1022,7 @@ private:
             {
                 // The value just before a step, which the key before it holds until the step.
                 if (!interpolations.empty())
-                    interpolations.back() = Canvas::AnimationInterpolation::Step;
+                    interpolations.back() = Canvas::CpkgInterpolation::Step;
                 continue;
             }
             std::vector<float> value = convert(key.value);
@@ -1037,19 +1037,19 @@ private:
             }
             pTrack->Times.Values.push_back(float(key.time));
             values.insert(values.end(), value.begin(), value.end());
-            interpolations.push_back(Canvas::AnimationInterpolation::Linear);
+            interpolations.push_back(Canvas::CpkgInterpolation::Linear);
         }
         pTrack->Times.Where = pTrack->Where;
         pTrack->Values.Where = pTrack->Where;
         if (std::any_of(interpolations.begin(), interpolations.end(),
-            [](Canvas::AnimationInterpolation interpolation) { return interpolation != Canvas::AnimationInterpolation::Linear; }))
+            [](Canvas::CpkgInterpolation interpolation) { return interpolation != Canvas::CpkgInterpolation::Linear; }))
         {
             pTrack->Interpolations = std::move(interpolations);
             pTrack->InterpolationPerKey = true;
             pTrack->InterpolationWhere = pTrack->Where;
         }
         else
-            pTrack->Interpolations = { Canvas::AnimationInterpolation::Linear };
+            pTrack->Interpolations = { Canvas::CpkgInterpolation::Linear };
     }
 
     //--------------------------------------------------------------------------------------------
@@ -1216,12 +1216,12 @@ private:
         built.Where = m_Import.Where;
         switch (light.type)
         {
-        case UFBX_LIGHT_POINT: built.Type = Canvas::LightType::Point; break;
-        case UFBX_LIGHT_DIRECTIONAL: built.Type = Canvas::LightType::Directional; break;
-        case UFBX_LIGHT_SPOT: built.Type = Canvas::LightType::Spot; break;
-        case UFBX_LIGHT_AREA: built.Type = Canvas::LightType::Area; break;
+        case UFBX_LIGHT_POINT: built.Type = Canvas::CpkgLightType::Point; break;
+        case UFBX_LIGHT_DIRECTIONAL: built.Type = Canvas::CpkgLightType::Directional; break;
+        case UFBX_LIGHT_SPOT: built.Type = Canvas::CpkgLightType::Spot; break;
+        case UFBX_LIGHT_AREA: built.Type = Canvas::CpkgLightType::Area; break;
         default:
-            built.Type = Canvas::LightType::Point;
+            built.Type = Canvas::CpkgLightType::Point;
             m_Builder.Unsupported(m_Import.Where, "the volume light of " + described);
             break;
         }

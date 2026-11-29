@@ -225,7 +225,7 @@ TEST_F(CpkgSource, LoadsEveryMember)
     EXPECT_EQ(walk.Target.Text, "Hips");
     EXPECT_EQ(walk.Property, CpkgAnimationProperty::Rotation);
     EXPECT_TRUE(walk.InterpolationPerKey);
-    EXPECT_EQ(walk.Interpolations, (std::vector<AnimationInterpolation>{ AnimationInterpolation::Step, AnimationInterpolation::Cubic }));
+    EXPECT_EQ(walk.Interpolations, (std::vector<CpkgInterpolation>{ CpkgInterpolation::Step, CpkgInterpolation::Cubic }));
     ASSERT_TRUE(walk.Tangents);
     EXPECT_TRUE(walk.Tangents->Values.empty());
 
@@ -248,7 +248,7 @@ TEST_F(CpkgSource, LoadsEveryMember)
     EXPECT_EQ(goblin.Attachments.Children[1].Attachments.Camera->FovAngle, 1.2f);
     EXPECT_FALSE(goblin.Attachments.Children[1].Attachments.Camera->NearClip);
     const SourceLight &lamp = *goblin.Attachments.Children[2].Attachments.Light;
-    EXPECT_EQ(lamp.Type, LightType::Spot);
+    EXPECT_EQ(lamp.Type, CpkgLightType::Spot);
     EXPECT_EQ(lamp.CastsShadows, true);
     EXPECT_FALSE(lamp.Enabled);
     EXPECT_EQ(lamp.ShadowResolution, 1024u);
