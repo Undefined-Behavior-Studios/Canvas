@@ -46,7 +46,7 @@ Returns a weak pointer to the graphics device the builder was created for, whose
 
 ## Adding Content
 
-Each `Add` method copies its descriptor, and the arrays and strings it points to, which need be valid only during the call. On success it writes the new entry's index to `*pIndex` when `pIndex` is not `nullptr`. A call that fails adds nothing. A name that is `nullptr` is stored as empty. Every `Add` method returns these results:
+Each `Add` method that takes a descriptor copies it, with the arrays and strings it points to, which need be valid only during the call. `AddMeshData`, `AddMaterial`, and `AddTexture` take a GPU resource instead, which the model holds. On success it writes the new entry's index to `*pIndex` when `pIndex` is not `nullptr`. A call that fails adds nothing. A name that is `nullptr` is stored as empty. Every `Add` method returns these results:
 
 | Result          | When                                  |
 |-----------------|---------------------------------------|
