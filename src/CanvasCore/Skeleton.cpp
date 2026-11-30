@@ -64,7 +64,11 @@ void CSkeletonInstance::Bind(XModel *pModel, const ModelSkeletonData *pData)
     for (const ModelBoneData &bone : pData->Bones)
         m_LocalTransforms.push_back(bone.RestTransform);
     m_Sockets.clear();
-    m_PoseDirty    = true;
+
+    // Computing the rest pose sizes the pose for the skeleton, so later computes, from Update
+    // and GetBoneMatrix, which cannot report a failure, allocate nothing.
+    m_Pose.Compute(*pData, m_LocalTransforms.data()); // throw(std::bad_alloc)
+    m_PoseDirty    = false;
     m_SocketsDirty = true;
 }
 

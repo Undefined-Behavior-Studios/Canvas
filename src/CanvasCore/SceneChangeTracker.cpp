@@ -33,6 +33,9 @@ void SceneChangeTracker::Track(XSceneNode* node)
 {
     CSceneNode* pNode = static_cast<CSceneNode*>(node);
     assert(!pNode->m_pChangeTracker || pNode->m_pChangeTracker == this);
+    if (pNode->m_ChangeTrackCount == 0 && m_ChangedNodes.capacity() <= m_TrackedNodeCount)
+        m_ChangedNodes.reserve(std::max<size_t>(16, 2 * m_TrackedNodeCount)); // throw(std::bad_alloc)
+
     pNode->m_pChangeTracker = this;
     if (pNode->m_ChangeTrackCount++ == 0)
         ++m_TrackedNodeCount;
