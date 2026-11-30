@@ -86,19 +86,19 @@ CCpkgFile::~CCpkgFile()
     CloseHandle(m_Handle);
 }
 
-Gem::Result CCpkgFile::CreateNew(const char *fileName, std::unique_ptr<CCpkgFile> *ppFile)
+CpkgResult CCpkgFile::CreateNew(const char *fileName, std::unique_ptr<CCpkgFile> *ppFile)
 {
     try
     {
         CWidePath path;
         if (!path.Convert(fileName))
-            return Gem::Result::IoError;
+            return CpkgResult::IoError;
 
         HANDLE handle = CreateFileW(path.Get(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
         if (handle == INVALID_HANDLE_VALUE)
         {
             const DWORD error = GetLastError();
-            return (error == ERROR_FILE_EXISTS || error == ERROR_ALREADY_EXISTS) ? Gem::Result::AlreadyExists : Gem::Result::IoError;
+            return (error == ERROR_FILE_EXISTS || error == ERROR_ALREADY_EXISTS) ? CpkgResult::AlreadyExists : CpkgResult::IoError;
         }
         try
         {
@@ -110,27 +110,27 @@ Gem::Result CCpkgFile::CreateNew(const char *fileName, std::unique_ptr<CCpkgFile
             DeleteFileW(path.Get());
             throw;
         }
-        return Gem::Result::Success;
+        return CpkgResult::Success;
     }
     catch (const std::bad_alloc &)
     {
-        return Gem::Result::OutOfMemory;
+        return CpkgResult::OutOfMemory;
     }
 }
 
-Gem::Result CCpkgFile::OpenRead(const char *fileName, std::unique_ptr<CCpkgFile> *ppFile)
+CpkgResult CCpkgFile::OpenRead(const char *fileName, std::unique_ptr<CCpkgFile> *ppFile)
 {
     try
     {
         CWidePath path;
         if (!path.Convert(fileName))
-            return Gem::Result::NotFound;
+            return CpkgResult::NotFound;
 
         HANDLE handle = CreateFileW(path.Get(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
         if (handle == INVALID_HANDLE_VALUE)
         {
             const DWORD error = GetLastError();
-            return (error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND) ? Gem::Result::NotFound : Gem::Result::IoError;
+            return (error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND) ? CpkgResult::NotFound : CpkgResult::IoError;
         }
         try
         {
@@ -141,11 +141,11 @@ Gem::Result CCpkgFile::OpenRead(const char *fileName, std::unique_ptr<CCpkgFile>
             CloseHandle(handle);
             throw;
         }
-        return Gem::Result::Success;
+        return CpkgResult::Success;
     }
     catch (const std::bad_alloc &)
     {
-        return Gem::Result::OutOfMemory;
+        return CpkgResult::OutOfMemory;
     }
 }
 
@@ -162,16 +162,16 @@ void CCpkgFile::Delete(const char *fileName)
     }
 }
 
-Gem::Result CCpkgFile::GetSize(uint64_t *pSize) const
+CpkgResult CCpkgFile::GetSize(uint64_t *pSize) const
 {
     LARGE_INTEGER size;
     if (!GetFileSizeEx(m_Handle, &size))
-        return Gem::Result::IoError;
+        return CpkgResult::IoError;
     *pSize = uint64_t(size.QuadPart);
-    return Gem::Result::Success;
+    return CpkgResult::Success;
 }
 
-Gem::Result CCpkgFile::ReadAt(uint64_t offset, void *pData, size_t size) const
+CpkgResult CCpkgFile::ReadAt(uint64_t offset, void *pData, size_t size) const
 {
     auto *pBytes = static_cast<std::byte *>(pData);
     while (size > 0)
@@ -180,15 +180,15 @@ Gem::Result CCpkgFile::ReadAt(uint64_t offset, void *pData, size_t size) const
         OVERLAPPED overlapped = OffsetOverlapped(offset);
         DWORD read = 0;
         if (!ReadFile(m_Handle, pBytes, request, &read, &overlapped) || read != request)
-            return Gem::Result::IoError;
+            return CpkgResult::IoError;
         pBytes += read;
         offset += read;
         size -= read;
     }
-    return Gem::Result::Success;
+    return CpkgResult::Success;
 }
 
-Gem::Result CCpkgFile::WriteAt(uint64_t offset, const void *pData, size_t size)
+CpkgResult CCpkgFile::WriteAt(uint64_t offset, const void *pData, size_t size)
 {
     auto *pBytes = static_cast<const std::byte *>(pData);
     while (size > 0)
@@ -197,12 +197,12 @@ Gem::Result CCpkgFile::WriteAt(uint64_t offset, const void *pData, size_t size)
         OVERLAPPED overlapped = OffsetOverlapped(offset);
         DWORD written = 0;
         if (!WriteFile(m_Handle, pBytes, request, &written, &overlapped) || written != request)
-            return Gem::Result::IoError;
+            return CpkgResult::IoError;
         pBytes += written;
         offset += written;
         size -= written;
     }
-    return Gem::Result::Success;
+    return CpkgResult::Success;
 }
 
 #else // POSIX
@@ -212,11 +212,11 @@ CCpkgFile::~CCpkgFile()
     close(m_Fd);
 }
 
-Gem::Result CCpkgFile::CreateNew(const char *fileName, std::unique_ptr<CCpkgFile> *ppFile)
+CpkgResult CCpkgFile::CreateNew(const char *fileName, std::unique_ptr<CCpkgFile> *ppFile)
 {
     const int fd = open(fileName, O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC, 0666);
     if (fd < 0)
-        return errno == EEXIST ? Gem::Result::AlreadyExists : Gem::Result::IoError;
+        return errno == EEXIST ? CpkgResult::AlreadyExists : CpkgResult::IoError;
     try
     {
         ppFile->reset(new CCpkgFile(fd));
@@ -225,16 +225,16 @@ Gem::Result CCpkgFile::CreateNew(const char *fileName, std::unique_ptr<CCpkgFile
     {
         close(fd);
         unlink(fileName);
-        return Gem::Result::OutOfMemory;
+        return CpkgResult::OutOfMemory;
     }
-    return Gem::Result::Success;
+    return CpkgResult::Success;
 }
 
-Gem::Result CCpkgFile::OpenRead(const char *fileName, std::unique_ptr<CCpkgFile> *ppFile)
+CpkgResult CCpkgFile::OpenRead(const char *fileName, std::unique_ptr<CCpkgFile> *ppFile)
 {
     const int fd = open(fileName, O_RDONLY | O_CLOEXEC);
     if (fd < 0)
-        return (errno == ENOENT || errno == ENOTDIR) ? Gem::Result::NotFound : Gem::Result::IoError;
+        return (errno == ENOENT || errno == ENOTDIR) ? CpkgResult::NotFound : CpkgResult::IoError;
     try
     {
         ppFile->reset(new CCpkgFile(fd));
@@ -242,9 +242,9 @@ Gem::Result CCpkgFile::OpenRead(const char *fileName, std::unique_ptr<CCpkgFile>
     catch (const std::bad_alloc &)
     {
         close(fd);
-        return Gem::Result::OutOfMemory;
+        return CpkgResult::OutOfMemory;
     }
-    return Gem::Result::Success;
+    return CpkgResult::Success;
 }
 
 void CCpkgFile::Delete(const char *fileName)
@@ -252,16 +252,16 @@ void CCpkgFile::Delete(const char *fileName)
     unlink(fileName);
 }
 
-Gem::Result CCpkgFile::GetSize(uint64_t *pSize) const
+CpkgResult CCpkgFile::GetSize(uint64_t *pSize) const
 {
     struct stat info;
     if (fstat(m_Fd, &info) != 0)
-        return Gem::Result::IoError;
+        return CpkgResult::IoError;
     *pSize = uint64_t(info.st_size);
-    return Gem::Result::Success;
+    return CpkgResult::Success;
 }
 
-Gem::Result CCpkgFile::ReadAt(uint64_t offset, void *pData, size_t size) const
+CpkgResult CCpkgFile::ReadAt(uint64_t offset, void *pData, size_t size) const
 {
     auto *pBytes = static_cast<std::byte *>(pData);
     while (size > 0)
@@ -270,15 +270,15 @@ Gem::Result CCpkgFile::ReadAt(uint64_t offset, void *pData, size_t size) const
         if (read < 0 && errno == EINTR)
             continue;
         if (read <= 0)
-            return Gem::Result::IoError;
+            return CpkgResult::IoError;
         pBytes += read;
         offset += uint64_t(read);
         size -= size_t(read);
     }
-    return Gem::Result::Success;
+    return CpkgResult::Success;
 }
 
-Gem::Result CCpkgFile::WriteAt(uint64_t offset, const void *pData, size_t size)
+CpkgResult CCpkgFile::WriteAt(uint64_t offset, const void *pData, size_t size)
 {
     auto *pBytes = static_cast<const std::byte *>(pData);
     while (size > 0)
@@ -287,12 +287,12 @@ Gem::Result CCpkgFile::WriteAt(uint64_t offset, const void *pData, size_t size)
         if (written < 0 && errno == EINTR)
             continue;
         if (written <= 0)
-            return Gem::Result::IoError;
+            return CpkgResult::IoError;
         pBytes += written;
         offset += uint64_t(written);
         size -= size_t(written);
     }
-    return Gem::Result::Success;
+    return CpkgResult::Success;
 }
 
 #endif

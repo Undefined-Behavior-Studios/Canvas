@@ -78,15 +78,15 @@ namespace
         CCpkgPayloadBuilder<THeader> builder;
         THeader header;
         fill(builder, header);
-        ASSERT_EQ(builder.SetHeader(header), Result::Success);
-        ASSERT_EQ(writer.AppendAsset(type, name, CpkgCodec::None, builder.GetPayload()), Result::Success);
+        ASSERT_EQ(builder.SetHeader(header), CpkgResult::Success);
+        ASSERT_EQ(writer.AppendAsset(type, name, CpkgCodec::None, builder.GetPayload()), CpkgResult::Success);
     }
 
     template <class THeader>
     CpkgSpan<char> Text(CCpkgPayloadBuilder<THeader> &builder, std::string_view text)
     {
         CpkgSpan<char> span;
-        EXPECT_EQ(builder.Append(std::span<const char>(text.data(), text.size()), &span), Result::Success);
+        EXPECT_EQ(builder.Append(std::span<const char>(text.data(), text.size()), &span), CpkgResult::Success);
         return span;
     }
 }
@@ -395,8 +395,8 @@ TEST_F(CpkgUnpack, ReportsWhatNoSourceExpresses)
 {
     {
         CCpkgWriter writer;
-        ASSERT_EQ(writer.Open("odd.cpkg", "Levels"), Result::Success);
-        ASSERT_EQ(writer.BeginBundle("Camp"), Result::Success);
+        ASSERT_EQ(writer.Open("odd.cpkg", "Levels"), CpkgResult::Success);
+        ASSERT_EQ(writer.BeginBundle("Camp"), CpkgResult::Success);
         AppendAsset<CpkgImageData>(writer, AssetType::Image, "Sky", [](auto &, CpkgImageData &image)
         {
             image.Encoding = CpkgImageEncoding::Unknown;
@@ -418,8 +418,8 @@ TEST_F(CpkgUnpack, ReportsWhatNoSourceExpresses)
             light.NodeIndex = 1;
             light.Color[3] = 0.5f;
         });
-        ASSERT_EQ(writer.EndBundle(), Result::Success);
-        ASSERT_EQ(writer.Close(), Result::Success);
+        ASSERT_EQ(writer.EndBundle(), CpkgResult::Success);
+        ASSERT_EQ(writer.Close(), CpkgResult::Success);
     }
 
     const RunResult odd = RunCpkg({ "unpack", "odd.cpkg" });
@@ -433,21 +433,21 @@ TEST_F(CpkgUnpack, ReportsWhatNoSourceExpresses)
     // Only building the source finds it.
     {
         CCpkgWriter writer;
-        ASSERT_EQ(writer.Open("order.cpkg", "Levels"), Result::Success);
-        ASSERT_EQ(writer.BeginBundle("Looks"), Result::Success);
+        ASSERT_EQ(writer.Open("order.cpkg", "Levels"), CpkgResult::Success);
+        ASSERT_EQ(writer.BeginBundle("Looks"), CpkgResult::Success);
         AppendAsset<CpkgMeshData>(writer, AssetType::MeshData, "Tri", [](auto &builder, CpkgMeshData &mesh)
         {
             const CpkgVertexPosition position = { { 0, 0, 0 } };
             const CpkgVertexNormal normal = { { 0, 0, 1 } };
             CpkgMeshDataGroup group;
-            EXPECT_EQ(builder.Append(std::span(&position, 1), &group.Positions), Result::Success);
-            EXPECT_EQ(builder.Append(std::span(&normal, 1), &group.Normals), Result::Success);
-            EXPECT_EQ(builder.Append(std::span(&group, 1), &mesh.Groups), Result::Success);
+            EXPECT_EQ(builder.Append(std::span(&position, 1), &group.Positions), CpkgResult::Success);
+            EXPECT_EQ(builder.Append(std::span(&normal, 1), &group.Normals), CpkgResult::Success);
+            EXPECT_EQ(builder.Append(std::span(&group, 1), &mesh.Groups), CpkgResult::Success);
             mesh.LocalBounds = { { 0, 0, 0 }, { 0, 0, 0 } };
         });
         AppendAsset<CpkgMaterialData>(writer, AssetType::Material, "Plain", [](auto &, CpkgMaterialData &) {});
-        ASSERT_EQ(writer.EndBundle(), Result::Success);
-        ASSERT_EQ(writer.Close(), Result::Success);
+        ASSERT_EQ(writer.EndBundle(), CpkgResult::Success);
+        ASSERT_EQ(writer.Close(), CpkgResult::Success);
     }
 
     const RunResult order = RunCpkg({ "unpack", "order.cpkg", "-o", "out/order.cpkg.json" });

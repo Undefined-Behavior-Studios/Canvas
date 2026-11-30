@@ -179,7 +179,7 @@ bool WritePackage(const SourcePackage &package, const std::string &path, CDiagno
 const char *AssetTypeName(Canvas::AssetType type);
 
 // Why CCpkgReader::Open failed with result for the .cpkg file at package, a UTF-8 path.
-std::string OpenFailure(Gem::Result result, const std::string &package);
+std::string OpenFailure(Canvas::CpkgResult result, const std::string &package);
 
 //------------------------------------------------------------------------------------------------
 // Images

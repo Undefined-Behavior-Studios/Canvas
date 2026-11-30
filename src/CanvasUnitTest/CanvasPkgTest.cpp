@@ -101,9 +101,9 @@ TEST(CanvasPkg, PayloadBuilderLaysOutArraysAfterHeader)
     TestHeader header;
     const float floats[] = { 1.0f, 2.0f, 3.0f };
     const uint64_t wide[] = { 0x1122334455667788ull, 42 };
-    ASSERT_EQ(builder.Append(std::span(floats), &header.Floats), Result::Success);
-    ASSERT_EQ(builder.Append(std::span(wide), &header.Wide), Result::Success);
-    ASSERT_EQ(builder.SetHeader(header), Result::Success);
+    ASSERT_EQ(builder.Append(std::span(floats), &header.Floats), CpkgResult::Success);
+    ASSERT_EQ(builder.Append(std::span(wide), &header.Wide), CpkgResult::Success);
+    ASSERT_EQ(builder.SetHeader(header), CpkgResult::Success);
 
     // Floats follow the header; the uint64_t array is padded up to 8-byte alignment.
     EXPECT_EQ(header.Floats.Offset, sizeof(TestHeader));
@@ -119,12 +119,12 @@ TEST(CanvasPkg, PayloadBuilderLaysOutArraysAfterHeader)
         EXPECT_EQ(payload[i], std::byte{ 0 });
 
     const TestHeader *pHeader = nullptr;
-    ASSERT_EQ(CpkgGetPayloadHeader(payload, &pHeader), Result::Success);
+    ASSERT_EQ(CpkgGetPayloadHeader(payload, &pHeader), CpkgResult::Success);
 
     std::span<const float> resolvedFloats;
     std::span<const uint64_t> resolvedWide;
-    ASSERT_EQ(CpkgResolveSpan<TestHeader>(payload, pHeader->Floats, &resolvedFloats), Result::Success);
-    ASSERT_EQ(CpkgResolveSpan<TestHeader>(payload, pHeader->Wide, &resolvedWide), Result::Success);
+    ASSERT_EQ(CpkgResolveSpan<TestHeader>(payload, pHeader->Floats, &resolvedFloats), CpkgResult::Success);
+    ASSERT_EQ(CpkgResolveSpan<TestHeader>(payload, pHeader->Wide, &resolvedWide), CpkgResult::Success);
     EXPECT_TRUE(std::equal(resolvedFloats.begin(), resolvedFloats.end(), std::begin(floats), std::end(floats)));
     EXPECT_TRUE(std::equal(resolvedWide.begin(), resolvedWide.end(), std::begin(wide), std::end(wide)));
 }
@@ -137,11 +137,11 @@ TEST(CanvasPkg, PayloadBuilderReservesHeaderOnFirstCall)
 
     CpkgCameraData camera;
     camera.NodeIndex = 3;
-    ASSERT_EQ(builder.SetHeader(camera), Result::Success);
+    ASSERT_EQ(builder.SetHeader(camera), CpkgResult::Success);
     ASSERT_EQ(builder.GetPayload().size(), sizeof(CpkgCameraData));
 
     const CpkgCameraData *pCamera = nullptr;
-    ASSERT_EQ(CpkgGetPayloadHeader(builder.GetPayload(), &pCamera), Result::Success);
+    ASSERT_EQ(CpkgGetPayloadHeader(builder.GetPayload(), &pCamera), CpkgResult::Success);
     EXPECT_EQ(pCamera->NodeIndex, 3);
 }
 
@@ -150,12 +150,12 @@ TEST(CanvasPkg, PayloadBuilderEmptyAppendWritesEmptySpan)
 {
     CCpkgPayloadBuilder<TestHeader> builder;
     CpkgSpan<float> span{ 123, 456 };
-    ASSERT_EQ(builder.Append(std::span<const float>(), &span), Result::Success);
+    ASSERT_EQ(builder.Append(std::span<const float>(), &span), CpkgResult::Success);
     EXPECT_EQ(span.Offset, 0u);
     EXPECT_EQ(span.Count, 0u);
     EXPECT_EQ(builder.GetPayload().size(), sizeof(TestHeader));
 
-    EXPECT_EQ(builder.Append(std::span<const float>(), static_cast<CpkgSpan<float> *>(nullptr)), Result::InvalidArg);
+    EXPECT_EQ(builder.Append(std::span<const float>(), static_cast<CpkgSpan<float> *>(nullptr)), CpkgResult::InvalidArg);
 }
 
 //------------------------------------------------------------------------------------------------
@@ -170,37 +170,37 @@ TEST(CanvasPkg, PayloadBuilderNestedSpans)
 
     CCpkgPayloadBuilder<CpkgMeshData> builder;
     std::array<CpkgMeshDataGroup, 2> groups;
-    ASSERT_EQ(builder.Append(std::span(material), &groups[0].Material), Result::Success);
-    ASSERT_EQ(builder.Append(std::span(positions0), &groups[0].Positions), Result::Success);
-    ASSERT_EQ(builder.Append(std::span(normals0), &groups[0].Normals), Result::Success);
-    ASSERT_EQ(builder.Append(std::span(positions1), &groups[1].Positions), Result::Success);
-    ASSERT_EQ(builder.Append(std::span(normals1), &groups[1].Normals), Result::Success);
+    ASSERT_EQ(builder.Append(std::span(material), &groups[0].Material), CpkgResult::Success);
+    ASSERT_EQ(builder.Append(std::span(positions0), &groups[0].Positions), CpkgResult::Success);
+    ASSERT_EQ(builder.Append(std::span(normals0), &groups[0].Normals), CpkgResult::Success);
+    ASSERT_EQ(builder.Append(std::span(positions1), &groups[1].Positions), CpkgResult::Success);
+    ASSERT_EQ(builder.Append(std::span(normals1), &groups[1].Normals), CpkgResult::Success);
 
     CpkgMeshData mesh{};
     mesh.Topology = CpkgPrimitiveTopology::TriangleList;
-    ASSERT_EQ(builder.Append(std::span(groups), &mesh.Groups), Result::Success);
-    ASSERT_EQ(builder.SetHeader(mesh), Result::Success);
+    ASSERT_EQ(builder.Append(std::span(groups), &mesh.Groups), CpkgResult::Success);
+    ASSERT_EQ(builder.SetHeader(mesh), CpkgResult::Success);
 
     std::span<const std::byte> payload = builder.GetPayload();
     const CpkgMeshData *pMesh = nullptr;
-    ASSERT_EQ(CpkgGetPayloadHeader(payload, &pMesh), Result::Success);
+    ASSERT_EQ(CpkgGetPayloadHeader(payload, &pMesh), CpkgResult::Success);
     EXPECT_EQ(pMesh->Topology, CpkgPrimitiveTopology::TriangleList);
     EXPECT_EQ(pMesh->LocalBounds.Min[0], FLT_MAX);
 
     std::span<const CpkgMeshDataGroup> resolvedGroups;
-    ASSERT_EQ(CpkgResolveSpan<CpkgMeshData>(payload, pMesh->Groups, &resolvedGroups), Result::Success);
+    ASSERT_EQ(CpkgResolveSpan<CpkgMeshData>(payload, pMesh->Groups, &resolvedGroups), CpkgResult::Success);
     ASSERT_EQ(resolvedGroups.size(), 2u);
 
     std::span<const char> resolvedMaterial;
-    ASSERT_EQ(CpkgResolveSpan<CpkgMeshData>(payload, resolvedGroups[0].Material, &resolvedMaterial), Result::Success);
+    ASSERT_EQ(CpkgResolveSpan<CpkgMeshData>(payload, resolvedGroups[0].Material, &resolvedMaterial), CpkgResult::Success);
     EXPECT_EQ(std::string_view(resolvedMaterial.data(), resolvedMaterial.size()), "Wood");
 
     std::span<const char> noMaterial;
-    ASSERT_EQ(CpkgResolveSpan<CpkgMeshData>(payload, resolvedGroups[1].Material, &noMaterial), Result::Success);
+    ASSERT_EQ(CpkgResolveSpan<CpkgMeshData>(payload, resolvedGroups[1].Material, &noMaterial), CpkgResult::Success);
     EXPECT_TRUE(noMaterial.empty());
 
     std::span<const CpkgVertexPosition> resolvedPositions;
-    ASSERT_EQ(CpkgResolveSpan<CpkgMeshData>(payload, resolvedGroups[1].Positions, &resolvedPositions), Result::Success);
+    ASSERT_EQ(CpkgResolveSpan<CpkgMeshData>(payload, resolvedGroups[1].Positions, &resolvedPositions), CpkgResult::Success);
     ASSERT_EQ(resolvedPositions.size(), 4u);
     EXPECT_EQ(resolvedPositions[3].XYZ[1], 1.0f);
     EXPECT_EQ(resolvedPositions[3].XYZ[2], 2.0f);
@@ -212,12 +212,12 @@ TEST(CanvasPkg, GetPayloadHeaderChecksBuffer)
     AlignedBuffer buffer;
     const TestHeader *pHeader = nullptr;
 
-    EXPECT_EQ(CpkgGetPayloadHeader(std::span<const std::byte>(), &pHeader), Result::InvalidArg);
-    EXPECT_EQ(CpkgGetPayloadHeader(std::span<const std::byte>(buffer.Bytes + 1, 64), &pHeader), Result::InvalidArg);
-    EXPECT_EQ(CpkgGetPayloadHeader(buffer.First(sizeof(TestHeader) - 1), &pHeader), Result::CorruptedData);
-    EXPECT_EQ(CpkgGetPayloadHeader(buffer.First(sizeof(TestHeader)), static_cast<const TestHeader **>(nullptr)), Result::InvalidArg);
+    EXPECT_EQ(CpkgGetPayloadHeader(std::span<const std::byte>(), &pHeader), CpkgResult::InvalidArg);
+    EXPECT_EQ(CpkgGetPayloadHeader(std::span<const std::byte>(buffer.Bytes + 1, 64), &pHeader), CpkgResult::InvalidArg);
+    EXPECT_EQ(CpkgGetPayloadHeader(buffer.First(sizeof(TestHeader) - 1), &pHeader), CpkgResult::CorruptedData);
+    EXPECT_EQ(CpkgGetPayloadHeader(buffer.First(sizeof(TestHeader)), static_cast<const TestHeader **>(nullptr)), CpkgResult::InvalidArg);
 
-    ASSERT_EQ(CpkgGetPayloadHeader(buffer.First(sizeof(TestHeader)), &pHeader), Result::Success);
+    ASSERT_EQ(CpkgGetPayloadHeader(buffer.First(sizeof(TestHeader)), &pHeader), CpkgResult::Success);
     EXPECT_EQ(static_cast<const void *>(pHeader), static_cast<const void *>(buffer.Bytes));
 }
 
@@ -234,28 +234,28 @@ TEST(CanvasPkg, ResolveSpanRejectsMalformedSpans)
     };
 
     // Valid: the whole data area, a part of it, and an empty span.
-    EXPECT_EQ(resolve(sizeof(TestHeader), 4), Result::Success);
+    EXPECT_EQ(resolve(sizeof(TestHeader), 4), CpkgResult::Success);
     EXPECT_EQ(elements.size(), 4u);
-    EXPECT_EQ(resolve(sizeof(TestHeader) + 8, 2), Result::Success);
-    EXPECT_EQ(resolve(0, 0), Result::Success);
+    EXPECT_EQ(resolve(sizeof(TestHeader) + 8, 2), CpkgResult::Success);
+    EXPECT_EQ(resolve(0, 0), CpkgResult::Success);
     EXPECT_TRUE(elements.empty());
 
     // An empty span has offset 0.
-    EXPECT_EQ(resolve(sizeof(TestHeader), 0), Result::CorruptedData);
+    EXPECT_EQ(resolve(sizeof(TestHeader), 0), CpkgResult::CorruptedData);
     // Misaligned.
-    EXPECT_EQ(resolve(sizeof(TestHeader) + 2, 1), Result::CorruptedData);
+    EXPECT_EQ(resolve(sizeof(TestHeader) + 2, 1), CpkgResult::CorruptedData);
     // Overlaps the header.
-    EXPECT_EQ(resolve(sizeof(TestHeader) - 4, 1), Result::CorruptedData);
+    EXPECT_EQ(resolve(sizeof(TestHeader) - 4, 1), CpkgResult::CorruptedData);
     // Extends past the end.
-    EXPECT_EQ(resolve(sizeof(TestHeader), 5), Result::CorruptedData);
-    EXPECT_EQ(resolve(sizeof(TestHeader) + 16, 1), Result::CorruptedData);
-    EXPECT_EQ(resolve(payload.size() + 4, 1), Result::CorruptedData);
+    EXPECT_EQ(resolve(sizeof(TestHeader), 5), CpkgResult::CorruptedData);
+    EXPECT_EQ(resolve(sizeof(TestHeader) + 16, 1), CpkgResult::CorruptedData);
+    EXPECT_EQ(resolve(payload.size() + 4, 1), CpkgResult::CorruptedData);
     // Sizes that overflow when multiplied or added.
-    EXPECT_EQ(resolve(sizeof(TestHeader), UINT64_MAX / 2), Result::CorruptedData);
-    EXPECT_EQ(resolve(UINT64_MAX - 3, 1), Result::CorruptedData);
+    EXPECT_EQ(resolve(sizeof(TestHeader), UINT64_MAX / 2), CpkgResult::CorruptedData);
+    EXPECT_EQ(resolve(UINT64_MAX - 3, 1), CpkgResult::CorruptedData);
 
     // Buffer checks.
-    EXPECT_EQ(CpkgResolveSpan<TestHeader>(std::span<const std::byte>(), CpkgSpan<float>{}, &elements), Result::InvalidArg);
-    EXPECT_EQ(CpkgResolveSpan<TestHeader>(std::span<const std::byte>(buffer.Bytes + 4, 64), CpkgSpan<float>{}, &elements), Result::InvalidArg);
-    EXPECT_EQ(CpkgResolveSpan<TestHeader>(payload, CpkgSpan<float>{}, static_cast<std::span<const float> *>(nullptr)), Result::InvalidArg);
+    EXPECT_EQ(CpkgResolveSpan<TestHeader>(std::span<const std::byte>(), CpkgSpan<float>{}, &elements), CpkgResult::InvalidArg);
+    EXPECT_EQ(CpkgResolveSpan<TestHeader>(std::span<const std::byte>(buffer.Bytes + 4, 64), CpkgSpan<float>{}, &elements), CpkgResult::InvalidArg);
+    EXPECT_EQ(CpkgResolveSpan<TestHeader>(payload, CpkgSpan<float>{}, static_cast<std::span<const float> *>(nullptr)), CpkgResult::InvalidArg);
 }

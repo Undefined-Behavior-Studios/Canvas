@@ -59,7 +59,7 @@ namespace
         {
             m_Size = size_t(reader.GetAssetCompression(bundleIndex, assetIndex).RawSize);
             m_Blocks.resize((m_Size + sizeof(Block) - 1) / sizeof(Block));
-            EXPECT_EQ(reader.ReadAsset(bundleIndex, assetIndex, std::as_writable_bytes(std::span(m_Blocks))), Result::Success);
+            EXPECT_EQ(reader.ReadAsset(bundleIndex, assetIndex, std::as_writable_bytes(std::span(m_Blocks))), CpkgResult::Success);
         }
 
         std::span<const std::byte> Bytes() const { return std::as_bytes(std::span(m_Blocks)).first(m_Size); }
@@ -68,7 +68,7 @@ namespace
         const THeader &Header() const
         {
             const THeader *pHeader = nullptr;
-            EXPECT_EQ(CpkgGetPayloadHeader(Bytes(), &pHeader), Result::Success);
+            EXPECT_EQ(CpkgGetPayloadHeader(Bytes(), &pHeader), CpkgResult::Success);
             return *pHeader;
         }
 
@@ -76,7 +76,7 @@ namespace
         std::span<const T> Elements(const CpkgSpan<T> &span) const
         {
             std::span<const T> elements;
-            EXPECT_EQ((CpkgResolveSpan<THeader>(Bytes(), span, &elements)), Result::Success);
+            EXPECT_EQ((CpkgResolveSpan<THeader>(Bytes(), span, &elements)), CpkgResult::Success);
             return elements;
         }
 
@@ -419,7 +419,7 @@ TEST_F(CpkgBuild, WritesSharedAssets)
     ASSERT_EQ(result.Status, CpkgTool::kExitSuccess);
 
     CCpkgReader reader;
-    ASSERT_EQ(reader.Open("levels.cpkg"), Result::Success);
+    ASSERT_EQ(reader.Open("levels.cpkg"), CpkgResult::Success);
     EXPECT_EQ(reader.GetPackageName(), "Levels");
     ASSERT_EQ(reader.GetBundleCount(), 3u);
     EXPECT_EQ(reader.GetBundleName(0), "Looks");
@@ -695,7 +695,7 @@ TEST_F(CpkgBuild, WritesBundleStructure)
     ASSERT_EQ(result.Status, CpkgTool::kExitSuccess);
 
     CCpkgReader reader;
-    ASSERT_EQ(reader.Open("levels.cpkg"), Result::Success);
+    ASSERT_EQ(reader.Open("levels.cpkg"), CpkgResult::Success);
     ASSERT_EQ(reader.GetBundleCount(), 3u);
     auto expectAssets = [&](uint32_t bundle, std::initializer_list<std::pair<AssetType, std::string_view>> assets)
     {
@@ -894,7 +894,7 @@ TEST_F(CpkgBuild, WritesClipsAndWorlds)
     ASSERT_EQ(result.Status, CpkgTool::kExitSuccess);
 
     CCpkgReader reader;
-    ASSERT_EQ(reader.Open("levels.cpkg"), Result::Success);
+    ASSERT_EQ(reader.Open("levels.cpkg"), CpkgResult::Success);
     ASSERT_EQ(reader.GetBundleCount(), 3u);
 
     // Clips follow the attachments, in source order.
@@ -1220,7 +1220,7 @@ TEST_F(CpkgBuild, ImportsMeshesInCanvasSpace)
     ASSERT_EQ(result.Err, "");
     {
         CCpkgReader reader;
-        ASSERT_EQ(reader.Open("levels.cpkg"), Result::Success);
+        ASSERT_EQ(reader.Open("levels.cpkg"), CpkgResult::Success);
         ASSERT_EQ(reader.GetAssetCount(0), 1u);
         EXPECT_EQ(reader.GetAssetName(0, 0), "Quad.mesh");
         const CPayload payload(reader, 0, 0);
@@ -1249,7 +1249,7 @@ TEST_F(CpkgBuild, ImportsMeshesInCanvasSpace)
     ASSERT_EQ(result.Err, "");
     {
         CCpkgReader reader;
-        ASSERT_EQ(reader.Open("levels.cpkg"), Result::Success);
+        ASSERT_EQ(reader.Open("levels.cpkg"), CpkgResult::Success);
         const CPayload payload(reader, 0, 0);
         const CpkgMeshData &mesh = payload.Header<CpkgMeshData>();
         const float min[] = { -2.0f, 0.0f, 0.0f };
@@ -1269,7 +1269,7 @@ TEST_F(CpkgBuild, ImportsMeshesInCanvasSpace)
     ASSERT_EQ(result.Err, "");
     {
         CCpkgReader reader;
-        ASSERT_EQ(reader.Open("levels.cpkg"), Result::Success);
+        ASSERT_EQ(reader.Open("levels.cpkg"), CpkgResult::Success);
         const CPayload payload(reader, 0, 0);
         EXPECT_NEAR(payload.Header<CpkgMeshData>().LocalBounds.Max[2], 0.01f, 1e-8f);
     }
@@ -1313,7 +1313,7 @@ TEST_F(CpkgBuild, ImportsMaterialsAndTextures)
     EXPECT_NE(inputs.find("/art/wood.png"), std::string::npos) << inputs;
     {
         CCpkgReader reader;
-        ASSERT_EQ(reader.Open("levels.cpkg"), Result::Success);
+        ASSERT_EQ(reader.Open("levels.cpkg"), CpkgResult::Success);
         ASSERT_EQ(reader.GetAssetCount(0), 5u);
         const char *names[] = { "bump.image", "wood.image", "Brick", "Wood.material", "Tiles.mesh" };
         for (uint32_t i = 0; i < std::size(names); ++i)
@@ -1373,7 +1373,7 @@ TEST_F(CpkgBuild, ImportsMaterialsAndTextures)
     ASSERT_EQ(result.Err, "");
     {
         CCpkgReader reader;
-        ASSERT_EQ(reader.Open("levels.cpkg"), Result::Success);
+        ASSERT_EQ(reader.Open("levels.cpkg"), CpkgResult::Success);
         ASSERT_EQ(reader.GetAssetCount(0), 4u);
         EXPECT_EQ(AssetIndex(reader, 0, "wood.image"), 4u);
         EXPECT_EQ(AssetIndex(reader, 0, "Wood.material"), 4u);
@@ -1456,7 +1456,7 @@ TEST_F(CpkgBuild, ReportsImportNames)
     result = RunCpkg({ "build", "levels.cpkg.json" });
     ASSERT_EQ(result.Err, "");
     CCpkgReader reader;
-    ASSERT_EQ(reader.Open("levels.cpkg"), Result::Success);
+    ASSERT_EQ(reader.Open("levels.cpkg"), CpkgResult::Success);
     ASSERT_EQ(reader.GetAssetCount(0), 3u);
     EXPECT_EQ(reader.GetAssetName(0, 1), "LeftWall");
     EXPECT_EQ(reader.GetAssetName(0, 2), "Wall_Crate");
@@ -1515,7 +1515,7 @@ TEST_F(CpkgBuild, ImportsNodes)
         const RunResult result = RunCpkg({ "build", "levels.cpkg.json" });
         ASSERT_EQ(result.Err, "") << folded;
         CCpkgReader reader;
-        ASSERT_EQ(reader.Open("levels.cpkg"), Result::Success);
+        ASSERT_EQ(reader.Open("levels.cpkg"), CpkgResult::Success);
         const uint32_t root = AssetIndex(reader, 0, "Root");
         const uint32_t body = AssetIndex(reader, 0, "Body");
         const uint32_t lamp = AssetIndex(reader, 0, "Lamp");
@@ -1605,7 +1605,7 @@ TEST_F(CpkgBuild, ImportsSkeletonsAndSkins)
     const RunResult result = RunCpkg({ "build", "levels.cpkg.json" });
     ASSERT_EQ(result.Err, "");
     CCpkgReader reader;
-    ASSERT_EQ(reader.Open("levels.cpkg"), Result::Success);
+    ASSERT_EQ(reader.Open("levels.cpkg"), CpkgResult::Success);
     const uint32_t count = reader.GetAssetCount(0);
 
     // Each tree of bones builds a skeleton, named after its root bone, with its bones' rest
@@ -1734,7 +1734,7 @@ TEST_F(CpkgBuild, ImportsClips)
     EXPECT_EQ(result.Err,
         "levels.cpkg.json:9:9: warning: the FBX clip \"Wave\" animates the FBX node \"Sword\", which builds no track, since the import builds no nodes [/bundles/0/imports/1]\n");
     CCpkgReader reader;
-    ASSERT_EQ(reader.Open("levels.cpkg"), Result::Success);
+    ASSERT_EQ(reader.Open("levels.cpkg"), CpkgResult::Success);
     const uint32_t count = reader.GetAssetCount(0);
 
     // The two stacks of the action Wave build one clip, named after the action. Its bone
@@ -1912,7 +1912,7 @@ TEST_F(CpkgBuild, ImportsTheFbxAssets)
         if (result.Status == CpkgTool::kExitSuccess)
         {
             CCpkgReader reader;
-            ASSERT_EQ(reader.Open("assets.cpkg"), Result::Success) << file;
+            ASSERT_EQ(reader.Open("assets.cpkg"), CpkgResult::Success) << file;
             EXPECT_GT(reader.GetAssetCount(0), 0u) << file;
 
             // No root node carries a scale for the file's unit, only the scales authored in Blender.

@@ -315,12 +315,12 @@ namespace
     bool CheckBuiltNames(const CProject &project, std::string *pBuiltProject, CDiagnostics &diagnostics)
     {
         std::vector<Canvas::ProjectError> errors;
-        const Gem::Result result = project.GetManifest().FormatBuiltProject(pBuiltProject, &errors);
-        if (result == Gem::Result::OutOfMemory)
+        const Canvas::CpkgResult result = project.GetManifest().FormatBuiltProject(pBuiltProject, &errors);
+        if (result == Canvas::CpkgResult::OutOfMemory)
             throw std::bad_alloc();
         for (const Canvas::ProjectError &error : errors)
             diagnostics.Report(Severity::Error, project.GetManifest().GetPath(), error.Line, error.Column, error.Message, error.Pointer);
-        return Gem::Succeeded(result);
+        return Succeeded(result);
     }
 
     // Claims each built file name in a new temporary directory in output, so the file system
@@ -363,17 +363,17 @@ namespace
 bool CProject::Load(const std::string &path, CDiagnostics &diagnostics)
 {
     std::vector<Canvas::ProjectError> errors;
-    const Gem::Result result = m_Manifest.Load(path.c_str(), &errors);
+    const Canvas::CpkgResult result = m_Manifest.Load(path.c_str(), &errors);
     switch (result)
     {
-    case Gem::Result::Success:
+    case Canvas::CpkgResult::Success:
         break;
-    case Gem::Result::NotFound:
+    case Canvas::CpkgResult::NotFound:
         diagnostics.Report(Severity::Error, path, "file not found");
         return false;
-    case Gem::Result::OutOfMemory:
+    case Canvas::CpkgResult::OutOfMemory:
         throw std::bad_alloc();
-    case Gem::Result::CorruptedData:
+    case Canvas::CpkgResult::CorruptedData:
         for (const Canvas::ProjectError &error : errors)
         {
             if (error.Pointer.empty())
@@ -464,9 +464,9 @@ void CProject::Read(size_t index, ProjectPackageNames *pNames) const
     pNames->Inputs.push_back(entry.FilePath);
     Canvas::CCpkgReader reader;
     pNames->OpenResult = reader.Open(entry.FilePath.c_str());
-    if (pNames->OpenResult == Gem::Result::OutOfMemory)
+    if (pNames->OpenResult == Canvas::CpkgResult::OutOfMemory)
         throw std::bad_alloc();
-    pNames->Readable = Gem::Succeeded(pNames->OpenResult);
+    pNames->Readable = Succeeded(pNames->OpenResult);
     if (!pNames->Readable)
         return;
     for (uint32_t bundle = 0; bundle < reader.GetBundleCount(); ++bundle)
@@ -518,7 +518,7 @@ CProjectLookup::CProjectLookup(const CProject &project, size_t package, std::str
 const ProjectPackageNames *CProjectLookup::Resolve(std::string_view packageName, ProjectTarget *pTarget)
 {
     size_t index = 0;
-    if (Gem::Failed(m_Project.GetManifest().ResolvePackageName(m_Package, m_DeclaredName, packageName, &index)))
+    if (Failed(m_Project.GetManifest().ResolvePackageName(m_Package, m_DeclaredName, packageName, &index)))
     {
         pTarget->State = ProjectTarget::Kind::NoPackage;
         return nullptr;

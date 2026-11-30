@@ -24,43 +24,43 @@ CCpkgReader::CCpkgReader() = default;
 CCpkgReader::~CCpkgReader() = default;
 
 //------------------------------------------------------------------------------------------------
-Gem::Result CCpkgReader::Open(const char *fileName)
+CpkgResult CCpkgReader::Open(const char *fileName)
 {
     if (IsOpen() || !fileName)
-        return Gem::Result::InvalidArg;
+        return CpkgResult::InvalidArg;
 
-    Gem::Result result = CCpkgFile::OpenRead(fileName, &m_pFile);
-    if (Gem::Failed(result))
+    CpkgResult result = CCpkgFile::OpenRead(fileName, &m_pFile);
+    if (Failed(result))
         return result;
 
     uint64_t fileSize = 0;
     result = m_pFile->GetSize(&fileSize);
-    if (Gem::Succeeded(result))
+    if (Succeeded(result))
         result = Load(fileSize);
 
-    if (Gem::Failed(result))
+    if (Failed(result))
         Reset();
     return result;
 }
 
 // Reads and validates the package structure. Every extent is checked against fileSize before it
 // is allocated or read.
-Gem::Result CCpkgReader::Load(uint64_t fileSize)
+CpkgResult CCpkgReader::Load(uint64_t fileSize)
 {
     try
     {
         // File header
         if (fileSize < sizeof(CpkgFileHeader))
-            return Gem::Result::DataNotRecognized;
+            return CpkgResult::DataNotRecognized;
 
         CpkgFileHeader header;
-        Gem::Result result = m_pFile->ReadAt(0, &header, sizeof(header));
-        if (Gem::Failed(result))
+        CpkgResult result = m_pFile->ReadAt(0, &header, sizeof(header));
+        if (Failed(result))
             return result;
         if (std::memcmp(header.Magic, kCpkgMagic, sizeof(header.Magic)) != 0)
-            return Gem::Result::DataNotRecognized;
+            return CpkgResult::DataNotRecognized;
         if (header.Version < kMinSupportedVersion || header.Version > kMaxSupportedVersion)
-            return Gem::Result::OutOfRange;
+            return CpkgResult::OutOfRange;
         m_Version = header.Version;
 
         // Package name, bundle table, and bundle name blob
@@ -69,24 +69,24 @@ Gem::Result CCpkgReader::Load(uint64_t fileSize)
             || !CpkgExtentFits(header.BundleTableOffset, header.BundleCount, sizeof(CpkgBundleTableEntry), fileSize)
             || !CpkgExtentFits(header.BundleNameBlobOffset, header.BundleNameBlobSize, 1, fileSize))
         {
-            return Gem::Result::CorruptedData;
+            return CpkgResult::CorruptedData;
         }
         if (!FitsInMemory(header.BundleNameBlobSize))
-            return Gem::Result::OutOfMemory;
+            return CpkgResult::OutOfMemory;
 
         m_PackageName.resize(header.PackageNameLength);
         result = m_pFile->ReadAt(header.PackageNameOffset, m_PackageName.data(), m_PackageName.size());
-        if (Gem::Failed(result))
+        if (Failed(result))
             return result;
 
         std::vector<CpkgBundleTableEntry> bundleTable(header.BundleCount);
         result = m_pFile->ReadAt(header.BundleTableOffset, bundleTable.data(), bundleTable.size() * sizeof(CpkgBundleTableEntry));
-        if (Gem::Failed(result))
+        if (Failed(result))
             return result;
 
         m_BundleNameBlob.resize(size_t(header.BundleNameBlobSize));
         result = m_pFile->ReadAt(header.BundleNameBlobOffset, m_BundleNameBlob.data(), m_BundleNameBlob.size());
-        if (Gem::Failed(result))
+        if (Failed(result))
             return result;
 
         // Each bundle's asset table and asset name blob
@@ -99,22 +99,22 @@ Gem::Result CCpkgReader::Load(uint64_t fileSize)
                 || !CpkgExtentFits(entry.AssetTableOffset, entry.AssetCount, sizeof(CpkgAssetTableEntry), fileSize)
                 || !CpkgExtentFits(entry.AssetNameBlobOffset, entry.AssetNameBlobSize, 1, fileSize))
             {
-                return Gem::Result::CorruptedData;
+                return CpkgResult::CorruptedData;
             }
             if (!FitsInMemory(entry.AssetNameBlobSize))
-                return Gem::Result::OutOfMemory;
+                return CpkgResult::OutOfMemory;
 
             Bundle &bundle = m_Bundles[bundleIndex];
             bundle.Entry = entry;
 
             bundle.Assets.resize(entry.AssetCount);
             result = m_pFile->ReadAt(entry.AssetTableOffset, bundle.Assets.data(), bundle.Assets.size() * sizeof(CpkgAssetTableEntry));
-            if (Gem::Failed(result))
+            if (Failed(result))
                 return result;
 
             bundle.AssetNameBlob.resize(size_t(entry.AssetNameBlobSize));
             result = m_pFile->ReadAt(entry.AssetNameBlobOffset, bundle.AssetNameBlob.data(), bundle.AssetNameBlob.size());
-            if (Gem::Failed(result))
+            if (Failed(result))
                 return result;
 
             for (const CpkgAssetTableEntry &asset : bundle.Assets)
@@ -126,30 +126,30 @@ Gem::Result CCpkgReader::Load(uint64_t fileSize)
                     || (asset.Compression.Codec == CpkgCodec::None && asset.Compression.StoredSize != asset.Compression.RawSize)
                     || !CpkgExtentFits(asset.PayloadOffset, asset.Compression.StoredSize, 1, fileSize))
                 {
-                    return Gem::Result::CorruptedData;
+                    return CpkgResult::CorruptedData;
                 }
             }
         }
     }
     catch (const std::bad_alloc &)
     {
-        return Gem::Result::OutOfMemory;
+        return CpkgResult::OutOfMemory;
     }
     catch (const std::length_error &)
     {
-        return Gem::Result::OutOfMemory;
+        return CpkgResult::OutOfMemory;
     }
 
-    return Gem::Result::Success;
+    return CpkgResult::Success;
 }
 
 //------------------------------------------------------------------------------------------------
-Gem::Result CCpkgReader::Close()
+CpkgResult CCpkgReader::Close()
 {
     if (!IsOpen())
-        return Gem::Result::NotOpen;
+        return CpkgResult::NotOpen;
     Reset();
-    return Gem::Result::Success;
+    return CpkgResult::Success;
 }
 
 void CCpkgReader::Reset()
@@ -218,26 +218,26 @@ std::string_view CCpkgReader::GetAssetName(uint32_t bundleIndex, uint32_t assetI
 }
 
 //------------------------------------------------------------------------------------------------
-Gem::Result CCpkgReader::ReadAsset(uint32_t bundleIndex, uint32_t assetIndex, std::span<std::byte> data) const
+CpkgResult CCpkgReader::ReadAsset(uint32_t bundleIndex, uint32_t assetIndex, std::span<std::byte> data) const
 {
     if (!IsOpen())
-        return Gem::Result::NotOpen;
+        return CpkgResult::NotOpen;
 
     const CpkgAssetTableEntry *pAsset = FindAsset(bundleIndex, assetIndex);
     if (!pAsset || data.size() < pAsset->Compression.RawSize)
-        return Gem::Result::InvalidArg;
+        return CpkgResult::InvalidArg;
 
     // CpkgCodec::None is the only codec: the stored bytes are the raw payload.
     return m_pFile->ReadAt(pAsset->PayloadOffset, data.data(), size_t(pAsset->Compression.StoredSize));
 }
 
 //------------------------------------------------------------------------------------------------
-Gem::Result CCpkgReader::BuildBundleDirectory(CCpkgNameDirectory *pDirectory) const
+CpkgResult CCpkgReader::BuildBundleDirectory(CCpkgNameDirectory *pDirectory) const
 {
     if (!IsOpen())
-        return Gem::Result::NotOpen;
+        return CpkgResult::NotOpen;
     if (!pDirectory)
-        return Gem::Result::InvalidArg;
+        return CpkgResult::InvalidArg;
 
     try
     {
@@ -249,17 +249,17 @@ Gem::Result CCpkgReader::BuildBundleDirectory(CCpkgNameDirectory *pDirectory) co
     }
     catch (const std::bad_alloc &)
     {
-        return Gem::Result::OutOfMemory;
+        return CpkgResult::OutOfMemory;
     }
-    return Gem::Result::Success;
+    return CpkgResult::Success;
 }
 
-Gem::Result CCpkgReader::BuildAssetDirectory(uint32_t bundleIndex, CCpkgNameDirectory *pDirectory, AssetType typeFilter) const
+CpkgResult CCpkgReader::BuildAssetDirectory(uint32_t bundleIndex, CCpkgNameDirectory *pDirectory, AssetType typeFilter) const
 {
     if (!IsOpen())
-        return Gem::Result::NotOpen;
+        return CpkgResult::NotOpen;
     if (!pDirectory || bundleIndex >= m_Bundles.size())
-        return Gem::Result::InvalidArg;
+        return CpkgResult::InvalidArg;
 
     try
     {
@@ -276,9 +276,9 @@ Gem::Result CCpkgReader::BuildAssetDirectory(uint32_t bundleIndex, CCpkgNameDire
     }
     catch (const std::bad_alloc &)
     {
-        return Gem::Result::OutOfMemory;
+        return CpkgResult::OutOfMemory;
     }
-    return Gem::Result::Success;
+    return CpkgResult::Success;
 }
 
 } // namespace Canvas

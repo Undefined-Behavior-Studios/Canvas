@@ -70,7 +70,7 @@ namespace
     {
         CProjectManifest manifest;
         std::vector<ProjectError> errors;
-        EXPECT_EQ(manifest.Parse(text, "p.cproj.json", &errors), Result::CorruptedData);
+        EXPECT_EQ(manifest.Parse(text, "p.cproj.json", &errors), CpkgResult::CorruptedData);
         EXPECT_TRUE(manifest.GetPackages().empty());
         EXPECT_FALSE(errors.empty());
         for (const ProjectError &error : errors)
@@ -132,7 +132,7 @@ TEST(CanvasProject, ReadsExample)
     CProjectManifest manifest;
     std::vector<ProjectError> errors;
     EXPECT_TRUE(TextMatchesSchema(CanvasSchema::Project, kExample));
-    ASSERT_EQ(manifest.Parse(kExample, kExamplePath, &errors), Result::Success);
+    ASSERT_EQ(manifest.Parse(kExample, kExamplePath, &errors), CpkgResult::Success);
     EXPECT_TRUE(errors.empty());
 
     EXPECT_EQ(manifest.GetPath(), kExamplePath);
@@ -162,22 +162,22 @@ TEST(CanvasProject, ReadsExample)
     EXPECT_EQ(manifest.GetDefaultWorld(), 0u);
 
     size_t index = 99;
-    EXPECT_EQ(manifest.FindPackage("VendorTextures", &index), Result::Success);
+    EXPECT_EQ(manifest.FindPackage("VendorTextures", &index), CpkgResult::Success);
     EXPECT_EQ(index, 3u);
-    EXPECT_EQ(manifest.FindPackage("vendortextures", &index), Result::NotFound);
+    EXPECT_EQ(manifest.FindPackage("vendortextures", &index), CpkgResult::NotFound);
 }
 
 TEST(CanvasProject, OptionalMembers)
 {
     CProjectManifest manifest;
-    ASSERT_EQ(manifest.Parse(Manifest(R"({ "name": "A", "package": "a.cpkg" })"), "dir/p.cproj.json", nullptr), Result::Success);
+    ASSERT_EQ(manifest.Parse(Manifest(R"({ "name": "A", "package": "a.cpkg" })"), "dir/p.cproj.json", nullptr), CpkgResult::Success);
     EXPECT_EQ(manifest.GetOutput(), "dir/build");
     EXPECT_EQ(manifest.GetPackages()[0].FilePath, "dir/a.cpkg");
     EXPECT_TRUE(manifest.GetWorlds().empty());
     EXPECT_EQ(manifest.GetDefaultWorld(), kNoWorld);
 
     // Backslashes in the manifest's own path are separators.
-    ASSERT_EQ(manifest.Parse(Manifest(R"({ "name": "A", "package": "../a.cpkg" })"), "D:\\Proj\\Sub\\p.cproj.json", nullptr), Result::Success);
+    ASSERT_EQ(manifest.Parse(Manifest(R"({ "name": "A", "package": "../a.cpkg" })"), "D:\\Proj\\Sub\\p.cproj.json", nullptr), CpkgResult::Success);
     EXPECT_EQ(manifest.GetPackages()[0].FilePath, "D:/Proj/a.cpkg");
     EXPECT_EQ(manifest.GetPath(), "D:\\Proj\\Sub\\p.cproj.json");
 
@@ -185,41 +185,41 @@ TEST(CanvasProject, OptionalMembers)
 
     // An empty package list and a "$schema" are fine.
     EXPECT_TRUE(TextMatchesSchema(CanvasSchema::Project, R"({ "$schema": "project.schema.json", "formatVersion": 1, "name": "E", "packages": [] })"));
-    ASSERT_EQ(manifest.Parse(R"({ "$schema": "project.schema.json", "formatVersion": 1, "name": "E", "packages": [] })", "p.cproj.json", nullptr), Result::Success);
+    ASSERT_EQ(manifest.Parse(R"({ "$schema": "project.schema.json", "formatVersion": 1, "name": "E", "packages": [] })", "p.cproj.json", nullptr), CpkgResult::Success);
     EXPECT_TRUE(manifest.GetPackages().empty());
 }
 
 TEST(CanvasProject, ResolvesPackageNames)
 {
     CProjectManifest manifest;
-    ASSERT_EQ(manifest.Parse(kExample, kExamplePath, nullptr), Result::Success);
+    ASSERT_EQ(manifest.Parse(kExample, kExamplePath, nullptr), CpkgResult::Success);
 
     size_t index = 99;
 
     // Rule 1: the package's own declared name, even when a project name or reference matches.
-    EXPECT_EQ(manifest.ResolvePackageName(3, "Textures", "Textures", &index), Result::Success);
+    EXPECT_EQ(manifest.ResolvePackageName(3, "Textures", "Textures", &index), CpkgResult::Success);
     EXPECT_EQ(index, 3u);
 
     // Rule 2: a key of the package's references.
-    EXPECT_EQ(manifest.ResolvePackageName(4, "Props", "Textures", &index), Result::Success);
+    EXPECT_EQ(manifest.ResolvePackageName(4, "Props", "Textures", &index), CpkgResult::Success);
     EXPECT_EQ(index, 3u);
 
     // Rule 3: any other name is a project name.
-    EXPECT_EQ(manifest.ResolvePackageName(0, "Levels", "Textures", &index), Result::Success);
+    EXPECT_EQ(manifest.ResolvePackageName(0, "Levels", "Textures", &index), CpkgResult::Success);
     EXPECT_EQ(index, 2u);
-    EXPECT_EQ(manifest.ResolvePackageName(4, "Props", "Levels", &index), Result::Success);
+    EXPECT_EQ(manifest.ResolvePackageName(4, "Props", "Levels", &index), CpkgResult::Success);
     EXPECT_EQ(index, 0u);
 
     index = 99;
-    EXPECT_EQ(manifest.ResolvePackageName(0, "Levels", "Missing", &index), Result::NotFound);
-    EXPECT_EQ(manifest.ResolvePackageName(5, "Levels", "Levels", &index), Result::InvalidArg);
+    EXPECT_EQ(manifest.ResolvePackageName(0, "Levels", "Missing", &index), CpkgResult::NotFound);
+    EXPECT_EQ(manifest.ResolvePackageName(5, "Levels", "Levels", &index), CpkgResult::InvalidArg);
     EXPECT_EQ(index, 99u);
 }
 
 TEST(CanvasProject, BuiltProject)
 {
     CProjectManifest manifest;
-    ASSERT_EQ(manifest.Parse(kExample, kExamplePath, nullptr), Result::Success);
+    ASSERT_EQ(manifest.Parse(kExample, kExamplePath, nullptr), CpkgResult::Success);
 
     EXPECT_EQ(manifest.GetBuiltFileName(0), "levels.cpkg");
     EXPECT_EQ(manifest.GetBuiltFileName(2), "library.cpkg");
@@ -227,13 +227,13 @@ TEST(CanvasProject, BuiltProject)
     EXPECT_EQ(manifest.GetBuiltFileName(5), "");
 
     std::string text;
-    ASSERT_EQ(manifest.FormatBuiltProject(&text, nullptr), Result::Success);
+    ASSERT_EQ(manifest.FormatBuiltProject(&text, nullptr), CpkgResult::Success);
     EXPECT_EQ(text, kExampleBuilt);
     EXPECT_TRUE(TextMatchesSchema(CanvasSchema::Project, text));
 
     // The built project reads back as a project whose every entry is a package.
     CProjectManifest built;
-    ASSERT_EQ(built.Parse(text, "D:/Proj/build/game.cproj.json", nullptr), Result::Success);
+    ASSERT_EQ(built.Parse(text, "D:/Proj/build/game.cproj.json", nullptr), CpkgResult::Success);
     for (const ProjectPackage &package : built.GetPackages())
         EXPECT_TRUE(package.Source.empty());
     EXPECT_EQ(built.GetPackages()[4].FilePath, "D:/Proj/build/props.cpkg");
@@ -247,11 +247,11 @@ TEST(CanvasProject, BuiltFileNamesCollide)
         "\n    { \"name\": \"B\", \"package\": \"b/X.cpkg\" },"
         "\n    { \"name\": \"C\", \"package\": \"c/y.cpkg\" }");
     CProjectManifest manifest;
-    ASSERT_EQ(manifest.Parse(text, "p.cproj.json", nullptr), Result::Success);
+    ASSERT_EQ(manifest.Parse(text, "p.cproj.json", nullptr), CpkgResult::Success);
 
     std::string built = "unchanged";
     std::vector<ProjectError> errors;
-    EXPECT_EQ(manifest.FormatBuiltProject(&built, &errors), Result::CorruptedData);
+    EXPECT_EQ(manifest.FormatBuiltProject(&built, &errors), CpkgResult::CorruptedData);
     EXPECT_EQ(built, "unchanged");
     ASSERT_EQ(errors.size(), 1u);
     EXPECT_EQ(errors[0].Pointer, "/packages/1/package");
@@ -262,16 +262,16 @@ TEST(CanvasProject, BuiltFileNamesCollide)
 TEST(CanvasProject, FailureLeavesNoManifest)
 {
     CProjectManifest manifest;
-    ASSERT_EQ(manifest.Parse(kExample, kExamplePath, nullptr), Result::Success);
-    EXPECT_EQ(manifest.Parse("{", kExamplePath, nullptr), Result::CorruptedData);
+    ASSERT_EQ(manifest.Parse(kExample, kExamplePath, nullptr), CpkgResult::Success);
+    EXPECT_EQ(manifest.Parse("{", kExamplePath, nullptr), CpkgResult::CorruptedData);
     EXPECT_TRUE(manifest.GetPackages().empty());
     EXPECT_TRUE(manifest.GetName().empty());
     size_t index = 0;
-    EXPECT_EQ(manifest.FindPackage("Levels", &index), Result::NotFound);
+    EXPECT_EQ(manifest.FindPackage("Levels", &index), CpkgResult::NotFound);
 
     std::string text;
-    EXPECT_EQ(manifest.FormatBuiltProject(&text, nullptr), Result::NotOpen);
-    EXPECT_EQ(manifest.Parse(kExample, nullptr, nullptr), Result::InvalidArg);
+    EXPECT_EQ(manifest.FormatBuiltProject(&text, nullptr), CpkgResult::NotOpen);
+    EXPECT_EQ(manifest.Parse(kExample, nullptr, nullptr), CpkgResult::InvalidArg);
 }
 
 TEST(CanvasProject, SyntaxErrors)
@@ -346,7 +346,7 @@ TEST(CanvasProject, ManifestRuleErrors)
     OneError(Manifest(packages, R"("defaultWorld": "A/Main")"), "/defaultWorld");
 
     CProjectManifest manifest;
-    ASSERT_EQ(manifest.Parse(Manifest(packages, R"("worlds": ["A/Main", "A/Other"], "defaultWorld": "A/Other")"), "p.cproj.json", nullptr), Result::Success);
+    ASSERT_EQ(manifest.Parse(Manifest(packages, R"("worlds": ["A/Main", "A/Other"], "defaultWorld": "A/Other")"), "p.cproj.json", nullptr), CpkgResult::Success);
     EXPECT_EQ(manifest.GetDefaultWorld(), 1u);
 }
 
@@ -363,7 +363,7 @@ TEST(CanvasProject, ReportsEveryErrorInDocumentOrder)
 
     // Without an error list, the result is the same.
     CProjectManifest manifest;
-    EXPECT_EQ(manifest.Parse(Manifest("7"), "p.cproj.json", nullptr), Result::CorruptedData);
+    EXPECT_EQ(manifest.Parse(Manifest("7"), "p.cproj.json", nullptr), CpkgResult::CorruptedData);
 }
 
 TEST_F(CanvasProjectFiles, LoadsFile)
@@ -379,7 +379,7 @@ TEST_F(CanvasProjectFiles, LoadsFile)
 
     CProjectManifest manifest;
     std::vector<ProjectError> errors;
-    ASSERT_EQ(manifest.Load(ToUtf8(path).c_str(), &errors), Result::Success);
+    ASSERT_EQ(manifest.Load(ToUtf8(path).c_str(), &errors), CpkgResult::Success);
     EXPECT_EQ(manifest.GetName(), "Game");
     const std::u8string expected = (dir / "levels/levels.cpkg.json").lexically_normal().generic_u8string();
     EXPECT_EQ(manifest.GetPackages()[0].FilePath, std::string(reinterpret_cast<const char *>(expected.data()), expected.size()));
@@ -388,9 +388,9 @@ TEST_F(CanvasProjectFiles, LoadsFile)
 TEST_F(CanvasProjectFiles, LoadErrors)
 {
     CProjectManifest manifest;
-    EXPECT_EQ(manifest.Load(ToUtf8(m_Dir / "missing.cproj.json").c_str(), nullptr), Result::NotFound);
-    EXPECT_EQ(manifest.Load(ToUtf8(m_Dir).c_str(), nullptr), Result::NotFound);
-    EXPECT_EQ(manifest.Load(nullptr, nullptr), Result::InvalidArg);
+    EXPECT_EQ(manifest.Load(ToUtf8(m_Dir / "missing.cproj.json").c_str(), nullptr), CpkgResult::NotFound);
+    EXPECT_EQ(manifest.Load(ToUtf8(m_Dir).c_str(), nullptr), CpkgResult::NotFound);
+    EXPECT_EQ(manifest.Load(nullptr, nullptr), CpkgResult::InvalidArg);
 
     const std::filesystem::path path = m_Dir / "bad.cproj.json";
     {
@@ -398,7 +398,7 @@ TEST_F(CanvasProjectFiles, LoadErrors)
         file << "{\n  \"name\": 1\n}\n";
     }
     std::vector<ProjectError> errors;
-    EXPECT_EQ(manifest.Load(ToUtf8(path).c_str(), &errors), Result::CorruptedData);
+    EXPECT_EQ(manifest.Load(ToUtf8(path).c_str(), &errors), CpkgResult::CorruptedData);
     ASSERT_EQ(errors.size(), 3u);
     EXPECT_EQ(errors[2].Pointer, "/name");
     EXPECT_EQ(errors[2].Line, 2u);

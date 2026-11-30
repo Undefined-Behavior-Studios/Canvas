@@ -68,13 +68,13 @@ namespace
         {
             m_Size = size_t(reader.GetAssetCompression(bundleIndex, assetIndex).RawSize);
             m_Blocks.resize((m_Size + sizeof(Block) - 1) / sizeof(Block));
-            EXPECT_EQ(reader.ReadAsset(bundleIndex, assetIndex, std::as_writable_bytes(std::span(m_Blocks))), Result::Success);
+            EXPECT_EQ(reader.ReadAsset(bundleIndex, assetIndex, std::as_writable_bytes(std::span(m_Blocks))), CpkgResult::Success);
         }
 
         const CpkgImageData &Header() const
         {
             const CpkgImageData *pHeader = nullptr;
-            EXPECT_EQ(CpkgGetPayloadHeader(Bytes(), &pHeader), Result::Success);
+            EXPECT_EQ(CpkgGetPayloadHeader(Bytes(), &pHeader), CpkgResult::Success);
             return *pHeader;
         }
 
@@ -82,12 +82,12 @@ namespace
         std::vector<std::string> Images() const
         {
             std::span<const CpkgSpan<uint8_t>> entries;
-            EXPECT_EQ((CpkgResolveSpan<CpkgImageData>(Bytes(), Header().Images, &entries)), Result::Success);
+            EXPECT_EQ((CpkgResolveSpan<CpkgImageData>(Bytes(), Header().Images, &entries)), CpkgResult::Success);
             std::vector<std::string> images;
             for (const CpkgSpan<uint8_t> &entry : entries)
             {
                 std::span<const uint8_t> bytes;
-                EXPECT_EQ((CpkgResolveSpan<CpkgImageData>(Bytes(), entry, &bytes)), Result::Success);
+                EXPECT_EQ((CpkgResolveSpan<CpkgImageData>(Bytes(), entry, &bytes)), CpkgResult::Success);
                 images.emplace_back(reinterpret_cast<const char *>(bytes.data()), bytes.size());
             }
             return images;
@@ -187,7 +187,7 @@ TEST_F(CpkgImage, BuildsEachForm)
     ASSERT_EQ(built.Status, CpkgTool::kExitSuccess);
 
     CCpkgReader reader;
-    ASSERT_EQ(reader.Open("levels.cpkg"), Result::Success);
+    ASSERT_EQ(reader.Open("levels.cpkg"), CpkgResult::Success);
     ASSERT_EQ(reader.GetAssetCount(0), 7u);
 
     struct Expected
@@ -259,7 +259,7 @@ TEST_F(CpkgImage, WarnsOfAnExtensionThatNamesAnotherEncoding)
         "levels.cpkg.json:1:101: warning: the extension names a PNG image, but the file holds a JPEG image: \"photo.png\" [/bundles/0/images/Photo]\n");
     ASSERT_EQ(result.Status, CpkgTool::kExitSuccess);
     CCpkgReader reader;
-    ASSERT_EQ(reader.Open("levels.cpkg"), Result::Success);
+    ASSERT_EQ(reader.Open("levels.cpkg"), CpkgResult::Success);
     EXPECT_EQ(CPayload(reader, 0, 0).Header().Encoding, CpkgImageEncoding::Jpeg);
     reader.Close();
 

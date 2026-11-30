@@ -31,8 +31,6 @@ target_compile_definitions(CanvasPkg PRIVATE
     NOMINMAX
 )
 
-target_link_libraries(CanvasPkg PUBLIC GEM)
-
 install(TARGETS CanvasPkg
     ARCHIVE DESTINATION ${CANVAS_INSTALL_DEST}/lib
 )

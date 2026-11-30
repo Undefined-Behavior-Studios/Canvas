@@ -16,18 +16,18 @@ CCpkgWriter::CCpkgWriter() = default;
 CCpkgWriter::~CCpkgWriter()
 {
     if (IsOpen())
-        Fail(Gem::Result::Fail);
+        Fail(CpkgResult::Fail);
 }
 
 //------------------------------------------------------------------------------------------------
-Gem::Result CCpkgWriter::Open(const char *fileName, std::string_view packageName)
+CpkgResult CCpkgWriter::Open(const char *fileName, std::string_view packageName)
 {
     if (IsOpen() || !fileName || packageName.empty() || !CpkgIsValidName(packageName))
-        return Gem::Result::InvalidArg;
+        return CpkgResult::InvalidArg;
 
     std::unique_ptr<CCpkgFile> pFile;
-    Gem::Result result = CCpkgFile::CreateNew(fileName, &pFile);
-    if (Gem::Failed(result))
+    CpkgResult result = CCpkgFile::CreateNew(fileName, &pFile);
+    if (Failed(result))
         return result;
 
     try
@@ -38,7 +38,7 @@ Gem::Result CCpkgWriter::Open(const char *fileName, std::string_view packageName
     {
         pFile.reset();
         CCpkgFile::Delete(fileName);
-        return Gem::Result::OutOfMemory;
+        return CpkgResult::OutOfMemory;
     }
 
     m_pFile = std::move(pFile);
@@ -53,21 +53,21 @@ Gem::Result CCpkgWriter::Open(const char *fileName, std::string_view packageName
     header.PackageNameLength = m_PackageNameLength;
 
     result = Write(&header, sizeof(header));
-    if (Gem::Succeeded(result))
+    if (Succeeded(result))
         result = Write(packageName.data(), packageName.size());
-    if (Gem::Failed(result))
+    if (Failed(result))
         return Fail(result);
 
-    return Gem::Result::Success;
+    return CpkgResult::Success;
 }
 
 //------------------------------------------------------------------------------------------------
-Gem::Result CCpkgWriter::Close()
+CpkgResult CCpkgWriter::Close()
 {
     if (!IsOpen())
-        return Gem::Result::NotOpen;
+        return CpkgResult::NotOpen;
     if (m_BundleOpen)
-        return Gem::Result::InvalidArg;
+        return CpkgResult::InvalidArg;
 
     CpkgFileHeader header = {};
     std::memcpy(header.Magic, kCpkgMagic, sizeof(header.Magic));
@@ -77,36 +77,36 @@ Gem::Result CCpkgWriter::Close()
     header.BundleCount = uint32_t(m_BundleTable.size());
 
     header.BundleTableOffset = m_EndOffset;
-    Gem::Result result = Write(m_BundleTable.data(), m_BundleTable.size() * sizeof(CpkgBundleTableEntry));
-    if (Gem::Failed(result))
+    CpkgResult result = Write(m_BundleTable.data(), m_BundleTable.size() * sizeof(CpkgBundleTableEntry));
+    if (Failed(result))
         return Fail(result);
 
     header.BundleNameBlobOffset = m_EndOffset;
     header.BundleNameBlobSize = m_BundleNameBlob.size();
     result = Write(m_BundleNameBlob.data(), m_BundleNameBlob.size());
-    if (Gem::Failed(result))
+    if (Failed(result))
         return Fail(result);
 
     result = m_pFile->WriteAt(0, &header, sizeof(header));
-    if (Gem::Failed(result))
+    if (Failed(result))
         return Fail(result);
 
     Reset();
-    return Gem::Result::Success;
+    return CpkgResult::Success;
 }
 
 //------------------------------------------------------------------------------------------------
-Gem::Result CCpkgWriter::BeginBundle(std::string_view bundleName, uint32_t *pBundleIndex)
+CpkgResult CCpkgWriter::BeginBundle(std::string_view bundleName, uint32_t *pBundleIndex)
 {
     if (!IsOpen())
-        return Gem::Result::NotOpen;
+        return CpkgResult::NotOpen;
     if (m_BundleOpen
         || bundleName.empty()
         || !CpkgIsValidName(bundleName)
         || m_BundleNames.contains(bundleName)
         || m_BundleTable.size() >= UINT32_MAX)
     {
-        return Gem::Result::InvalidArg;
+        return CpkgResult::InvalidArg;
     }
 
     try
@@ -121,11 +121,11 @@ Gem::Result CCpkgWriter::BeginBundle(std::string_view bundleName, uint32_t *pBun
     }
     catch (const std::bad_alloc &)
     {
-        return Fail(Gem::Result::OutOfMemory);
+        return Fail(CpkgResult::OutOfMemory);
     }
     catch (const std::length_error &)
     {
-        return Fail(Gem::Result::OutOfMemory);
+        return Fail(CpkgResult::OutOfMemory);
     }
 
     m_BundleOpen = true;
@@ -135,43 +135,43 @@ Gem::Result CCpkgWriter::BeginBundle(std::string_view bundleName, uint32_t *pBun
 
     if (pBundleIndex)
         *pBundleIndex = uint32_t(m_BundleTable.size() - 1);
-    return Gem::Result::Success;
+    return CpkgResult::Success;
 }
 
 //------------------------------------------------------------------------------------------------
-Gem::Result CCpkgWriter::EndBundle()
+CpkgResult CCpkgWriter::EndBundle()
 {
     if (!IsOpen())
-        return Gem::Result::NotOpen;
+        return CpkgResult::NotOpen;
     if (!m_BundleOpen)
-        return Gem::Result::InvalidArg;
+        return CpkgResult::InvalidArg;
 
     CpkgBundleTableEntry &entry = m_BundleTable.back();
     entry.AssetCount = uint32_t(m_AssetTable.size());
 
     entry.AssetTableOffset = m_EndOffset;
-    Gem::Result result = Write(m_AssetTable.data(), m_AssetTable.size() * sizeof(CpkgAssetTableEntry));
-    if (Gem::Failed(result))
+    CpkgResult result = Write(m_AssetTable.data(), m_AssetTable.size() * sizeof(CpkgAssetTableEntry));
+    if (Failed(result))
         return Fail(result);
 
     entry.AssetNameBlobOffset = m_EndOffset;
     entry.AssetNameBlobSize = m_AssetNameBlob.size();
     result = Write(m_AssetNameBlob.data(), m_AssetNameBlob.size());
-    if (Gem::Failed(result))
+    if (Failed(result))
         return Fail(result);
 
     m_BundleOpen = false;
     m_AssetTable.clear();
     m_AssetNameBlob.clear();
     m_AssetNames.clear();
-    return Gem::Result::Success;
+    return CpkgResult::Success;
 }
 
 //------------------------------------------------------------------------------------------------
-Gem::Result CCpkgWriter::AppendAsset(AssetType assetType, std::string_view name, CpkgCodec codec, std::span<const std::byte> data, uint32_t *pAssetIndex)
+CpkgResult CCpkgWriter::AppendAsset(AssetType assetType, std::string_view name, CpkgCodec codec, std::span<const std::byte> data, uint32_t *pAssetIndex)
 {
     if (!IsOpen())
-        return Gem::Result::NotOpen;
+        return CpkgResult::NotOpen;
     if (!m_BundleOpen
         || !CpkgIsKnownAssetType(assetType)
         || !CpkgIsKnownCodec(codec)
@@ -181,7 +181,7 @@ Gem::Result CCpkgWriter::AppendAsset(AssetType assetType, std::string_view name,
         || (!name.empty() && m_AssetNames.contains(name))
         || m_AssetTable.size() >= UINT32_MAX)
     {
-        return Gem::Result::InvalidArg;
+        return CpkgResult::InvalidArg;
     }
 
     CpkgAssetTableEntry entry = {};
@@ -204,33 +204,33 @@ Gem::Result CCpkgWriter::AppendAsset(AssetType assetType, std::string_view name,
     }
     catch (const std::bad_alloc &)
     {
-        return Fail(Gem::Result::OutOfMemory);
+        return Fail(CpkgResult::OutOfMemory);
     }
     catch (const std::length_error &)
     {
-        return Fail(Gem::Result::OutOfMemory);
+        return Fail(CpkgResult::OutOfMemory);
     }
 
-    Gem::Result result = Write(data.data(), data.size());
-    if (Gem::Failed(result))
+    CpkgResult result = Write(data.data(), data.size());
+    if (Failed(result))
         return Fail(result);
 
     if (pAssetIndex)
         *pAssetIndex = uint32_t(m_AssetTable.size() - 1);
-    return Gem::Result::Success;
+    return CpkgResult::Success;
 }
 
 //------------------------------------------------------------------------------------------------
-Gem::Result CCpkgWriter::Write(const void *pData, size_t size)
+CpkgResult CCpkgWriter::Write(const void *pData, size_t size)
 {
-    Gem::Result result = m_pFile->WriteAt(m_EndOffset, pData, size);
-    if (Gem::Succeeded(result))
+    CpkgResult result = m_pFile->WriteAt(m_EndOffset, pData, size);
+    if (Succeeded(result))
         m_EndOffset += size;
     return result;
 }
 
 // Closes the writer after a failure: releases the file, deletes it, and returns result.
-Gem::Result CCpkgWriter::Fail(Gem::Result result)
+CpkgResult CCpkgWriter::Fail(CpkgResult result)
 {
     m_pFile.reset();
     CCpkgFile::Delete(m_FileName.c_str());

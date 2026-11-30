@@ -175,7 +175,7 @@ public:
             return false;
         }
         m_Size = size_t(size);
-        return size == 0 || Gem::Succeeded(reader.ReadAsset(bundleIndex, assetIndex, std::span(reinterpret_cast<std::byte *>(m_Blocks.data()), m_Size)));
+        return size == 0 || Succeeded(reader.ReadAsset(bundleIndex, assetIndex, std::span(reinterpret_cast<std::byte *>(m_Blocks.data()), m_Size)));
     }
 
     std::span<const std::byte> Bytes() const
@@ -201,7 +201,7 @@ public:
     explicit CView(const CPayload &payload) :
         m_Payload(payload.Bytes())
     {
-        if (Gem::Failed(CpkgGetPayloadHeader(m_Payload, &m_pHeader)))
+        if (Failed(CpkgGetPayloadHeader(m_Payload, &m_pHeader)))
             throw LayoutError{};
     }
 
@@ -211,7 +211,7 @@ public:
     std::span<const T> Elements(const CpkgSpan<T> &span) const
     {
         std::span<const T> elements;
-        if (Gem::Failed(CpkgResolveSpan<THeader>(m_Payload, span, &elements)))
+        if (Failed(CpkgResolveSpan<THeader>(m_Payload, span, &elements)))
             throw LayoutError{};
         return elements;
     }
@@ -1551,8 +1551,8 @@ public:
 private:
     bool Read()
     {
-        const Gem::Result result = m_Reader.Open(m_Options.Package.c_str());
-        if (Gem::Failed(result))
+        const Canvas::CpkgResult result = m_Reader.Open(m_Options.Package.c_str());
+        if (Failed(result))
         {
             m_Diagnostics.Report(Severity::Error, m_Options.Package, OpenFailure(result, m_Options.Package));
             return false;
@@ -1711,7 +1711,7 @@ private:
     void ReportDifferences(const std::string &built)
     {
         CCpkgReader reader;
-        if (Gem::Failed(reader.Open(built.c_str())))
+        if (Failed(reader.Open(built.c_str())))
         {
             m_Diagnostics.Report(Severity::Error, m_Options.Package, "the package the source builds cannot be read");
             return;

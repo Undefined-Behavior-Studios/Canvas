@@ -421,11 +421,11 @@ void CProjectManifest::Clear()
     m_FileLocations.clear();
 }
 
-Gem::Result CProjectManifest::Load(const char *path, std::vector<ProjectError> *pErrors)
+CpkgResult CProjectManifest::Load(const char *path, std::vector<ProjectError> *pErrors)
 {
     Clear();
     if (!path)
-        return Gem::Result::InvalidArg;
+        return CpkgResult::InvalidArg;
 
     try
     {
@@ -433,36 +433,36 @@ Gem::Result CProjectManifest::Load(const char *path, std::vector<ProjectError> *
         std::error_code error;
         const std::filesystem::file_status status = std::filesystem::status(filePath, error);
         if (status.type() == std::filesystem::file_type::not_found)
-            return Gem::Result::NotFound;
+            return CpkgResult::NotFound;
         if (error)
-            return Gem::Result::IoError;
+            return CpkgResult::IoError;
         if (status.type() != std::filesystem::file_type::regular)
-            return Gem::Result::NotFound;
+            return CpkgResult::NotFound;
 
         std::ifstream file(filePath, std::ios::binary);
         if (!file)
-            return Gem::Result::IoError;
+            return CpkgResult::IoError;
         std::string text((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
         if (file.bad())
-            return Gem::Result::IoError;
+            return CpkgResult::IoError;
 
         return Parse(text, path, pErrors);
     }
     catch (const std::bad_alloc &)
     {
-        return Gem::Result::OutOfMemory;
+        return CpkgResult::OutOfMemory;
     }
     catch (const std::exception &)
     {
-        return Gem::Result::IoError;
+        return CpkgResult::IoError;
     }
 }
 
-Gem::Result CProjectManifest::Parse(std::string_view text, const char *path, std::vector<ProjectError> *pErrors)
+CpkgResult CProjectManifest::Parse(std::string_view text, const char *path, std::vector<ProjectError> *pErrors)
 {
     Clear();
     if (!path)
-        return Gem::Result::InvalidArg;
+        return CpkgResult::InvalidArg;
 
     try
     {
@@ -481,7 +481,7 @@ Gem::Result CProjectManifest::Parse(std::string_view text, const char *path, std
                 error.Line = position.Line;
                 error.Column = position.Column;
             }
-            return Gem::Result::CorruptedData;
+            return CpkgResult::CorruptedData;
         }
 
         CManifestReader reader(text, pCollect);
@@ -496,7 +496,7 @@ Gem::Result CProjectManifest::Parse(std::string_view text, const char *path, std
             });
             if (pErrors)
                 pErrors->insert(pErrors->end(), std::make_move_iterator(errors.begin()), std::make_move_iterator(errors.end()));
-            return Gem::Result::CorruptedData;
+            return CpkgResult::CorruptedData;
         }
 
         // Resolve file paths against the manifest's directory.
@@ -543,41 +543,41 @@ Gem::Result CProjectManifest::Parse(std::string_view text, const char *path, std
             }
         }
         m_Loaded = true;
-        return Gem::Result::Success;
+        return CpkgResult::Success;
     }
     catch (const std::bad_alloc &)
     {
         Clear();
-        return Gem::Result::OutOfMemory;
+        return CpkgResult::OutOfMemory;
     }
     catch (const std::exception &)
     {
         Clear();
-        return Gem::Result::Fail;
+        return CpkgResult::Fail;
     }
 }
 
-Gem::Result CProjectManifest::FindPackage(std::string_view name, size_t *pIndex) const
+CpkgResult CProjectManifest::FindPackage(std::string_view name, size_t *pIndex) const
 {
     const auto it = m_PackageIndex.find(name);
     if (it == m_PackageIndex.end())
-        return Gem::Result::NotFound;
+        return CpkgResult::NotFound;
     if (pIndex)
         *pIndex = it->second;
-    return Gem::Result::Success;
+    return CpkgResult::Success;
 }
 
-Gem::Result CProjectManifest::ResolvePackageName(size_t package, std::string_view declaredName, std::string_view name, size_t *pIndex) const
+CpkgResult CProjectManifest::ResolvePackageName(size_t package, std::string_view declaredName, std::string_view name, size_t *pIndex) const
 {
     if (package >= m_Packages.size())
-        return Gem::Result::InvalidArg;
+        return CpkgResult::InvalidArg;
 
     // 1. The package's own declared name.
     if (name == declaredName)
     {
         if (pIndex)
             *pIndex = package;
-        return Gem::Result::Success;
+        return CpkgResult::Success;
     }
 
     // 2. A key of the package's references.
@@ -602,12 +602,12 @@ std::string_view CProjectManifest::GetBuiltFileName(size_t package) const
     return name.substr(0, name.size() - std::string_view(".json").size());
 }
 
-Gem::Result CProjectManifest::FormatBuiltProject(std::string *pText, std::vector<ProjectError> *pErrors) const
+CpkgResult CProjectManifest::FormatBuiltProject(std::string *pText, std::vector<ProjectError> *pErrors) const
 {
     if (!m_Loaded)
-        return Gem::Result::NotOpen;
+        return CpkgResult::NotOpen;
     if (!pText)
-        return Gem::Result::InvalidArg;
+        return CpkgResult::InvalidArg;
 
     try
     {
@@ -643,7 +643,7 @@ Gem::Result CProjectManifest::FormatBuiltProject(std::string *pText, std::vector
         {
             if (pErrors)
                 pErrors->insert(pErrors->end(), std::make_move_iterator(errors.begin()), std::make_move_iterator(errors.end()));
-            return Gem::Result::CorruptedData;
+            return CpkgResult::CorruptedData;
         }
 
         // The authored content without output, each entry listed by its built file name.
@@ -664,15 +664,15 @@ Gem::Result CProjectManifest::FormatBuiltProject(std::string *pText, std::vector
         }
 
         *pText = JsonFormat(document);
-        return Gem::Result::Success;
+        return CpkgResult::Success;
     }
     catch (const std::bad_alloc &)
     {
-        return Gem::Result::OutOfMemory;
+        return CpkgResult::OutOfMemory;
     }
     catch (const std::exception &)
     {
-        return Gem::Result::Fail;
+        return CpkgResult::Fail;
     }
 }
 

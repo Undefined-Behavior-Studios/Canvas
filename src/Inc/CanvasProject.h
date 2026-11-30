@@ -6,7 +6,6 @@
 
 #pragma once
 
-#include <Gem.hpp>
 #include "CanvasPkg.h"
 
 #include <cstddef>
@@ -59,10 +58,10 @@ public:
     // Reads the manifest file at path, a UTF-8 file path. Returns Success, NotFound, IoError,
     // CorruptedData (each error appended to *pErrors when pErrors is non-null), or OutOfMemory.
     // Replaces the manifest the object held, and on failure leaves it holding none.
-    Gem::Result Load(const char *path, std::vector<ProjectError> *pErrors);
+    CpkgResult Load(const char *path, std::vector<ProjectError> *pErrors);
 
     // Reads manifest text, taking path as the manifest's file path. Results as for Load.
-    Gem::Result Parse(std::string_view text, const char *path, std::vector<ProjectError> *pErrors);
+    CpkgResult Parse(std::string_view text, const char *path, std::vector<ProjectError> *pErrors);
 
     const std::string &GetPath() const { return m_Path; }
     const std::string &GetName() const { return m_Name; }
@@ -72,11 +71,11 @@ public:
     size_t GetDefaultWorld() const { return m_DefaultWorld; }
 
     // Writes the index of the package with that project name, or returns NotFound.
-    Gem::Result FindPackage(std::string_view name, size_t *pIndex) const;
+    CpkgResult FindPackage(std::string_view name, size_t *pIndex) const;
 
     // Resolves name, used in the paths of the package at index package, whose declared name is
     // declaredName, by the Package Names rules. Returns NotFound or InvalidArg.
-    Gem::Result ResolvePackageName(size_t package, std::string_view declaredName, std::string_view name, size_t *pIndex) const;
+    CpkgResult ResolvePackageName(size_t package, std::string_view declaredName, std::string_view name, size_t *pIndex) const;
 
     // The file name the package at index package has in the build output; empty for an index
     // out of range.
@@ -84,7 +83,7 @@ public:
 
     // Writes the built project's text. Returns Success, CorruptedData when two packages have the
     // same built file name, NotOpen, or OutOfMemory.
-    Gem::Result FormatBuiltProject(std::string *pText, std::vector<ProjectError> *pErrors) const;
+    CpkgResult FormatBuiltProject(std::string *pText, std::vector<ProjectError> *pErrors) const;
 
 private:
     struct Location

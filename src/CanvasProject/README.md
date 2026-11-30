@@ -114,7 +114,7 @@ A project lists the [worlds](../CanvasPkg/README.md#worlds) it offers in `worlds
 
 ## Library API
 
-CanvasProject's public header is `src/Inc/CanvasProject.h`, and its declarations are in namespace `Canvas`. Calls that can fail return `Gem::Result`, and no call throws. It links CanvasPkg, for the [name rules](../CanvasPkg/README.md#names), and reads JSON with [nlohmann/json](https://github.com/nlohmann/json).
+CanvasProject's public header is `src/Inc/CanvasProject.h`, and its declarations are in namespace `Canvas`. Calls that can fail return `CpkgResult`, and no call throws. It links CanvasPkg, for the [name rules](../CanvasPkg/README.md#names), and reads JSON with [nlohmann/json](https://github.com/nlohmann/json).
 
 A `CProjectManifest` holds one manifest. Its `const` methods may be called from any number of threads at once.
 
@@ -132,8 +132,8 @@ struct ProjectError
 class CProjectManifest
 {
 public:
-    Gem::Result Load(const char *path, std::vector<ProjectError> *pErrors);
-    Gem::Result Parse(std::string_view text, const char *path, std::vector<ProjectError> *pErrors);
+    CpkgResult Load(const char *path, std::vector<ProjectError> *pErrors);
+    CpkgResult Parse(std::string_view text, const char *path, std::vector<ProjectError> *pErrors);
     // ...
 };
 ```
@@ -142,11 +142,11 @@ public:
 
 | Result | Meaning |
 |---|---|
-| `Gem::Result::Success` | The manifest is valid. |
-| `Gem::Result::NotFound` | `Load` found no file at `path`. |
-| `Gem::Result::IoError` | `Load` could not read the file. |
-| `Gem::Result::CorruptedData` | The text is not JSON, or the manifest breaks a rule that loading checks. |
-| `Gem::Result::OutOfMemory` | An allocation failed. |
+| `CpkgResult::Success` | The manifest is valid. |
+| `CpkgResult::NotFound` | `Load` found no file at `path`. |
+| `CpkgResult::IoError` | `Load` could not read the file. |
+| `CpkgResult::CorruptedData` | The text is not JSON, or the manifest breaks a rule that loading checks. |
+| `CpkgResult::OutOfMemory` | An allocation failed. |
 
 For `CorruptedData`, each error found is appended to `*pErrors`, in document order, when `pErrors` is non-null. Loading checks:
 
@@ -194,29 +194,29 @@ public:
     std::span<const ProjectPackage> GetPackages() const;
     std::span<const ProjectWorld> GetWorlds() const;
     size_t GetDefaultWorld() const;
-    Gem::Result FindPackage(std::string_view name, size_t *pIndex) const;
+    CpkgResult FindPackage(std::string_view name, size_t *pIndex) const;
     // ...
 };
 ```
 
-Packages, references, and worlds are in manifest order. `GetPath` returns the path given to `Load` or `Parse`. `GetDefaultWorld` returns the index of the `defaultWorld` entry in `GetWorlds()`, or `kNoWorld` for a manifest without one. `FindPackage` writes the index of the package with that project name, or returns `Gem::Result::NotFound`.
+Packages, references, and worlds are in manifest order. `GetPath` returns the path given to `Load` or `Parse`. `GetDefaultWorld` returns the index of the `defaultWorld` entry in `GetWorlds()`, or `kNoWorld` for a manifest without one. `FindPackage` writes the index of the package with that project name, or returns `CpkgResult::NotFound`.
 
 `FilePath` and `GetOutput` are file paths resolved against the manifest: an absolute path is kept, and a relative path is joined to the directory of the manifest's path. The result uses `/` as its separator, with `.` segments removed and each `..` segment removed with the segment before it, without reading the file system. `GetOutput` resolves `output`, or `build` for a manifest without it.
 
 ### Resolving Package Names
 
 ```cpp
-Gem::Result ResolvePackageName(size_t package, std::string_view declaredName,
+CpkgResult ResolvePackageName(size_t package, std::string_view declaredName,
                                std::string_view name, size_t *pIndex) const;
 ```
 
-Resolves `name`, a package name used in the paths of the package at index `package`, by the rules of [Package Names](#package-names), and writes the index of the package it names. `declaredName` is that package's declared name, which rule 1 uses, so resolving reads no package. It returns `Gem::Result::NotFound` when `name` names no package of the project, and `Gem::Result::InvalidArg` when `package` is not an index of `GetPackages()`.
+Resolves `name`, a package name used in the paths of the package at index `package`, by the rules of [Package Names](#package-names), and writes the index of the package it names. `declaredName` is that package's declared name, which rule 1 uses, so resolving reads no package. It returns `CpkgResult::NotFound` when `name` names no package of the project, and `CpkgResult::InvalidArg` when `package` is not an index of `GetPackages()`.
 
 ### Writing a Built Project
 
 ```cpp
 std::string_view GetBuiltFileName(size_t package) const;
-Gem::Result FormatBuiltProject(std::string *pText, std::vector<ProjectError> *pErrors) const;
+CpkgResult FormatBuiltProject(std::string *pText, std::vector<ProjectError> *pErrors) const;
 ```
 
 `GetBuiltFileName` returns the file name the package at index `package` has in `output`, as [Building a Project](#building-a-project) defines: its package file's name without the `.json` ending, or its `.cpkg` file's name.
@@ -225,10 +225,10 @@ Gem::Result FormatBuiltProject(std::string *pText, std::vector<ProjectError> *pE
 
 | Result | Meaning |
 |---|---|
-| `Gem::Result::Success` | `*pText` holds the built project. |
-| `Gem::Result::CorruptedData` | Two packages have the same built file name. Each package whose built file name an earlier package has is reported in `*pErrors`, at its `source` or `package` value. |
-| `Gem::Result::NotOpen` | The object holds no manifest. |
-| `Gem::Result::OutOfMemory` | An allocation failed. |
+| `CpkgResult::Success` | `*pText` holds the built project. |
+| `CpkgResult::CorruptedData` | Two packages have the same built file name. Each package whose built file name an earlier package has is reported in `*pErrors`, at its `source` or `package` value. |
+| `CpkgResult::NotOpen` | The object holds no manifest. |
+| `CpkgResult::OutOfMemory` | An allocation failed. |
 
 Built file names are compared without regard to the case of ASCII letters, so names that differ only in that case are a build error on every file system.
 

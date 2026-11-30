@@ -91,45 +91,45 @@ protected:
     void WriteSample(const char *name)
     {
         CCpkgWriter writer;
-        ASSERT_EQ(writer.Open(FileName(name).c_str(), "Sample"), Result::Success);
+        ASSERT_EQ(writer.Open(FileName(name).c_str(), "Sample"), CpkgResult::Success);
 
         uint32_t bundleIndex = UINT32_MAX;
-        ASSERT_EQ(writer.BeginBundle("Materials", &bundleIndex), Result::Success);
+        ASSERT_EQ(writer.BeginBundle("Materials", &bundleIndex), CpkgResult::Success);
         EXPECT_EQ(bundleIndex, 0u);
 
         CCpkgPayloadBuilder<CpkgMaterialData> material;
         CpkgMaterialData brass;
         const std::string_view albedo = "BrassAlbedo";
-        ASSERT_EQ(material.Append(std::span(albedo.data(), albedo.size()), &brass.AlbedoTexture), Result::Success);
-        ASSERT_EQ(material.SetHeader(brass), Result::Success);
+        ASSERT_EQ(material.Append(std::span(albedo.data(), albedo.size()), &brass.AlbedoTexture), CpkgResult::Success);
+        ASSERT_EQ(material.SetHeader(brass), CpkgResult::Success);
 
         uint32_t assetIndex = UINT32_MAX;
-        ASSERT_EQ(writer.AppendAsset(AssetType::Material, "Brass", CpkgCodec::None, material.GetPayload(), &assetIndex), Result::Success);
+        ASSERT_EQ(writer.AppendAsset(AssetType::Material, "Brass", CpkgCodec::None, material.GetPayload(), &assetIndex), CpkgResult::Success);
         EXPECT_EQ(assetIndex, 0u);
-        ASSERT_EQ(writer.AppendAsset(AssetType::Image, "BrassAlbedo", CpkgCodec::None, AsBytes("not really a png"), &assetIndex), Result::Success);
+        ASSERT_EQ(writer.AppendAsset(AssetType::Image, "BrassAlbedo", CpkgCodec::None, AsBytes("not really a png"), &assetIndex), CpkgResult::Success);
         EXPECT_EQ(assetIndex, 1u);
-        ASSERT_EQ(writer.EndBundle(), Result::Success);
+        ASSERT_EQ(writer.EndBundle(), CpkgResult::Success);
 
-        ASSERT_EQ(writer.BeginBundle("Empty", &bundleIndex), Result::Success);
+        ASSERT_EQ(writer.BeginBundle("Empty", &bundleIndex), CpkgResult::Success);
         EXPECT_EQ(bundleIndex, 1u);
-        ASSERT_EQ(writer.EndBundle(), Result::Success);
+        ASSERT_EQ(writer.EndBundle(), CpkgResult::Success);
 
-        ASSERT_EQ(writer.BeginBundle("Goblin"), Result::Success);
+        ASSERT_EQ(writer.BeginBundle("Goblin"), CpkgResult::Success);
         CpkgTransformNodeData root;
         CpkgTransformNodeData hand;
         hand.ParentIndex = 0;
         CpkgCameraData camera;
         camera.NodeIndex = 1;
-        ASSERT_EQ(writer.AppendAsset(AssetType::TransformNode, "", CpkgCodec::None, std::as_bytes(std::span(&root, 1))), Result::Success);
-        ASSERT_EQ(writer.AppendAsset(AssetType::TransformNode, "Hand_R", CpkgCodec::None, std::as_bytes(std::span(&hand, 1))), Result::Success);
-        ASSERT_EQ(writer.AppendAsset(AssetType::Camera, "", CpkgCodec::None, std::as_bytes(std::span(&camera, 1)), &assetIndex), Result::Success);
+        ASSERT_EQ(writer.AppendAsset(AssetType::TransformNode, "", CpkgCodec::None, std::as_bytes(std::span(&root, 1))), CpkgResult::Success);
+        ASSERT_EQ(writer.AppendAsset(AssetType::TransformNode, "Hand_R", CpkgCodec::None, std::as_bytes(std::span(&hand, 1))), CpkgResult::Success);
+        ASSERT_EQ(writer.AppendAsset(AssetType::Camera, "", CpkgCodec::None, std::as_bytes(std::span(&camera, 1)), &assetIndex), CpkgResult::Success);
         EXPECT_EQ(assetIndex, 2u);
-        ASSERT_EQ(writer.EndBundle(), Result::Success);
+        ASSERT_EQ(writer.EndBundle(), CpkgResult::Success);
 
-        ASSERT_EQ(writer.Close(), Result::Success);
+        ASSERT_EQ(writer.Close(), CpkgResult::Success);
     }
 
-    Result OpenBytes(std::span<const std::byte> bytes)
+    CpkgResult OpenBytes(std::span<const std::byte> bytes)
     {
         const std::filesystem::path path = PathOf("patched.cpkg");
         WriteBytes(path, bytes);
@@ -146,7 +146,7 @@ TEST_F(CanvasPkgFile, RoundTrip)
     WriteSample("sample.cpkg");
 
     CCpkgReader reader;
-    ASSERT_EQ(reader.Open(FileName("sample.cpkg").c_str()), Result::Success);
+    ASSERT_EQ(reader.Open(FileName("sample.cpkg").c_str()), CpkgResult::Success);
     EXPECT_EQ(reader.GetPackageName(), "Sample");
     ASSERT_EQ(reader.GetBundleCount(), 3u);
     EXPECT_EQ(reader.GetBundleName(0), "Materials");
@@ -171,28 +171,28 @@ TEST_F(CanvasPkgFile, RoundTrip)
     EXPECT_EQ(scheme.StoredSize, scheme.RawSize);
     std::vector<PayloadBlock> blocks(size_t(scheme.RawSize / kCpkgPayloadAlignment + 1));
     const std::span<std::byte> payload = AsSpan(blocks, size_t(scheme.RawSize));
-    ASSERT_EQ(reader.ReadAsset(0, 0, payload), Result::Success);
+    ASSERT_EQ(reader.ReadAsset(0, 0, payload), CpkgResult::Success);
 
     const CpkgMaterialData *pMaterial = nullptr;
-    ASSERT_EQ(CpkgGetPayloadHeader(std::span<const std::byte>(payload), &pMaterial), Result::Success);
+    ASSERT_EQ(CpkgGetPayloadHeader(std::span<const std::byte>(payload), &pMaterial), CpkgResult::Success);
     EXPECT_EQ(pMaterial->BaseColorFactor[0], 1.0f);
     std::span<const char> albedo;
-    ASSERT_EQ(CpkgResolveSpan<CpkgMaterialData>(payload, pMaterial->AlbedoTexture, &albedo), Result::Success);
+    ASSERT_EQ(CpkgResolveSpan<CpkgMaterialData>(payload, pMaterial->AlbedoTexture, &albedo), CpkgResult::Success);
     EXPECT_EQ(std::string_view(albedo.data(), albedo.size()), "BrassAlbedo");
 
     // An opaque payload reads back byte for byte.
     const CpkgCompressionScheme imageScheme = reader.GetAssetCompression(0, 1);
     std::vector<std::byte> image(size_t(imageScheme.RawSize));
-    ASSERT_EQ(reader.ReadAsset(0, 1, image), Result::Success);
+    ASSERT_EQ(reader.ReadAsset(0, 1, image), CpkgResult::Success);
     EXPECT_EQ(std::string_view(reinterpret_cast<const char *>(image.data()), image.size()), "not really a png");
 
     CpkgCameraData camera;
     ASSERT_EQ(reader.GetAssetCompression(2, 2).RawSize, sizeof(camera));
-    ASSERT_EQ(reader.ReadAsset(2, 2, std::as_writable_bytes(std::span(&camera, 1))), Result::Success);
+    ASSERT_EQ(reader.ReadAsset(2, 2, std::as_writable_bytes(std::span(&camera, 1))), CpkgResult::Success);
     EXPECT_EQ(camera.NodeIndex, 1);
     EXPECT_EQ(camera.FarClip, 1000.0f);
 
-    EXPECT_EQ(reader.Close(), Result::Success);
+    EXPECT_EQ(reader.Close(), CpkgResult::Success);
 }
 
 //------------------------------------------------------------------------------------------------
@@ -205,12 +205,12 @@ TEST_F(CanvasPkgFile, NameDirectories)
     CCpkgNameDirectory images;
     {
         CCpkgReader reader;
-        ASSERT_EQ(reader.Open(FileName("sample.cpkg").c_str()), Result::Success);
-        ASSERT_EQ(reader.BuildBundleDirectory(&bundles), Result::Success);
-        ASSERT_EQ(reader.BuildAssetDirectory(2, &goblin), Result::Success);
-        ASSERT_EQ(reader.BuildAssetDirectory(0, &images, AssetType::Image), Result::Success);
-        EXPECT_EQ(reader.BuildAssetDirectory(3, &goblin), Result::InvalidArg);
-        EXPECT_EQ(reader.BuildBundleDirectory(nullptr), Result::InvalidArg);
+        ASSERT_EQ(reader.Open(FileName("sample.cpkg").c_str()), CpkgResult::Success);
+        ASSERT_EQ(reader.BuildBundleDirectory(&bundles), CpkgResult::Success);
+        ASSERT_EQ(reader.BuildAssetDirectory(2, &goblin), CpkgResult::Success);
+        ASSERT_EQ(reader.BuildAssetDirectory(0, &images, AssetType::Image), CpkgResult::Success);
+        EXPECT_EQ(reader.BuildAssetDirectory(3, &goblin), CpkgResult::InvalidArg);
+        EXPECT_EQ(reader.BuildBundleDirectory(nullptr), CpkgResult::InvalidArg);
     }
 
     // Directories outlive the reader that built them.
@@ -231,12 +231,12 @@ TEST_F(CanvasPkgFile, EmptyPackage)
 {
     {
         CCpkgWriter writer;
-        ASSERT_EQ(writer.Open(FileName("empty.cpkg").c_str(), "Nothing"), Result::Success);
-        ASSERT_EQ(writer.Close(), Result::Success);
+        ASSERT_EQ(writer.Open(FileName("empty.cpkg").c_str(), "Nothing"), CpkgResult::Success);
+        ASSERT_EQ(writer.Close(), CpkgResult::Success);
     }
 
     CCpkgReader reader;
-    ASSERT_EQ(reader.Open(FileName("empty.cpkg").c_str()), Result::Success);
+    ASSERT_EQ(reader.Open(FileName("empty.cpkg").c_str()), CpkgResult::Success);
     EXPECT_EQ(reader.GetPackageName(), "Nothing");
     EXPECT_EQ(reader.GetBundleCount(), 0u);
 }
@@ -248,13 +248,13 @@ TEST_F(CanvasPkgFile, NonAsciiFileName)
     const std::filesystem::path path = m_Dir / std::u8string(u8"Grüße-\U0001F600.cpkg");
     {
         CCpkgWriter writer;
-        ASSERT_EQ(writer.Open(ToUtf8(path).c_str(), "Nothing"), Result::Success);
-        ASSERT_EQ(writer.Close(), Result::Success);
+        ASSERT_EQ(writer.Open(ToUtf8(path).c_str(), "Nothing"), CpkgResult::Success);
+        ASSERT_EQ(writer.Close(), CpkgResult::Success);
     }
     EXPECT_TRUE(std::filesystem::exists(path));
 
     CCpkgReader reader;
-    ASSERT_EQ(reader.Open(ToUtf8(path).c_str()), Result::Success);
+    ASSERT_EQ(reader.Open(ToUtf8(path).c_str()), CpkgResult::Success);
     EXPECT_EQ(reader.GetPackageName(), "Nothing");
 }
 
@@ -273,9 +273,9 @@ TEST_F(CanvasPkgFile, WriterOpenRefusesExistingFile)
     WriteBytes(PathOf("existing.cpkg"), existing);
 
     CCpkgWriter writer;
-    EXPECT_EQ(writer.Open(FileName("existing.cpkg").c_str(), "Sample"), Result::AlreadyExists);
+    EXPECT_EQ(writer.Open(FileName("existing.cpkg").c_str(), "Sample"), CpkgResult::AlreadyExists);
     EXPECT_EQ(ReadBytes(PathOf("existing.cpkg")).size(), 3u);
-    EXPECT_EQ(writer.Close(), Result::NotOpen);
+    EXPECT_EQ(writer.Close(), CpkgResult::NotOpen);
 }
 
 //------------------------------------------------------------------------------------------------
@@ -283,10 +283,10 @@ TEST_F(CanvasPkgFile, WriterCallsWhenNotOpen)
 {
     CCpkgWriter writer;
     const std::byte data[] = { std::byte{ 0 } };
-    EXPECT_EQ(writer.BeginBundle("B"), Result::NotOpen);
-    EXPECT_EQ(writer.AppendAsset(AssetType::Camera, "", CpkgCodec::None, data), Result::NotOpen);
-    EXPECT_EQ(writer.EndBundle(), Result::NotOpen);
-    EXPECT_EQ(writer.Close(), Result::NotOpen);
+    EXPECT_EQ(writer.BeginBundle("B"), CpkgResult::NotOpen);
+    EXPECT_EQ(writer.AppendAsset(AssetType::Camera, "", CpkgCodec::None, data), CpkgResult::NotOpen);
+    EXPECT_EQ(writer.EndBundle(), CpkgResult::NotOpen);
+    EXPECT_EQ(writer.Close(), CpkgResult::NotOpen);
 }
 
 //------------------------------------------------------------------------------------------------
@@ -296,49 +296,49 @@ TEST_F(CanvasPkgFile, WriterArgumentRules)
     const std::span<const std::byte> data = std::as_bytes(std::span(&camera, 1));
 
     CCpkgWriter writer;
-    EXPECT_EQ(writer.Open(nullptr, "Sample"), Result::InvalidArg);
-    EXPECT_EQ(writer.Open(FileName("rules.cpkg").c_str(), ""), Result::InvalidArg);
-    EXPECT_EQ(writer.Open(FileName("rules.cpkg").c_str(), "A/B"), Result::InvalidArg);
+    EXPECT_EQ(writer.Open(nullptr, "Sample"), CpkgResult::InvalidArg);
+    EXPECT_EQ(writer.Open(FileName("rules.cpkg").c_str(), ""), CpkgResult::InvalidArg);
+    EXPECT_EQ(writer.Open(FileName("rules.cpkg").c_str(), "A/B"), CpkgResult::InvalidArg);
     EXPECT_FALSE(std::filesystem::exists(PathOf("rules.cpkg")));
 
-    ASSERT_EQ(writer.Open(FileName("rules.cpkg").c_str(), "Sample"), Result::Success);
-    EXPECT_EQ(writer.Open(FileName("other.cpkg").c_str(), "Sample"), Result::InvalidArg);
+    ASSERT_EQ(writer.Open(FileName("rules.cpkg").c_str(), "Sample"), CpkgResult::Success);
+    EXPECT_EQ(writer.Open(FileName("other.cpkg").c_str(), "Sample"), CpkgResult::InvalidArg);
 
     // Call order with no bundle open.
-    EXPECT_EQ(writer.AppendAsset(AssetType::Camera, "", CpkgCodec::None, data), Result::InvalidArg);
-    EXPECT_EQ(writer.EndBundle(), Result::InvalidArg);
+    EXPECT_EQ(writer.AppendAsset(AssetType::Camera, "", CpkgCodec::None, data), CpkgResult::InvalidArg);
+    EXPECT_EQ(writer.EndBundle(), CpkgResult::InvalidArg);
 
     // Bundle names.
-    EXPECT_EQ(writer.BeginBundle(""), Result::InvalidArg);
-    EXPECT_EQ(writer.BeginBundle("A/B"), Result::InvalidArg);
-    EXPECT_EQ(writer.BeginBundle(std::string_view("A\0B", 3)), Result::InvalidArg);
-    ASSERT_EQ(writer.BeginBundle("naïve"), Result::Success);  // non-ASCII names are accepted
+    EXPECT_EQ(writer.BeginBundle(""), CpkgResult::InvalidArg);
+    EXPECT_EQ(writer.BeginBundle("A/B"), CpkgResult::InvalidArg);
+    EXPECT_EQ(writer.BeginBundle(std::string_view("A\0B", 3)), CpkgResult::InvalidArg);
+    ASSERT_EQ(writer.BeginBundle("naïve"), CpkgResult::Success);  // non-ASCII names are accepted
 
     // Call order and arguments with a bundle open.
-    EXPECT_EQ(writer.BeginBundle("C"), Result::InvalidArg);
-    EXPECT_EQ(writer.Close(), Result::InvalidArg);
-    EXPECT_EQ(writer.AppendAsset(AssetType::Unknown, "", CpkgCodec::None, data), Result::InvalidArg);
-    EXPECT_EQ(writer.AppendAsset(AssetType(99), "", CpkgCodec::None, data), Result::InvalidArg);
-    EXPECT_EQ(writer.AppendAsset(AssetType::Camera, "", CpkgCodec(7), data), Result::InvalidArg);
-    EXPECT_EQ(writer.AppendAsset(AssetType::Camera, "", CpkgCodec::None, {}), Result::InvalidArg);
-    EXPECT_EQ(writer.AppendAsset(AssetType::Camera, "A/B", CpkgCodec::None, data), Result::InvalidArg);
-    EXPECT_EQ(writer.AppendAsset(AssetType::Material, "", CpkgCodec::None, data), Result::InvalidArg);  // a shared asset is named
+    EXPECT_EQ(writer.BeginBundle("C"), CpkgResult::InvalidArg);
+    EXPECT_EQ(writer.Close(), CpkgResult::InvalidArg);
+    EXPECT_EQ(writer.AppendAsset(AssetType::Unknown, "", CpkgCodec::None, data), CpkgResult::InvalidArg);
+    EXPECT_EQ(writer.AppendAsset(AssetType(99), "", CpkgCodec::None, data), CpkgResult::InvalidArg);
+    EXPECT_EQ(writer.AppendAsset(AssetType::Camera, "", CpkgCodec(7), data), CpkgResult::InvalidArg);
+    EXPECT_EQ(writer.AppendAsset(AssetType::Camera, "", CpkgCodec::None, {}), CpkgResult::InvalidArg);
+    EXPECT_EQ(writer.AppendAsset(AssetType::Camera, "A/B", CpkgCodec::None, data), CpkgResult::InvalidArg);
+    EXPECT_EQ(writer.AppendAsset(AssetType::Material, "", CpkgCodec::None, data), CpkgResult::InvalidArg);  // a shared asset is named
 
-    ASSERT_EQ(writer.AppendAsset(AssetType::Camera, "Cam", CpkgCodec::None, data), Result::Success);
-    ASSERT_EQ(writer.AppendAsset(AssetType::Camera, "", CpkgCodec::None, data), Result::Success);
-    ASSERT_EQ(writer.AppendAsset(AssetType::Camera, "", CpkgCodec::None, data), Result::Success);
-    EXPECT_EQ(writer.AppendAsset(AssetType::Light, "Cam", CpkgCodec::None, data), Result::InvalidArg);  // unique across types
-    ASSERT_EQ(writer.EndBundle(), Result::Success);
+    ASSERT_EQ(writer.AppendAsset(AssetType::Camera, "Cam", CpkgCodec::None, data), CpkgResult::Success);
+    ASSERT_EQ(writer.AppendAsset(AssetType::Camera, "", CpkgCodec::None, data), CpkgResult::Success);
+    ASSERT_EQ(writer.AppendAsset(AssetType::Camera, "", CpkgCodec::None, data), CpkgResult::Success);
+    EXPECT_EQ(writer.AppendAsset(AssetType::Light, "Cam", CpkgCodec::None, data), CpkgResult::InvalidArg);  // unique across types
+    ASSERT_EQ(writer.EndBundle(), CpkgResult::Success);
 
-    EXPECT_EQ(writer.BeginBundle("naïve"), Result::InvalidArg);  // unique within the package
-    ASSERT_EQ(writer.BeginBundle("C"), Result::Success);
-    ASSERT_EQ(writer.AppendAsset(AssetType::Camera, "Cam", CpkgCodec::None, data), Result::Success);  // names are per bundle
-    ASSERT_EQ(writer.EndBundle(), Result::Success);
-    ASSERT_EQ(writer.Close(), Result::Success);
+    EXPECT_EQ(writer.BeginBundle("naïve"), CpkgResult::InvalidArg);  // unique within the package
+    ASSERT_EQ(writer.BeginBundle("C"), CpkgResult::Success);
+    ASSERT_EQ(writer.AppendAsset(AssetType::Camera, "Cam", CpkgCodec::None, data), CpkgResult::Success);  // names are per bundle
+    ASSERT_EQ(writer.EndBundle(), CpkgResult::Success);
+    ASSERT_EQ(writer.Close(), CpkgResult::Success);
 
     // Rejected calls left nothing behind.
     CCpkgReader reader;
-    ASSERT_EQ(reader.Open(FileName("rules.cpkg").c_str()), Result::Success);
+    ASSERT_EQ(reader.Open(FileName("rules.cpkg").c_str()), CpkgResult::Success);
     ASSERT_EQ(reader.GetBundleCount(), 2u);
     EXPECT_EQ(reader.GetBundleName(0), "naïve");
     EXPECT_EQ(reader.GetAssetCount(0), 3u);
@@ -351,8 +351,8 @@ TEST_F(CanvasPkgFile, DestroyingOpenWriterDeletesFile)
 {
     {
         CCpkgWriter writer;
-        ASSERT_EQ(writer.Open(FileName("abandoned.cpkg").c_str(), "Sample"), Result::Success);
-        ASSERT_EQ(writer.BeginBundle("B"), Result::Success);
+        ASSERT_EQ(writer.Open(FileName("abandoned.cpkg").c_str(), "Sample"), CpkgResult::Success);
+        ASSERT_EQ(writer.BeginBundle("B"), CpkgResult::Success);
         EXPECT_TRUE(std::filesystem::exists(PathOf("abandoned.cpkg")));
     }
     EXPECT_FALSE(std::filesystem::exists(PathOf("abandoned.cpkg")));
@@ -366,19 +366,19 @@ TEST_F(CanvasPkgFile, ReaderCallsAndSentinels)
     CCpkgNameDirectory directory;
 
     // Not open.
-    EXPECT_EQ(reader.Close(), Result::NotOpen);
-    EXPECT_EQ(reader.ReadAsset(0, 0, buffer), Result::NotOpen);
-    EXPECT_EQ(reader.BuildBundleDirectory(&directory), Result::NotOpen);
-    EXPECT_EQ(reader.BuildAssetDirectory(0, &directory), Result::NotOpen);
+    EXPECT_EQ(reader.Close(), CpkgResult::NotOpen);
+    EXPECT_EQ(reader.ReadAsset(0, 0, buffer), CpkgResult::NotOpen);
+    EXPECT_EQ(reader.BuildBundleDirectory(&directory), CpkgResult::NotOpen);
+    EXPECT_EQ(reader.BuildAssetDirectory(0, &directory), CpkgResult::NotOpen);
     EXPECT_EQ(reader.GetPackageName(), "");
     EXPECT_EQ(reader.GetVersion(), 0u);
     EXPECT_EQ(reader.GetBundleCount(), 0u);
-    EXPECT_EQ(reader.Open(nullptr), Result::InvalidArg);
-    EXPECT_EQ(reader.Open(FileName("missing.cpkg").c_str()), Result::NotFound);
+    EXPECT_EQ(reader.Open(nullptr), CpkgResult::InvalidArg);
+    EXPECT_EQ(reader.Open(FileName("missing.cpkg").c_str()), CpkgResult::NotFound);
 
     WriteSample("sample.cpkg");
-    ASSERT_EQ(reader.Open(FileName("sample.cpkg").c_str()), Result::Success);
-    EXPECT_EQ(reader.Open(FileName("sample.cpkg").c_str()), Result::InvalidArg);
+    ASSERT_EQ(reader.Open(FileName("sample.cpkg").c_str()), CpkgResult::Success);
+    EXPECT_EQ(reader.Open(FileName("sample.cpkg").c_str()), CpkgResult::InvalidArg);
     EXPECT_EQ(reader.GetPackageName(), "Sample");
     EXPECT_EQ(reader.GetVersion(), kMaxSupportedVersion);
 
@@ -389,15 +389,15 @@ TEST_F(CanvasPkgFile, ReaderCallsAndSentinels)
     EXPECT_EQ(reader.GetAssetType(3, 0), AssetType::Unknown);
     EXPECT_EQ(reader.GetAssetCompression(0, 2).RawSize, 0u);
     EXPECT_EQ(reader.GetAssetName(0, 2), "");
-    EXPECT_EQ(reader.ReadAsset(0, 2, buffer), Result::InvalidArg);
-    EXPECT_EQ(reader.ReadAsset(3, 0, buffer), Result::InvalidArg);
+    EXPECT_EQ(reader.ReadAsset(0, 2, buffer), CpkgResult::InvalidArg);
+    EXPECT_EQ(reader.ReadAsset(3, 0, buffer), CpkgResult::InvalidArg);
 
     // A buffer smaller than RawSize.
     const uint64_t rawSize = reader.GetAssetCompression(0, 1).RawSize;
-    EXPECT_EQ(reader.ReadAsset(0, 1, std::span(buffer, size_t(rawSize - 1))), Result::InvalidArg);
-    EXPECT_EQ(reader.ReadAsset(0, 1, std::span(buffer, size_t(rawSize))), Result::Success);
+    EXPECT_EQ(reader.ReadAsset(0, 1, std::span(buffer, size_t(rawSize - 1))), CpkgResult::InvalidArg);
+    EXPECT_EQ(reader.ReadAsset(0, 1, std::span(buffer, size_t(rawSize))), CpkgResult::Success);
 
-    EXPECT_EQ(reader.Close(), Result::Success);
+    EXPECT_EQ(reader.Close(), CpkgResult::Success);
     EXPECT_EQ(reader.GetBundleCount(), 0u);
     EXPECT_EQ(reader.GetVersion(), 0u);
 }
@@ -407,7 +407,7 @@ TEST_F(CanvasPkgFile, ReaderRejectsDamagedFiles)
 {
     WriteSample("sample.cpkg");
     const std::vector<std::byte> original = ReadBytes(PathOf("sample.cpkg"));
-    ASSERT_EQ(OpenBytes(original), Result::Success);
+    ASSERT_EQ(OpenBytes(original), CpkgResult::Success);
 
     const CpkgFileHeader header = ReadAt<CpkgFileHeader>(original, 0);
     const uint64_t bundle0 = header.BundleTableOffset;
@@ -416,7 +416,7 @@ TEST_F(CanvasPkgFile, ReaderRejectsDamagedFiles)
     const uint64_t goblinAsset1 = ReadAt<CpkgBundleTableEntry>(original, bundle2).AssetTableOffset + sizeof(CpkgAssetTableEntry);
     const uint64_t fileSize = original.size();
 
-    auto expectHeader = [&](Result expected, std::function<void(CpkgFileHeader &)> patch)
+    auto expectHeader = [&](CpkgResult expected, std::function<void(CpkgFileHeader &)> patch)
     {
         std::vector<std::byte> bytes = original;
         PatchAt<CpkgFileHeader>(bytes, 0, patch);
@@ -426,35 +426,35 @@ TEST_F(CanvasPkgFile, ReaderRejectsDamagedFiles)
     {
         std::vector<std::byte> bytes = original;
         PatchAt<CpkgBundleTableEntry>(bytes, offset, patch);
-        EXPECT_EQ(OpenBytes(bytes), Result::CorruptedData);
+        EXPECT_EQ(OpenBytes(bytes), CpkgResult::CorruptedData);
     };
     auto expectAsset = [&](uint64_t offset, std::function<void(CpkgAssetTableEntry &)> patch)
     {
         std::vector<std::byte> bytes = original;
         PatchAt<CpkgAssetTableEntry>(bytes, offset, patch);
-        EXPECT_EQ(OpenBytes(bytes), Result::CorruptedData);
+        EXPECT_EQ(OpenBytes(bytes), CpkgResult::CorruptedData);
     };
 
     // Not a package.
-    EXPECT_EQ(OpenBytes(std::span(original).first(sizeof(CpkgFileHeader) - 1)), Result::DataNotRecognized);
-    EXPECT_EQ(OpenBytes({}), Result::DataNotRecognized);
-    expectHeader(Result::DataNotRecognized, [](CpkgFileHeader &h) { h.Magic[3] = 'X'; });
+    EXPECT_EQ(OpenBytes(std::span(original).first(sizeof(CpkgFileHeader) - 1)), CpkgResult::DataNotRecognized);
+    EXPECT_EQ(OpenBytes({}), CpkgResult::DataNotRecognized);
+    expectHeader(CpkgResult::DataNotRecognized, [](CpkgFileHeader &h) { h.Magic[3] = 'X'; });
 
     // Unsupported version.
-    expectHeader(Result::OutOfRange, [](CpkgFileHeader &h) { h.Version = kMinSupportedVersion - 1; });
-    expectHeader(Result::OutOfRange, [](CpkgFileHeader &h) { h.Version = kMaxSupportedVersion + 1; });
+    expectHeader(CpkgResult::OutOfRange, [](CpkgFileHeader &h) { h.Version = kMinSupportedVersion - 1; });
+    expectHeader(CpkgResult::OutOfRange, [](CpkgFileHeader &h) { h.Version = kMaxSupportedVersion + 1; });
 
     // File header extents. A zero BundleTableOffset is what an unclosed writer leaves.
-    expectHeader(Result::CorruptedData, [](CpkgFileHeader &h) { h.BundleTableOffset = 0; });
-    expectHeader(Result::CorruptedData, [](CpkgFileHeader &h) { h.PackageNameLength = 0; });
-    expectHeader(Result::CorruptedData, [](CpkgFileHeader &h) { h.PackageNameOffset = 0; });
-    expectHeader(Result::CorruptedData, [&](CpkgFileHeader &h) { h.PackageNameOffset = fileSize - 2; });
-    expectHeader(Result::CorruptedData, [](CpkgFileHeader &h) { h.PackageNameOffset = UINT64_MAX; });
-    expectHeader(Result::CorruptedData, [](CpkgFileHeader &h) { h.BundleCount = UINT32_MAX; });
-    expectHeader(Result::CorruptedData, [&](CpkgFileHeader &h) { h.BundleTableOffset = fileSize; });
-    expectHeader(Result::CorruptedData, [](CpkgFileHeader &h) { h.BundleNameBlobSize = UINT64_MAX; });
-    expectHeader(Result::CorruptedData, [&](CpkgFileHeader &h) { h.BundleNameBlobOffset = fileSize; });
-    expectHeader(Result::CorruptedData, [](CpkgFileHeader &h) { h.BundleNameBlobOffset = 4; });
+    expectHeader(CpkgResult::CorruptedData, [](CpkgFileHeader &h) { h.BundleTableOffset = 0; });
+    expectHeader(CpkgResult::CorruptedData, [](CpkgFileHeader &h) { h.PackageNameLength = 0; });
+    expectHeader(CpkgResult::CorruptedData, [](CpkgFileHeader &h) { h.PackageNameOffset = 0; });
+    expectHeader(CpkgResult::CorruptedData, [&](CpkgFileHeader &h) { h.PackageNameOffset = fileSize - 2; });
+    expectHeader(CpkgResult::CorruptedData, [](CpkgFileHeader &h) { h.PackageNameOffset = UINT64_MAX; });
+    expectHeader(CpkgResult::CorruptedData, [](CpkgFileHeader &h) { h.BundleCount = UINT32_MAX; });
+    expectHeader(CpkgResult::CorruptedData, [&](CpkgFileHeader &h) { h.BundleTableOffset = fileSize; });
+    expectHeader(CpkgResult::CorruptedData, [](CpkgFileHeader &h) { h.BundleNameBlobSize = UINT64_MAX; });
+    expectHeader(CpkgResult::CorruptedData, [&](CpkgFileHeader &h) { h.BundleNameBlobOffset = fileSize; });
+    expectHeader(CpkgResult::CorruptedData, [](CpkgFileHeader &h) { h.BundleNameBlobOffset = 4; });
 
     // Bundle table entries.
     expectBundle(bundle0, [](CpkgBundleTableEntry &e) { e.NameLength = 0; });
