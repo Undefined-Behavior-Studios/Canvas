@@ -40,8 +40,8 @@ Gem::Result CreateAppWindow(const AppWindowDesc& desc,
 | Field        | Default              | Notes                                                              |
 |--------------|----------------------|--------------------------------------------------------------------|
 | `Title`      | `"Canvas"`           | Window caption.                                                    |
-| `Width`      | `1280`               | Initial window width, frame included (passed to `CreateWindowEx`). |
-| `Height`     | `720`                | Initial window height, frame included.                             |
+| `Width`      | `1280`               | Initial client-area width; the frame is added around it.           |
+| `Height`     | `720`                | Initial client-area height.                                        |
 
 ## Message Loop
 
