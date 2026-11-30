@@ -90,12 +90,14 @@ struct ImportedMaterial
 
 //------------------------------------------------------------------------------------------------
 // Per-vertex skin influences (up to 4 bones).
-// Weights are normalised to sum to 1.  BoneIndices index into ImportedSkin::BoneNodeIndices.
+// A weighted vertex's weights are normalised to sum to 1; an unweighted vertex's weights are
+// all 0, so it follows the mesh instance's node.  BoneIndices index into
+// ImportedSkin::BoneNodeIndices.
 //------------------------------------------------------------------------------------------------
 struct ImportedSkinVertex
 {
     uint32_t BoneIndices[4] = { 0, 0, 0, 0 };
-    float    Weights[4]     = { 1.0f, 0.0f, 0.0f, 0.0f };
+    float    Weights[4]     = { 0.0f, 0.0f, 0.0f, 0.0f };
 };
 
 //------------------------------------------------------------------------------------------------

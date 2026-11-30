@@ -283,6 +283,22 @@ bool ImportMesh(
             pOut->Skin.BoneNodeIndices.push_back(nodeIdx);
             pOut->Skin.InvBindPoses.push_back(ToCanvasAffineMatrix(pCluster->geometry_to_bone));
         }
+
+        // Weights that sum to neither 0 nor 1 are malformed source data.  The import normalises
+        // them, so the rendered result can differ from the authoring tool's.
+        size_t partialCount = 0;
+        for (size_t vi = 0; vi < pSkin->vertices.count; ++vi)
+        {
+            const ufbx_skin_vertex &vertex = pSkin->vertices.data[vi];
+            double total = 0.0;
+            for (uint32_t wi = 0; wi < vertex.num_weights; ++wi)
+                total += pSkin->weights.data[vertex.weight_begin + wi].weight;
+            if (std::abs(total) > 1e-3 && std::abs(total - 1.0) > 1e-3)
+                ++partialCount;
+        }
+        if (partialCount > 0)
+            AddDiag(pScene, DiagLevel::Warning, "Mesh '" + pOut->Name + "': " + std::to_string(partialCount) +
+                " vertices have bone weights that do not sum to 1; normalised");
     }
 
     // ufbx always produces material_parts (one entry per material partition; a
