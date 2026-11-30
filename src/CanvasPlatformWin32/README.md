@@ -35,7 +35,7 @@ Gem::Result CreateAppWindow(const AppWindowDesc& desc,
 - **`CreatePlatformWindow`** atomically creates a window and a raw-input object that are privately wired to each other at the implementation level. Neither public interface exposes a pointer to the other, but the window's `WindowProc` forwards `WM_INPUT` into the raw-input object, and `PumpMessages` drives `XRawInput::Update` once per frame. Both objects must remain alive simultaneously; releasing one while the other is still in use is a bug.
 - **`CreateAppWindow`** creates a window with no raw-input binding - appropriate for UI-only tools that do not need keyboard / mouse polling and prefer to handle window messages themselves.
 
-`AppWindowDesc` carries the basic window parameters. The window is a standard resizable top-level window with the application's default icon, created hidden; `Show` displays it the way the launching process asked for (normal, minimized or maximized):
+`AppWindowDesc` carries the basic window parameters. The window is a standard resizable top-level window whose icon is the executable's first icon resource (the one Explorer shows for the file), or Windows' default application icon when it has none. It is created hidden; `Show` displays it the way the launching process asked for (normal, minimized or maximized):
 
 | Field        | Default              | Notes                                                              |
 |--------------|----------------------|--------------------------------------------------------------------|

@@ -5,6 +5,39 @@
 
 namespace Canvas::Platform::Win32 {
 
+namespace {
+
+struct AppIcons
+{
+    HICON hIcon   = nullptr;
+    HICON hIconSm = nullptr;
+};
+
+// The executable's first icon group, the one Explorer shows for the file, at the system's
+// large and small icon sizes. Both are null when the executable has no icon, which leaves
+// Windows' default application icon. LR_SHARED icons are owned by the system.
+AppIcons LoadAppIcons(HMODULE hModule)
+{
+    AppIcons icons;
+    ::EnumResourceNamesA(hModule, RT_GROUP_ICON,
+        [](HMODULE hModule, LPCSTR, LPSTR group, LONG_PTR param) -> BOOL
+        {
+            auto load = [&](int cxMetric, int cyMetric)
+            {
+                return static_cast<HICON>(::LoadImageA(hModule, group, IMAGE_ICON,
+                    ::GetSystemMetrics(cxMetric), ::GetSystemMetrics(cyMetric), LR_SHARED));
+            };
+            auto& icons = *reinterpret_cast<AppIcons*>(param);
+            icons.hIcon   = load(SM_CXICON, SM_CYICON);
+            icons.hIconSm = load(SM_CXSMICON, SM_CYSMICON);
+            return FALSE;
+        },
+        reinterpret_cast<LONG_PTR>(&icons));
+    return icons;
+}
+
+} // namespace
+
 //---------------------------------------------------------------------------------------------
 // CImpl - ThinWin window subclass that manages the HWND, exclusive mouse capture,
 // and raw-input forwarding on behalf of the privately bound CRawInput (if any).
@@ -234,7 +267,8 @@ void CAppWindow::Initialize()
 {
     HINSTANCE hInst = ::GetModuleHandleA(nullptr);
 
-    ThinWin::CWindow::RegisterWindowClass(hInst);
+    const AppIcons icons = LoadAppIcons(hInst);
+    ThinWin::CWindow::RegisterWindowClass(hInst, nullptr, NULL, icons.hIcon, icons.hIconSm);
 
     m_pImpl = std::make_unique<CImpl>(
         m_pRawInput.Get(),
