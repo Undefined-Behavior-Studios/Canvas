@@ -28,9 +28,10 @@ bool HasArray(const T *p, uint32_t count)
 }
 
 // Bounds of every mesh at rest, relative to the instance root.  Nodes are listed parents
-// first, so each node's parent global is composed before the node's own.  A skinned mesh is
-// placed by its skin palette, so its bounds are the union of its mesh bounds under each
-// bone's rest palette matrix.
+// first, so each node's parent global is composed before the node's own.  A skinned vertex
+// blends its bones' palette matrices with its node's global, so a skinned mesh's bounds are
+// the union of its mesh bounds under each bone's rest palette matrix and under its node's
+// global.
 Math::AABB ComputeBounds(const ModelContent &content, const std::vector<SkeletonPose> &restPoses)
 {
     std::vector<Math::FloatMatrix4x4> globals(content.Nodes.size());
@@ -48,11 +49,9 @@ Math::AABB ComputeBounds(const ModelContent &content, const std::vector<Skeleton
         const Math::AABB local = content.MeshData[mesh.MeshDataIndex]->GetLocalBounds();
         if (local.IsEmpty())
             continue;
+        bounds.ExpandToInclude(local.Transform(globals[mesh.NodeIndex]));
         if (mesh.SkeletonIndex == InvalidIndex)
-        {
-            bounds.ExpandToInclude(local.Transform(globals[mesh.NodeIndex]));
             continue;
-        }
 
         const uint32_t skeletonNode = content.Skeletons[mesh.SkeletonIndex].NodeIndex;
         const Math::FloatMatrix4x4 skeletonGlobal = skeletonNode == InvalidIndex

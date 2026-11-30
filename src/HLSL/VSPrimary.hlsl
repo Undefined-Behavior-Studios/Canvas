@@ -31,12 +31,13 @@ PS_INPUT VSPrimary(VS_INPUT Input)
 
     if ((PerObject.MaterialFlags & MATERIAL_FLAG_HAS_SKIN) != 0)
     {
-        // Linear Blend Skinning - bone matrices already encode world space,
-        // so PerObject.World is not applied for skinned vertices.
+        // Linear Blend Skinning - bone matrices already encode world space.  The share
+        // the weights leave, 1 minus their sum, follows the node like an unskinned vertex.
         uint4  bi = BoneIndices[Input.VertexId];
         float4 bw = BoneWeights[Input.VertexId];
         [unroll] for (int k = 0; k < 4; ++k)
             skinMatrix += bw[k] * BoneMatrices[bi[k]];
+        skinMatrix += (1.0f - dot(bw, float4(1.0f, 1.0f, 1.0f, 1.0f))) * PerObject.World;
         worldPos3 = mul(float4(pos, 1.0f), skinMatrix).xyz;
         worldNrm  = normalize(mul(nrm, NormalMatrix((float3x3)skinMatrix)));
     }

@@ -2201,13 +2201,15 @@ TEST(CanvasInterfacesTest, SkinBindingComputesPalette)
     };
     ExpectPalette();
 
-    // The model's bounds place the skinned mesh by its rest palette, not by its node.
+    // The model's bounds place the skinned mesh by its rest palette and, for the share its
+    // weights leave, by its node.
     {
         FloatMatrix4x4 palette[2];
         ASSERT_TRUE(Succeeded(pMesh->ComputeSkinMatrices(palette, 2)));
         const AABB local = pMesh->GetMeshData()->GetLocalBounds();
         AABB expected;
         expected.Reset();
+        expected.ExpandToInclude(local.Transform(pBody->GetGlobalMatrix()));
         for (const FloatMatrix4x4 &m : palette)
             expected.ExpandToInclude(local.Transform(m));
         const AABB bounds = pModel->GetBounds();
