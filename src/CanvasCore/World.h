@@ -122,7 +122,7 @@ public:
 
     CWorld(XCanvas *pCanvas, XGfxDevice *pDevice);
 
-    Gem::Result Initialize();
+    void Initialize();
     void Uninitialize();
     
 public: // XWorld methods

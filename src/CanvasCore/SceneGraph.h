@@ -118,7 +118,7 @@ public:
 
     CSceneNode(XCanvas *pCanvas);
     
-    Gem::Result Initialize();
+    void Initialize();
     void Uninitialize();    
 
 public: // XSceneNode methods

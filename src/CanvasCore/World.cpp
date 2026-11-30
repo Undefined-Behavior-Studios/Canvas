@@ -17,23 +17,13 @@ CWorld::CWorld(XCanvas *pCanvas, XGfxDevice *pDevice) :
 }
 
 //------------------------------------------------------------------------------------------------
-GEMMETHODIMP CWorld::Initialize()
+void CWorld::Initialize()
 {
-    try
-    {
-        
-        Gem::TGemPtr<XSceneNode> pRoot;
-        Gem::ThrowGemError(m_pCanvas->CreateSceneNode(&pRoot, "SceneRoot"));
-        m_pRoot = pRoot;
-        static_cast<CSceneNode *>(pRoot.Get())->SetWorldRoot();
-        m_ChangeTracker.WatchStructure(pRoot);
-    }
-    catch(const Gem::GemError &e)
-    {
-        return e.Result();
-    }
-
-    return Gem::Result::Success;
+    Gem::TGemPtr<XSceneNode> pRoot;
+    Gem::ThrowGemError(m_pCanvas->CreateSceneNode(&pRoot, "SceneRoot")); // throw(Gem::GemError)
+    m_pRoot = pRoot;
+    static_cast<CSceneNode *>(pRoot.Get())->SetWorldRoot();
+    m_ChangeTracker.WatchStructure(pRoot);
 }
 
 //------------------------------------------------------------------------------------------------

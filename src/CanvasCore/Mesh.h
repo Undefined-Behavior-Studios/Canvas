@@ -32,7 +32,7 @@ public:
         TSceneElement<XMeshInstance>(pCanvas)
     {}
 
-    Gem::Result Initialize() { return Gem::Result::Success; }
+    void Initialize() {}
     void Uninitialize() {}
     
     // XSceneElement methods

@@ -66,7 +66,7 @@ public:
         m_SpotOuterAngle(1.047198f)  // 60 degrees
     {}
 
-    Gem::Result Initialize() { return Gem::Result::Success; }
+    void Initialize() {}
     void Uninitialize() {}
     
     // XSceneElement methods
