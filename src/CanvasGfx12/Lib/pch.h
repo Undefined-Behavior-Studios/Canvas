@@ -21,6 +21,7 @@
 #include <intrin.h>
 
 // STL
+#include <array>
 #include <string>
 #include <memory>
 #include <map>

@@ -32,6 +32,10 @@ void CResourceManager::Initialize(CDevice12* pDevice)
 {
     m_pDevice = pDevice;
     m_Allocator.Initialize(pDevice);
+
+    // Reclaim recycles into these, and runs during teardown, so it must not allocate.
+    for (auto &available : m_Available)
+        available.reserve(kMaxPerBucket); // throw(std::bad_alloc)
 }
 
 //------------------------------------------------------------------------------------------------
@@ -102,15 +106,20 @@ void CResourceManager::UnregisterTimeline(uint32_t timelineId)
 //------------------------------------------------------------------------------------------------
 void CResourceManager::Reclaim()
 {
-    // Scratch storage is thread_local so capacity amortizes across calls.  Contents
-    // are populated under the lock and destructed outside it: CBuffer12 dtors reenter
-    // Free() on the manager mutex.
-    thread_local std::vector<Canvas::GfxResourceAllocation> s_RecycleOverflow;
-    thread_local std::vector<Gem::TGemPtr<Gem::XGeneric>> s_DeferredToDrop;
-
+    // Reclaim runs during teardown, so it allocates nothing.  What it releases is moved out
+    // under the lock and destroyed after it, because CBuffer12 destructors reenter Free() on
+    // the manager mutex; it is moved out in fixed-size batches, so no scratch storage grows.
+    // Recycling into m_Available does not allocate: Initialize reserved kMaxPerBucket in each.
+    constexpr size_t kBatch = 32;
+    for (bool more = true; more;)
     {
-        std::lock_guard<std::mutex> lock(m_Mutex);
+        std::array<Canvas::GfxResourceAllocation, kBatch> overflow;
+        std::array<Gem::TGemPtr<Gem::XGeneric>, kBatch> deferred;
+        size_t overflowCount = 0;
+        size_t deferredCount = 0;
+        more = false;
 
+        std::lock_guard<std::mutex> lock(m_Mutex);
         for (auto& pTimeline : m_Timelines)
         {
             if (!pTimeline || !pTimeline->pFence)
@@ -126,8 +135,13 @@ void CResourceManager::Reclaim()
                 auto& front = pTimeline->RetiredBuffers.front();
                 if (front.Bucket < kNumBuckets && m_Available[front.Bucket].size() < kMaxPerBucket)
                     m_Available[front.Bucket].push_back(std::move(front.Allocation));
+                else if (overflowCount < kBatch)
+                    overflow[overflowCount++] = std::move(front.Allocation);
                 else
-                    s_RecycleOverflow.push_back(std::move(front.Allocation));
+                {
+                    more = true;
+                    break;
+                }
                 pTimeline->RetiredBuffers.pop_front();
             }
 
@@ -135,14 +149,17 @@ void CResourceManager::Reclaim()
             while (!pTimeline->DeferredResources.empty()
                 && pTimeline->DeferredResources.front().Value <= completed)
             {
-                s_DeferredToDrop.push_back(std::move(pTimeline->DeferredResources.front().pResource));
+                if (deferredCount == kBatch)
+                {
+                    more = true;
+                    break;
+                }
+                deferred[deferredCount++] = std::move(pTimeline->DeferredResources.front().pResource);
                 pTimeline->DeferredResources.pop_front();
             }
         }
+        // The lock is released before overflow and deferred, declared before it, are destroyed.
     }
-
-    s_RecycleOverflow.clear();
-    s_DeferredToDrop.clear();
 }
 
 //------------------------------------------------------------------------------------------------
