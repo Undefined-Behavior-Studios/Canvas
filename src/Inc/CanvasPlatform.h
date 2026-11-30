@@ -109,7 +109,7 @@ enum class MouseButton : uint8_t
 //------------------------------------------------------------------------------------------------
 struct XRawInput : public Gem::XGeneric
 {
-    GEM_INTERFACE_DECLARE(XRawInput, 0xC1F89D403B5E47A2);
+    GEM_INTERFACE_DECLARE(XRawInput, 0x229889BC75D1B115);
 
     // Advances edge states and zeros the mouse delta accumulator.
     // Called automatically by XAppWindow::PumpMessages; only needed directly
@@ -141,7 +141,7 @@ struct XRawInput : public Gem::XGeneric
 //------------------------------------------------------------------------------------------------
 struct XAppWindow : public Gem::XGeneric
 {
-    GEM_INTERFACE_DECLARE(XAppWindow, 0x3B5E47A2C1F89D40);
+    GEM_INTERFACE_DECLARE(XAppWindow, 0x95970909B7A9DA43);
 
     // Windows are created hidden. Show displays the window the way the launching process asked
     // for, normal unless it requested minimized or maximized.
