@@ -21,6 +21,8 @@
 extern "C" { __declspec(dllexport) extern const UINT D3D12SDKVersion = 616; }
 extern "C" { __declspec(dllexport) extern const char* D3D12SDKPath = ".\\D3D12\\"; }
 
+using Canvas::Platform::Win32::Key;
+
 namespace
 {
 
@@ -1111,12 +1113,12 @@ public:
             // Alt+Enter toggles borderless fullscreen.  Edge-detected via raw input
             // (IsKeyPressed fires once per physical press), so holding the combo
             // does not repeatedly toggle.
-            if (hasFocus && m_pInput->IsKeyDown(VK_MENU) && m_pInput->IsKeyPressed(VK_RETURN))
+            if (hasFocus && (m_pInput->IsKeyDown(Key::LeftAlt) || m_pInput->IsKeyDown(Key::RightAlt)) && m_pInput->IsKeyPressed(Key::Enter))
                 m_pWindow->SetFullscreen(!m_pWindow->IsFullscreen());
 
             // TAB toggles camera control mode: ACTIVE (cursor hidden + camera
             // control) vs FREE (cursor visible, no control).
-            if (hasFocus && m_pInput->IsKeyPressed(VK_TAB))
+            if (hasFocus && m_pInput->IsKeyPressed(Key::Tab))
                 m_cameraActive = !m_cameraActive;
 
             const bool wantCapture = hasFocus && m_cameraActive;
@@ -1150,19 +1152,19 @@ public:
             const auto cameraQuat = Canvas::Math::QuaternionFromRotationMatrix(rotMat);
             Canvas::Math::FloatVector4 right = rotMat[1];
 
-            if (hasFocus && m_pInput->IsKeyDown(VK_ESCAPE)) { running = false; break; }
+            if (hasFocus && m_pInput->IsKeyDown(Key::Escape)) { running = false; break; }
 
             if (hasFocus && m_cameraActive)
             {
                 Canvas::Math::FloatVector4 moveDir(0.0f, 0.0f, 0.0f, 0.0f);
-                if (m_pInput->IsKeyDown('W'))        moveDir = moveDir + forward;
-                if (m_pInput->IsKeyDown('S'))        moveDir = moveDir - forward;
-                if (m_pInput->IsKeyDown('D'))        moveDir = moveDir - right;
-                if (m_pInput->IsKeyDown('A'))        moveDir = moveDir + right;
-                if (m_pInput->IsKeyDown(VK_SPACE))   moveDir = moveDir + Canvas::Math::FloatVector4(0,0,1,0);
-                if (m_pInput->IsKeyDown(VK_CONTROL)) moveDir = moveDir - Canvas::Math::FloatVector4(0,0,1,0);
+                if (m_pInput->IsKeyDown(Key::W))                                               moveDir = moveDir + forward;
+                if (m_pInput->IsKeyDown(Key::S))                                               moveDir = moveDir - forward;
+                if (m_pInput->IsKeyDown(Key::D))                                               moveDir = moveDir - right;
+                if (m_pInput->IsKeyDown(Key::A))                                               moveDir = moveDir + right;
+                if (m_pInput->IsKeyDown(Key::Space))                                           moveDir = moveDir + Canvas::Math::FloatVector4(0,0,1,0);
+                if (m_pInput->IsKeyDown(Key::LeftCtrl) || m_pInput->IsKeyDown(Key::RightCtrl)) moveDir = moveDir - Canvas::Math::FloatVector4(0,0,1,0);
 
-                const bool fast = m_pInput->IsKeyDown(VK_SHIFT);
+                const bool fast = m_pInput->IsKeyDown(Key::LeftShift) || m_pInput->IsKeyDown(Key::RightShift);
                 const float speed = fast ? kMoveSpeedFast : kMoveSpeedSlow;
 
                 float moveMag = std::sqrt(Canvas::Math::DotProduct(moveDir, moveDir));
@@ -1184,10 +1186,10 @@ public:
                 }
 
                 // Day/night hotkeys (edge-triggered).
-                if (m_pInput->IsKeyPressed(VK_OEM_4)) m_DayNight.ScrubMinutes(-15.0f); // [
-                if (m_pInput->IsKeyPressed(VK_OEM_6)) m_DayNight.ScrubMinutes( 15.0f); // ]
-                if (m_pInput->IsKeyPressed(VK_OEM_5)) m_DayNight.TogglePaused();        // backslash
-                if (m_pInput->IsKeyPressed('G'))                                        // wireframe toggle
+                if (m_pInput->IsKeyPressed(Key::LeftBracket))  m_DayNight.ScrubMinutes(-15.0f);
+                if (m_pInput->IsKeyPressed(Key::RightBracket)) m_DayNight.ScrubMinutes( 15.0f);
+                if (m_pInput->IsKeyPressed(Key::Backslash))    m_DayNight.TogglePaused();
+                if (m_pInput->IsKeyPressed(Key::G))            // wireframe toggle
                 {
                     const bool newState = !m_pGfxRenderQueue->GetGeometryWireframe();
                     m_pGfxRenderQueue->SetGeometryWireframe(newState);

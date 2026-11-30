@@ -1,10 +1,14 @@
 #include "pch.h"
 #include "RawInput.h"
+#include <array>
 #include <cstring>
 
 namespace Canvas::Platform::Win32 {
 
-static const struct { USHORT downFlag; USHORT upFlag; } kBtnFlags[5] =
+namespace {
+
+// Indexed by MouseButton.
+const struct { USHORT downFlag; USHORT upFlag; } kBtnFlags[] =
 {
     { RI_MOUSE_BUTTON_1_DOWN, RI_MOUSE_BUTTON_1_UP },
     { RI_MOUSE_BUTTON_2_DOWN, RI_MOUSE_BUTTON_2_UP },
@@ -12,6 +16,92 @@ static const struct { USHORT downFlag; USHORT upFlag; } kBtnFlags[5] =
     { RI_MOUSE_BUTTON_4_DOWN, RI_MOUSE_BUTTON_4_UP },
     { RI_MOUSE_BUTTON_5_DOWN, RI_MOUSE_BUTTON_5_UP },
 };
+static_assert(std::size(kBtnFlags) == static_cast<size_t>(MouseButton::Count));
+
+// Scan code set 1 without the E0 prefix.
+constexpr std::array<Key, 0x59> kBaseScanCodes =
+{
+    Key::Unknown,       Key::Escape,        Key::Num1,          Key::Num2,          // 0x00
+    Key::Num3,          Key::Num4,          Key::Num5,          Key::Num6,
+    Key::Num7,          Key::Num8,          Key::Num9,          Key::Num0,          // 0x08
+    Key::Minus,         Key::Equal,         Key::Backspace,     Key::Tab,
+    Key::Q,             Key::W,             Key::E,             Key::R,             // 0x10
+    Key::T,             Key::Y,             Key::U,             Key::I,
+    Key::O,             Key::P,             Key::LeftBracket,   Key::RightBracket,  // 0x18
+    Key::Enter,         Key::LeftCtrl,      Key::A,             Key::S,
+    Key::D,             Key::F,             Key::G,             Key::H,             // 0x20
+    Key::J,             Key::K,             Key::L,             Key::Semicolon,
+    Key::Apostrophe,    Key::Grave,         Key::LeftShift,     Key::Backslash,     // 0x28
+    Key::Z,             Key::X,             Key::C,             Key::V,
+    Key::B,             Key::N,             Key::M,             Key::Comma,         // 0x30
+    Key::Period,        Key::Slash,         Key::RightShift,    Key::KeypadMultiply,
+    Key::LeftAlt,       Key::Space,         Key::CapsLock,      Key::F1,            // 0x38
+    Key::F2,            Key::F3,            Key::F4,            Key::F5,
+    Key::F6,            Key::F7,            Key::F8,            Key::F9,            // 0x40
+    Key::F10,           Key::NumLock,       Key::ScrollLock,    Key::Keypad7,
+    Key::Keypad8,       Key::Keypad9,       Key::KeypadSubtract,Key::Keypad4,       // 0x48
+    Key::Keypad5,       Key::Keypad6,       Key::KeypadAdd,     Key::Keypad1,
+    Key::Keypad2,       Key::Keypad3,       Key::Keypad0,       Key::KeypadDecimal, // 0x50
+    Key::Unknown,       Key::Unknown,       Key::Unknown,       Key::F11,
+    Key::F12,                                                                       // 0x58
+};
+
+// Scan code set 1 with the E0 prefix.
+Key KeyFromExtendedScanCode(USHORT scanCode)
+{
+    switch (scanCode)
+    {
+    case 0x1C: return Key::KeypadEnter;
+    case 0x1D: return Key::RightCtrl;
+    case 0x35: return Key::KeypadDivide;
+    case 0x37: return Key::PrintScreen;
+    case 0x38: return Key::RightAlt;
+    case 0x47: return Key::Home;
+    case 0x48: return Key::Up;
+    case 0x49: return Key::PageUp;
+    case 0x4B: return Key::Left;
+    case 0x4D: return Key::Right;
+    case 0x4F: return Key::End;
+    case 0x50: return Key::Down;
+    case 0x51: return Key::PageDown;
+    case 0x52: return Key::Insert;
+    case 0x53: return Key::Delete;
+    case 0x5B: return Key::LeftSuper;
+    case 0x5C: return Key::RightSuper;
+    case 0x5D: return Key::Menu;
+    default:   return Key::Unknown;
+    }
+}
+
+Key KeyFromRawKeyboard(const RAWKEYBOARD& kb)
+{
+    // 0xFF marks the fake Shift presses Windows inserts around extended keys while NumLock is on.
+    if (kb.VKey == 0xFF || kb.MakeCode == KEYBOARD_OVERRUN_MAKE_CODE)
+        return Key::Unknown;
+
+    // Pause arrives as an E1 sequence that starts with the Ctrl scan code, and NumLock shares
+    // Pause's 0x45, so the virtual key identifies both.
+    if (kb.VKey == VK_PAUSE)
+        return Key::Pause;
+    if (kb.VKey == VK_NUMLOCK)
+        return Key::NumLock;
+
+    if (kb.Flags & RI_KEY_E0)
+        return KeyFromExtendedScanCode(kb.MakeCode);
+    return kb.MakeCode < kBaseScanCodes.size() ? kBaseScanCodes[kb.MakeCode] : Key::Unknown;
+}
+
+bool InRange(Key key)
+{
+    return static_cast<size_t>(key) < static_cast<size_t>(Key::Count);
+}
+
+bool InRange(MouseButton button)
+{
+    return static_cast<size_t>(button) < static_cast<size_t>(MouseButton::Count);
+}
+
+} // namespace
 
 GEMMETHODIMP_(void) CRawInput::Update()
 {
@@ -155,7 +245,7 @@ void CRawInput::ProcessRawInput(HWND hwnd, WPARAM /*wParam*/, LPARAM lParam)
             m_MouseDY += static_cast<float>(mouse.lLastY);
         }
 
-        for (int i = 0; i < 5; ++i)
+        for (size_t i = 0; i < ButtonCount; ++i)
         {
             if (mouse.usButtonFlags & kBtnFlags[i].downFlag) m_BtnCurrent[i] = true;
             if (mouse.usButtonFlags & kBtnFlags[i].upFlag)   m_BtnCurrent[i] = false;
@@ -167,26 +257,28 @@ void CRawInput::ProcessRawInput(HWND hwnd, WPARAM /*wParam*/, LPARAM lParam)
     else if (raw->header.dwType == RIM_TYPEKEYBOARD)
     {
         const RAWKEYBOARD& kb = raw->data.keyboard;
-        bool down = !(kb.Flags & RI_KEY_BREAK);
-        USHORT vk  = kb.VKey;
-        if (vk < 256)
-            m_KeyCurrent[vk] = down;
+        const Key key = KeyFromRawKeyboard(kb);
+        if (key != Key::Unknown)
+            m_KeyCurrent[static_cast<size_t>(key)] = !(kb.Flags & RI_KEY_BREAK);
     }
 }
 
-GEMMETHODIMP_(bool) CRawInput::IsKeyDown(int vk)
+GEMMETHODIMP_(bool) CRawInput::IsKeyDown(Key key)
 {
-    return (vk >= 0 && vk < 256) && m_KeyCurrent[vk];
+    const size_t i = static_cast<size_t>(key);
+    return InRange(key) && m_KeyCurrent[i];
 }
 
-GEMMETHODIMP_(bool) CRawInput::IsKeyPressed(int vk)
+GEMMETHODIMP_(bool) CRawInput::IsKeyPressed(Key key)
 {
-    return (vk >= 0 && vk < 256) && m_KeyCurrent[vk] && !m_KeyPrev[vk];
+    const size_t i = static_cast<size_t>(key);
+    return InRange(key) && m_KeyCurrent[i] && !m_KeyPrev[i];
 }
 
-GEMMETHODIMP_(bool) CRawInput::IsKeyReleased(int vk)
+GEMMETHODIMP_(bool) CRawInput::IsKeyReleased(Key key)
 {
-    return (vk >= 0 && vk < 256) && !m_KeyCurrent[vk] && m_KeyPrev[vk];
+    const size_t i = static_cast<size_t>(key);
+    return InRange(key) && !m_KeyCurrent[i] && m_KeyPrev[i];
 }
 
 GEMMETHODIMP_(void) CRawInput::GetMouseDelta(float& dx, float& dy)
@@ -195,19 +287,22 @@ GEMMETHODIMP_(void) CRawInput::GetMouseDelta(float& dx, float& dy)
     dy = m_MouseDY;
 }
 
-GEMMETHODIMP_(bool) CRawInput::IsMouseButtonDown(int button)
+GEMMETHODIMP_(bool) CRawInput::IsMouseButtonDown(MouseButton button)
 {
-    return (button >= 0 && button < 5) && m_BtnCurrent[button];
+    const size_t i = static_cast<size_t>(button);
+    return InRange(button) && m_BtnCurrent[i];
 }
 
-GEMMETHODIMP_(bool) CRawInput::IsMouseButtonPressed(int button)
+GEMMETHODIMP_(bool) CRawInput::IsMouseButtonPressed(MouseButton button)
 {
-    return (button >= 0 && button < 5) && m_BtnCurrent[button] && !m_BtnPrev[button];
+    const size_t i = static_cast<size_t>(button);
+    return InRange(button) && m_BtnCurrent[i] && !m_BtnPrev[i];
 }
 
-GEMMETHODIMP_(bool) CRawInput::IsMouseButtonReleased(int button)
+GEMMETHODIMP_(bool) CRawInput::IsMouseButtonReleased(MouseButton button)
 {
-    return (button >= 0 && button < 5) && !m_BtnCurrent[button] && m_BtnPrev[button];
+    const size_t i = static_cast<size_t>(button);
+    return InRange(button) && !m_BtnCurrent[i] && m_BtnPrev[i];
 }
 
 GEMMETHODIMP_(int) CRawInput::ConsumeScrollDelta()

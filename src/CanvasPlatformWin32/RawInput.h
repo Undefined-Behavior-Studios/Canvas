@@ -17,13 +17,13 @@ public:
 
     GEMMETHOD_(void, Update)() final;
     GEMMETHOD_(void, ClearState)() final;
-    GEMMETHOD_(bool, IsKeyDown)(int vk) final;
-    GEMMETHOD_(bool, IsKeyPressed)(int vk) final;
-    GEMMETHOD_(bool, IsKeyReleased)(int vk) final;
+    GEMMETHOD_(bool, IsKeyDown)(Key key) final;
+    GEMMETHOD_(bool, IsKeyPressed)(Key key) final;
+    GEMMETHOD_(bool, IsKeyReleased)(Key key) final;
     GEMMETHOD_(void, GetMouseDelta)(float& dx, float& dy) final;
-    GEMMETHOD_(bool, IsMouseButtonDown)(int button) final;
-    GEMMETHOD_(bool, IsMouseButtonPressed)(int button) final;
-    GEMMETHOD_(bool, IsMouseButtonReleased)(int button) final;
+    GEMMETHOD_(bool, IsMouseButtonDown)(MouseButton button) final;
+    GEMMETHOD_(bool, IsMouseButtonPressed)(MouseButton button) final;
+    GEMMETHOD_(bool, IsMouseButtonReleased)(MouseButton button) final;
     GEMMETHOD_(int, ConsumeScrollDelta)() final;
 
     // Internal - called by CImpl::WindowProc when WM_INPUT arrives.  hwnd is the
@@ -57,10 +57,13 @@ private:
     bool   m_HasRawPos     = false;
     int    m_Wobble        = 0;     // alternating warp-target offset (RDP)
     int    m_ScrollDelta   = 0;
-    bool   m_KeyCurrent[256]{};
-    bool   m_KeyPrev[256]{};
-    bool   m_BtnCurrent[5]{};
-    bool   m_BtnPrev[5]{};
+    static constexpr size_t KeyCount = static_cast<size_t>(Key::Count);
+    static constexpr size_t ButtonCount = static_cast<size_t>(MouseButton::Count);
+
+    bool   m_KeyCurrent[KeyCount]{};
+    bool   m_KeyPrev[KeyCount]{};
+    bool   m_BtnCurrent[ButtonCount]{};
+    bool   m_BtnPrev[ButtonCount]{};
 };
 
 } // namespace Canvas::Platform::Win32
