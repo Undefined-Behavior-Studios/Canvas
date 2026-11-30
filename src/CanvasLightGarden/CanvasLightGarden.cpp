@@ -33,6 +33,8 @@
 extern "C" { __declspec(dllexport) extern const UINT D3D12SDKVersion = 616; }
 extern "C" { __declspec(dllexport) extern const char* D3D12SDKPath = ".\\D3D12\\"; }
 
+using Canvas::Platform::Win32::Key;
+
 namespace
 {
 
@@ -651,7 +653,7 @@ public:
             HandleResize();
             HandleInputAndCamera(dt);
 
-            if (m_pInput->IsKeyDown(VK_ESCAPE))
+            if (m_pInput->IsKeyDown(Key::Escape))
                 running = false;
 
             UpdateHud();
@@ -791,10 +793,10 @@ private:
     {
         const bool hasFocus = m_pWindow->HasFocus();
 
-        if (hasFocus && m_pInput->IsKeyDown(VK_MENU) && m_pInput->IsKeyPressed(VK_RETURN))
+        if (hasFocus && (m_pInput->IsKeyDown(Key::LeftAlt) || m_pInput->IsKeyDown(Key::RightAlt)) && m_pInput->IsKeyPressed(Key::Enter))
             m_pWindow->SetFullscreen(!m_pWindow->IsFullscreen());
 
-        if (hasFocus && m_pInput->IsKeyPressed(VK_TAB))
+        if (hasFocus && m_pInput->IsKeyPressed(Key::Tab))
             m_cameraActive = !m_cameraActive;
 
         const bool wantCapture = hasFocus && m_cameraActive;
@@ -828,12 +830,12 @@ private:
         const FloatVector4 right = rotMat[1];
 
         FloatVector4 move(0, 0, 0, 0);
-        if (m_pInput->IsKeyDown('W'))        move = move + forward;
-        if (m_pInput->IsKeyDown('S'))        move = move - forward;
-        if (m_pInput->IsKeyDown('A'))        move = move + right;
-        if (m_pInput->IsKeyDown('D'))        move = move - right;
-        if (m_pInput->IsKeyDown(VK_SPACE))   move = move + FloatVector4(0, 0, 1, 0);
-        if (m_pInput->IsKeyDown(VK_CONTROL)) move = move - FloatVector4(0, 0, 1, 0);
+        if (m_pInput->IsKeyDown(Key::W))                                               move = move + forward;
+        if (m_pInput->IsKeyDown(Key::S))                                               move = move - forward;
+        if (m_pInput->IsKeyDown(Key::A))                                               move = move + right;
+        if (m_pInput->IsKeyDown(Key::D))                                               move = move - right;
+        if (m_pInput->IsKeyDown(Key::Space))                                           move = move + FloatVector4(0, 0, 1, 0);
+        if (m_pInput->IsKeyDown(Key::LeftCtrl) || m_pInput->IsKeyDown(Key::RightCtrl)) move = move - FloatVector4(0, 0, 1, 0);
 
         const float mag = std::sqrt(Canvas::Math::DotProduct(move, move));
         if (mag > 1e-4f)

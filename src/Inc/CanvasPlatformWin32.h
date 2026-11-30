@@ -66,6 +66,47 @@ struct AppWindowDesc
 };
 
 //------------------------------------------------------------------------------------------------
+// Physical key positions, named for a US layout. Independent of the active keyboard layout:
+// Key::W is the key above S whatever character it types.
+//------------------------------------------------------------------------------------------------
+enum class Key : uint16_t
+{
+    Unknown,
+
+    A, B, C, D, E, F, G, H, I, J, K, L, M, N, O, P, Q, R, S, T, U, V, W, X, Y, Z,
+    Num0, Num1, Num2, Num3, Num4, Num5, Num6, Num7, Num8, Num9,
+    F1, F2, F3, F4, F5, F6, F7, F8, F9, F10, F11, F12,
+
+    Escape, Enter, Tab, Backspace, Space,
+    Minus, Equal, LeftBracket, RightBracket, Backslash,
+    Semicolon, Apostrophe, Grave, Comma, Period, Slash,
+
+    CapsLock, LeftShift, RightShift, LeftCtrl, RightCtrl,
+    LeftAlt, RightAlt, LeftSuper, RightSuper, Menu,
+
+    Insert, Delete, Home, End, PageUp, PageDown,
+    Left, Right, Up, Down,
+    PrintScreen, ScrollLock, Pause, NumLock,
+
+    Keypad0, Keypad1, Keypad2, Keypad3, Keypad4,
+    Keypad5, Keypad6, Keypad7, Keypad8, Keypad9,
+    KeypadDecimal, KeypadDivide, KeypadMultiply, KeypadSubtract, KeypadAdd, KeypadEnter,
+
+    Count
+};
+
+enum class MouseButton : uint8_t
+{
+    Left,
+    Right,
+    Middle,
+    X1,
+    X2,
+
+    Count
+};
+
+//------------------------------------------------------------------------------------------------
 // Raw input interface - keyboard, mouse delta, buttons, and scroll.
 // Neither interface holds a public reference to the other; the impl-level wiring
 // is established atomically by CreatePlatformWindow.
@@ -83,17 +124,17 @@ struct XRawInput : public Gem::XGeneric
     GEMMETHOD_(void, ClearState)() = 0;
 
     // Keyboard - level query (held) and edge queries (valid for one frame after Update).
-    GEMMETHOD_(bool, IsKeyDown)(int vk) = 0;
-    GEMMETHOD_(bool, IsKeyPressed)(int vk) = 0;   // went down this frame
-    GEMMETHOD_(bool, IsKeyReleased)(int vk) = 0;  // went up this frame
+    GEMMETHOD_(bool, IsKeyDown)(Key key) = 0;
+    GEMMETHOD_(bool, IsKeyPressed)(Key key) = 0;   // went down this frame
+    GEMMETHOD_(bool, IsKeyReleased)(Key key) = 0;  // went up this frame
 
     // Accumulated mouse delta since the last Update call.
     GEMMETHOD_(void, GetMouseDelta)(float& dx, float& dy) = 0;
 
-    // Mouse buttons (0=left, 1=right, 2=middle, 3=X1, 4=X2).
-    GEMMETHOD_(bool, IsMouseButtonDown)(int button) = 0;
-    GEMMETHOD_(bool, IsMouseButtonPressed)(int button) = 0;
-    GEMMETHOD_(bool, IsMouseButtonReleased)(int button) = 0;
+    // Mouse buttons - level query (held) and edge queries (valid for one frame after Update).
+    GEMMETHOD_(bool, IsMouseButtonDown)(MouseButton button) = 0;
+    GEMMETHOD_(bool, IsMouseButtonPressed)(MouseButton button) = 0;
+    GEMMETHOD_(bool, IsMouseButtonReleased)(MouseButton button) = 0;
 
     // Scroll wheel - returns accumulated ticks and zeroes the counter.
     GEMMETHOD_(int, ConsumeScrollDelta)() = 0;

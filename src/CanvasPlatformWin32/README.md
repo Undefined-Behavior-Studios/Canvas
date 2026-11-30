@@ -89,20 +89,22 @@ bool IsFullscreen();                         // current mode
 
 When the mouse is captured, the cursor clip rect is recomputed after any size or fullscreen change so the hidden cursor stays clipped to the new client bounds.
 
-Deciding *what* an Alt-key chord does is the responsibility of the consuming application, not the platform layer - Alt combinations are reported through the normal raw-input state (the Alt key as `VK_MENU`), so a caller detects a chord such as Alt+Enter the same way it reads any other key. The platform layer's only involvement is suppressing the default system beep: because the window has no menu bar, an unhandled Alt chord would otherwise make `DefWindowProc` ding, so the window swallows `WM_SYSCHAR`.
+Deciding *what* an Alt-key chord does is the responsibility of the consuming application, not the platform layer - Alt combinations are reported through the normal raw-input state (the Alt keys as `Key::LeftAlt` and `Key::RightAlt`), so a caller detects a chord such as Alt+Enter the same way it reads any other key. The platform layer's only involvement is suppressing the default system beep: because the window has no menu bar, an unhandled Alt chord would otherwise make `DefWindowProc` ding, so the window swallows `WM_SYSCHAR`.
 
 Changing the window size - whether via `SetWindowSize`, entering or leaving fullscreen, or a user-driven border drag / maximize - updates the window and its client area but does **not** itself resize the swap-chain back buffers; that remains the consuming application's responsibility. `GetClientSize` exposes the current client dimensions so a caller can detect the change (typically by polling each frame) and resize its swap chain to match, keeping the rendered resolution equal to the client/monitor resolution.
 
 ## Raw Input Semantics
 
+Keys are identified by `Key`, a physical key position named for a US layout: `Key::W` is the key above `S` on every keyboard layout. The implementation derives it from the raw scan code, so left and right modifiers are distinct keys. Mouse buttons are identified by `MouseButton` (`Left`, `Right`, `Middle`, `X1`, `X2`).
+
 `XRawInput` keeps two parallel state arrays for keys and buttons - current and previous - so that edge queries are exact for one frame:
 
 | Query                       | Meaning                                                          |
 |-----------------------------|------------------------------------------------------------------|
-| `IsKeyDown(vk)`             | Key is currently held.                                           |
-| `IsKeyPressed(vk)`          | Key transitioned up -> down since the previous `Update`.         |
-| `IsKeyReleased(vk)`         | Key transitioned down -> up since the previous `Update`.         |
-| `IsMouseButtonDown(b)`      | Button is currently held (`b` is 0=L, 1=R, 2=M, 3=X1, 4=X2).     |
+| `IsKeyDown(key)`            | Key is currently held.                                           |
+| `IsKeyPressed(key)`         | Key transitioned up -> down since the previous `Update`.         |
+| `IsKeyReleased(key)`        | Key transitioned down -> up since the previous `Update`.         |
+| `IsMouseButtonDown(b)`      | Button is currently held.                                        |
 | `IsMouseButtonPressed(b)`   | Button transitioned up -> down since the previous `Update`.      |
 | `IsMouseButtonReleased(b)`  | Button transitioned down -> up since the previous `Update`.      |
 | `GetMouseDelta(dx, dy)`     | Accumulated mouse motion in pixels since the previous `Update`.  |
@@ -211,7 +213,7 @@ while (pWindow->PumpMessages())
     float dx, dy;
     pInput->GetMouseDelta(dx, dy);
 
-    if (pInput->IsKeyPressed(VK_ESCAPE))
+    if (pInput->IsKeyPressed(Key::Escape))
         pWindow->SetMouseCaptured(false);
 
     // ... simulate, render, present ...
