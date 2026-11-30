@@ -641,6 +641,67 @@ TEST(CanvasFbxTest, ShearedBindPoseIsReported)
     f.ExpectSceneBoundsMatchHierarchy();
 }
 
+// Rest's vertex 2 has an explicit weight of 0 and its vertex 3 has none: both import with
+// all-zero weights, so they follow the mesh instance's node, and neither is reported.
+// Partial's vertex 2 has weight 0.5: the import reports it and normalises it to 1.
+TEST(CanvasFbxTest, SkinWeightSums)
+{
+    ImportedFixture f;
+    ASSERT_TRUE(f.Load("data:SkinWeightSums.fbx"));
+
+    const auto FindMesh = [&](std::string_view name) -> const Fbx::ImportedMesh *
+    {
+        const auto it = std::find_if(f.Scene.Meshes.begin(), f.Scene.Meshes.end(),
+            [&](const Fbx::ImportedMesh &m) { return m.Name == name; });
+        return it == f.Scene.Meshes.end() ? nullptr : &*it;
+    };
+    const auto HasWeightWarning = [&](std::string_view meshName)
+    {
+        const std::string quoted = "'" + std::string(meshName) + "'";
+        return std::any_of(f.Scene.Diagnostics.begin(), f.Scene.Diagnostics.end(), [&](const Fbx::ImportDiag &d)
+            {
+                return d.Level == Fbx::DiagLevel::Warning && d.Message.find("bone weights") != std::string::npos &&
+                       d.Message.find(quoted) != std::string::npos;
+            });
+    };
+    // Counts the corners of mesh whose weights sum to 0 and to 1; every corner must be one or the other.
+    const auto CountSums = [](const Fbx::ImportedMesh &mesh, size_t *pZero, size_t *pOne)
+    {
+        *pZero = *pOne = 0;
+        for (const Fbx::ImportedMeshPart &part : mesh.Parts)
+        {
+            ASSERT_EQ(part.GetVertexCount(), part.SkinVertices.size());
+            for (const Fbx::ImportedSkinVertex &sv : part.SkinVertices)
+            {
+                const float sum = sv.Weights[0] + sv.Weights[1] + sv.Weights[2] + sv.Weights[3];
+                if (sum == 0.0f)
+                    ++*pZero;
+                else if (std::abs(sum - 1.0f) < 1e-5f)
+                    ++*pOne;
+                else
+                    ADD_FAILURE() << mesh.Name << ": corner weights sum to " << sum;
+            }
+        }
+    };
+
+    const Fbx::ImportedMesh *pRest = FindMesh("Rest");
+    const Fbx::ImportedMesh *pPartial = FindMesh("Partial");
+    ASSERT_NE(nullptr, pRest);
+    ASSERT_NE(nullptr, pPartial);
+
+    // Rest's triangles are (0, 1, 2) and (0, 2, 3): vertices 2 and 3 make 3 of its 6 corners.
+    size_t zero = 0, one = 0;
+    CountSums(*pRest, &zero, &one);
+    EXPECT_EQ(3u, zero);
+    EXPECT_EQ(3u, one);
+    EXPECT_FALSE(HasWeightWarning("Rest"));
+
+    CountSums(*pPartial, &zero, &one);
+    EXPECT_EQ(0u, zero);
+    EXPECT_EQ(3u, one);
+    EXPECT_TRUE(HasWeightWarning("Partial"));
+}
+
 // Bone Far is bound 1000 m from the origin and saved 5 mm further out; clip "Move" leaves it
 // unanimated. The clip must hold Far at its saved position: the pose comparison may not
 // loosen with distance from the origin. (Checked directly: ExpectClipMatchesUfbx compares
