@@ -2,7 +2,7 @@
 #include "CanvasCore.h"
 #include <vector>
 
-namespace Canvas::Platform::Win32 {
+namespace Canvas::Platform {
 
 namespace {
 
@@ -272,4 +272,4 @@ Gem::Result LoadImageData(
     return Gem::Result::Success;
 }
 
-} // namespace Canvas::Platform::Win32
+} // namespace Canvas::Platform

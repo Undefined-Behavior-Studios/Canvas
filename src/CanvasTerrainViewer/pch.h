@@ -32,8 +32,8 @@
 #include <unordered_map>
 #include <vector>
 
-// CanvasPlatformWin32
-#include "CanvasPlatformWin32.h"
+// CanvasPlatform
+#include "CanvasPlatform.h"
 
 // GEM
 #include <Gem.hpp>

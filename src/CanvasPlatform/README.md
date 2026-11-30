@@ -1,12 +1,12 @@
-# CanvasPlatformWin32
+# CanvasPlatform
 
-The Win32 platform layer for Canvas. CanvasPlatformWin32 is a static library that wraps the Win32 window lifecycle, message pump, exclusive mouse capture, raw keyboard / mouse / scroll input, and WIC-based image decoding, so the rest of the Canvas codebase never needs to include `<windows.h>` or talk to `HWND`s, `IWICImagingFactory`s, etc. directly.
+The platform layer for Canvas. CanvasPlatform is a static library that wraps the window lifecycle, message pump, exclusive mouse capture, raw keyboard / mouse / scroll input, and WIC-based image decoding, so the rest of the Canvas codebase never needs to include `<windows.h>` or talk to `HWND`s, `IWICImagingFactory`s, etc. directly.
 
-This document describes the current state of the module. CanvasPlatformWin32 is still being developed; the surface described here may be extended as new platform needs arise.
+This document describes the current state of the module. CanvasPlatform is still being developed; the surface described here may be extended as new platform needs arise.
 
 ## Overview
 
-CanvasPlatformWin32 publishes two interfaces from `CanvasPlatformWin32.h` in the `Canvas::Platform::Win32` namespace:
+CanvasPlatform publishes two interfaces from `CanvasPlatform.h` in the `Canvas::Platform` namespace:
 
 - **`XAppWindow`** - owns a top-level Win32 window. Provides `Show`, `GetNativeWindow` (the window as a `Canvas::NativeWindow` for `XGfxRenderQueue::CreateSwapChain`), `HasFocus`, `PumpMessages`, `SetMouseCaptured` / `IsMouseCaptured` for exclusive mouse capture, and `SetWindowSize` / `GetClientSize` / `SetFullscreen` / `IsFullscreen` for window sizing and borderless-fullscreen control (see [Window Sizing & Fullscreen](#window-sizing--fullscreen)).
 - **`XRawInput`** - accumulates keyboard, mouse-delta, mouse-button, and scroll-wheel state from `WM_INPUT` messages. Exposes both level queries (`IsKeyDown`, `IsMouseButtonDown`) and one-frame edge queries (`IsKeyPressed`, `IsKeyReleased`, `IsMouseButtonPressed`, `IsMouseButtonReleased`), plus `GetMouseDelta` and `ConsumeScrollDelta`.
@@ -169,13 +169,13 @@ Any other `GfxFormat` value is rejected with an `XLogger` error and a failing `G
 
 Both overloads return a failing `Gem::Result` on any failure (null/empty input, unsupported format, file-open error, decoder error, format-converter error, `CopyPixels` error) and leave `*ppImage` null. On failure they log an error through the supplied `XLogger`; on success they log an info line with the decoded dimensions and source. A null `XLogger` is allowed - log calls are routed through the standard `LogError` / `LogInfo` helpers, which no-op when the logger is null.
 
-**COM apartment.** WIC requires COM to be initialized on the calling thread. CanvasPlatformWin32 does **not** call `CoInitializeEx` for you; consumers that decode images off the main thread are responsible for initializing COM on those threads themselves.
+**COM apartment.** WIC requires COM to be initialized on the calling thread. CanvasPlatform does **not** call `CoInitializeEx` for you; consumers that decode images off the main thread are responsible for initializing COM on those threads themselves.
 
 ## Build
 
-CanvasPlatformWin32 is a CMake static library target built as part of the top-level Canvas build:
+CanvasPlatform is a CMake static library target built as part of the top-level Canvas build:
 
-- Sources: `AppWindow.{h,cpp}`, `RawInput.{h,cpp}`, `ImageLoader.cpp`, `pch.h`, plus the public header `../Inc/CanvasPlatformWin32.h`.
+- Sources: `AppWindow.{h,cpp}`, `RawInput.{h,cpp}`, `ImageLoader.cpp`, `pch.h`, plus the public header `../Inc/CanvasPlatform.h`.
 - C++ standard: C++20.
 - Compile definitions: `NOMINMAX`, `_WINDOWS`.
 - Public dependencies: `GEM`, `windowscodecs` (the WIC import library - public so consumers that statically link this target also get WIC).
@@ -187,9 +187,9 @@ The static library is installed to `${CANVAS_INSTALL_DEST}/lib` and the public h
 ## Usage
 
 ```cpp
-#include "CanvasPlatformWin32.h"
+#include "CanvasPlatform.h"
 
-using namespace Canvas::Platform::Win32;
+using namespace Canvas::Platform;
 
 AppWindowDesc desc;
 desc.Title  = "My Canvas App";

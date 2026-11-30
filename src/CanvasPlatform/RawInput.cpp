@@ -3,7 +3,7 @@
 #include <array>
 #include <cstring>
 
-namespace Canvas::Platform::Win32 {
+namespace Canvas::Platform {
 
 namespace {
 
@@ -312,4 +312,4 @@ GEMMETHODIMP_(int) CRawInput::ConsumeScrollDelta()
     return v;
 }
 
-} // namespace Canvas::Platform::Win32
+} // namespace Canvas::Platform

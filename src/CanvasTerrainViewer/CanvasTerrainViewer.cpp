@@ -21,7 +21,7 @@
 extern "C" { __declspec(dllexport) extern const UINT D3D12SDKVersion = 616; }
 extern "C" { __declspec(dllexport) extern const char* D3D12SDKPath = ".\\D3D12\\"; }
 
-using Canvas::Platform::Win32::Key;
+using Canvas::Platform::Key;
 
 namespace
 {
@@ -343,8 +343,8 @@ class CTerrainApp
 {
     std::string m_Title;
     Gem::TGemPtr<Canvas::XLogger>           m_pLogger;
-    Gem::TGemPtr<Canvas::Platform::Win32::XAppWindow> m_pWindow;
-    Gem::TGemPtr<Canvas::Platform::Win32::XRawInput>  m_pInput;
+    Gem::TGemPtr<Canvas::Platform::XAppWindow> m_pWindow;
+    Gem::TGemPtr<Canvas::Platform::XRawInput>  m_pInput;
     Gem::TGemPtr<Canvas::XCanvas>           m_pCanvas;
     Gem::TGemPtr<Canvas::XWorld>       m_pWorld;
     Gem::TGemPtr<Canvas::XCamera>           m_pCamera;
@@ -431,15 +431,15 @@ class CTerrainApp
             return false;
         }
 
-        Gem::TGemPtr<Canvas::Platform::Win32::XImage> albedoAtlas, ormAtlas;
-        if (Gem::Failed(Canvas::Platform::Win32::LoadImageData(mat.AtlasAlbedo.wstring().c_str(),
+        Gem::TGemPtr<Canvas::Platform::XImage> albedoAtlas, ormAtlas;
+        if (Gem::Failed(Canvas::Platform::LoadImageData(mat.AtlasAlbedo.wstring().c_str(),
                 Canvas::GfxFormat::R8G8B8A8_UNorm, &albedoAtlas, m_pLogger.Get())))
         {
             Canvas::LogError(m_pLogger.Get(), "Failed to load atlas albedo '%s'",
                 mat.AtlasAlbedo.string().c_str());
             return false;
         }
-        if (Gem::Failed(Canvas::Platform::Win32::LoadImageData(mat.AtlasORM.wstring().c_str(),
+        if (Gem::Failed(Canvas::Platform::LoadImageData(mat.AtlasORM.wstring().c_str(),
                 Canvas::GfxFormat::R8G8B8A8_UNorm, &ormAtlas, m_pLogger.Get())))
         {
             Canvas::LogError(m_pLogger.Get(), "Failed to load atlas ORM '%s'",
@@ -755,8 +755,8 @@ class CTerrainApp
         // Moon billboard sprite (2D RGBA).  Composite samples it inside
         // the angular disc around MoonDirection (see GfxBackgroundDesc).
         const std::filesystem::path moonPath = skyDir / "moon.png";
-        Gem::TGemPtr<Canvas::Platform::Win32::XImage> moonImg;
-        if (Gem::Failed(Canvas::Platform::Win32::LoadImageData(
+        Gem::TGemPtr<Canvas::Platform::XImage> moonImg;
+        if (Gem::Failed(Canvas::Platform::LoadImageData(
                 moonPath.wstring().c_str(),
                 Canvas::GfxFormat::R8G8B8A8_UNorm, &moonImg, m_pLogger.Get())))
         {
@@ -875,11 +875,11 @@ public:
         {
             initStep = "create_window";
             {
-                Canvas::Platform::Win32::AppWindowDesc wdesc;
+                Canvas::Platform::AppWindowDesc wdesc;
                 wdesc.Title     = m_Title.c_str();
                 wdesc.Width     = 1280;
                 wdesc.Height    = 768;
-                Gem::ThrowGemError(Canvas::Platform::Win32::CreatePlatformWindow(wdesc, &m_pWindow, &m_pInput));
+                Gem::ThrowGemError(Canvas::Platform::CreatePlatformWindow(wdesc, &m_pWindow, &m_pInput));
             }
             m_pWindow->Show();
 
@@ -1064,7 +1064,7 @@ public:
 
         struct CursorGuard
         {
-            Canvas::Platform::Win32::XAppWindow* p;
+            Canvas::Platform::XAppWindow* p;
             ~CursorGuard() { p->SetMouseCaptured(false); }
         } cursorGuard{m_pWindow.Get()};
 

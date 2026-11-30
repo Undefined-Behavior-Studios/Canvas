@@ -1,10 +1,10 @@
 #pragma once
-#include "CanvasPlatformWin32.h"
+#include "CanvasPlatform.h"
 #include "RawInput.h"
 #include <ThinWin.h>
 #include <memory>
 
-namespace Canvas::Platform::Win32 {
+namespace Canvas::Platform {
 
 class CAppWindow : public XAppWindow
 {
@@ -36,4 +36,4 @@ private:
     std::unique_ptr<CImpl>    m_pImpl;      // so CRawInput is always valid during CImpl's lifetime
 };
 
-} // namespace Canvas::Platform::Win32
+} // namespace Canvas::Platform

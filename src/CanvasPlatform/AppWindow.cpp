@@ -3,7 +3,7 @@
 #include "AppWindow.h"
 #include "RawInput.h"
 
-namespace Canvas::Platform::Win32 {
+namespace Canvas::Platform {
 
 namespace {
 
@@ -409,4 +409,4 @@ Gem::Result CreateAppWindow(const AppWindowDesc& desc, XAppWindow** ppWindow)
     return pImpl->QueryInterface(ppWindow);
 }
 
-} // namespace Canvas::Platform::Win32
+} // namespace Canvas::Platform

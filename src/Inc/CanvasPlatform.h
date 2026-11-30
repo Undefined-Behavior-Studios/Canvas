@@ -5,7 +5,7 @@
 
 namespace Canvas { struct XLogger; struct NativeWindow; }
 
-namespace Canvas::Platform::Win32 {
+namespace Canvas::Platform {
 
 //------------------------------------------------------------------------------------------------
 // XImage - a decoded image returned by LoadImageData. The pixel storage lives entirely inside
@@ -137,7 +137,7 @@ struct XRawInput : public Gem::XGeneric
 };
 
 //------------------------------------------------------------------------------------------------
-// Platform window - Win32 window lifecycle and exclusive (relative) mouse capture.
+// Platform window - window lifecycle and exclusive (relative) mouse capture.
 //------------------------------------------------------------------------------------------------
 struct XAppWindow : public Gem::XGeneric
 {
@@ -153,7 +153,7 @@ struct XAppWindow : public Gem::XGeneric
     // Returns true when this window is the foreground window.
     GEMMETHOD_(bool, HasFocus)() = 0;
 
-    // Drains the Win32 message queue.  When a raw-input object was bound at
+    // Drains the window's message queue.  When a raw-input object was bound at
     // creation time, also calls XRawInput::Update and forwards WM_INPUT, then
     // warps the cursor to the window centre when captured (prevents screen-edge
     // binding in MOUSE_MOVE_ABSOLUTE mode).
@@ -191,5 +191,5 @@ struct XAppWindow : public Gem::XGeneric
 Gem::Result CreatePlatformWindow(const AppWindowDesc& desc, XAppWindow** ppWindow, XRawInput** ppInput);
 Gem::Result CreateAppWindow(const AppWindowDesc& desc, XAppWindow** ppWindow);
 
-} // namespace Canvas::Platform::Win32
+} // namespace Canvas::Platform
 

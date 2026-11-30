@@ -137,7 +137,7 @@ add_subdirectory(deps/InCommand)
 # Canvas source is UTF-8, and so are its narrow string literals.
 add_compile_options($<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
 
-add_subdirectory(src/CanvasPlatformWin32)
+add_subdirectory(src/CanvasPlatform)
 # Allocators is header-only, no CMakeLists.txt needed
 # Create interface library for header-only Allocators submodule
 add_library(Allocators INTERFACE)

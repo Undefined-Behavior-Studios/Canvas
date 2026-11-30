@@ -1,7 +1,7 @@
 #pragma once
-#include "CanvasPlatformWin32.h"
+#include "CanvasPlatform.h"
 
-namespace Canvas::Platform::Win32 {
+namespace Canvas::Platform {
 
 class CRawInput : public XRawInput
 {
@@ -66,5 +66,5 @@ private:
     bool   m_BtnPrev[ButtonCount]{};
 };
 
-} // namespace Canvas::Platform::Win32
+} // namespace Canvas::Platform
 
