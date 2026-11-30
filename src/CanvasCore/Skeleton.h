@@ -107,7 +107,7 @@ public:
         TSceneElement<XSkeletonInstance>(pCanvas)
     {}
 
-    Gem::Result Initialize() { return Gem::Result::Success; }
+    void Initialize() {}
     void Uninitialize() {}
 
     // Called once after construction, before the element is bound to its node.

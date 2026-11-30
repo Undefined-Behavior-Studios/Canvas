@@ -111,7 +111,7 @@ public:
         m_Content(std::move(content))
     {}
 
-    Gem::Result Initialize() { return Gem::Result::Success; }
+    void Initialize() {}
     void Uninitialize() {}
 
     // Gives the content back to a builder whose Build could not complete.
@@ -234,7 +234,7 @@ public:
         m_pDevice(pDevice)
     {}
 
-    Gem::Result Initialize() { return Gem::Result::Success; }
+    void Initialize() {}
     void Uninitialize() {}
 
 public: // XModelBuilder methods

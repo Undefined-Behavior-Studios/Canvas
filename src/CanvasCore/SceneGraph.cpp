@@ -24,9 +24,8 @@ CSceneNode::CSceneNode(XCanvas *pCanvas) :
 }
 
 //------------------------------------------------------------------------------------------------
-Gem::Result CSceneNode::Initialize()
+void CSceneNode::Initialize()
 {
-    return Gem::Result::Success;
 }
 
 //------------------------------------------------------------------------------------------------

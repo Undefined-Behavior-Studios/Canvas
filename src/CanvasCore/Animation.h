@@ -183,7 +183,7 @@ public:
         : TCanvasElement<XAnimationController>(pCanvas)
     {}
 
-    Gem::Result Initialize() { return Gem::Result::Success; }
+    void Initialize() {}
     void        Uninitialize() {}
 
     //--------------------------------------------------------------------------------------------

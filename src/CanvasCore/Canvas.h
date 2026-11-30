@@ -171,7 +171,7 @@ public:
         return Gem::Result::Success;
     }
 
-    Gem::Result Initialize();
+    void Initialize();
     virtual void Uninitialize() override;
 };
 
