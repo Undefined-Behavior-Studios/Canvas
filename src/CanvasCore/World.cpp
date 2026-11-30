@@ -702,6 +702,10 @@ GEMMETHODIMP CWorld::SubmitRenderables(XGfxRenderQueue *pRenderQueue)
     {
         return e.Result();
     }
+    catch (const std::bad_alloc &)
+    {
+        return Gem::Result::OutOfMemory;
+    }
 
     return Gem::Result::Success;
 }

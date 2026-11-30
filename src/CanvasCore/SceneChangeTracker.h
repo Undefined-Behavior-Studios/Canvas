@@ -37,7 +37,10 @@ public:
     CANVAS_API ~SceneChangeTracker();
 
     // Start or stop collecting `node`'s changes, nesting: the node is collected until every
-    // Track has been matched by an Untrack.  A node is tracked by at most one tracker.
+    // Track has been matched by an Untrack.  A node is tracked by at most one tracker.  The
+    // changed list holds each tracked node at most once, so Track reserves room in it for every
+    // tracked node, and NotifyChanged adds a node without allocating.  Track throws
+    // std::bad_alloc, and tracks nothing new, when that room cannot be reserved.
     CANVAS_API void Track(XSceneNode* node);
     CANVAS_API void Untrack(XSceneNode* node);
 
