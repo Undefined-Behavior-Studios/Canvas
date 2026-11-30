@@ -4,7 +4,7 @@
 
 #pragma once
 
-#include <Gem.hpp>
+#include "CanvasPkg.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -23,21 +23,21 @@ public:
     CCpkgFile &operator=(const CCpkgFile &) = delete;
 
     // Creates a file for write. Fails with AlreadyExists if it exists, IoError otherwise.
-    static Gem::Result CreateNew(const char *fileName, std::unique_ptr<CCpkgFile> *ppFile);
+    static CpkgResult CreateNew(const char *fileName, std::unique_ptr<CCpkgFile> *ppFile);
 
     // Opens an existing file for read. Fails with NotFound if it does not exist, IoError otherwise.
-    static Gem::Result OpenRead(const char *fileName, std::unique_ptr<CCpkgFile> *ppFile);
+    static CpkgResult OpenRead(const char *fileName, std::unique_ptr<CCpkgFile> *ppFile);
 
     // Deletes a file that is not open.
     static void Delete(const char *fileName);
 
-    Gem::Result GetSize(uint64_t *pSize) const;
+    CpkgResult GetSize(uint64_t *pSize) const;
 
     // Reads exactly size bytes at offset; a short read is an IoError.
-    Gem::Result ReadAt(uint64_t offset, void *pData, size_t size) const;
+    CpkgResult ReadAt(uint64_t offset, void *pData, size_t size) const;
 
     // Writes exactly size bytes at offset.
-    Gem::Result WriteAt(uint64_t offset, const void *pData, size_t size);
+    CpkgResult WriteAt(uint64_t offset, const void *pData, size_t size);
 
 private:
 #if defined(_WIN32)

@@ -14,7 +14,6 @@
 
 #pragma once
 
-#include <Gem.hpp>
 #include "CanvasEnumFlags.h"
 
 #include <bit>
@@ -40,6 +39,29 @@ static_assert(alignof(uint64_t) == 8, "CanvasPkg requires 8-byte alignment of 64
 
 namespace Canvas
 {
+
+//------------------------------------------------------------------------------------------------
+// Results
+
+// The result of a CanvasPkg or CanvasProject call that can fail. See "Error handling and
+// result reporting" in src/CanvasPkg/README.md for what each failure means.
+enum class CpkgResult : int32_t
+{
+    Success = 0,
+    Fail,
+    InvalidArg,
+    NotFound,
+    AlreadyExists,
+    OutOfMemory,
+    OutOfRange,
+    IoError,
+    NotOpen,
+    DataNotRecognized,
+    CorruptedData,
+};
+
+constexpr bool Succeeded(CpkgResult result) noexcept { return result == CpkgResult::Success; }
+constexpr bool Failed(CpkgResult result) noexcept { return result != CpkgResult::Success; }
 
 //------------------------------------------------------------------------------------------------
 // Format versions
@@ -650,48 +672,48 @@ public:
     // T is deduced from pSpan only, so any contiguous container of T converts to elements.
     template <class T>
         requires std::is_trivially_copyable_v<T>
-    Gem::Result Append(std::span<const std::type_identity_t<T>> elements, CpkgSpan<T> *pSpan)
+    CpkgResult Append(std::span<const std::type_identity_t<T>> elements, CpkgSpan<T> *pSpan)
     {
         static_assert(alignof(T) <= kCpkgPayloadAlignment);
 
         if (!pSpan)
-            return Gem::Result::InvalidArg;
+            return CpkgResult::InvalidArg;
 
-        Gem::Result result = ReserveHeader();
-        if (Gem::Failed(result))
+        CpkgResult result = ReserveHeader();
+        if (Failed(result))
             return result;
 
         if (elements.empty())
         {
             *pSpan = {};
-            return Gem::Result::Success;
+            return CpkgResult::Success;
         }
 
         const size_t offset = (m_Size + alignof(T) - 1) & ~(alignof(T) - 1);
         if (elements.size() > (std::numeric_limits<size_t>::max() - offset) / sizeof(T))
-            return Gem::Result::OutOfMemory;
+            return CpkgResult::OutOfMemory;
         const size_t byteCount = elements.size() * sizeof(T);
 
         result = Resize(offset + byteCount);
-        if (Gem::Failed(result))
+        if (Failed(result))
             return result;
 
         std::memcpy(Data() + offset, elements.data(), byteCount);
         pSpan->Offset = offset;
         pSpan->Count = elements.size();
-        return Gem::Result::Success;
+        return CpkgResult::Success;
     }
 
     // Copies header into the slot at offset 0. Typically called last, once every span the
     // header holds is known.
-    Gem::Result SetHeader(const THeader &header)
+    CpkgResult SetHeader(const THeader &header)
     {
-        Gem::Result result = ReserveHeader();
-        if (Gem::Failed(result))
+        CpkgResult result = ReserveHeader();
+        if (Failed(result))
             return result;
 
         std::memcpy(Data(), &header, sizeof(THeader));
-        return Gem::Result::Success;
+        return CpkgResult::Success;
     }
 
     // Pass to CCpkgWriter::AppendAsset as data. Empty until the first call reserves the header.
@@ -712,13 +734,13 @@ private:
     }
 
     // Reserves the zeroed header slot at offset 0 if no call has yet.
-    Gem::Result ReserveHeader()
+    CpkgResult ReserveHeader()
     {
-        return m_Size == 0 ? Resize(sizeof(THeader)) : Gem::Result::Success;
+        return m_Size == 0 ? Resize(sizeof(THeader)) : CpkgResult::Success;
     }
 
     // Grows the payload to size bytes; new bytes, including alignment gaps, are zero.
-    Gem::Result Resize(size_t size)
+    CpkgResult Resize(size_t size)
     {
         try
         {
@@ -726,14 +748,14 @@ private:
         }
         catch (const std::bad_alloc &)
         {
-            return Gem::Result::OutOfMemory;
+            return CpkgResult::OutOfMemory;
         }
         catch (const std::length_error &)
         {
-            return Gem::Result::OutOfMemory;
+            return CpkgResult::OutOfMemory;
         }
         m_Size = size;
-        return Gem::Result::Success;
+        return CpkgResult::Success;
     }
 
     std::vector<Block> m_Blocks;
@@ -753,15 +775,15 @@ namespace CpkgDetail
 // aligned to kCpkgPayloadAlignment, and CorruptedData if payload.size() < sizeof(THeader).
 template <class THeader>
     requires std::is_trivially_copyable_v<THeader>
-Gem::Result CpkgGetPayloadHeader(std::span<const std::byte> payload, const THeader **ppHeader)
+CpkgResult CpkgGetPayloadHeader(std::span<const std::byte> payload, const THeader **ppHeader)
 {
     if (!ppHeader || !CpkgDetail::IsPayloadBufferValid(payload))
-        return Gem::Result::InvalidArg;
+        return CpkgResult::InvalidArg;
     if (payload.size() < sizeof(THeader))
-        return Gem::Result::CorruptedData;
+        return CpkgResult::CorruptedData;
 
     *ppHeader = reinterpret_cast<const THeader *>(payload.data());
-    return Gem::Result::Success;
+    return CpkgResult::Success;
 }
 
 // Checks span against the Payload Layout rules and returns its elements in place, or an empty
@@ -770,17 +792,17 @@ Gem::Result CpkgGetPayloadHeader(std::span<const std::byte> payload, const THead
 // payload.
 template <class THeader, class T>
     requires std::is_trivially_copyable_v<T>
-Gem::Result CpkgResolveSpan(std::span<const std::byte> payload, const CpkgSpan<T> &span, std::span<const T> *pElements)
+CpkgResult CpkgResolveSpan(std::span<const std::byte> payload, const CpkgSpan<T> &span, std::span<const T> *pElements)
 {
     if (!pElements || !CpkgDetail::IsPayloadBufferValid(payload))
-        return Gem::Result::InvalidArg;
+        return CpkgResult::InvalidArg;
 
     if (span.Count == 0)
     {
         if (span.Offset != 0)
-            return Gem::Result::CorruptedData;
+            return CpkgResult::CorruptedData;
         *pElements = {};
-        return Gem::Result::Success;
+        return CpkgResult::Success;
     }
 
     const uint64_t size = payload.size();
@@ -789,11 +811,11 @@ Gem::Result CpkgResolveSpan(std::span<const std::byte> payload, const CpkgSpan<T
         || span.Offset > size
         || span.Count > (size - span.Offset) / sizeof(T))
     {
-        return Gem::Result::CorruptedData;
+        return CpkgResult::CorruptedData;
     }
 
     *pElements = { reinterpret_cast<const T *>(payload.data() + span.Offset), static_cast<size_t>(span.Count) };
-    return Gem::Result::Success;
+    return CpkgResult::Success;
 }
 
 //------------------------------------------------------------------------------------------------
@@ -836,24 +858,24 @@ public:
     CCpkgWriter &operator=(const CCpkgWriter &) = delete;
 
     // Creates fileName, which must not exist, and writes the file header and packageName.
-    Gem::Result Open(const char *fileName, std::string_view packageName);
+    CpkgResult Open(const char *fileName, std::string_view packageName);
 
     // Writes the bundle table and bundle name blob, fixes up the file header, and closes the file.
-    Gem::Result Close();
+    CpkgResult Close();
 
     // Begins a new bundle; every BeginBundle is matched by an EndBundle.
-    Gem::Result BeginBundle(std::string_view bundleName, uint32_t *pBundleIndex = nullptr);
+    CpkgResult BeginBundle(std::string_view bundleName, uint32_t *pBundleIndex = nullptr);
 
     // Seals the open bundle: appends its asset table and asset name blob.
-    Gem::Result EndBundle();
+    CpkgResult EndBundle();
 
     // Appends one asset to the open bundle. data is the raw payload, stored with codec.
-    Gem::Result AppendAsset(AssetType assetType, std::string_view name, CpkgCodec codec, std::span<const std::byte> data, uint32_t *pAssetIndex = nullptr);
+    CpkgResult AppendAsset(AssetType assetType, std::string_view name, CpkgCodec codec, std::span<const std::byte> data, uint32_t *pAssetIndex = nullptr);
 
 private:
     bool IsOpen() const { return m_pFile != nullptr; }
-    Gem::Result Write(const void *pData, size_t size);
-    Gem::Result Fail(Gem::Result result);
+    CpkgResult Write(const void *pData, size_t size);
+    CpkgResult Fail(CpkgResult result);
     void Reset();
 
     std::unique_ptr<CCpkgFile> m_pFile;
@@ -902,8 +924,8 @@ public:
 
     // Opens a package and loads and validates its structure: the package name, the bundle
     // table and bundle name blob, and every bundle's asset table and asset name blob.
-    Gem::Result Open(const char *fileName);
-    Gem::Result Close();
+    CpkgResult Open(const char *fileName);
+    CpkgResult Close();
 
     uint32_t GetVersion() const;
     std::string_view GetPackageName() const;
@@ -915,10 +937,10 @@ public:
     std::string_view GetAssetName(uint32_t bundleIndex, uint32_t assetIndex) const;
 
     // Reads one asset's raw payload into data, which holds at least its RawSize bytes.
-    Gem::Result ReadAsset(uint32_t bundleIndex, uint32_t assetIndex, std::span<std::byte> data) const;
+    CpkgResult ReadAsset(uint32_t bundleIndex, uint32_t assetIndex, std::span<std::byte> data) const;
 
-    Gem::Result BuildBundleDirectory(CCpkgNameDirectory *pDirectory) const;
-    Gem::Result BuildAssetDirectory(uint32_t bundleIndex, CCpkgNameDirectory *pDirectory, AssetType typeFilter = AssetType::Unknown) const;
+    CpkgResult BuildBundleDirectory(CCpkgNameDirectory *pDirectory) const;
+    CpkgResult BuildAssetDirectory(uint32_t bundleIndex, CCpkgNameDirectory *pDirectory, AssetType typeFilter = AssetType::Unknown) const;
 
 private:
     struct Bundle
@@ -930,7 +952,7 @@ private:
 
     bool IsOpen() const { return m_pFile != nullptr; }
     const CpkgAssetTableEntry *FindAsset(uint32_t bundleIndex, uint32_t assetIndex) const;
-    Gem::Result Load(uint64_t fileSize);
+    CpkgResult Load(uint64_t fileSize);
     void Reset();
 
     std::unique_ptr<CCpkgFile> m_pFile;

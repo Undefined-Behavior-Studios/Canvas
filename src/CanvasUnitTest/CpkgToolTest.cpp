@@ -49,7 +49,7 @@ namespace
     template <class T>
     void AppendString(CCpkgPayloadBuilder<T> &builder, std::string_view text, CpkgSpan<char> *pSpan)
     {
-        ASSERT_EQ(builder.Append(std::span(text.data(), text.size()), pSpan), Result::Success);
+        ASSERT_EQ(builder.Append(std::span(text.data(), text.size()), pSpan), CpkgResult::Success);
     }
 }
 
@@ -81,22 +81,22 @@ protected:
     void WriteSample(const char *fileName)
     {
         CCpkgWriter writer;
-        ASSERT_EQ(writer.Open(fileName, "Sample"), Result::Success);
+        ASSERT_EQ(writer.Open(fileName, "Sample"), CpkgResult::Success);
 
-        ASSERT_EQ(writer.BeginBundle("Materials"), Result::Success);
+        ASSERT_EQ(writer.BeginBundle("Materials"), CpkgResult::Success);
         CCpkgPayloadBuilder<CpkgMaterialData> material;
         CpkgMaterialData brass;
         AppendString(material, "BrassAlbedo", &brass.AlbedoTexture);
-        ASSERT_EQ(material.SetHeader(brass), Result::Success);
+        ASSERT_EQ(material.SetHeader(brass), CpkgResult::Success);
         m_MaterialSize = material.GetPayload().size();
-        ASSERT_EQ(writer.AppendAsset(AssetType::Material, "Brass", CpkgCodec::None, material.GetPayload()), Result::Success);
-        ASSERT_EQ(writer.AppendAsset(AssetType::Image, "BrassAlbedo", CpkgCodec::None, AsBytes("not really a png")), Result::Success);
-        ASSERT_EQ(writer.EndBundle(), Result::Success);
+        ASSERT_EQ(writer.AppendAsset(AssetType::Material, "Brass", CpkgCodec::None, material.GetPayload()), CpkgResult::Success);
+        ASSERT_EQ(writer.AppendAsset(AssetType::Image, "BrassAlbedo", CpkgCodec::None, AsBytes("not really a png")), CpkgResult::Success);
+        ASSERT_EQ(writer.EndBundle(), CpkgResult::Success);
 
-        ASSERT_EQ(writer.BeginBundle("Empty"), Result::Success);
-        ASSERT_EQ(writer.EndBundle(), Result::Success);
+        ASSERT_EQ(writer.BeginBundle("Empty"), CpkgResult::Success);
+        ASSERT_EQ(writer.EndBundle(), CpkgResult::Success);
 
-        ASSERT_EQ(writer.BeginBundle("Goblin"), Result::Success);
+        ASSERT_EQ(writer.BeginBundle("Goblin"), CpkgResult::Success);
         CpkgTransformNodeData root;
         CpkgTransformNodeData hand;
         hand.ParentIndex = 0;
@@ -104,12 +104,12 @@ protected:
         hand.LocalTransform.Translation[0] = 0.5f;
         CpkgCameraData camera;
         camera.NodeIndex = 1;
-        ASSERT_EQ(writer.AppendAsset(AssetType::TransformNode, "", CpkgCodec::None, BytesOf(root)), Result::Success);
-        ASSERT_EQ(writer.AppendAsset(AssetType::TransformNode, "Hand_R", CpkgCodec::None, BytesOf(hand)), Result::Success);
-        ASSERT_EQ(writer.AppendAsset(AssetType::Camera, "", CpkgCodec::None, BytesOf(camera)), Result::Success);
-        ASSERT_EQ(writer.EndBundle(), Result::Success);
+        ASSERT_EQ(writer.AppendAsset(AssetType::TransformNode, "", CpkgCodec::None, BytesOf(root)), CpkgResult::Success);
+        ASSERT_EQ(writer.AppendAsset(AssetType::TransformNode, "Hand_R", CpkgCodec::None, BytesOf(hand)), CpkgResult::Success);
+        ASSERT_EQ(writer.AppendAsset(AssetType::Camera, "", CpkgCodec::None, BytesOf(camera)), CpkgResult::Success);
+        ASSERT_EQ(writer.EndBundle(), CpkgResult::Success);
 
-        ASSERT_EQ(writer.Close(), Result::Success);
+        ASSERT_EQ(writer.Close(), CpkgResult::Success);
     }
 
     std::filesystem::path m_Dir;
@@ -262,8 +262,8 @@ TEST_F(CpkgCli, DumpPayloadArrays)
 {
     {
         CCpkgWriter writer;
-        ASSERT_EQ(writer.Open("hero.cpkg", "Hero"), Result::Success);
-        ASSERT_EQ(writer.BeginBundle("Hero"), Result::Success);
+        ASSERT_EQ(writer.Open("hero.cpkg", "Hero"), CpkgResult::Success);
+        ASSERT_EQ(writer.BeginBundle("Hero"), CpkgResult::Success);
 
         CCpkgPayloadBuilder<CpkgSkeletonData> skeleton;
         CpkgSkeletonBone bones[2];
@@ -272,22 +272,22 @@ TEST_F(CpkgCli, DumpPayloadArrays)
         bones[1].ParentIndex = 0;
         bones[1].RestTransform.Rotation[2] = -0.25f;
         CpkgSkeletonData skeletonData;
-        ASSERT_EQ(skeleton.Append(std::span(bones), &skeletonData.Bones), Result::Success);
-        ASSERT_EQ(skeleton.SetHeader(skeletonData), Result::Success);
-        ASSERT_EQ(writer.AppendAsset(AssetType::Skeleton, "Rig", CpkgCodec::None, skeleton.GetPayload()), Result::Success);
+        ASSERT_EQ(skeleton.Append(std::span(bones), &skeletonData.Bones), CpkgResult::Success);
+        ASSERT_EQ(skeleton.SetHeader(skeletonData), CpkgResult::Success);
+        ASSERT_EQ(writer.AppendAsset(AssetType::Skeleton, "Rig", CpkgCodec::None, skeleton.GetPayload()), CpkgResult::Success);
 
         CCpkgPayloadBuilder<CpkgMeshData> mesh;
         const CpkgVertexPosition positions[3] = {};
         const CpkgVertexNormal normals[3] = {};
         CpkgMeshDataGroup group;
         AppendString(mesh, "Lib/Brass", &group.Material);
-        ASSERT_EQ(mesh.Append(std::span(positions), &group.Positions), Result::Success);
-        ASSERT_EQ(mesh.Append(std::span(normals), &group.Normals), Result::Success);
+        ASSERT_EQ(mesh.Append(std::span(positions), &group.Positions), CpkgResult::Success);
+        ASSERT_EQ(mesh.Append(std::span(normals), &group.Normals), CpkgResult::Success);
         CpkgMeshData meshData;
         meshData.LocalBounds = { { -1.0f, 0.0f, -1.0f }, { 1.0f, 2.0f, 1.0f } };
-        ASSERT_EQ(mesh.Append(std::span(&group, 1), &meshData.Groups), Result::Success);
-        ASSERT_EQ(mesh.SetHeader(meshData), Result::Success);
-        ASSERT_EQ(writer.AppendAsset(AssetType::MeshData, "Body", CpkgCodec::None, mesh.GetPayload()), Result::Success);
+        ASSERT_EQ(mesh.Append(std::span(&group, 1), &meshData.Groups), CpkgResult::Success);
+        ASSERT_EQ(mesh.SetHeader(meshData), CpkgResult::Success);
+        ASSERT_EQ(writer.AppendAsset(AssetType::MeshData, "Body", CpkgCodec::None, mesh.GetPayload()), CpkgResult::Success);
 
         CCpkgPayloadBuilder<CpkgMeshSkinData> skin;
         CpkgMeshSkinData skinData;
@@ -295,35 +295,35 @@ TEST_F(CpkgCli, DumpPayloadArrays)
         AppendString(skin, "Rig", &skinData.Skeleton);
         AppendString(skin, "Root", &boneNames[0]);
         AppendString(skin, "Arm \"left\"", &boneNames[1]);
-        ASSERT_EQ(skin.Append(std::span(boneNames), &skinData.Bones), Result::Success);
+        ASSERT_EQ(skin.Append(std::span(boneNames), &skinData.Bones), CpkgResult::Success);
         CpkgTransform poses[2];
         poses[1].Translation[2] = 1.5f;
-        ASSERT_EQ(skin.Append(std::span(poses), &skinData.BindPoses), Result::Success);
-        ASSERT_EQ(skin.SetHeader(skinData), Result::Success);
-        ASSERT_EQ(writer.AppendAsset(AssetType::MeshSkin, "BodySkin", CpkgCodec::None, skin.GetPayload()), Result::Success);
+        ASSERT_EQ(skin.Append(std::span(poses), &skinData.BindPoses), CpkgResult::Success);
+        ASSERT_EQ(skin.SetHeader(skinData), CpkgResult::Success);
+        ASSERT_EQ(writer.AppendAsset(AssetType::MeshSkin, "BodySkin", CpkgCodec::None, skin.GetPayload()), CpkgResult::Success);
 
         CCpkgPayloadBuilder<CpkgImageData> image;
         CpkgImageData imageData = { CpkgImageEncoding::Png, CpkgImageDimension::Texture2D, 4, 4, 1, 1, 1 };
         const uint8_t encoded[5] = { 1, 2, 3, 4, 5 };
         CpkgSpan<uint8_t> subresource;
-        ASSERT_EQ(image.Append(std::span(encoded), &subresource), Result::Success);
-        ASSERT_EQ(image.Append(std::span(&subresource, 1), &imageData.Images), Result::Success);
-        ASSERT_EQ(image.SetHeader(imageData), Result::Success);
-        ASSERT_EQ(writer.AppendAsset(AssetType::Image, "Skin", CpkgCodec::None, image.GetPayload()), Result::Success);
+        ASSERT_EQ(image.Append(std::span(encoded), &subresource), CpkgResult::Success);
+        ASSERT_EQ(image.Append(std::span(&subresource, 1), &imageData.Images), CpkgResult::Success);
+        ASSERT_EQ(image.SetHeader(imageData), CpkgResult::Success);
+        ASSERT_EQ(writer.AppendAsset(AssetType::Image, "Skin", CpkgCodec::None, image.GetPayload()), CpkgResult::Success);
 
         CCpkgPayloadBuilder<CpkgExportListData> exports;
         CpkgExportListData exportData;
         const int32_t indices[2] = { 0, 2 };
-        ASSERT_EQ(exports.Append(std::span(indices), &exportData.NodeIndices), Result::Success);
-        ASSERT_EQ(exports.SetHeader(exportData), Result::Success);
-        ASSERT_EQ(writer.AppendAsset(AssetType::ExportList, "", CpkgCodec::None, exports.GetPayload()), Result::Success);
+        ASSERT_EQ(exports.Append(std::span(indices), &exportData.NodeIndices), CpkgResult::Success);
+        ASSERT_EQ(exports.SetHeader(exportData), CpkgResult::Success);
+        ASSERT_EQ(writer.AppendAsset(AssetType::ExportList, "", CpkgCodec::None, exports.GetPayload()), CpkgResult::Success);
 
         CpkgLightData light;
         light.Flags = CpkgLightFlags::Enabled | CpkgLightFlags::CastsShadows;
-        ASSERT_EQ(writer.AppendAsset(AssetType::Light, "", CpkgCodec::None, BytesOf(light)), Result::Success);
+        ASSERT_EQ(writer.AppendAsset(AssetType::Light, "", CpkgCodec::None, BytesOf(light)), CpkgResult::Success);
 
-        ASSERT_EQ(writer.EndBundle(), Result::Success);
-        ASSERT_EQ(writer.Close(), Result::Success);
+        ASSERT_EQ(writer.EndBundle(), CpkgResult::Success);
+        ASSERT_EQ(writer.Close(), CpkgResult::Success);
     }
 
     const RunResult result = RunCpkg({ "dump", "hero.cpkg", "--payloads" });
@@ -415,16 +415,16 @@ TEST_F(CpkgCli, DumpReportsDamagedPayloads)
 {
     {
         CCpkgWriter writer;
-        ASSERT_EQ(writer.Open("damaged.cpkg", "Damaged"), Result::Success);
-        ASSERT_EQ(writer.BeginBundle("Things"), Result::Success);
-        ASSERT_EQ(writer.AppendAsset(AssetType::Image, "Short", CpkgCodec::None, AsBytes("not really a png")), Result::Success);
+        ASSERT_EQ(writer.Open("damaged.cpkg", "Damaged"), CpkgResult::Success);
+        ASSERT_EQ(writer.BeginBundle("Things"), CpkgResult::Success);
+        ASSERT_EQ(writer.AppendAsset(AssetType::Image, "Short", CpkgCodec::None, AsBytes("not really a png")), CpkgResult::Success);
         CpkgTransformNodeData node;
         node.ParentBone = { 1000, 3 };
-        ASSERT_EQ(writer.AppendAsset(AssetType::TransformNode, "Node", CpkgCodec::None, BytesOf(node)), Result::Success);
+        ASSERT_EQ(writer.AppendAsset(AssetType::TransformNode, "Node", CpkgCodec::None, BytesOf(node)), CpkgResult::Success);
         CpkgCameraData camera;
-        ASSERT_EQ(writer.AppendAsset(AssetType::Camera, "", CpkgCodec::None, BytesOf(camera)), Result::Success);
-        ASSERT_EQ(writer.EndBundle(), Result::Success);
-        ASSERT_EQ(writer.Close(), Result::Success);
+        ASSERT_EQ(writer.AppendAsset(AssetType::Camera, "", CpkgCodec::None, BytesOf(camera)), CpkgResult::Success);
+        ASSERT_EQ(writer.EndBundle(), CpkgResult::Success);
+        ASSERT_EQ(writer.Close(), CpkgResult::Success);
     }
 
     const RunResult result = RunCpkg({ "dump", "damaged.cpkg", "--payloads" });

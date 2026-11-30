@@ -45,7 +45,7 @@ public:
     CpkgSpan<T> Append(std::span<const T> elements)
     {
         CpkgSpan<T> span;
-        if (Gem::Succeeded(m_Result))
+        if (Succeeded(m_Result))
             m_Result = m_Builder.Append(elements, &span);
         return span;
     }
@@ -63,9 +63,9 @@ public:
     }
 
     // Sets the payload's header. Returns the first failure of this payload, if any.
-    Gem::Result Finish(const THeader &header)
+    Canvas::CpkgResult Finish(const THeader &header)
     {
-        if (Gem::Succeeded(m_Result))
+        if (Succeeded(m_Result))
             m_Result = m_Builder.SetHeader(header);
         return m_Result;
     }
@@ -74,7 +74,7 @@ public:
 
 private:
     CCpkgPayloadBuilder<THeader> m_Builder;
-    Gem::Result m_Result = Gem::Result::Success;
+    Canvas::CpkgResult m_Result = Canvas::CpkgResult::Success;
 };
 
 // Writes one validated package source to a .cpkg file.
@@ -95,17 +95,17 @@ public:
     {
         CStagedFile file(PathOf(path));
         const std::string staged = Utf8Of(file.GetStagedPath());
-        Gem::Result result = m_Writer.Open(staged.c_str(), m_Package.PackageName.Text);
+        Canvas::CpkgResult result = m_Writer.Open(staged.c_str(), m_Package.PackageName.Text);
         for (const SourceBundle &bundle : m_Package.Bundles)
         {
-            if (Gem::Failed(result))
+            if (Failed(result))
                 break;
             result = WriteBundle(bundle);
         }
-        if (Gem::Succeeded(result))
+        if (Succeeded(result))
             result = m_Writer.Close();
 
-        if (Gem::Failed(result))
+        if (Failed(result))
         {
             if (!m_InputFailed)
                 m_Diagnostics.Report(Severity::Error, path, "cannot write the file");
@@ -122,29 +122,29 @@ public:
 private:
     // Finishes encoder's payload with header and appends it to the package as the asset name.
     template <class THeader>
-    Gem::Result Append(AssetType type, std::string_view name, CEncoder<THeader> &encoder, const THeader &header)
+    Canvas::CpkgResult Append(AssetType type, std::string_view name, CEncoder<THeader> &encoder, const THeader &header)
     {
-        const Gem::Result result = encoder.Finish(header);
-        if (Gem::Failed(result))
+        const Canvas::CpkgResult result = encoder.Finish(header);
+        if (Failed(result))
             return result;
         return m_Writer.AppendAsset(type, name, CpkgCodec::None, encoder.GetPayload());
     }
 
     template <class THeader>
-    Gem::Result Append(AssetType type, const SourceString &name, CEncoder<THeader> &encoder, const THeader &header)
+    Canvas::CpkgResult Append(AssetType type, const SourceString &name, CEncoder<THeader> &encoder, const THeader &header)
     {
         return Append(type, std::string_view(name.Text), encoder, header);
     }
 
     // Appends the bundle's assets in CanvasPkg's canonical order.
-    Gem::Result WriteBundle(const SourceBundle &bundle)
+    Canvas::CpkgResult WriteBundle(const SourceBundle &bundle)
     {
-        Gem::Result result = m_Writer.BeginBundle(bundle.Name.Text);
+        Canvas::CpkgResult result = m_Writer.BeginBundle(bundle.Name.Text);
         auto each = [&](const auto &assets, auto write)
         {
             for (const auto &asset : assets)
             {
-                if (Gem::Failed(result))
+                if (Failed(result))
                     return;
                 result = (this->*write)(bundle, asset);
             }
@@ -160,12 +160,12 @@ private:
         const CBundleLayout layout(bundle);
         for (const LocalAsset &asset : layout.GetLocalAssets())
         {
-            if (Gem::Failed(result))
+            if (Failed(result))
                 break;
             result = WriteLocalAsset(layout, asset);
         }
 
-        if (Gem::Succeeded(result))
+        if (Succeeded(result))
             result = m_Writer.EndBundle();
         return result;
     }
@@ -175,7 +175,7 @@ private:
 
     // Stores each of the image's files' bytes unchanged, read again here so that the build
     // holds one image's files at a time, or the bytes an imported image embeds.
-    Gem::Result WriteImage(const SourceBundle &, const SourceNamed<SourceImage> &asset)
+    Canvas::CpkgResult WriteImage(const SourceBundle &, const SourceNamed<SourceImage> &asset)
     {
         const SourceImage &image = asset.Value;
         CEncoder<CpkgImageData> encoder;
@@ -201,7 +201,7 @@ private:
                 {
                     ReportAt(m_Diagnostics, m_Package, Severity::Error, file.Where, "cannot read the file: \"" + file.Written + "\"");
                     m_InputFailed = true;
-                    return Gem::Result::Fail;
+                    return Canvas::CpkgResult::Fail;
                 }
                 bytes = read;
             }
@@ -211,7 +211,7 @@ private:
         return Append(AssetType::Image, asset.Name, encoder, header);
     }
 
-    Gem::Result WriteSkybox(const SourceBundle &, const SourceNamed<SourceSkybox> &asset)
+    Canvas::CpkgResult WriteSkybox(const SourceBundle &, const SourceNamed<SourceSkybox> &asset)
     {
         const SourceSkybox &skybox = asset.Value;
         CEncoder<CpkgSkyboxData> encoder;
@@ -223,7 +223,7 @@ private:
         return Append(AssetType::Skybox, asset.Name, encoder, header);
     }
 
-    Gem::Result WriteMaterial(const SourceBundle &, const SourceNamed<SourceMaterial> &asset)
+    Canvas::CpkgResult WriteMaterial(const SourceBundle &, const SourceNamed<SourceMaterial> &asset)
     {
         const SourceMaterial &material = asset.Value;
         CEncoder<CpkgMaterialData> encoder;
@@ -260,7 +260,7 @@ private:
         return Append(AssetType::Material, asset.Name, encoder, header);
     }
 
-    Gem::Result WriteMesh(const SourceBundle &, const SourceNamed<SourceMesh> &asset)
+    Canvas::CpkgResult WriteMesh(const SourceBundle &, const SourceNamed<SourceMesh> &asset)
     {
         const SourceMesh &mesh = asset.Value;
         CEncoder<CpkgMeshData> encoder;
@@ -319,7 +319,7 @@ private:
         return -1;
     }
 
-    Gem::Result WriteSkeleton(const SourceBundle &, const SourceNamed<SourceSkeleton> &asset)
+    Canvas::CpkgResult WriteSkeleton(const SourceBundle &, const SourceNamed<SourceSkeleton> &asset)
     {
         const SourceSkeleton &skeleton = asset.Value;
         CEncoder<CpkgSkeletonData> encoder;
@@ -336,7 +336,7 @@ private:
         return Append(AssetType::Skeleton, asset.Name, encoder, header);
     }
 
-    Gem::Result WriteSkin(const SourceBundle &, const SourceNamed<SourceSkin> &asset)
+    Canvas::CpkgResult WriteSkin(const SourceBundle &, const SourceNamed<SourceSkin> &asset)
     {
         const SourceSkin &skin = asset.Value;
         CEncoder<CpkgMeshSkinData> encoder;
@@ -379,7 +379,7 @@ private:
             pTrack->Tangents = encoder.Append(source.Tangents->Values);
     }
 
-    Gem::Result WriteSkeletalAnimation(const SourceBundle &, const SourceNamed<SourceSkeletalAnimation> &asset)
+    Canvas::CpkgResult WriteSkeletalAnimation(const SourceBundle &, const SourceNamed<SourceSkeletalAnimation> &asset)
     {
         const SourceSkeletalAnimation &animation = asset.Value;
         CEncoder<CpkgSkeletalAnimationData> encoder;
@@ -406,7 +406,7 @@ private:
         return *std::get<const TSource *>(asset.pSource);
     }
 
-    Gem::Result WriteLocalAsset(const CBundleLayout &layout, const LocalAsset &asset)
+    Canvas::CpkgResult WriteLocalAsset(const CBundleLayout &layout, const LocalAsset &asset)
     {
         const std::string_view name = asset.pName ? std::string_view(asset.pName->Text) : std::string_view();
         switch (asset.Type)
@@ -518,11 +518,11 @@ private:
         }
 
         default:
-            return Gem::Result::Fail;
+            return Canvas::CpkgResult::Fail;
         }
     }
 
-    Gem::Result WriteLight(const LocalAsset &asset, std::string_view name)
+    Canvas::CpkgResult WriteLight(const LocalAsset &asset, std::string_view name)
     {
         const SourceLight &light = SourceOf<SourceLight>(asset);
         CEncoder<CpkgLightData> encoder;
@@ -550,7 +550,7 @@ private:
         return Append(asset.Type, name, encoder, header);
     }
 
-    Gem::Result WriteClip(const CBundleLayout &layout, const LocalAsset &asset, std::string_view name)
+    Canvas::CpkgResult WriteClip(const CBundleLayout &layout, const LocalAsset &asset, std::string_view name)
     {
         const SourceClip &clip = SourceOf<SourceClip>(asset);
         CEncoder<CpkgAnimationClipData> encoder;
@@ -589,7 +589,7 @@ private:
         return Append(asset.Type, name, encoder, header);
     }
 
-    Gem::Result WriteWorld(const CBundleLayout &layout, const LocalAsset &asset, std::string_view name)
+    Canvas::CpkgResult WriteWorld(const CBundleLayout &layout, const LocalAsset &asset, std::string_view name)
     {
         const SourceWorld &world = SourceOf<SourceWorld>(asset);
         CEncoder<CpkgWorldSettingsData> encoder;

@@ -28,7 +28,6 @@ target_compile_definitions(CanvasProject PRIVATE
 target_link_libraries(CanvasProject
     PUBLIC
         CanvasPkg
-        GEM
     PRIVATE
         CanvasJsonText
 )

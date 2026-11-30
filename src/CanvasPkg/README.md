@@ -2,7 +2,7 @@
 
 A CanvasPkg (Cpkg) is a package file containing world data - including models, geometry, materials, textures, lights, cameras, animations, (and eventually scripts, sounds, and other world data). The file is organized into bundles which contain related assets. A shared asset, such as a mesh or a texture, may be referenced by path from any bundle of any package in the same [project](#projects); a bundle's local assets reference each other by asset index. For example, a bundle might contain model data with a node hierarchy and skeleton, meshes, materials, textures, animation clips. Other bundles might contain sky-box texture, scripts, music or sound effects.
 
-CanvasPkg is a static library. API Success/failure codes use type `Gem::Result`.
+CanvasPkg is a static library. A call that can fail returns a `CpkgResult`.
 
 `CCpkgWriter` writes a package file, and `CCpkgReader` reads one.
 
@@ -182,7 +182,7 @@ Both tables and the name blobs are variable-length and grow as the writer append
 
 Every write is therefore an append, except the single fixup of the file header in `Close`. No previously written payload, table, or name blob is moved or rewritten.
 
-A file whose writer never completed `Close` still has a zero `BundleTableOffset`, so `CCpkgReader::Open` rejects it as `Gem::Result::CorruptedData`.
+A file whose writer never completed `Close` still has a zero `BundleTableOffset`, so `CCpkgReader::Open` rejects it as `CpkgResult::CorruptedData`.
 
 ## Projects
 
@@ -454,7 +454,7 @@ These rules define where a span's elements are and when a span is valid:
 - `Count == 0` is an empty array; for an optional array, empty means absent. An empty span has `Offset == 0`.
 - Spans nest to whatever depth the schemas declare. `CpkgMeshData::Groups` refers to an array of `CpkgMeshDataGroup`, and each of those holds spans referring to that group's vertex streams.
 
-A payload that violates any of these rules is malformed, and `CpkgResolveSpan` reports such a span as `Gem::Result::CorruptedData`.
+A payload that violates any of these rules is malformed, and `CpkgResolveSpan` reports such a span as `CpkgResult::CorruptedData`.
 
 **The data area has no prescribed order.** A reader finds every array through its span and never by position, so a writer may place arrays in any order. Spans must not overlap, and the alignment gaps between arrays must be zero; `CCpkgPayloadBuilder` guarantees both. A reader does not check for overlap, since every access is read-only, and does not interpret the gap bytes. For example, `CCpkgPayloadBuilder` (below) lays out a mesh with two groups in the order it is called. Appending each group's streams and then the group array gives:
 
@@ -499,11 +499,11 @@ public:
     // contiguous container of T converts to elements.
     template <class T>
         requires std::is_trivially_copyable_v<T>
-    Gem::Result Append(std::span<const std::type_identity_t<T>> elements, CpkgSpan<T> *pSpan);
+    CpkgResult Append(std::span<const std::type_identity_t<T>> elements, CpkgSpan<T> *pSpan);
 
     // Copies header into the slot at offset 0. Typically called last, once
     // every span the header holds is known.
-    Gem::Result SetHeader(const THeader &header);
+    CpkgResult SetHeader(const THeader &header);
 
     // Pass to CCpkgWriter::AppendAsset as data. Empty until the first call
     // reserves the header slot.
@@ -515,7 +515,7 @@ public:
 // payload.size() < sizeof(THeader).
 template <class THeader>
     requires std::is_trivially_copyable_v<THeader>
-Gem::Result CpkgGetPayloadHeader(std::span<const std::byte> payload, const THeader **ppHeader);
+CpkgResult CpkgGetPayloadHeader(std::span<const std::byte> payload, const THeader **ppHeader);
 
 // Checks span against the Payload Layout rules and returns its elements in
 // place, or an empty std::span for an empty span. Fails with InvalidArg if
@@ -523,7 +523,7 @@ Gem::Result CpkgGetPayloadHeader(std::span<const std::byte> payload, const THead
 // misaligned, overlaps the header, or extends past the end of payload.
 template <class THeader, class T>
     requires std::is_trivially_copyable_v<T>
-Gem::Result CpkgResolveSpan(std::span<const std::byte> payload, const CpkgSpan<T> &span, std::span<const T> *pElements);
+CpkgResult CpkgResolveSpan(std::span<const std::byte> payload, const CpkgSpan<T> &span, std::span<const T> *pElements);
 ```
 
 A nested array is resolved the same way as a top-level one, against the same payload:
@@ -1046,34 +1046,34 @@ The shadow fields are always present, even when `Flags` does not have `CastsShad
 
 ## Error handling and result reporting
 
-Every call that can fail returns `Gem::Result`. A call that produces an index writes it through an optional out parameter, which may be null and is written only on success:
+Every call that can fail returns `CpkgResult`. A call that produces an index writes it through an optional out parameter, which may be null and is written only on success:
 
 ```cpp
 uint32_t assetIndex = 0;
-Gem::Result r = writer.AppendAsset(AssetType::Material, "Brass", CpkgCodec::None, builder.GetPayload(), &assetIndex);
+CpkgResult r = writer.AppendAsset(AssetType::Material, "Brass", CpkgCodec::None, builder.GetPayload(), &assetIndex);
 ```
 
 The codes this API reports:
 
 | Code | Meaning |
 |---|---|
-| `Gem::Result::Success` | |
-| `Gem::Result::InvalidArg` | Caller error: an out-of-range index, a null required argument, a `ReadAsset` destination buffer smaller than the asset's `RawSize`, an `Open` call on an object that is already open, a writer call or argument that breaks a [writer argument rule](#writer-argument-rules), or an empty or misaligned payload passed to a [payload helper](#payload-encoding-helpers) |
-| `Gem::Result::NotFound` | The named file does not exist |
-| `Gem::Result::IoError` | A read, write, or seek on the package file failed, or the writer could not create it |
-| `Gem::Result::DataNotRecognized` | The file is not a package: it is too short to hold a `CpkgFileHeader`, or its `Magic` does not match. The file may be valid data of some other kind |
-| `Gem::Result::CorruptedData` | The file is a package (its `Magic` matches) but its structure is damaged: a table, name blob, name, or payload outside the file, an empty package or bundle name, an unknown `AssetType` or `CpkgCodec`, or a `CpkgCodec::None` asset whose `StoredSize` differs from its `RawSize` (see `CCpkgReader::Open`). From a payload helper: a payload too small for its header, or a span that breaks a [Payload Layout](#payload-layout) rule |
-| `Gem::Result::OutOfRange` | The package's `Version` is outside this build's supported range |
-| `Gem::Result::AlreadyExists` | `CCpkgWriter::Open` was called on an existing file |
-| `Gem::Result::OutOfMemory` | An allocation for an in-memory table, directory, or decompression buffer failed |
-| `Gem::Result::NotOpen` | The call was made on a reader or writer that is not open: before a successful `Open`, after `Close`, or after a writer failure closed it |
+| `CpkgResult::Success` | |
+| `CpkgResult::InvalidArg` | Caller error: an out-of-range index, a null required argument, a `ReadAsset` destination buffer smaller than the asset's `RawSize`, an `Open` call on an object that is already open, a writer call or argument that breaks a [writer argument rule](#writer-argument-rules), or an empty or misaligned payload passed to a [payload helper](#payload-encoding-helpers) |
+| `CpkgResult::NotFound` | The named file does not exist |
+| `CpkgResult::IoError` | A read, write, or seek on the package file failed, or the writer could not create it |
+| `CpkgResult::DataNotRecognized` | The file is not a package: it is too short to hold a `CpkgFileHeader`, or its `Magic` does not match. The file may be valid data of some other kind |
+| `CpkgResult::CorruptedData` | The file is a package (its `Magic` matches) but its structure is damaged: a table, name blob, name, or payload outside the file, an empty package or bundle name, an unknown `AssetType` or `CpkgCodec`, or a `CpkgCodec::None` asset whose `StoredSize` differs from its `RawSize` (see `CCpkgReader::Open`). From a payload helper: a payload too small for its header, or a span that breaks a [Payload Layout](#payload-layout) rule |
+| `CpkgResult::OutOfRange` | The package's `Version` is outside this build's supported range |
+| `CpkgResult::AlreadyExists` | `CCpkgWriter::Open` was called on an existing file |
+| `CpkgResult::OutOfMemory` | An allocation for an in-memory table, directory, or decompression buffer failed |
+| `CpkgResult::NotOpen` | The call was made on a reader or writer that is not open: before a successful `Open`, after `Close`, or after a writer failure closed it |
 
-Every `Gem::Result`-returning method of `CCpkgWriter` and `CCpkgReader` other than `Open` - reads, writes, and `Close` alike - returns `Gem::Result::NotOpen` when the object is not open, and does nothing else. Conversely, `Open` on an object that is already open returns `Gem::Result::InvalidArg` and leaves the open package untouched; call `Close` first. The reader's value-returning accessors (`GetBundleCount`, `GetBundleName`, ...) cannot report a code; on an object that is not open they return the same value they return for an out-of-range index.
+Every `CpkgResult`-returning method of `CCpkgWriter` and `CCpkgReader` other than `Open` - reads, writes, and `Close` alike - returns `CpkgResult::NotOpen` when the object is not open, and does nothing else. Conversely, `Open` on an object that is already open returns `CpkgResult::InvalidArg` and leaves the open package untouched; call `Close` first. The reader's value-returning accessors (`GetBundleCount`, `GetBundleName`, ...) cannot report a code; on an object that is not open they return the same value they return for an out-of-range index.
 
 Reader method names follow one convention, which new methods must keep:
 
 - **`Get*`** methods answer from the structure `Open` loaded into memory. They read no file data, cannot fail, and return their result directly. An out-of-range index or a reader that is not open yields a documented sentinel value, so callers check indices against `GetBundleCount`/`GetAssetCount` (typically with an `assert`) instead of checking a result code.
-- **`Read*`** methods read file data. They can fail, so they return `Gem::Result` and deliver their output through a parameter.
+- **`Read*`** methods read file data. They can fail, so they return `CpkgResult` and deliver their output through a parameter.
 
 A future accessor for data `Open` does not load (per-bundle or per-asset metadata, for example) is therefore a `Read*` method, not a `Get*` method.
 
@@ -1081,9 +1081,9 @@ A future accessor for data `Open` does not load (per-bundle or per-asset metadat
 
 ### Writer failure closes the writer
 
-Every `CCpkgWriter` method validates its arguments and call order before modifying anything. A validation failure returns `Gem::Result::InvalidArg` and leaves the writer and its file exactly as they were; the writer stays open and later valid calls proceed normally.
+Every `CCpkgWriter` method validates its arguments and call order before modifying anything. A validation failure returns `CpkgResult::InvalidArg` and leaves the writer and its file exactly as they were; the writer stays open and later valid calls proceed normally.
 
-Any other failure - an `IoError` or `OutOfMemory` from `BeginBundle`, `AppendAsset`, `EndBundle`, or `Close` - closes the writer. The failing call releases the file handle, deletes the partially written file, and returns the code describing the cause. Destroying a `CCpkgWriter` that is still open does the same cleanup. The writer is then not open, so every later call, including `Close`, returns `Gem::Result::NotOpen`. The cause of a failure is reported once, by the call that failed; a later `NotOpen` means an earlier call already failed or the writer was never opened.
+Any other failure - an `IoError` or `OutOfMemory` from `BeginBundle`, `AppendAsset`, `EndBundle`, or `Close` - closes the writer. The failing call releases the file handle, deletes the partially written file, and returns the code describing the cause. Destroying a `CCpkgWriter` that is still open does the same cleanup. The writer is then not open, so every later call, including `Close`, returns `CpkgResult::NotOpen`. The cause of a failure is reported once, by the call that failed; a later `NotOpen` means an earlier call already failed or the writer was never opened.
 
 A reader failure does not close the reader. `ReadAsset` modifies no state, so an `IoError` or `CorruptedData` from one call leaves the reader open and other assets readable.
 
@@ -1093,7 +1093,7 @@ A CCpkgWriter class writes bundles and assets to a package. CanvasPkg bundle and
 
 ### Writer argument rules
 
-The writer rejects any argument that would break a format rule or produce a file `CCpkgReader::Open` rejects, so every package `CCpkgWriter` produces is one its reader accepts. Each rule is checked before anything is written, and a violation returns `Gem::Result::InvalidArg` and leaves the writer unchanged (see [Writer failure closes the writer](#writer-failure-closes-the-writer)):
+The writer rejects any argument that would break a format rule or produce a file `CCpkgReader::Open` rejects, so every package `CCpkgWriter` produces is one its reader accepts. Each rule is checked before anything is written, and a violation returns `CpkgResult::InvalidArg` and leaves the writer unchanged (see [Writer failure closes the writer](#writer-failure-closes-the-writer)):
 
 - **Call order**: `Open` while the writer is already open; `BeginBundle` while a bundle is open; `AppendAsset` or `EndBundle` with no bundle open; `Close` while a bundle is open.
 - **Names** (`packageName`, `bundleName`, and `name`): must follow the [name rules](#names) other than valid UTF-8, including when each kind may be empty and where each must be unique. An asset is shared when `CpkgIsSharedAssetType(assetType)` is true.
@@ -1108,27 +1108,27 @@ The reader does not recheck the name rules: a name that breaks them cannot cause
 
 **CCpkgWriter::Open**
 
-Creates `fileName`, opens it for write, and writes the file header and `packageName`. `packageName` identifies the package in path references (see [Paths](#paths)) and follows the same rules as a bundle name. Fails with `Gem::Result::AlreadyExists` if `fileName` already exists, leaving it untouched.
+Creates `fileName`, opens it for write, and writes the file header and `packageName`. `packageName` identifies the package in path references (see [Paths](#paths)) and follows the same rules as a bundle name. Fails with `CpkgResult::AlreadyExists` if `fileName` already exists, leaving it untouched.
 
-`Gem::Result CCpkgWriter::Open(const char *fileName, std::string_view packageName)`
+`CpkgResult CCpkgWriter::Open(const char *fileName, std::string_view packageName)`
 
 **CCpkgWriter::Close**
 
-Writes the file-level bundle table and bundle name blob, fixes up the file header, and closes the file (see [File Layout and Fixups](#file-layout-and-fixups)). Fails with `Gem::Result::InvalidArg` if a bundle is still open, leaving the writer open; call `EndBundle` first. Any other failure deletes the file and closes the writer (see [Writer failure closes the writer](#writer-failure-closes-the-writer)). Returns `Gem::Result::NotOpen` if the writer is not open.
+Writes the file-level bundle table and bundle name blob, fixes up the file header, and closes the file (see [File Layout and Fixups](#file-layout-and-fixups)). Fails with `CpkgResult::InvalidArg` if a bundle is still open, leaving the writer open; call `EndBundle` first. Any other failure deletes the file and closes the writer (see [Writer failure closes the writer](#writer-failure-closes-the-writer)). Returns `CpkgResult::NotOpen` if the writer is not open.
 
-`Gem::Result CCpkgWriter::Close()`
+`CpkgResult CCpkgWriter::Close()`
 
 **CCpkgWriter::BeginBundle**
 
-Begins a new bundle scope and writes the new bundle's index to `pBundleIndex`, which may be null. Writes nothing to the file; the bundle's table entry is held in memory until `Close`. Every `BeginBundle` must be matched by an `EndBundle`. Fails with `Gem::Result::InvalidArg` if a bundle is already open or `bundleName` breaks a [writer argument rule](#writer-argument-rules).
+Begins a new bundle scope and writes the new bundle's index to `pBundleIndex`, which may be null. Writes nothing to the file; the bundle's table entry is held in memory until `Close`. Every `BeginBundle` must be matched by an `EndBundle`. Fails with `CpkgResult::InvalidArg` if a bundle is already open or `bundleName` breaks a [writer argument rule](#writer-argument-rules).
 
-`Gem::Result CCpkgWriter::BeginBundle(std::string_view bundleName, uint32_t *pBundleIndex = nullptr)`
+`CpkgResult CCpkgWriter::BeginBundle(std::string_view bundleName, uint32_t *pBundleIndex = nullptr)`
 
 **CCpkgWriter::EndBundle**
 
-Seals the open bundle: appends its asset table and asset name blob and records their locations in the bundle's in-memory table entry (see [File Layout and Fixups](#file-layout-and-fixups)). The bundle is immutable afterward; there is no operation to reopen one. Fails with `Gem::Result::InvalidArg` if no bundle is open.
+Seals the open bundle: appends its asset table and asset name blob and records their locations in the bundle's in-memory table entry (see [File Layout and Fixups](#file-layout-and-fixups)). The bundle is immutable afterward; there is no operation to reopen one. Fails with `CpkgResult::InvalidArg` if no bundle is open.
 
-`Gem::Result CCpkgWriter::EndBundle()`
+`CpkgResult CCpkgWriter::EndBundle()`
 
 **CCpkgWriter::AppendAsset**
 
@@ -1136,9 +1136,9 @@ Appends one asset to the open bundle and writes its index to `pAssetIndex`, whic
 
 `name` may be empty for a local asset referenced only by index, and is required for a shared asset (see [Shared and Local Assets](#shared-and-local-assets)); a non-empty `name` must be unique within the bundle. `data` is the raw, uncompressed payload, and `codec` is the codec to store it with (`CpkgCodec::None` for no compression). `AppendAsset` compresses the payload and writes the result to the file before returning, retaining nothing beyond the in-memory bundle and asset tables and the open bundle's name blob, so a caller stages and appends one asset at a time while building a large bundle.
 
-Fails with `Gem::Result::InvalidArg` if no bundle is open or any argument breaks a [writer argument rule](#writer-argument-rules). All of these are checked before anything is written; any failure after that closes the writer (see [Writer failure closes the writer](#writer-failure-closes-the-writer)).
+Fails with `CpkgResult::InvalidArg` if no bundle is open or any argument breaks a [writer argument rule](#writer-argument-rules). All of these are checked before anything is written; any failure after that closes the writer (see [Writer failure closes the writer](#writer-failure-closes-the-writer)).
 
-`Gem::Result CCpkgWriter::AppendAsset(AssetType assetType, std::string_view name, CpkgCodec codec, std::span<const std::byte> data, uint32_t *pAssetIndex = nullptr)`
+`CpkgResult CCpkgWriter::AppendAsset(AssetType assetType, std::string_view name, CpkgCodec codec, std::span<const std::byte> data, uint32_t *pAssetIndex = nullptr)`
 
 ## CCpkgReader
 
@@ -1168,13 +1168,13 @@ public:
 
 Fills `*pDirectory` from the bundle names loaded by `Open`, mapping bundle name to bundle index. Reads no file data.
 
-`Gem::Result CCpkgReader::BuildBundleDirectory(CCpkgNameDirectory *pDirectory) const`
+`CpkgResult CCpkgReader::BuildBundleDirectory(CCpkgNameDirectory *pDirectory) const`
 
 **CCpkgReader::BuildAssetDirectory**
 
 Fills `*pDirectory` from the asset names of the bundle at `bundleIndex` loaded by `Open`, mapping asset name to asset index. Reads no file data. When `typeFilter` is `AssetType::Unknown` (the default), every named asset in the bundle is indexed; otherwise only assets of that `AssetType` are, which keeps the directory small for a caller that looks up one asset type by name.
 
-`Gem::Result CCpkgReader::BuildAssetDirectory(uint32_t bundleIndex, CCpkgNameDirectory *pDirectory, AssetType typeFilter = AssetType::Unknown) const`
+`CpkgResult CCpkgReader::BuildAssetDirectory(uint32_t bundleIndex, CCpkgNameDirectory *pDirectory, AssetType typeFilter = AssetType::Unknown) const`
 
 ### Methods
 
@@ -1203,15 +1203,15 @@ Each table's and name blob's extent is checked against `fileSize` before it is a
 
 `Open` does not check that tables, name blobs, and payloads are disjoint, that names are unique, or anything inside a payload: none of these can cause an out-of-bounds read. `CCpkgWriter` never produces duplicate names; in a file that contains them anyway, a [name directory](#name-directories) maps the name to one of the duplicates, unspecified which. Payload layout is checked by the [payload helpers](#payload-encoding-helpers).
 
-Fails with `Gem::Result::NotFound` if `fileName` does not exist, `Gem::Result::IoError` if the file cannot be read, `Gem::Result::DataNotRecognized` if the file is too short for a `CpkgFileHeader` or its `Magic` does not match, `Gem::Result::CorruptedData` if any later check fails other than `Version`, `Gem::Result::OutOfRange` if `Version` is outside the supported range, and `Gem::Result::OutOfMemory` if the in-memory tables cannot be allocated. On failure the reader is not open and holds nothing.
+Fails with `CpkgResult::NotFound` if `fileName` does not exist, `CpkgResult::IoError` if the file cannot be read, `CpkgResult::DataNotRecognized` if the file is too short for a `CpkgFileHeader` or its `Magic` does not match, `CpkgResult::CorruptedData` if any later check fails other than `Version`, `CpkgResult::OutOfRange` if `Version` is outside the supported range, and `CpkgResult::OutOfMemory` if the in-memory tables cannot be allocated. On failure the reader is not open and holds nothing.
 
-`Gem::Result CCpkgReader::Open(const char *fileName)`
+`CpkgResult CCpkgReader::Open(const char *fileName)`
 
 **CCpkgReader::Close**
 
-Closes a CCpkgReader instance. Returns `Gem::Result::NotOpen` if the reader is not open.
+Closes a CCpkgReader instance. Returns `CpkgResult::NotOpen` if the reader is not open.
 
-`Gem::Result CCpkgReader::Close()`
+`CpkgResult CCpkgReader::Close()`
 
 **CCpkgReader::GetVersion**
 
@@ -1260,9 +1260,9 @@ Returns the name of the asset at `assetIndex` within the bundle at `bundleIndex`
 
 **CCpkgReader::ReadAsset**
 
-Reads one asset payload from an open package into `data`, a caller-owned buffer whose size must be at least `GetAssetCompression(bundleIndex, assetIndex).RawSize`. Fails with `Gem::Result::InvalidArg` if either index is out of range or if `data` is smaller than that asset's `RawSize` - both checked before any read. `ReadAsset` reads the asset's on-disk bytes and decompresses internally, using working memory internal to the reader, so the first `RawSize` bytes of `data` always receive the raw payload whatever codec the asset is stored with; `data.first(RawSize)` is the payload to pass to the [payload helpers](#payload-encoding-helpers).
+Reads one asset payload from an open package into `data`, a caller-owned buffer whose size must be at least `GetAssetCompression(bundleIndex, assetIndex).RawSize`. Fails with `CpkgResult::InvalidArg` if either index is out of range or if `data` is smaller than that asset's `RawSize` - both checked before any read. `ReadAsset` reads the asset's on-disk bytes and decompresses internally, using working memory internal to the reader, so the first `RawSize` bytes of `data` always receive the raw payload whatever codec the asset is stored with; `data.first(RawSize)` is the payload to pass to the [payload helpers](#payload-encoding-helpers).
 
-`Gem::Result CCpkgReader::ReadAsset(uint32_t bundleIndex, uint32_t assetIndex, std::span<std::byte> data) const`
+`CpkgResult CCpkgReader::ReadAsset(uint32_t bundleIndex, uint32_t assetIndex, std::span<std::byte> data) const`
 
 ## Source Layout
 

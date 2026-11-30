@@ -189,7 +189,7 @@ namespace
         const THeader &Header(const char *pTypeName)
         {
             const THeader *pHeader = nullptr;
-            if (Gem::Failed(CpkgGetPayloadHeader(m_Payload, &pHeader)))
+            if (Failed(CpkgGetPayloadHeader(m_Payload, &pHeader)))
                 throw PayloadError{ std::string("the payload is too small for its ") + pTypeName + " header" };
             return *pHeader;
         }
@@ -289,7 +289,7 @@ namespace
         std::span<const T> Resolve(const CpkgSpan<T> &span, std::string_view name)
         {
             std::span<const T> elements;
-            if (Gem::Failed(CpkgResolveSpan<THeader>(m_Payload, span, &elements)))
+            if (Failed(CpkgResolveSpan<THeader>(m_Payload, span, &elements)))
                 throw PayloadError{ PathOf(name) + " breaks the payload layout rules" };
             return elements;
         }
@@ -658,7 +658,7 @@ namespace
                 continue;
             }
             const std::span<std::byte> payload(reinterpret_cast<std::byte *>(buffer.data()), size_t(size));
-            if (size > 0 && Gem::Failed(reader.ReadAsset(bundleIndex, i, payload)))
+            if (size > 0 && Failed(reader.ReadAsset(bundleIndex, i, payload)))
             {
                 fail("the payload could not be read");
                 continue;
@@ -705,17 +705,17 @@ const char *AssetTypeName(AssetType type)
     }
 }
 
-std::string OpenFailure(Gem::Result result, const std::string &package)
+std::string OpenFailure(CpkgResult result, const std::string &package)
 {
     switch (result)
     {
-    case Gem::Result::NotFound:
+    case CpkgResult::NotFound:
         return "file not found";
-    case Gem::Result::DataNotRecognized:
+    case CpkgResult::DataNotRecognized:
         return "not a package file";
-    case Gem::Result::CorruptedData:
+    case CpkgResult::CorruptedData:
         return "the package file is damaged";
-    case Gem::Result::OutOfRange:
+    case CpkgResult::OutOfRange:
     {
         uint32_t version = 0;
         const std::string text = ReadVersion(package, &version)
@@ -723,7 +723,7 @@ std::string OpenFailure(Gem::Result result, const std::string &package)
             : std::string("the package's format version is not supported");
         return text + "; this cpkg reads versions " + std::to_string(kMinSupportedVersion) + " to " + std::to_string(kMaxSupportedVersion);
     }
-    case Gem::Result::OutOfMemory:
+    case CpkgResult::OutOfMemory:
         return "out of memory";
     default:
         return "the file could not be read";
@@ -733,8 +733,8 @@ std::string OpenFailure(Gem::Result result, const std::string &package)
 void Dump(const DumpOptions &options, std::ostream &out, CDiagnostics &diagnostics)
 {
     CCpkgReader reader;
-    const Gem::Result result = reader.Open(options.Package.c_str());
-    if (Gem::Failed(result))
+    const CpkgResult result = reader.Open(options.Package.c_str());
+    if (Failed(result))
     {
         diagnostics.Report(Severity::Error, options.Package, OpenFailure(result, options.Package));
         return;

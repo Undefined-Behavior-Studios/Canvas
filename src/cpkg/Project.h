@@ -38,7 +38,7 @@ struct ProjectPackageNames
     };
 
     bool Readable = false;          // its source loaded without error, or its .cpkg file opened
-    Gem::Result OpenResult = Gem::Result::Success;     // for a prebuilt package, what opening it returned
+    Canvas::CpkgResult OpenResult = Canvas::CpkgResult::Success;     // for a prebuilt package, what opening it returned
     std::vector<std::string> Inputs;                    // the files reading it read
     std::map<std::string, Bundle, std::less<>> Bundles;
 };
