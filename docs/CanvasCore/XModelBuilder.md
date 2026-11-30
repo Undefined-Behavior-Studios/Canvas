@@ -16,9 +16,10 @@ Gem::Result Begin(const char *name);
 
 Starts a model, which takes the name `name`, or no name when `name` is `nullptr` or empty.
 
-| Result          | When                         |
-|-----------------|------------------------------|
-| `AlreadyExists` | The builder is Building      |
+| Result          | When                      |
+|-----------------|---------------------------|
+| `AlreadyExists` | The builder is Building   |
+| `OutOfMemory`   | The name cannot be stored |
 
 ### Reset
 
@@ -52,6 +53,7 @@ Each `Add` method that takes a descriptor copies it, with the arrays and strings
 |-----------------|---------------------------------------|
 | `Uninitialized` | The builder is Uninitialized          |
 | `BadPointer`    | The descriptor or object is `nullptr` |
+| `OutOfMemory`   | The entry cannot be stored            |
 
 ### AddMeshData, AddMaterial, AddTexture
 
@@ -196,7 +198,6 @@ Adds a skeleton of `BoneCount` bones, in the space of the model node `NodeIndex`
 | `InvalidArg`  | `BoneCount` is 0                                                         |
 | `BadPointer`  | `pBones` is `nullptr`                                                    |
 | `OutOfRange`  | `NodeIndex` names no model node, or a bone's parent is not a lower index |
-| `OutOfMemory` | The skeleton cannot be stored                                            |
 
 ### AddSocket
 
@@ -217,7 +218,6 @@ Adds a [socket](XSkeletonInstance.md#sockets): a model node, a child of the skel
 | Result        | When                                                                  |
 |---------------|-----------------------------------------------------------------------|
 | `OutOfRange`  | `SkeletonIndex` names no skeleton, or `BoneIndex` no bone of it       |
-| `OutOfMemory` | The socket cannot be stored                                           |
 
 ## Animation
 

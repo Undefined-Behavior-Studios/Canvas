@@ -9,13 +9,9 @@ namespace Canvas
 {
 
 //------------------------------------------------------------------------------------------------
-GEMMETHODIMP_(XUIGraphNode*) CUIGraph::GetRootNode()
+void CUIGraph::Initialize()
 {
-    if (!m_pRootNode)
-    {
-        Gem::ThrowGemError(CreateAndRegister(&m_pRootNode, m_pCanvas, "UIRoot"));
-    }
-    return m_pRootNode.Get();
+    Gem::ThrowGemError(CreateAndRegister(&m_pRootNode, m_pCanvas, "UIRoot")); // throw(Gem::GemError)
 }
 
 //------------------------------------------------------------------------------------------------
@@ -24,13 +20,17 @@ Gem::Result CUIGraph::CreateNode(XUIGraphNode* pParent, XUIGraphNode** ppNode)
     if (!ppNode)
         return Gem::Result::BadPointer;
 
-    XUIGraphNode* pParentNode = pParent ? pParent : GetRootNode();
+    *ppNode = nullptr;
+
+    XUIGraphNode* pParentNode = pParent ? pParent : m_pRootNode.Get();
 
     Gem::TGemPtr<CUIGraphNodeImpl> pNode;
     Gem::Result result = CreateAndRegister(&pNode, m_pCanvas, "UINode");
     if (Gem::Failed(result))
         return result;
-    pParentNode->AddChild(pNode.Get());
+    result = pParentNode->AddChild(pNode.Get());
+    if (Gem::Failed(result))
+        return result;
 
     *ppNode = pNode.Detach();
     return Gem::Result::Success;
@@ -49,9 +49,7 @@ Gem::Result CUIGraph::RemoveElement(XUIElement* pElement)
 //------------------------------------------------------------------------------------------------
 Gem::Result CUIGraph::Update()
 {
-    if (m_pRootNode)
-        return UpdateNode(m_pRootNode.Get());
-    return Gem::Result::Success;
+    return UpdateNode(m_pRootNode.Get());
 }
 
 //------------------------------------------------------------------------------------------------
@@ -84,38 +82,46 @@ Gem::Result CUIGraph::UpdateNode(CUIGraphNodeImpl* pNode)
 //------------------------------------------------------------------------------------------------
 Gem::Result CUIGraph::SubmitRenderables(XGfxRenderQueue* pRenderQueue)
 {
-    if (!m_pDevice || !m_pRootNode)
+    if (!m_pDevice)
         return Gem::Result::Success;
     if (!pRenderQueue)
         return Gem::Result::BadPointer;
 
-    Gem::TGemPtr<XGfxRenderQueue> pGfxRQ;
-    Gem::ThrowGemError(pRenderQueue->QueryInterface(&pGfxRQ));
-
-    // Walk node tree: submit nodes with visible content
-    std::vector<XUIGraphNode*> stack;
-    stack.push_back(m_pRootNode.Get());
-    while (!stack.empty())
+    try
     {
-        XUIGraphNode* pNode = stack.back();
-        stack.pop_back();
-
-        bool hasVisibleElements = false;
-        uint32_t elemCount = pNode->GetBoundElementCount();
-        for (uint32_t i = 0; i < elemCount; ++i)
+        // Walk node tree: submit nodes with visible content
+        std::vector<XUIGraphNode*> stack;
+        stack.push_back(m_pRootNode.Get());
+        while (!stack.empty())
         {
-            XUIElement* pElem = pNode->GetBoundElement(i);
-            if (!pElem->IsVisible() || !pElem->HasContent())
-                continue;
+            XUIGraphNode* pNode = stack.back();
+            stack.pop_back();
 
-            hasVisibleElements = true;
+            bool hasVisibleElements = false;
+            uint32_t elemCount = pNode->GetBoundElementCount();
+            for (uint32_t i = 0; i < elemCount; ++i)
+            {
+                XUIElement* pElem = pNode->GetBoundElement(i);
+                if (!pElem->IsVisible() || !pElem->HasContent())
+                    continue;
+
+                hasVisibleElements = true;
+            }
+
+            if (hasVisibleElements)
+            {
+                Gem::Result result = pRenderQueue->SubmitForUIRender(pNode);
+                if (Gem::Failed(result))
+                    return result;
+            }
+
+            for (XUIGraphNode* pChild = pNode->GetFirstChild(); pChild; pChild = pChild->GetNextSibling())
+                stack.push_back(pChild);
         }
-
-        if (hasVisibleElements)
-            Gem::ThrowGemError(pRenderQueue->SubmitForUIRender(pNode));
-
-        for (XUIGraphNode* pChild = pNode->GetFirstChild(); pChild; pChild = pChild->GetNextSibling())
-            stack.push_back(pChild);
+    }
+    catch (const std::bad_alloc &)
+    {
+        return Gem::Result::OutOfMemory;
     }
 
     return Gem::Result::Success;

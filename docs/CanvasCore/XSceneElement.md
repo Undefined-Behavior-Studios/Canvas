@@ -38,7 +38,7 @@ A node calls it on each element bound to it when it binds the element, when the 
 Gem::Result Update(float dtime);
 ```
 
-Brings the element up to date for `dtime` seconds since the last update. [`XWorld::Update`](XWorld.md#update) calls it for each element bound to a node of an active world object, after that node's [animation controller](XAnimationController.md), so the element sees the animated values. A skeleton instance updates its pose and sockets; the other elements change nothing. A failure stops the world's update and is returned from it.
+Brings the element up to date for `dtime` seconds since the last update. [`XWorld::Update`](XWorld.md#update) calls it for each element bound to a node of an active world object, after that node's [animation controller](XAnimationController.md), so the element sees the animated values. A skeleton instance updates its pose and sockets; the other elements change nothing. `XWorld::Update` stops at the first element whose `Update` fails, and returns that element's result.
 
 ## Bounds
 

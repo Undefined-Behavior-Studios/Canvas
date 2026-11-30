@@ -62,13 +62,15 @@ GEMMETHODIMP CUIGraphNodeImpl::AddChild(_In_ XUIGraphNode* pChild)
     if (!pImpl || pImpl->m_pParent == this)
         return Gem::Result::Success;
 
+    ChildNode* pEntry = new (std::nothrow) ChildNode();
+    if (!pEntry)
+        return Gem::Result::OutOfMemory;
+    pEntry->pNode = pChild;
+
     if (pImpl->m_pParent)
         pImpl->m_pParent->RemoveChild(pChild);
 
     pImpl->m_pParent = this;
-
-    ChildNode* pEntry = new ChildNode();
-    pEntry->pNode = pChild;
     pImpl->m_pMyEntry = pEntry;
 
     if (!m_pFirstChild)

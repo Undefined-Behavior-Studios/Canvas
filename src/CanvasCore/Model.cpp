@@ -215,8 +215,15 @@ GEMMETHODIMP CModelBuilder::Begin(const char *name)
     if (m_Building)
         return Gem::Result::AlreadyExists;
 
-    m_ModelName = StringOrEmpty(name);
-    m_Building  = true;
+    try
+    {
+        m_ModelName = StringOrEmpty(name);
+    }
+    catch (const std::bad_alloc &)
+    {
+        return Gem::Result::OutOfMemory;
+    }
+    m_Building = true;
     return Gem::Result::Success;
 }
 
@@ -236,9 +243,16 @@ GEMMETHODIMP CModelBuilder::AddMeshData(_In_ XGfxMeshData *pMeshData, _Out_opt_ 
     if (!pMeshData)
         return Gem::Result::BadPointer;
 
+    try
+    {
+        m_Content.MeshData.push_back(pMeshData);
+    }
+    catch (const std::bad_alloc &)
+    {
+        return Gem::Result::OutOfMemory;
+    }
     if (pIndex)
-        *pIndex = static_cast<uint32_t>(m_Content.MeshData.size());
-    m_Content.MeshData.push_back(pMeshData);
+        *pIndex = static_cast<uint32_t>(m_Content.MeshData.size() - 1);
     return Gem::Result::Success;
 }
 
@@ -249,9 +263,16 @@ GEMMETHODIMP CModelBuilder::AddMaterial(_In_ XGfxMaterial *pMaterial, _Out_opt_ 
     if (!pMaterial)
         return Gem::Result::BadPointer;
 
+    try
+    {
+        m_Content.Materials.push_back(pMaterial);
+    }
+    catch (const std::bad_alloc &)
+    {
+        return Gem::Result::OutOfMemory;
+    }
     if (pIndex)
-        *pIndex = static_cast<uint32_t>(m_Content.Materials.size());
-    m_Content.Materials.push_back(pMaterial);
+        *pIndex = static_cast<uint32_t>(m_Content.Materials.size() - 1);
     return Gem::Result::Success;
 }
 
@@ -262,9 +283,16 @@ GEMMETHODIMP CModelBuilder::AddTexture(_In_ XGfxSurface *pTexture, _Out_opt_ uin
     if (!pTexture)
         return Gem::Result::BadPointer;
 
+    try
+    {
+        m_Content.Textures.push_back(pTexture);
+    }
+    catch (const std::bad_alloc &)
+    {
+        return Gem::Result::OutOfMemory;
+    }
     if (pIndex)
-        *pIndex = static_cast<uint32_t>(m_Content.Textures.size());
-    m_Content.Textures.push_back(pTexture);
+        *pIndex = static_cast<uint32_t>(m_Content.Textures.size() - 1);
     return Gem::Result::Success;
 }
 
@@ -277,14 +305,21 @@ GEMMETHODIMP CModelBuilder::AddNode(_In_ const ModelNodeDesc *pDesc, _Out_opt_ u
     if (pDesc->ParentIndex != InvalidIndex && pDesc->ParentIndex >= m_Content.Nodes.size())
         return Gem::Result::OutOfRange;
 
-    ModelNodeData node;
-    node.Name        = StringOrEmpty(pDesc->Name);
-    node.ParentIndex = pDesc->ParentIndex;
-    node.LocalTransform   = pDesc->LocalTransform;
+    try
+    {
+        ModelNodeData node;
+        node.Name        = StringOrEmpty(pDesc->Name);
+        node.ParentIndex = pDesc->ParentIndex;
+        node.LocalTransform   = pDesc->LocalTransform;
 
+        m_Content.Nodes.push_back(std::move(node));
+    }
+    catch (const std::bad_alloc &)
+    {
+        return Gem::Result::OutOfMemory;
+    }
     if (pIndex)
-        *pIndex = static_cast<uint32_t>(m_Content.Nodes.size());
-    m_Content.Nodes.push_back(std::move(node));
+        *pIndex = static_cast<uint32_t>(m_Content.Nodes.size() - 1);
     return Gem::Result::Success;
 }
 
@@ -297,37 +332,44 @@ GEMMETHODIMP CModelBuilder::AddMesh(_In_ const ModelMeshDesc *pDesc, _Out_opt_ u
     if (pDesc->NodeIndex >= m_Content.Nodes.size() || pDesc->MeshDataIndex >= m_Content.MeshData.size())
         return Gem::Result::OutOfRange;
 
-    ModelMeshData mesh;
-    mesh.Name          = StringOrEmpty(pDesc->Name);
-    mesh.NodeIndex     = pDesc->NodeIndex;
-    mesh.MeshDataIndex = pDesc->MeshDataIndex;
-
-    if (pDesc->SkeletonIndex != InvalidIndex)
+    try
     {
-        if (pDesc->SkeletonIndex >= m_Content.Skeletons.size())
-            return Gem::Result::OutOfRange;
-        if (pDesc->BoneCount == 0)
-            return Gem::Result::InvalidArg;
-        if (!pDesc->pSkeletonBoneIndices || !pDesc->pInvBindPoses)
-            return Gem::Result::BadPointer;
+        ModelMeshData mesh;
+        mesh.Name          = StringOrEmpty(pDesc->Name);
+        mesh.NodeIndex     = pDesc->NodeIndex;
+        mesh.MeshDataIndex = pDesc->MeshDataIndex;
 
-        const size_t skeletonBoneCount = m_Content.Skeletons[pDesc->SkeletonIndex].Bones.size();
-        for (uint32_t b = 0; b < pDesc->BoneCount; ++b)
-            if (pDesc->pSkeletonBoneIndices[b] >= skeletonBoneCount)
+        if (pDesc->SkeletonIndex != InvalidIndex)
+        {
+            if (pDesc->SkeletonIndex >= m_Content.Skeletons.size())
                 return Gem::Result::OutOfRange;
+            if (pDesc->BoneCount == 0)
+                return Gem::Result::InvalidArg;
+            if (!pDesc->pSkeletonBoneIndices || !pDesc->pInvBindPoses)
+                return Gem::Result::BadPointer;
 
-        mesh.SkeletonIndex = pDesc->SkeletonIndex;
-        mesh.SkeletonBoneIndices.assign(pDesc->pSkeletonBoneIndices, pDesc->pSkeletonBoneIndices + pDesc->BoneCount);
-        mesh.InvBindPoses.assign(pDesc->pInvBindPoses, pDesc->pInvBindPoses + pDesc->BoneCount);
+            const size_t skeletonBoneCount = m_Content.Skeletons[pDesc->SkeletonIndex].Bones.size();
+            for (uint32_t b = 0; b < pDesc->BoneCount; ++b)
+                if (pDesc->pSkeletonBoneIndices[b] >= skeletonBoneCount)
+                    return Gem::Result::OutOfRange;
+
+            mesh.SkeletonIndex = pDesc->SkeletonIndex;
+            mesh.SkeletonBoneIndices.assign(pDesc->pSkeletonBoneIndices, pDesc->pSkeletonBoneIndices + pDesc->BoneCount);
+            mesh.InvBindPoses.assign(pDesc->pInvBindPoses, pDesc->pInvBindPoses + pDesc->BoneCount);
+        }
+        else if (pDesc->BoneCount != 0 || pDesc->pSkeletonBoneIndices || pDesc->pInvBindPoses)
+        {
+            return Gem::Result::InvalidArg;   // skin data without a skeleton
+        }
+
+        m_Content.Meshes.push_back(std::move(mesh));
     }
-    else if (pDesc->BoneCount != 0 || pDesc->pSkeletonBoneIndices || pDesc->pInvBindPoses)
+    catch (const std::bad_alloc &)
     {
-        return Gem::Result::InvalidArg;   // skin data without a skeleton
+        return Gem::Result::OutOfMemory;
     }
-
     if (pIndex)
-        *pIndex = static_cast<uint32_t>(m_Content.Meshes.size());
-    m_Content.Meshes.push_back(std::move(mesh));
+        *pIndex = static_cast<uint32_t>(m_Content.Meshes.size() - 1);
     return Gem::Result::Success;
 }
 
@@ -340,14 +382,21 @@ GEMMETHODIMP CModelBuilder::AddCamera(_In_ const ModelCameraDesc *pDesc, _Out_op
     if (pDesc->NodeIndex >= m_Content.Nodes.size())
         return Gem::Result::OutOfRange;
 
-    ModelCameraData camera;
-    camera.Name      = StringOrEmpty(pDesc->Name);
-    camera.NodeIndex = pDesc->NodeIndex;
-    camera.Params    = pDesc->Params;
+    try
+    {
+        ModelCameraData camera;
+        camera.Name      = StringOrEmpty(pDesc->Name);
+        camera.NodeIndex = pDesc->NodeIndex;
+        camera.Params    = pDesc->Params;
 
+        m_Content.Cameras.push_back(std::move(camera));
+    }
+    catch (const std::bad_alloc &)
+    {
+        return Gem::Result::OutOfMemory;
+    }
     if (pIndex)
-        *pIndex = static_cast<uint32_t>(m_Content.Cameras.size());
-    m_Content.Cameras.push_back(std::move(camera));
+        *pIndex = static_cast<uint32_t>(m_Content.Cameras.size() - 1);
     return Gem::Result::Success;
 }
 
@@ -360,15 +409,22 @@ GEMMETHODIMP CModelBuilder::AddLight(_In_ const ModelLightDesc *pDesc, _Out_opt_
     if (pDesc->NodeIndex >= m_Content.Nodes.size())
         return Gem::Result::OutOfRange;
 
-    ModelLightData light;
-    light.Name      = StringOrEmpty(pDesc->Name);
-    light.NodeIndex = pDesc->NodeIndex;
-    light.Type      = pDesc->Type;
-    light.Params    = pDesc->Params;
+    try
+    {
+        ModelLightData light;
+        light.Name      = StringOrEmpty(pDesc->Name);
+        light.NodeIndex = pDesc->NodeIndex;
+        light.Type      = pDesc->Type;
+        light.Params    = pDesc->Params;
 
+        m_Content.Lights.push_back(std::move(light));
+    }
+    catch (const std::bad_alloc &)
+    {
+        return Gem::Result::OutOfMemory;
+    }
     if (pIndex)
-        *pIndex = static_cast<uint32_t>(m_Content.Lights.size());
-    m_Content.Lights.push_back(std::move(light));
+        *pIndex = static_cast<uint32_t>(m_Content.Lights.size() - 1);
     return Gem::Result::Success;
 }
 
@@ -502,9 +558,16 @@ GEMMETHODIMP CModelBuilder::AddAnimationTarget(_In_ const AnimationTargetDesc *p
         target.ValueType     = TargetValueType(pDesc->Type);
     }
 
+    try
+    {
+        m_Content.AnimTargets.push_back(target);
+    }
+    catch (const std::bad_alloc &)
+    {
+        return Gem::Result::OutOfMemory;
+    }
     if (pIndex)
-        *pIndex = static_cast<uint32_t>(m_Content.AnimTargets.size());
-    m_Content.AnimTargets.push_back(target);
+        *pIndex = static_cast<uint32_t>(m_Content.AnimTargets.size() - 1);
     return Gem::Result::Success;
 }
 
@@ -520,54 +583,61 @@ GEMMETHODIMP CModelBuilder::AddAnimationClip(_In_ const AnimationClipDesc *pDesc
     if (!HasArray(pDesc->pTracks, pDesc->TrackCount) || !HasArray(pDesc->pTrackTargets, pDesc->TrackCount))
         return Gem::Result::BadPointer;
 
-    std::vector<bool> driven(m_Content.AnimTargets.size(), false);
-    for (uint32_t ti = 0; ti < pDesc->TrackCount; ++ti)
+    try
     {
-        const AnimationTrackDesc &td = pDesc->pTracks[ti];
-        const bool cubic = td.Interpolation == AnimationInterpolation::Cubic;
-        if (!HasArray(td.pTimes, td.KeyCount) || !HasArray(td.pValues, td.KeyCount) ||
-            (cubic && td.KeyCount > 1 && !td.pCoefficients))
-            return Gem::Result::BadPointer;
-        if (td.ValueType > AnimationValueType::Quaternion || td.Interpolation > AnimationInterpolation::Cubic ||
-            (cubic && td.ValueType == AnimationValueType::Quaternion))
-            return Gem::Result::InvalidArg;
-        if (!std::is_sorted(td.pTimes, td.pTimes + td.KeyCount))
-            return Gem::Result::InvalidArg;
-
-        const uint32_t targetIndex = pDesc->pTrackTargets[ti];
-        if (targetIndex >= m_Content.AnimTargets.size())
-            return Gem::Result::OutOfRange;
-        if (m_Content.AnimTargets[targetIndex].ValueType != td.ValueType || driven[targetIndex])
-            return Gem::Result::InvalidArg;
-        driven[targetIndex] = true;
-    }
-
-    CAnimationClip clip;
-    clip.Name     = StringOrEmpty(pDesc->Name);
-    clip.Duration = pDesc->Duration;
-    clip.Tracks.reserve(pDesc->TrackCount);
-    clip.TrackTargets.assign(pDesc->pTrackTargets, pDesc->pTrackTargets + pDesc->TrackCount);
-
-    for (uint32_t ti = 0; ti < pDesc->TrackCount; ++ti)
-    {
-        const AnimationTrackDesc &td = pDesc->pTracks[ti];
-        const size_t n = AnimationValueComponents(td.ValueType);
-        AnimTrack track;
-        track.ValueType     = td.ValueType;
-        track.Interpolation = td.Interpolation;
-        if (td.KeyCount > 0)
+        std::vector<bool> driven(m_Content.AnimTargets.size(), false);
+        for (uint32_t ti = 0; ti < pDesc->TrackCount; ++ti)
         {
-            track.Times.assign(td.pTimes, td.pTimes + td.KeyCount);
-            track.Values.assign(td.pValues, td.pValues + td.KeyCount * n);
-        }
-        if (td.Interpolation == AnimationInterpolation::Cubic && td.KeyCount > 1)
-            track.Coefficients.assign(td.pCoefficients, td.pCoefficients + (td.KeyCount - 1) * 3 * n);
-        clip.Tracks.push_back(std::move(track));
-    }
+            const AnimationTrackDesc &td = pDesc->pTracks[ti];
+            const bool cubic = td.Interpolation == AnimationInterpolation::Cubic;
+            if (!HasArray(td.pTimes, td.KeyCount) || !HasArray(td.pValues, td.KeyCount) ||
+                (cubic && td.KeyCount > 1 && !td.pCoefficients))
+                return Gem::Result::BadPointer;
+            if (td.ValueType > AnimationValueType::Quaternion || td.Interpolation > AnimationInterpolation::Cubic ||
+                (cubic && td.ValueType == AnimationValueType::Quaternion))
+                return Gem::Result::InvalidArg;
+            if (!std::is_sorted(td.pTimes, td.pTimes + td.KeyCount))
+                return Gem::Result::InvalidArg;
 
+            const uint32_t targetIndex = pDesc->pTrackTargets[ti];
+            if (targetIndex >= m_Content.AnimTargets.size())
+                return Gem::Result::OutOfRange;
+            if (m_Content.AnimTargets[targetIndex].ValueType != td.ValueType || driven[targetIndex])
+                return Gem::Result::InvalidArg;
+            driven[targetIndex] = true;
+        }
+
+        CAnimationClip clip;
+        clip.Name     = StringOrEmpty(pDesc->Name);
+        clip.Duration = pDesc->Duration;
+        clip.Tracks.reserve(pDesc->TrackCount);
+        clip.TrackTargets.assign(pDesc->pTrackTargets, pDesc->pTrackTargets + pDesc->TrackCount);
+
+        for (uint32_t ti = 0; ti < pDesc->TrackCount; ++ti)
+        {
+            const AnimationTrackDesc &td = pDesc->pTracks[ti];
+            const size_t n = AnimationValueComponents(td.ValueType);
+            AnimTrack track;
+            track.ValueType     = td.ValueType;
+            track.Interpolation = td.Interpolation;
+            if (td.KeyCount > 0)
+            {
+                track.Times.assign(td.pTimes, td.pTimes + td.KeyCount);
+                track.Values.assign(td.pValues, td.pValues + td.KeyCount * n);
+            }
+            if (td.Interpolation == AnimationInterpolation::Cubic && td.KeyCount > 1)
+                track.Coefficients.assign(td.pCoefficients, td.pCoefficients + (td.KeyCount - 1) * 3 * n);
+            clip.Tracks.push_back(std::move(track));
+        }
+
+        m_Content.AnimClips.push_back(std::move(clip));
+    }
+    catch (const std::bad_alloc &)
+    {
+        return Gem::Result::OutOfMemory;
+    }
     if (pIndex)
-        *pIndex = static_cast<uint32_t>(m_Content.AnimClips.size());
-    m_Content.AnimClips.push_back(std::move(clip));
+        *pIndex = static_cast<uint32_t>(m_Content.AnimClips.size() - 1);
     return Gem::Result::Success;
 }
 

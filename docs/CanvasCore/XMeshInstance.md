@@ -37,10 +37,11 @@ Gem::Result SetSkinBinding(const SkinBindingDesc *pDesc);
 
 Gives the instance the skin binding `*pDesc`, copying its arrays, and holds `pDesc->pSkeleton`. When `pDesc` is `nullptr` or `pDesc->BoneCount` is 0, clears the skin binding instead, and the mesh draws undeformed. A failed call leaves the skin binding unchanged.
 
-| Result       | When                                                                                         |
-|--------------|----------------------------------------------------------------------------------------------|
-| `BadPointer` | `BoneCount` is not 0 and `pSkeleton`, `pSkeletonBoneIndices`, or `pInvBindPoses` is `nullptr` |
-| `OutOfRange` | An entry of `pSkeletonBoneIndices` is not less than the skeleton's bone count                |
+| Result        | When                                                                                          |
+|---------------|-----------------------------------------------------------------------------------------------|
+| `BadPointer`  | `BoneCount` is not 0 and `pSkeleton`, `pSkeletonBoneIndices`, or `pInvBindPoses` is `nullptr` |
+| `OutOfRange`  | An entry of `pSkeletonBoneIndices` is not less than the skeleton's bone count                 |
+| `OutOfMemory` | The arrays cannot be copied                                                                   |
 
 ### GetSkinBoneCount, GetSkinSkeleton, GetSkinSkeletonBoneIndex, GetSkinInvBindPose
 

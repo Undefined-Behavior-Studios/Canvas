@@ -86,15 +86,25 @@ public:
                     return Gem::Result::OutOfRange;
         }
 
-        m_pSkinSkeleton = nullptr;
-        m_SkinSkeletonBoneIndices.clear();
-        m_SkinInvBindPoses.clear();
+        // Copy before replacing, so a failed copy also leaves the binding intact.
+        std::vector<uint32_t> boneIndices;
+        std::vector<Math::FloatMatrix4x4> invBindPoses;
         if (pDesc && pDesc->BoneCount > 0)
         {
-            m_pSkinSkeleton = pDesc->pSkeleton;
-            m_SkinSkeletonBoneIndices.assign(pDesc->pSkeletonBoneIndices, pDesc->pSkeletonBoneIndices + pDesc->BoneCount);
-            m_SkinInvBindPoses.assign(pDesc->pInvBindPoses, pDesc->pInvBindPoses + pDesc->BoneCount);
+            try
+            {
+                boneIndices.assign(pDesc->pSkeletonBoneIndices, pDesc->pSkeletonBoneIndices + pDesc->BoneCount);
+                invBindPoses.assign(pDesc->pInvBindPoses, pDesc->pInvBindPoses + pDesc->BoneCount);
+            }
+            catch (const std::bad_alloc &)
+            {
+                return Gem::Result::OutOfMemory;
+            }
         }
+
+        m_pSkinSkeleton = boneIndices.empty() ? nullptr : pDesc->pSkeleton;
+        m_SkinSkeletonBoneIndices = std::move(boneIndices);
+        m_SkinInvBindPoses = std::move(invBindPoses);
         return Gem::Result::Success;
     }
 
