@@ -664,9 +664,9 @@ GEMMETHODIMP CWorld::SubmitRenderables(XGfxRenderQueue *pRenderQueue)
         // behavior when culling finds nothing visible (preventing
         // out-of-frustum lights from leaking through SubmitForRender's
         // natural traversal order).
-        pRenderQueue->SetVisibleLights(
+        Gem::ThrowGemError(pRenderQueue->SetVisibleLights(
             m_VisibleLightsScratch.empty() ? nullptr : m_VisibleLightsScratch.data(),
-            m_VisibleLightsScratch.size());
+            m_VisibleLightsScratch.size()));
 
         // Iterative depth-first traversal using persistent stack (no per-frame allocation)
         m_TraversalStack.clear();

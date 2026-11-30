@@ -135,6 +135,10 @@ GEMMETHODIMP CCanvasPlugin::CreateCanvasElement(Canvas::XCanvas *pCanvas, Canvas
     {
         return e.Result();
     }
+    catch (...)
+    {
+        return ResultFromCurrentException();
+    }
 }
 
 extern "C" CANVASGFX12_API Gem::Result CreateCanvasPlugin(Canvas::XCanvasPlugin **ppPlugin)

@@ -170,6 +170,12 @@ GEMMETHODIMP CSwapChain12::ResizeBuffers(uint32_t width, uint32_t height)
         sentinel.SetResultCode(ResultFromHRESULT(e.Error()));
         return ResultFromHRESULT(e.Error());
     }
+    catch (...)
+    {
+        const Gem::Result result = ResultFromCurrentException();
+        sentinel.SetResultCode(result);
+        return result;
+    }
 
     return Gem::Result::Success;
 }
