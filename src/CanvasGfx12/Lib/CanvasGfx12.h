@@ -193,7 +193,7 @@ public:
     END_GEM_INTERFACE_MAP()
 
     CCanvasPlugin();
-    Gem::Result Initialize() { return Gem::Result::Success; }
+    void Initialize() {}
     void Uninitialize() {}
 
     GEMMETHOD(CreateCanvasElement)(Canvas::XCanvas *pCanvas, Canvas::TypeId typeId, const char *name, Gem::InterfaceId iid, void **ppElement) final;

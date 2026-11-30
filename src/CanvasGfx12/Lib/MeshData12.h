@@ -44,7 +44,7 @@ public:
     CMeshData12(Canvas::XCanvas* pCanvas, CDevice12* pDevice, const char * name = nullptr);
     ~CMeshData12();
 
-    Gem::Result Initialize() { return Gem::Result::Success; }
+    void Initialize() {}
     void Uninitialize() {}
 
     // Base slot of the given group's persistent mesh-stream descriptor block, or

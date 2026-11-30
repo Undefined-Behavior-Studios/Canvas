@@ -718,7 +718,7 @@ public:
     CRenderQueue12(Canvas::XCanvas* pCanvas, CDevice12 *pDevice, const char * name = nullptr);
 
     // XGeneric methods
-    Gem::Result Initialize() { return Gem::Result::Success; }    
+    void Initialize() {}
     void Uninitialize();
 
     // XGfxRenderQueue methods

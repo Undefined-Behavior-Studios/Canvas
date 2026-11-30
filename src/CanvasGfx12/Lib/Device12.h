@@ -50,7 +50,7 @@ public:
     CDevice12(Canvas::XCanvas* pCanvas, const char * name = nullptr);
     ~CDevice12();
 
-    Gem::Result Initialize();
+    void Initialize();
     void Uninitialize() {}
 
     // XGfxDevice methods
