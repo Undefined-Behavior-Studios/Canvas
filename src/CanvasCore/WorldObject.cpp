@@ -105,24 +105,31 @@ GEMMETHODIMP_(XSceneNode *) CWorldObject::FindNode(const char *name)
         return nullptr;
 
     // Pre-order over the object's own nodes: a node whose world object is another one is the
-    // root node of that world object, and its subtree is left out
-    std::vector<XSceneNode *> stack{ m_pRootNode.Get() };
-    while (!stack.empty())
+    // root node of that world object, and its subtree is left out. The walk follows parent and
+    // sibling links, so it allocates nothing.
+    auto ownChildFrom = [](XSceneNode *pParent, XSceneNode *pChild)
     {
-        XSceneNode *pNode = stack.back();
-        stack.pop_back();
+        while (pChild && static_cast<CSceneNode *>(pChild)->GetRootedObject())
+            pChild = pParent->GetNextChild(pChild);
+        return pChild;
+    };
+
+    XSceneNode *pRoot = m_pRootNode.Get();
+    XSceneNode *pNode = pRoot;
+    while (pNode)
+    {
         const char *nodeName = pNode->GetName();
         if (nodeName && std::strcmp(nodeName, name) == 0)
             return pNode;
 
-        // Children are pushed last to first, so they are visited first to last
-        const size_t first = stack.size();
-        for (XSceneNode *pChild = pNode->GetFirstChild(); pChild; pChild = pNode->GetNextChild(pChild))
+        XSceneNode *pNext = ownChildFrom(pNode, pNode->GetFirstChild());
+        while (!pNext && pNode != pRoot)
         {
-            if (!static_cast<CSceneNode *>(pChild)->GetRootedObject())
-                stack.push_back(pChild);
+            XSceneNode *pParent = pNode->GetParent();
+            pNext = ownChildFrom(pParent, pParent->GetNextChild(pNode));
+            pNode = pParent;
         }
-        std::reverse(stack.begin() + first, stack.end());
+        pNode = pNext;
     }
     return nullptr;
 }

@@ -74,7 +74,14 @@ GEMMETHODIMP CCanvas::RegisterElement(XCanvasElement *pElement)
         return Gem::Result::InvalidArg;
     }
 
-    m_ActiveCanvasElements.emplace(pElement);
+    try
+    {
+        m_ActiveCanvasElements.emplace(pElement);
+    }
+    catch (const std::bad_alloc &)
+    {
+        return Gem::Result::OutOfMemory;
+    }
 
     if(GetLogger())
     {

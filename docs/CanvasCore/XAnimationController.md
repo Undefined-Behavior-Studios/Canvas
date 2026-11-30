@@ -27,9 +27,10 @@ Gem::Result PlayByName(const char *clipName, float blendDuration);
 
 Make the clip at `clipIndex`, or the first clip named `clipName`, the active clip, playing from time 0. When `blendDuration` is greater than 0, the targets cross-fade from their current values to the clip's over `blendDuration` seconds; otherwise the clip applies at once, from the next `Update`. Clips loop.
 
-| Result       | When                                                                   |
-|--------------|------------------------------------------------------------------------|
-| `InvalidArg` | `clipIndex` is out of range, or no clip is named `clipName`            |
+| Result        | When                                                            |
+|---------------|-----------------------------------------------------------------|
+| `InvalidArg`  | `clipIndex` is out of range, or no clip is named `clipName`     |
+| `OutOfMemory` | The targets' current values cannot be stored for the cross-fade |
 
 ### Stop
 

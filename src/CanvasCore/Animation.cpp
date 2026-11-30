@@ -298,7 +298,14 @@ GEMMETHODIMP CAnimationController::Play(uint32_t clipIndex, float blendDuration)
 
     if (blendDuration > 0.0f)
     {
-        m_BlendFromPose.resize(m_Targets.size());
+        try
+        {
+            m_BlendFromPose.resize(m_Targets.size());
+        }
+        catch (const std::bad_alloc &)
+        {
+            return Gem::Result::OutOfMemory;
+        }
         for (size_t i = 0; i < m_Targets.size(); ++i)
             m_BlendFromPose[i] = ReadTarget(i);
         m_BlendTime     = 0.0f;

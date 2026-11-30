@@ -12,7 +12,7 @@ Inherits [`XCanvasElement`](XCanvasElement.md). A world's UI graphs are created 
 XUIGraphNode *GetRootNode();
 ```
 
-Returns a weak pointer to the graph's root node, named `UIRoot`, at position (0, 0). The graph creates its root node the first time it is asked for it.
+Returns a weak pointer to the graph's root node, named `UIRoot`, at position (0, 0).
 
 ### CreateNode
 
@@ -22,10 +22,10 @@ Gem::Result CreateNode(XUIGraphNode *pParent, XUIGraphNode **ppNode);
 
 Creates a node named `UINode` at position (0, 0), and makes it the last child of `pParent`, or of the root node when `pParent` is `nullptr`. `*ppNode` receives the node.
 
-| Result        | When                         |
-|---------------|------------------------------|
-| `BadPointer`  | `ppNode` is `nullptr`        |
-| `OutOfMemory` | The node cannot be created   |
+| Result        | When                                |
+|---------------|-------------------------------------|
+| `BadPointer`  | `ppNode` is `nullptr`               |
+| `OutOfMemory` | The node cannot be created or added |
 
 ### RemoveElement
 
@@ -47,7 +47,7 @@ Unbinds `pElement` from its node, as [`XUIElement::Detach`](XUIElement.md#detach
 Gem::Result Update();
 ```
 
-Calls [`XUIElement::Update`](XUIElement.md#update) on each visible element of the graph, each node's elements in binding order, a node's before its children's, and the children in order. A failure stops the update and is returned.
+Calls [`XUIElement::Update`](XUIElement.md#update) on each visible element of the graph, each node's elements in binding order, a node's before its children's, and the children in order. Stops at the first element whose `Update` fails, and returns that element's result.
 
 ### SubmitRenderables
 
@@ -57,9 +57,10 @@ Gem::Result SubmitRenderables(XGfxRenderQueue *pRenderQueue);
 
 Submits each node of the graph that has a visible element with content to `pRenderQueue`, which draws the node's elements over what the queue has drawn before.
 
-| Result       | When                          |
-|--------------|-------------------------------|
-| `BadPointer` | `pRenderQueue` is `nullptr`   |
+| Result        | When                                    |
+|---------------|-----------------------------------------|
+| `BadPointer`  | `pRenderQueue` is `nullptr`             |
+| `OutOfMemory` | The nodes cannot be walked or submitted |
 
 ### GetDevice
 
