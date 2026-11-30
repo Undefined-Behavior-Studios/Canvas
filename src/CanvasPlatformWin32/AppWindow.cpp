@@ -230,7 +230,7 @@ CAppWindow::CAppWindow(const AppWindowDesc& desc, CRawInput* pRawInput)
     : m_Desc(desc), m_pRawInput(pRawInput)
 {}
 
-Gem::Result CAppWindow::Initialize()
+void CAppWindow::Initialize()
 {
     HINSTANCE hInst = m_Desc.hInstance ? m_Desc.hInstance : ::GetModuleHandleA(nullptr);
 
@@ -249,10 +249,11 @@ Gem::Result CAppWindow::Initialize()
         kbdRid.usUsage     = 0x06; // HID_USAGE_GENERIC_KEYBOARD
         kbdRid.dwFlags     = 0;
         kbdRid.hwndTarget  = m_pImpl->m_hWnd;
-        ::RegisterRawInputDevices(&kbdRid, 1, sizeof(kbdRid));
-    }
 
-    return Gem::Result::Success;
+        // Creation catches a GemError and returns its result.
+        if (!::RegisterRawInputDevices(&kbdRid, 1, sizeof(kbdRid)))
+            throw Gem::GemError(Gem::Result::Fail);
+    }
 }
 
 GEMMETHODIMP_(void) CAppWindow::Show(int nCmdShow)

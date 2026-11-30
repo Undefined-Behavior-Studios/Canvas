@@ -8,7 +8,7 @@ class CRawInput : public XRawInput
 public:
     CRawInput() = default;
 
-    Gem::Result Initialize() { return Gem::Result::Success; }
+    void Initialize() {}
     void Uninitialize() {}
 
     BEGIN_GEM_INTERFACE_MAP()

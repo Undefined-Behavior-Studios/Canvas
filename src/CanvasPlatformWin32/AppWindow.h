@@ -11,7 +11,7 @@ class CAppWindow : public XAppWindow
 public:
     explicit CAppWindow(const AppWindowDesc& desc, CRawInput* pRawInput = nullptr);
 
-    Gem::Result Initialize();
+    void Initialize();
     void Uninitialize() {}
 
     BEGIN_GEM_INTERFACE_MAP()
