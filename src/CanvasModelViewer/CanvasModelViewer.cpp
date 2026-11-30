@@ -17,7 +17,7 @@
 #include <cmath>
 #include <conio.h>
 
-using Canvas::Platform::Win32::Key;
+using Canvas::Platform::Key;
 
 namespace
 {
@@ -34,7 +34,7 @@ bool LoadFbxTexture(
     Gem::TGemPtr<Canvas::XGfxSurface>&     outSurface,
     Canvas::XLogger*                       pLogger)
 {
-    using namespace Canvas::Platform::Win32;
+    using namespace Canvas::Platform;
 
     outSurface = nullptr;
 
@@ -210,8 +210,8 @@ class CApp
 {
     std::string m_Title;
     Gem::TGemPtr<Canvas::XLogger> m_pLogger;
-    Gem::TGemPtr<Canvas::Platform::Win32::XAppWindow> m_pWindow;
-    Gem::TGemPtr<Canvas::Platform::Win32::XRawInput>  m_pInput;
+    Gem::TGemPtr<Canvas::Platform::XAppWindow> m_pWindow;
+    Gem::TGemPtr<Canvas::Platform::XRawInput>  m_pInput;
     Gem::TGemPtr<Canvas::XCanvas> m_pCanvas;
     Gem::TGemPtr<Canvas::XWorld> m_pWorld;
     Gem::TGemPtr<Canvas::XCamera> m_pCamera;
@@ -723,11 +723,11 @@ public:
         {
             initStep = "create_window";
             {
-                Canvas::Platform::Win32::AppWindowDesc wdesc;
+                Canvas::Platform::AppWindowDesc wdesc;
                 wdesc.Title     = m_Title.c_str();
                 wdesc.Width     = 1280;
                 wdesc.Height    = 768;
-                Gem::ThrowGemError(Canvas::Platform::Win32::CreatePlatformWindow(wdesc, &m_pWindow, &m_pInput));
+                Gem::ThrowGemError(Canvas::Platform::CreatePlatformWindow(wdesc, &m_pWindow, &m_pInput));
             }
             m_pWindow->Show();
 
@@ -985,7 +985,7 @@ public:
         // RAII guard to release mouse capture on exit (normal or exceptional).
         struct CursorGuard
         {
-            Canvas::Platform::Win32::XAppWindow* pWindow;
+            Canvas::Platform::XAppWindow* pWindow;
             ~CursorGuard() { pWindow->SetMouseCaptured(false); }
         } cursorGuard{m_pWindow.Get()};
 

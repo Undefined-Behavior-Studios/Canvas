@@ -45,7 +45,7 @@ endif()
 target_link_libraries(CanvasLightGarden PRIVATE
     CanvasUtf8Manifest
     CanvasCore
-    CanvasPlatformWin32
+    CanvasPlatform
     InCommandLib
     InCommandHeaders
 )

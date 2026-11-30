@@ -21,7 +21,7 @@
 #include <algorithm>
 #include <cmath>
 
-#include "CanvasPlatformWin32.h"
+#include "CanvasPlatform.h"
 #include <Gem.hpp>
 #include "CanvasMath.hpp"
 #include "CanvasCore.h"

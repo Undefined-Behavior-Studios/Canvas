@@ -72,8 +72,8 @@ inline void SampleAtlas(
 Gem::Result BuildTerrainMaterial(
     XGfxDevice*                     pDevice,
     const HeightField::HeightField& field,
-    Canvas::Platform::Win32::XImage* albedoAtlas,
-    Canvas::Platform::Win32::XImage* ormAtlas,
+    Canvas::Platform::XImage* albedoAtlas,
+    Canvas::Platform::XImage* ormAtlas,
     const TerrainMaterialOptions&   opts,
     TerrainMaterialOutputs*         outputs,
     XLogger*                        pLogger)

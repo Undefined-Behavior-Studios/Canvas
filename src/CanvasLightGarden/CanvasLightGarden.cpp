@@ -33,7 +33,7 @@
 extern "C" { __declspec(dllexport) extern const UINT D3D12SDKVersion = 616; }
 extern "C" { __declspec(dllexport) extern const char* D3D12SDKPath = ".\\D3D12\\"; }
 
-using Canvas::Platform::Win32::Key;
+using Canvas::Platform::Key;
 
 namespace
 {
@@ -504,8 +504,8 @@ class CApp
 {
     std::string m_Title;
     Gem::TGemPtr<Canvas::XLogger> m_pLogger;
-    Gem::TGemPtr<Canvas::Platform::Win32::XAppWindow> m_pWindow;
-    Gem::TGemPtr<Canvas::Platform::Win32::XRawInput>  m_pInput;
+    Gem::TGemPtr<Canvas::Platform::XAppWindow> m_pWindow;
+    Gem::TGemPtr<Canvas::Platform::XRawInput>  m_pInput;
     Gem::TGemPtr<Canvas::XCanvas>           m_pCanvas;
     Gem::TGemPtr<Canvas::XCanvasPlugin>     m_pGfxPlugin;
     Gem::TGemPtr<Canvas::XGfxDevice>        m_pDevice;
@@ -554,11 +554,11 @@ public:
         try
         {
             step = "create_window";
-            Canvas::Platform::Win32::AppWindowDesc wdesc;
+            Canvas::Platform::AppWindowDesc wdesc;
             wdesc.Title     = m_Title.c_str();
             wdesc.Width     = 1280;
             wdesc.Height    = 768;
-            Gem::ThrowGemError(Canvas::Platform::Win32::CreatePlatformWindow(wdesc, &m_pWindow, &m_pInput));
+            Gem::ThrowGemError(Canvas::Platform::CreatePlatformWindow(wdesc, &m_pWindow, &m_pInput));
             m_pWindow->Show();
             if (m_startFullscreen)
                 m_pWindow->SetFullscreen(true);
@@ -620,7 +620,7 @@ public:
         using clock = std::chrono::high_resolution_clock;
 
         struct CursorGuard {
-            Canvas::Platform::Win32::XAppWindow* pWindow;
+            Canvas::Platform::XAppWindow* pWindow;
             ~CursorGuard() { pWindow->SetMouseCaptured(false); }
         } cursorGuard{ m_pWindow.Get() };
 
