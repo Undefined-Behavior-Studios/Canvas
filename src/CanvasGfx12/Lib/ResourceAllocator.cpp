@@ -79,6 +79,11 @@ void CResourceAllocator::Initialize(CDevice12* pDevice)
     m_SmallPool.Allocator = std::make_unique<TBuddySuballocator<uint32_t>>(m_SmallPool.HeapCapacityInUnits);
     m_LargePool.Allocator = std::make_unique<TBuddySuballocator<uint32_t>>(m_LargePool.HeapCapacityInUnits);
 
+    // Free recycles an emptied heap into its pool's free pool, and buffer destructors call
+    // Free, so it must not allocate.
+    m_SmallPool.FreePool.reserve(HeapPool::kFreePoolCap); // throw(std::bad_alloc)
+    m_LargePool.FreePool.reserve(HeapPool::kFreePoolCap); // throw(std::bad_alloc)
+
     Canvas::LogDebug(m_pDevice->GetLogger(),
         "CResourceAllocator: initialized (tight=%s, small unit=%uB, large unit=%uB)",
         m_TightAlignmentSupported ? "yes" : "no",

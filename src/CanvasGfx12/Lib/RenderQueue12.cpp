@@ -419,8 +419,15 @@ void CRenderQueue12::Uninitialize()
         HANDLE hEvent = CreateEvent(nullptr, FALSE, FALSE, nullptr);
         if (hEvent)
         {
-            ThrowFailedHResult(m_pFence->SetEventOnCompletion(m_FenceValue, hEvent));
-            WaitForSingleObject(hEvent, INFINITE);
+            // Uninitialize cannot report a failure.  SetEventOnCompletion fails only with
+            // E_OUTOFMEMORY; a removed device signals its fences with UINT64_MAX, which
+            // completes the wait.
+            const HRESULT hr = m_pFence->SetEventOnCompletion(m_FenceValue, hEvent);
+            if (SUCCEEDED(hr))
+                WaitForSingleObject(hEvent, INFINITE);
+            else
+                Canvas::LogError(m_pDevice->GetLogger(),
+                    "XGfxRenderQueue::Uninitialize: cannot wait for the GPU: HRESULT 0x%08x", hr);
             CloseHandle(hEvent);
         }
     }
