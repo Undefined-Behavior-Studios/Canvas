@@ -57,7 +57,7 @@ Gem::Result LoadImageData(
 struct AppWindowDesc
 {
     const char *       Title     = "Canvas";
-    int                Width     = 1280;        // Initial window size including its frame, in pixels
+    int                Width     = 1280;        // Initial client area size, in pixels
     int                Height    = 720;
 };
 

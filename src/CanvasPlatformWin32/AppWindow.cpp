@@ -240,6 +240,7 @@ void CAppWindow::Initialize()
         m_pRawInput.Get(),
         m_Desc.Title, hInst, WS_OVERLAPPEDWINDOW,
         CW_USEDEFAULT, 0, m_Desc.Width, m_Desc.Height);
+    m_pImpl->SetWindowSize(m_Desc.Width, m_Desc.Height);
 
     if (m_pRawInput)
     {
