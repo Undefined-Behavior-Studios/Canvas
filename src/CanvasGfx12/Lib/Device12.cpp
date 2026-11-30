@@ -87,8 +87,9 @@ CDevice12::~CDevice12()
 }
 
 //------------------------------------------------------------------------------------------------
-Gem::Result CDevice12::Initialize()
+void CDevice12::Initialize()
 {
+    // Creation catches a GemError and returns its result, so each failure is thrown as one.
     try
     {
         // Create the device
@@ -161,30 +162,16 @@ Gem::Result CDevice12::Initialize()
             }
         }
 #endif
-    }
-    catch (_com_error &e)
-    {
-        Canvas::LogError(GetLogger(), "CDevice12::Initialize: HRESULT 0x%08x", e.Error());
-        return ResultFromHRESULT(e.Error());
-    }
 
-    m_ResourceManager.Initialize(this);
-    m_CopyQueue.Initialize(this);
-
-    try
-    {
+        m_ResourceManager.Initialize(this);
+        m_CopyQueue.Initialize(this);
         InitializeDescriptorHeap();
     }
-    catch (Gem::GemError& e)
+    catch (const _com_error &e)
     {
-        return e.Result();
+        Canvas::LogError(GetLogger(), "CDevice12::Initialize: HRESULT 0x%08x", e.Error());
+        throw Gem::GemError(ResultFromHRESULT(e.Error()));
     }
-    catch (_com_error& e)
-    {
-        return ResultFromHRESULT(e.Error());
-    }
-
-    return Gem::Result::Success;
 }
 
 //------------------------------------------------------------------------------------------------

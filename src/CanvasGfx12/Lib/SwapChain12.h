@@ -38,7 +38,7 @@ public:
 
     CSwapChain12(Canvas::XCanvas* pCanvas, HWND hWnd, bool Windowed, class CRenderQueue12 *pRenderQueue, DXGI_FORMAT Format, UINT NumBuffers, const char * name = nullptr);
 
-    Gem::Result Initialize() { return Gem::Result::Success; }
+    void Initialize() {}
     void Uninitialize() {}
 
     GEMMETHOD(GetSurface)(Canvas::XGfxSurface **ppSurface) final;

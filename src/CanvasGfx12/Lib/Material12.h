@@ -34,7 +34,7 @@ public:
     CMaterial12(Canvas::XCanvas *pCanvas, CDevice12 *pDevice, const char * name = nullptr);
     ~CMaterial12();
 
-    Gem::Result Initialize() { return Gem::Result::Success; }
+    void Initialize() {}
     void Uninitialize() {}
 
     // GPU handle of the material's persistent texture table, bound by DrawMesh.
