@@ -57,12 +57,8 @@ Gem::Result LoadImageData(
 struct AppWindowDesc
 {
     const char *       Title     = "Canvas";
-    HINSTANCE          hInstance = nullptr;
-    int                Width     = 1280;
+    int                Width     = 1280;        // Initial window size including its frame, in pixels
     int                Height    = 720;
-    DWORD              Style     = WS_OVERLAPPEDWINDOW;
-    HICON              hIcon     = nullptr;
-    HICON              hIconSm   = nullptr;
 };
 
 //------------------------------------------------------------------------------------------------
@@ -147,10 +143,11 @@ struct XAppWindow : public Gem::XGeneric
 {
     GEM_INTERFACE_DECLARE(XAppWindow, 0x3B5E47A2C1F89D40);
 
-    GEMMETHOD_(void, Show)(int nCmdShow) = 0;
-    GEMMETHOD_(HWND, GetHWND)() = 0;
+    // Windows are created hidden. Show displays the window the way the launching process asked
+    // for, normal unless it requested minimized or maximized.
+    GEMMETHOD_(void, Show)() = 0;
 
-    // GetHWND wrapped as a Canvas::NativeWindow, for XGfxRenderQueue::CreateSwapChain.
+    // The native window handle, for XGfxRenderQueue::CreateSwapChain.
     GEMMETHOD_(Canvas::NativeWindow, GetNativeWindow)() = 0;
 
     // Returns true when this window is the foreground window.

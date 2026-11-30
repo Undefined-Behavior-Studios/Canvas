@@ -18,8 +18,7 @@ public:
         GEM_INTERFACE_ENTRY(XAppWindow)
     END_GEM_INTERFACE_MAP()
 
-    GEMMETHOD_(void, Show)(int nCmdShow) final;
-    GEMMETHOD_(HWND, GetHWND)() final;
+    GEMMETHOD_(void, Show)() final;
     GEMMETHOD_(Canvas::NativeWindow, GetNativeWindow)() final;
     GEMMETHOD_(bool, HasFocus)() final;
     GEMMETHOD_(bool, PumpMessages)() final;

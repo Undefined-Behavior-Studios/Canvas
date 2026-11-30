@@ -342,7 +342,6 @@ private:
 class CTerrainApp
 {
     std::string m_Title;
-    HINSTANCE   m_hInstance;
     Gem::TGemPtr<Canvas::XLogger>           m_pLogger;
     Gem::TGemPtr<Canvas::Platform::Win32::XAppWindow> m_pWindow;
     Gem::TGemPtr<Canvas::Platform::Win32::XRawInput>  m_pInput;
@@ -848,7 +847,6 @@ class CTerrainApp
 
 public:
     CTerrainApp(
-        HINSTANCE hInstance,
         const char *     szTitle,
         Gem::TGemPtr<Canvas::XLogger> pLogger,
         int       exitFrameCount,
@@ -858,7 +856,6 @@ public:
         bool      startFullscreen = false,
         Canvas::GfxDebugSeverity gfxDebugSeverity = Canvas::GfxDebugSeverity::Warning)
         : m_Title(szTitle)
-        , m_hInstance(hInstance)
         , m_pLogger(pLogger)
         , m_exitFrameCount(exitFrameCount)
         , m_logFps(logFps)
@@ -869,7 +866,7 @@ public:
     {
     }
 
-    bool Initialize(int nCmdShow)
+    bool Initialize()
     {
         Canvas::CFunctionSentinel sentinel("CTerrainApp::Initialize", m_pLogger.Get());
         const char* initStep = "startup";
@@ -880,12 +877,11 @@ public:
             {
                 Canvas::Platform::Win32::AppWindowDesc wdesc;
                 wdesc.Title     = m_Title.c_str();
-                wdesc.hInstance = m_hInstance;
                 wdesc.Width     = 1280;
                 wdesc.Height    = 768;
                 Gem::ThrowGemError(Canvas::Platform::Win32::CreatePlatformWindow(wdesc, &m_pWindow, &m_pInput));
             }
-            m_pWindow->Show(nCmdShow);
+            m_pWindow->Show();
 
             // Apply startup fullscreen before the swap chain is created so the
             // back buffers are sized to the monitor from the outset.
@@ -1258,6 +1254,8 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance,
                      _In_ int       nCmdShow)
 {
     UNREFERENCED_PARAMETER(hPrevInstance);
+    UNREFERENCED_PARAMETER(hInstance);
+    UNREFERENCED_PARAMETER(nCmdShow);
 
     HRESULT comInitHr = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     const bool comOwned = SUCCEEDED(comInitHr);
@@ -1499,11 +1497,11 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance,
     if (!atlasORMPath.empty())    scene.Material.AtlasORM    = pathFromUtf8(atlasORMPath);
 
     auto pApp = std::make_unique<CTerrainApp>(
-        hInstance, "CanvasTerrainViewer", pLogger,
+        "CanvasTerrainViewer", pLogger,
         exitFrameCount, logFps,
         std::move(scene), cycleSeconds, fullscreen, gfxDebugSeverity);
 
-    if (!pApp->Initialize(nCmdShow))
+    if (!pApp->Initialize())
     {
         Canvas::LogError(pLogger.Get(), "Application initialization failed; exiting");
         return FALSE;

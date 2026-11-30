@@ -209,7 +209,6 @@ public:
 class CApp
 {
     std::string m_Title;
-    HINSTANCE m_hInstance;
     Gem::TGemPtr<Canvas::XLogger> m_pLogger;
     Gem::TGemPtr<Canvas::Platform::Win32::XAppWindow> m_pWindow;
     Gem::TGemPtr<Canvas::Platform::Win32::XRawInput>  m_pInput;
@@ -693,7 +692,6 @@ class CApp
 
 public:
     CApp(
-        HINSTANCE hInstance,
         const char * szTitle,
         Gem::TGemPtr<Canvas::XLogger> pLogger,
         int exitFrameCount = -1,
@@ -703,7 +701,6 @@ public:
         Canvas::GfxDebugSeverity gfxDebugSeverity = Canvas::GfxDebugSeverity::Warning) :
         m_pLogger(pLogger),
         m_Title(szTitle),
-        m_hInstance(hInstance),
         m_exitFrameCount(exitFrameCount),
         m_logFps(logFps),
         m_startFullscreen(startFullscreen),
@@ -716,7 +713,7 @@ public:
     {
     };
 
-    bool Initialize(int nCmdShow)
+    bool Initialize()
     {
         Canvas::CFunctionSentinel sentinel("CApp::Initialize", m_pLogger.Get());
         const char* initStep = "startup";
@@ -728,12 +725,11 @@ public:
             {
                 Canvas::Platform::Win32::AppWindowDesc wdesc;
                 wdesc.Title     = m_Title.c_str();
-                wdesc.hInstance = m_hInstance;
                 wdesc.Width     = 1280;
                 wdesc.Height    = 768;
                 Gem::ThrowGemError(Canvas::Platform::Win32::CreatePlatformWindow(wdesc, &m_pWindow, &m_pInput));
             }
-            m_pWindow->Show(nCmdShow);
+            m_pWindow->Show();
 
             // Apply startup fullscreen before the swap chain is created so the
             // back buffers are sized to the monitor from the outset.
@@ -1215,6 +1211,7 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance,
                      _In_ int       nCmdShow)
     {
     UNREFERENCED_PARAMETER(hPrevInstance);
+    UNREFERENCED_PARAMETER(nCmdShow);
 
     // COM initialization for WIC (texture decode) and other shell APIs.
     // STA on the UI thread is the conventional choice for Win32 GUI apps.
@@ -1421,10 +1418,10 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance,
     if (!fbxPath.empty())
         modelPath = std::filesystem::path(std::u8string(fbxPath.begin(), fbxPath.end()));
 
-    std::unique_ptr<CApp> pApp(std::make_unique<CApp>(hInstance, szTitle, pLogger, exitFrameCount, logFps, modelPath, fullscreen, gfxDebugSeverity));
+    std::unique_ptr<CApp> pApp(std::make_unique<CApp>(szTitle, pLogger, exitFrameCount, logFps, modelPath, fullscreen, gfxDebugSeverity));
 
     // Initialize the application
-    if (!pApp->Initialize(nCmdShow))
+    if (!pApp->Initialize())
     {
         Canvas::LogError(pLogger.Get(), "Application initialization failed; exiting");
         comCleanup();

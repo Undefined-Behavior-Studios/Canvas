@@ -503,7 +503,6 @@ private:
 class CApp
 {
     std::string m_Title;
-    HINSTANCE   m_hInstance;
     Gem::TGemPtr<Canvas::XLogger> m_pLogger;
     Gem::TGemPtr<Canvas::Platform::Win32::XAppWindow> m_pWindow;
     Gem::TGemPtr<Canvas::Platform::Win32::XRawInput>  m_pInput;
@@ -539,17 +538,17 @@ class CApp
     std::string m_fpsString;
 
 public:
-    CApp(HINSTANCE hInstance, const char * title,
+    CApp(const char * title,
          Gem::TGemPtr<Canvas::XLogger> pLogger,
          const GardenConfig& gardenConfig,
          int exitFrameCount, bool fullscreen,
          Canvas::GfxDebugSeverity gfxDebugSeverity = Canvas::GfxDebugSeverity::Warning)
-        : m_Title(title), m_hInstance(hInstance), m_pLogger(std::move(pLogger)),
+        : m_Title(title), m_pLogger(std::move(pLogger)),
           m_GardenConfig(gardenConfig),
           m_exitFrameCount(exitFrameCount), m_startFullscreen(fullscreen),
           m_gfxDebugSeverity(gfxDebugSeverity) {}
 
-    bool Initialize(int nCmdShow)
+    bool Initialize()
     {
         const char* step = "startup";
         try
@@ -557,11 +556,10 @@ public:
             step = "create_window";
             Canvas::Platform::Win32::AppWindowDesc wdesc;
             wdesc.Title     = m_Title.c_str();
-            wdesc.hInstance = m_hInstance;
             wdesc.Width     = 1280;
             wdesc.Height    = 768;
             Gem::ThrowGemError(Canvas::Platform::Win32::CreatePlatformWindow(wdesc, &m_pWindow, &m_pInput));
-            m_pWindow->Show(nCmdShow);
+            m_pWindow->Show();
             if (m_startFullscreen)
                 m_pWindow->SetFullscreen(true);
 
@@ -870,6 +868,8 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance,
                      _In_ int nCmdShow)
 {
     UNREFERENCED_PARAMETER(hPrevInstance);
+    UNREFERENCED_PARAMETER(hInstance);
+    UNREFERENCED_PARAMETER(nCmdShow);
 
     HRESULT comHr = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     const bool comOwned = SUCCEEDED(comHr);
@@ -991,9 +991,9 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance,
 
     int result = 0;
     {
-        CApp app(hInstance, "CanvasLightGarden",
+        CApp app("CanvasLightGarden",
                  pLogger, gardenConfig, exitFrameCount, fullscreen, gfxDebugSeverity);
-        if (!app.Initialize(nCmdShow))
+        if (!app.Initialize())
         {
             MessageBoxA(nullptr, "Initialization failed; see log for details.",
                         "CanvasLightGarden", MB_OK | MB_ICONERROR);

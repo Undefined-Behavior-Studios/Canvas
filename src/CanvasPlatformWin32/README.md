@@ -8,7 +8,7 @@ This document describes the current state of the module. CanvasPlatformWin32 is 
 
 CanvasPlatformWin32 publishes two interfaces from `CanvasPlatformWin32.h` in the `Canvas::Platform::Win32` namespace:
 
-- **`XAppWindow`** - owns a top-level Win32 window. Provides `Show`, `GetHWND`, `GetNativeWindow` (the window as a `Canvas::NativeWindow` for `XGfxRenderQueue::CreateSwapChain`), `HasFocus`, `PumpMessages`, `SetMouseCaptured` / `IsMouseCaptured` for exclusive mouse capture, and `SetWindowSize` / `GetClientSize` / `SetFullscreen` / `IsFullscreen` for window sizing and borderless-fullscreen control (see [Window Sizing & Fullscreen](#window-sizing--fullscreen)).
+- **`XAppWindow`** - owns a top-level Win32 window. Provides `Show`, `GetNativeWindow` (the window as a `Canvas::NativeWindow` for `XGfxRenderQueue::CreateSwapChain`), `HasFocus`, `PumpMessages`, `SetMouseCaptured` / `IsMouseCaptured` for exclusive mouse capture, and `SetWindowSize` / `GetClientSize` / `SetFullscreen` / `IsFullscreen` for window sizing and borderless-fullscreen control (see [Window Sizing & Fullscreen](#window-sizing--fullscreen)).
 - **`XRawInput`** - accumulates keyboard, mouse-delta, mouse-button, and scroll-wheel state from `WM_INPUT` messages. Exposes both level queries (`IsKeyDown`, `IsMouseButtonDown`) and one-frame edge queries (`IsKeyPressed`, `IsKeyReleased`, `IsMouseButtonPressed`, `IsMouseButtonReleased`), plus `GetMouseDelta` and `ConsumeScrollDelta`.
 
 It also exposes a free-function image-loading API in the same namespace:
@@ -35,17 +35,13 @@ Gem::Result CreateAppWindow(const AppWindowDesc& desc,
 - **`CreatePlatformWindow`** atomically creates a window and a raw-input object that are privately wired to each other at the implementation level. Neither public interface exposes a pointer to the other, but the window's `WindowProc` forwards `WM_INPUT` into the raw-input object, and `PumpMessages` drives `XRawInput::Update` once per frame. Both objects must remain alive simultaneously; releasing one while the other is still in use is a bug.
 - **`CreateAppWindow`** creates a window with no raw-input binding - appropriate for UI-only tools that do not need keyboard / mouse polling and prefer to handle window messages themselves.
 
-`AppWindowDesc` carries the basic window parameters:
+`AppWindowDesc` carries the basic window parameters. The window is a standard resizable top-level window with the application's default icon, created hidden; `Show` displays it the way the launching process asked for (normal, minimized or maximized):
 
 | Field        | Default              | Notes                                                              |
 |--------------|----------------------|--------------------------------------------------------------------|
 | `Title`      | `"Canvas"`           | Window caption.                                                    |
-| `hInstance`  | `nullptr`            | Falls back to `GetModuleHandleA(nullptr)` when null.               |
-| `Width`      | `1280`               | Initial client-area width (passed through to `CreateWindowEx`).    |
-| `Height`     | `720`                | Initial client-area height.                                        |
-| `Style`      | `WS_OVERLAPPEDWINDOW`| Standard Win32 window style.                                       |
-| `hIcon`      | `nullptr`            | Large icon registered with the window class.                       |
-| `hIconSm`    | `nullptr`            | Small icon registered with the window class.                       |
+| `Width`      | `1280`               | Initial window width, frame included (passed to `CreateWindowEx`). |
+| `Height`     | `720`                | Initial window height, frame included.                             |
 
 ## Message Loop
 
@@ -205,7 +201,7 @@ Gem::TGemPtr<XRawInput>  pInput;
 if (Gem::Failed(CreatePlatformWindow(desc, &pWindow, &pInput)))
     return -1;
 
-pWindow->Show(SW_SHOW);
+pWindow->Show();
 pWindow->SetMouseCaptured(true);
 
 while (pWindow->PumpMessages())

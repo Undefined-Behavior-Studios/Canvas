@@ -232,13 +232,13 @@ CAppWindow::CAppWindow(const AppWindowDesc& desc, CRawInput* pRawInput)
 
 void CAppWindow::Initialize()
 {
-    HINSTANCE hInst = m_Desc.hInstance ? m_Desc.hInstance : ::GetModuleHandleA(nullptr);
+    HINSTANCE hInst = ::GetModuleHandleA(nullptr);
 
-    ThinWin::CWindow::RegisterWindowClass(hInst, nullptr, NULL, m_Desc.hIcon, m_Desc.hIconSm);
+    ThinWin::CWindow::RegisterWindowClass(hInst);
 
     m_pImpl = std::make_unique<CImpl>(
         m_pRawInput.Get(),
-        m_Desc.Title, hInst, m_Desc.Style,
+        m_Desc.Title, hInst, WS_OVERLAPPEDWINDOW,
         CW_USEDEFAULT, 0, m_Desc.Width, m_Desc.Height);
 
     if (m_pRawInput)
@@ -256,22 +256,17 @@ void CAppWindow::Initialize()
     }
 }
 
-GEMMETHODIMP_(void) CAppWindow::Show(int nCmdShow)
+GEMMETHODIMP_(void) CAppWindow::Show()
 {
-    m_pImpl->ShowWindow(nCmdShow);
+    m_pImpl->ShowWindow(SW_SHOWDEFAULT);
     m_pImpl->UpdateWindow();
-}
-
-GEMMETHODIMP_(HWND) CAppWindow::GetHWND()
-{
-    return m_pImpl ? m_pImpl->m_hWnd : NULL;
 }
 
 GEMMETHODIMP_(Canvas::NativeWindow) CAppWindow::GetNativeWindow()
 {
     Canvas::NativeWindow window{};
     window.Kind = Canvas::NativeWindowKind::Win32;
-    window.Win32.hWnd = GetHWND();
+    window.Win32.hWnd = m_pImpl ? m_pImpl->m_hWnd : nullptr;
     return window;
 }
 
