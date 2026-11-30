@@ -69,7 +69,7 @@ The intent is that callers drive the application from a single `while (pWindow->
 
 `SetMouseCaptured(false)` reverses each step: unregisters the raw mouse device, releases `ClipCursor` / `ReleaseCapture`, and restores the arrow cursor. Capture is also released automatically on `WM_CAPTURECHANGED` (when another window steals capture) and on `WM_ACTIVATEAPP` with `wParam == FALSE` (when the app loses focus). The latter additionally calls `XRawInput::ClearState` so no key or button appears stuck-down when focus returns.
 
-The keyboard raw-input device (usage page 0x01, usage 0x06) is registered unconditionally during `Initialize` so that `IsKeyDown` works from the very first frame, independent of capture state.
+The keyboard raw-input device (usage page 0x01, usage 0x06) is registered unconditionally during `Initialize` so that `IsKeyDown` works from the very first frame, independent of capture state. `CreatePlatformWindow` returns `Fail` when the device cannot be registered.
 
 ## Window Sizing & Fullscreen
 

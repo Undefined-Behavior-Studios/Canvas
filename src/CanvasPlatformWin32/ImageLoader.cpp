@@ -15,7 +15,7 @@ class CImage : public XImage
 public:
     CImage() = default;
 
-    Gem::Result Initialize() { return Gem::Result::Success; }
+    void Initialize() {}
     void Uninitialize() {}
 
     BEGIN_GEM_INTERFACE_MAP()
