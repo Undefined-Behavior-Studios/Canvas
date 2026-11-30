@@ -728,7 +728,7 @@ public:
     GEMMETHOD(SubmitForRender)(Canvas::XSceneNode *pNode) final;
     GEMMETHOD(SubmitForUIRender)(Canvas::XUIGraphNode *pNode) final;
     GEMMETHOD_(void, SetActiveCamera)(Canvas::XCamera *pCamera) final;
-    GEMMETHOD_(void, SetVisibleLights)(Canvas::XLight* const* ppLights, size_t count) final;
+    GEMMETHOD(SetVisibleLights)(Canvas::XLight* const* ppLights, size_t count) final;
     GEMMETHOD_(void, SetBackground)(const Canvas::GfxBackgroundDesc *pDesc) final;
     GEMMETHOD_(void, SetGeometryWireframe)(bool wireframe) final;
     GEMMETHOD_(bool, GetGeometryWireframe)() const final;

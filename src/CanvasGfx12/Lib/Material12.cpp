@@ -123,7 +123,14 @@ GEMMETHODIMP CMaterial12::SetTexture(Canvas::MaterialLayerRole role, Canvas::XGf
     // NOTE: this writes the shared, shader-visible descriptor in place; configure materials
     // before they are used for rendering, since a change while a frame referencing this block
     // is in flight is not synchronized against the GPU.
-    PopulateDescriptors();
+    try
+    {
+        PopulateDescriptors();
+    }
+    catch (...)
+    {
+        return ResultFromCurrentException();
+    }
     return Gem::Result::Success;
 }
 

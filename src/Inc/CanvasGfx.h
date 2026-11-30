@@ -413,7 +413,10 @@ namespace Canvas
         //
         // Pointer comparison is by raw XLight*.  Two light objects with
         // identical state but different addresses are distinct here.
-        GEMMETHOD_(void, SetVisibleLights)(XLight* const* ppLights, size_t count) = 0;
+        //
+        // Returns OutOfMemory when the filter cannot be stored; the filter
+        // is then installed and empty, so it drops every light.
+        GEMMETHOD(SetVisibleLights)(XLight* const* ppLights, size_t count) = 0;
 
         // Set the scene background used by the composite pass to fill
         // pixels with no geometry.  Pass nullptr to clear back to opaque

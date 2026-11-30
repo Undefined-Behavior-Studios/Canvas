@@ -59,17 +59,30 @@ GEMMETHODIMP CUITextElement12::Update()
     if (m_GlyphState != GlyphState::RegeneratePending)
         return Gem::Result::Success;
 
-    return RegenerateGlyphs();
+    try
+    {
+        return RegenerateGlyphs();
+    }
+    catch (...)
+    {
+        return ResultFromCurrentException();
+    }
 }
 
 //------------------------------------------------------------------------------------------------
 Gem::Result CUITextElement12::RegenerateGlyphs()
 {
-    m_CachedGlyphs.clear();
-    m_GlyphState = GlyphState::UploadPending;
+    // The glyphs are laid out into a local array and replace m_CachedGlyphs only on success,
+    // so a failure leaves the element unchanged: the cached glyphs still match the uploaded
+    // glyph buffer, and the state stays RegeneratePending so the next Update tries again.
+    std::vector<GlyphInstance> glyphs;
 
     if (m_Text.empty())
+    {
+        m_CachedGlyphs.clear();
+        m_GlyphState = GlyphState::UploadPending;
         return Gem::Result::Success;
+    }
 
     if (!m_pFont)
         return Gem::Result::BadPointer;
@@ -89,7 +102,7 @@ Gem::Result CUITextElement12::RegenerateGlyphs()
     float lineHeightUnits = (metrics.Ascender - metrics.Descender + metrics.LineGap);
     float lineHeightPixels = lineHeightUnits * (m_Config.FontSize / pFontData->GetUnitsPerEm());
 
-    m_CachedGlyphs.reserve(codepoints.size());
+    glyphs.reserve(codepoints.size());
     float cursorX = 0.0f;
     float cursorY = 0.0f;
 
@@ -132,12 +145,14 @@ Gem::Result CUITextElement12::RegenerateGlyphs()
             gi.AtlasUV.y = entry.AtlasV0;
             gi.AtlasUV.z = entry.AtlasU1;
             gi.AtlasUV.w = entry.AtlasV1;
-            m_CachedGlyphs.push_back(gi);
+            glyphs.push_back(gi);
         }
 
         cursorX += entry.AdvanceWidth * m_Config.FontSize;
     }
 
+    m_CachedGlyphs.swap(glyphs);
+    m_GlyphState = GlyphState::UploadPending;
     return Gem::Result::Success;
 }
 

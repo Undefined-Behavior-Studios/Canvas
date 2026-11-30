@@ -288,6 +288,12 @@ GEMMETHODIMP CRenderQueue12::CreateSwapChain(const Canvas::NativeWindow &window,
         sentinel.SetResultCode(e.Result());
         return e.Result();
     }
+    catch (...)
+    {
+        const Gem::Result result = ResultFromCurrentException();
+        sentinel.SetResultCode(result);
+        return result;
+    }
 }
 
 //------------------------------------------------------------------------------------------------
@@ -392,6 +398,10 @@ GEMMETHODIMP CRenderQueue12::FlushAndPresent(Canvas::XGfxSwapChain *pSwapChain)
     catch (Gem::GemError &e)
     {
         return e.Result();
+    }
+    catch (...)
+    {
+        return ResultFromCurrentException();
     }
 
     return Gem::Result::Success;
@@ -1752,6 +1762,10 @@ GEMMETHODIMP CRenderQueue12::FinalizeUploadAsShaderResource(Canvas::XGfxSurface 
     }
     catch (Gem::GemError& e) { return e.Result(); }
     catch (_com_error& e)    { return ResultFromHRESULT(e.Error()); }
+    catch (...)
+    {
+        return ResultFromCurrentException();
+    }
 }
 
 //------------------------------------------------------------------------------------------------
@@ -1886,6 +1900,10 @@ GEMMETHODIMP CRenderQueue12::BeginFrame(
     catch (_com_error &e)
     {
         return ResultFromHRESULT(e.Error());
+    }
+    catch (...)
+    {
+        return ResultFromCurrentException();
     }
     
     return Gem::Result::Success;
@@ -2318,28 +2336,35 @@ GEMMETHODIMP CRenderQueue12::SubmitForRender(Canvas::XSceneNode *pNode)
     if (!pNode)
         return Gem::Result::InvalidArg;
 
-    // Route lights directly to SubmitLight -- they don't go in the renderable
-    // queue.  At the same time, accumulate every spatial element's world AABB
-    // into the per-frame scene bounds (consumed by the shadow pass).
-    const uint32_t elementCount = pNode->GetBoundElementCount();
-    if (elementCount > 0)
+    try
     {
-        const Canvas::Math::FloatMatrix4x4 nodeWorld = pNode->GetGlobalMatrix();
-        for (uint32_t i = 0; i < elementCount; ++i)
+        // Route lights directly to SubmitLight -- they don't go in the renderable
+        // queue.  At the same time, accumulate every spatial element's world AABB
+        // into the per-frame scene bounds (consumed by the shadow pass).
+        const uint32_t elementCount = pNode->GetBoundElementCount();
+        if (elementCount > 0)
         {
-            Canvas::XSceneElement* pElement = pNode->GetBoundElement(i);
+            const Canvas::Math::FloatMatrix4x4 nodeWorld = pNode->GetGlobalMatrix();
+            for (uint32_t i = 0; i < elementCount; ++i)
+            {
+                Canvas::XSceneElement* pElement = pNode->GetBoundElement(i);
 
-            Gem::TGemPtr<Canvas::XLight> pLight;
-            if (SUCCEEDED(pElement->QueryInterface(&pLight)))
-                Gem::ThrowGemError(SubmitLight(pLight));
+                Gem::TGemPtr<Canvas::XLight> pLight;
+                if (SUCCEEDED(pElement->QueryInterface(&pLight)))
+                    Gem::ThrowGemError(SubmitLight(pLight));
 
-            const Canvas::Math::AABB localBounds = pElement->GetLocalBounds();
-            if (!localBounds.IsEmpty())
-                m_FrameWorldBounds.ExpandToInclude(localBounds.Transform(nodeWorld));
+                const Canvas::Math::AABB localBounds = pElement->GetLocalBounds();
+                if (!localBounds.IsEmpty())
+                    m_FrameWorldBounds.ExpandToInclude(localBounds.Transform(nodeWorld));
+            }
         }
-    }
 
-    m_RenderableQueue.push_back(pNode);
+        m_RenderableQueue.push_back(pNode);
+    }
+    catch (...)
+    {
+        return ResultFromCurrentException();
+    }
     return Gem::Result::Success;
 }
 
@@ -2349,7 +2374,14 @@ GEMMETHODIMP CRenderQueue12::SubmitForUIRender(Canvas::XUIGraphNode *pNode)
     if (!pNode)
         return Gem::Result::InvalidArg;
 
-    m_UIRenderableQueue.push_back(pNode);
+    try
+    {
+        m_UIRenderableQueue.push_back(pNode);
+    }
+    catch (...)
+    {
+        return ResultFromCurrentException();
+    }
     return Gem::Result::Success;
 }
 
@@ -2360,7 +2392,7 @@ GEMMETHODIMP_(void) CRenderQueue12::SetActiveCamera(Canvas::XCamera *pCamera)
 }
 
 //------------------------------------------------------------------------------------------------
-GEMMETHODIMP_(void) CRenderQueue12::SetVisibleLights(Canvas::XLight* const* ppLights, size_t count)
+GEMMETHODIMP CRenderQueue12::SetVisibleLights(Canvas::XLight* const* ppLights, size_t count)
 {
     // The filter is ALWAYS installed by this call -- including when
     // count == 0, which expresses "no light is visible this frame,
@@ -2373,14 +2405,24 @@ GEMMETHODIMP_(void) CRenderQueue12::SetVisibleLights(Canvas::XLight* const* ppLi
     m_HasVisibleLightFilter = true;
 
     if (ppLights == nullptr || count == 0)
-        return;
+        return Gem::Result::Success;
 
-    m_VisibleLightFilter.reserve(count);
-    for (size_t i = 0; i < count; ++i)
+    try
     {
-        if (ppLights[i])
-            m_VisibleLightFilter.insert(ppLights[i]);
+        m_VisibleLightFilter.reserve(count);
+        for (size_t i = 0; i < count; ++i)
+        {
+            if (ppLights[i])
+                m_VisibleLightFilter.insert(ppLights[i]);
+        }
     }
+    catch (...)
+    {
+        // An empty filter drops every light, so no light outside the view gets through.
+        m_VisibleLightFilter.clear();
+        return ResultFromCurrentException();
+    }
+    return Gem::Result::Success;
 }
 
 //------------------------------------------------------------------------------------------------
@@ -3674,8 +3716,9 @@ GEMMETHODIMP CRenderQueue12::EndFrame()
         }
         m_UIRenderableQueue.clear();
     }
-    catch (Gem::GemError &e)
+    catch (...)
     {
+        const Gem::Result result = ResultFromCurrentException();
         m_RenderableQueue.clear();
         m_UIRenderableQueue.clear();
         m_DisplacedDraws.clear();
@@ -3689,9 +3732,10 @@ GEMMETHODIMP CRenderQueue12::EndFrame()
         m_TileLightIndices.clear();
         m_LightTileCountX = 0;
         m_LightTileCountY = 0;
+        m_NextShadowTileIndex = 0;
         m_pCurrentSwapChain = nullptr;
         m_pActiveCamera = nullptr;
-        return e.Result();
+        return result;
     }
 
     m_pCurrentSwapChain = nullptr;

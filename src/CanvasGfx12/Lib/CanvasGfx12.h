@@ -36,6 +36,34 @@ inline Gem::Result ResultFromHRESULT(HRESULT hr)
     }
 }
 
+//------------------------------------------------------------------------------------------------
+// The result for the exception being handled, for a GEM method to return from catch (...): a
+// GemError's result, a _com_error's code mapped by ResultFromHRESULT, OutOfMemory for
+// std::bad_alloc, and Fail for any other exception.  Call it only while handling an exception.
+inline Gem::Result ResultFromCurrentException() noexcept
+{
+    try
+    {
+        throw;
+    }
+    catch (const Gem::GemError &e)
+    {
+        return e.Result();
+    }
+    catch (const _com_error &e)
+    {
+        return ResultFromHRESULT(e.Error());
+    }
+    catch (const std::bad_alloc &)
+    {
+        return Gem::Result::OutOfMemory;
+    }
+    catch (...)
+    {
+        return Gem::Result::Fail;
+    }
+}
+
 //================================================================================================
 // D3D12 debug naming - UTF-8 via SetPrivateData(WKPDID_D3DDebugObjectName)
 //================================================================================================

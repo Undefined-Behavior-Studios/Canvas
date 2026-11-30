@@ -312,6 +312,12 @@ GEMMETHODIMP CDevice12::CreateRenderQueue(Canvas::XGfxRenderQueue **ppRenderQueu
         sentinel.SetResultCode(e.Result());
         return e.Result();
     }
+    catch (...)
+    {
+        const Gem::Result result = ResultFromCurrentException();
+        sentinel.SetResultCode(result);
+        return result;
+    }
 }
 
 //------------------------------------------------------------------------------------------------
@@ -336,6 +342,12 @@ GEMMETHODIMP CDevice12::CreateMaterial(Canvas::XGfxMaterial **ppMaterial)
     {
         sentinel.SetResultCode(e.Result());
         return e.Result();
+    }
+    catch (...)
+    {
+        const Gem::Result result = ResultFromCurrentException();
+        sentinel.SetResultCode(result);
+        return result;
     }
 }
 
@@ -473,6 +485,12 @@ GEMMETHODIMP CDevice12::CreateSurface(const Canvas::GfxSurfaceDesc &desc, Canvas
         sentinel.SetResultCode(e.Result());
         return e.Result();
     }
+    catch (...)
+    {
+        const Gem::Result result = ResultFromCurrentException();
+        sentinel.SetResultCode(result);
+        return result;
+    }
 }
 
 //------------------------------------------------------------------------------------------------
@@ -544,6 +562,12 @@ GEMMETHODIMP CDevice12::CreateBuffer(uint64_t sizeInBytes, Canvas::GfxMemoryUsag
     {
         sentinel.SetResultCode(e.Result());
         return e.Result();
+    }
+    catch (...)
+    {
+        const Gem::Result result = ResultFromCurrentException();
+        sentinel.SetResultCode(result);
+        return result;
     }
 }
 
@@ -772,6 +796,10 @@ GEMMETHODIMP CDevice12::CreateMeshData(
     {
         return e.Result();
     }
+    catch (...)
+    {
+        return ResultFromCurrentException();
+    }
 }
 
 //------------------------------------------------------------------------------------------------
@@ -788,7 +816,14 @@ GEMMETHODIMP CDevice12::CreateDebugMeshData(
 //------------------------------------------------------------------------------------------------
 GEMMETHODIMP CDevice12::FlushUploads()
 {
-    m_CopyQueue.FlushIfPending();
+    try
+    {
+        m_CopyQueue.FlushIfPending();
+    }
+    catch (...)
+    {
+        return ResultFromCurrentException();
+    }
     return Gem::Result::Success;
 }
 
@@ -860,6 +895,10 @@ GEMMETHODIMP CDevice12::AllocateStructuredBuffer(uint32_t elementCount, uint32_t
     }
     catch (Gem::GemError& e) { return e.Result(); }
     catch (_com_error& e) { return ResultFromHRESULT(e.Error()); }
+    catch (...)
+    {
+        return ResultFromCurrentException();
+    }
 }
 
 //------------------------------------------------------------------------------------------------
@@ -923,6 +962,10 @@ GEMMETHODIMP CDevice12::UploadTextureRegion(
     }
     catch (Gem::GemError& e) { return e.Result(); }
     catch (_com_error& e)    { return ResultFromHRESULT(e.Error()); }
+    catch (...)
+    {
+        return ResultFromCurrentException();
+    }
 }
 
 //------------------------------------------------------------------------------------------------
