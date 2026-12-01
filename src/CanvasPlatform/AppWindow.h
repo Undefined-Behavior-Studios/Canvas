@@ -1,12 +1,12 @@
 #pragma once
 #include "CanvasPlatform.h"
 #include "RawInput.h"
-#include <ThinWin.h>
+#include <Casement/Casement.h>
 #include <memory>
 
 namespace Canvas::Platform {
 
-class CAppWindow : public XAppWindow
+class CAppWindow : public XAppWindow, private Casement::IWindowEvents
 {
 public:
     explicit CAppWindow(const AppWindowDesc& desc, CRawInput* pRawInput = nullptr);
@@ -30,10 +30,19 @@ public:
     GEMMETHOD_(bool, IsFullscreen)() final;
 
 private:
-    class CImpl;
-    AppWindowDesc             m_Desc;
-    Gem::TGemPtr<CRawInput>   m_pRawInput;  // declared before m_pImpl: CImpl is destroyed first,
-    std::unique_ptr<CImpl>    m_pImpl;      // so CRawInput is always valid during CImpl's lifetime
+    // Casement::IWindowEvents
+    void OnCloseRequested(Casement::CWindow&) override;
+    void OnFocusChanged(Casement::CWindow&, bool focused) override;
+    void OnKey(Casement::CWindow&, Casement::Key key, bool pressed, bool repeat) override;
+    void OnMouseDelta(Casement::CWindow&, double dx, double dy) override;
+    void OnMouseButton(Casement::CWindow&, Casement::MouseButton button, bool pressed) override;
+    void OnMouseWheel(Casement::CWindow&, double dx, double dy) override;
+
+    AppWindowDesc                       m_Desc;
+    Gem::TGemPtr<CRawInput>             m_pRawInput;
+    std::shared_ptr<Casement::CDisplay> m_pDisplay;     // Shared by every window in the process
+    std::unique_ptr<Casement::CWindow>  m_pWindow;      // Declared after m_pDisplay, which must outlive it
+    bool                                m_CloseRequested = false;
 };
 
 } // namespace Canvas::Platform

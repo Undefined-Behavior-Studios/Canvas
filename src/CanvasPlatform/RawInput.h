@@ -1,8 +1,15 @@
 #pragma once
 #include "CanvasPlatform.h"
+#include <Casement/Casement.h>
 
 namespace Canvas::Platform {
 
+//---------------------------------------------------------------------------------------------
+// CRawInput - per-frame input state built from a Casement window's events. Events update the
+// live state, and Update latches it into the frame state the queries read. Every window shares
+// one display, so another window's pump can deliver this window's events; latching makes the
+// frame independent of which window pumps first.
+//---------------------------------------------------------------------------------------------
 class CRawInput : public XRawInput
 {
 public:
@@ -26,45 +33,30 @@ public:
     GEMMETHOD_(bool, IsMouseButtonReleased)(MouseButton button) final;
     GEMMETHOD_(int, ConsumeScrollDelta)() final;
 
-    // Internal - called by CImpl::WindowProc when WM_INPUT arrives.  hwnd is the
-    // window that owns the capture; needed as the recentre target under RDP.
-    void ProcessRawInput(HWND hwnd, WPARAM wParam, LPARAM lParam);
-
-    // Internal - true when running inside a Remote Desktop session.  Sampled by
-    // Update() each frame so it tracks RDP connect/disconnect transitions.  When
-    // true, CAppWindow::PumpMessages must NOT issue its own per-frame warp; the
-    // recentre is driven from ProcessRawInput's safe-area logic instead.
-    bool IsRemoteSession() const { return m_IsRemoteSession; }
-
-    // Internal - drop the persistent RDP baseline so the next absolute sample
-    // re-seeds without emitting a spurious delta.  Called on capture changes.
-    void ResetRemoteBaseline() { m_HasRawPos = false; }
+    void OnKey(Casement::Key key, bool pressed);
+    void OnMouseButton(Casement::MouseButton button, bool pressed);
+    void OnMouseDelta(double dx, double dy);
+    void OnMouseWheel(double dy);
 
 private:
-    // Recentre the cursor to the window centre under RDP.  Jitters the target and
-    // issues SetCursorPos repeatedly because RDP coalesces identical SetCursorPos
-    // calls and silently drops a warp whose target matches the last one sent.
-    void WarpToWindowCentre(HWND hwnd);
-
-    float  m_MouseDX       = 0.0f;
-    float  m_MouseDY       = 0.0f;
-    float  m_LastAbsX      = 0.0f;
-    float  m_LastAbsY      = 0.0f;
-    bool   m_HasLastAbsPos = false;
-    bool   m_IsRemoteSession = false;
-    int    m_LastRawX      = 0;     // persistent absolute baseline (RDP path)
-    int    m_LastRawY      = 0;
-    bool   m_HasRawPos     = false;
-    int    m_Wobble        = 0;     // alternating warp-target offset (RDP)
-    int    m_ScrollDelta   = 0;
     static constexpr size_t KeyCount = static_cast<size_t>(Key::Count);
     static constexpr size_t ButtonCount = static_cast<size_t>(MouseButton::Count);
 
+    // Live state, updated by events.
+    double m_PendingDX = 0.0;
+    double m_PendingDY = 0.0;
+    bool   m_KeyLive[KeyCount]{};
+    bool   m_BtnLive[ButtonCount]{};
+
+    // Frame state, latched by Update.
+    float  m_MouseDX = 0.0f;
+    float  m_MouseDY = 0.0f;
     bool   m_KeyCurrent[KeyCount]{};
     bool   m_KeyPrev[KeyCount]{};
     bool   m_BtnCurrent[ButtonCount]{};
     bool   m_BtnPrev[ButtonCount]{};
+
+    double m_Scroll  = 0.0;     // Notches; fractions carry over for high-resolution wheels
 };
 
 } // namespace Canvas::Platform
-

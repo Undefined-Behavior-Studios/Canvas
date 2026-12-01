@@ -5,5 +5,4 @@
 #include <windows.h>
 #include <wincodec.h>
 #include <atlbase.h>
-#include <ThinWin.h>
 #include "CanvasPlatform.h"
