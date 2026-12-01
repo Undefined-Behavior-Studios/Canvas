@@ -111,9 +111,10 @@ struct XRawInput : public Gem::XGeneric
 {
     GEM_INTERFACE_DECLARE(XRawInput, 0x229889BC75D1B115);
 
-    // Advances edge states and zeros the mouse delta accumulator.
-    // Called automatically by XAppWindow::PumpMessages; only needed directly
-    // when driving a custom message loop without XAppWindow.
+    // Latches the input received since the previous Update into the state the queries read:
+    // key and button levels and edges, and the mouse delta. Called automatically by
+    // XAppWindow::PumpMessages after it dispatches events; only needed directly when driving
+    // a custom message loop without XAppWindow.
     GEMMETHOD_(void, Update)() = 0;
 
     // Clears all key and button state (e.g. after an unexpected focus loss).
@@ -143,8 +144,7 @@ struct XAppWindow : public Gem::XGeneric
 {
     GEM_INTERFACE_DECLARE(XAppWindow, 0x95970909B7A9DA43);
 
-    // Windows are created hidden. Show displays the window the way the launching process asked
-    // for, normal unless it requested minimized or maximized.
+    // Windows are created hidden. Show displays the window.
     GEMMETHOD_(void, Show)() = 0;
 
     // The native window handle, for XGfxRenderQueue::CreateSwapChain.
@@ -153,30 +153,29 @@ struct XAppWindow : public Gem::XGeneric
     // Returns true when this window is the foreground window.
     GEMMETHOD_(bool, HasFocus)() = 0;
 
-    // Drains the window's message queue.  When a raw-input object was bound at
-    // creation time, also calls XRawInput::Update and forwards WM_INPUT, then
-    // warps the cursor to the window centre when captured (prevents screen-edge
-    // binding in MOUSE_MOVE_ABSOLUTE mode).
-    // Returns false when WM_QUIT is received.
+    // Dispatches pending window events. When a raw-input object was bound at creation time,
+    // then calls XRawInput::Update, so the input queries describe the events received since
+    // the previous frame.
+    // Returns false once the user has asked to close the window.
     GEMMETHOD_(bool, PumpMessages)() = 0;
 
-    // Exclusive (relative) mouse capture: hides the cursor, clips it to the client
-    // rect, and registers raw mouse input.  Suitable for any interaction that wants
-    // unbounded mouse motion (first-person cameras, orbit/pan cameras, modal drag,
-    // painting tools, etc.) - the mechanism itself is policy-free.
+    // Exclusive (relative) mouse capture: hides the cursor, keeps it inside the window, and
+    // reports motion through XRawInput::GetMouseDelta. Suitable for any interaction that wants
+    // unbounded mouse motion (first-person cameras, orbit/pan cameras, modal drag, painting
+    // tools, etc.) - the mechanism itself is policy-free. Capture is released when the window
+    // loses focus.
     GEMMETHOD_(void, SetMouseCaptured)(bool captured) = 0;
     GEMMETHOD_(bool, IsMouseCaptured)() = 0;
 
-    // Resizes the window so its client area matches the requested dimensions.
-    // No-op while the window is in fullscreen mode.
+    // Resizes the window so its client area matches the requested dimensions. While the
+    // window is fullscreen, the size applies when it leaves fullscreen.
     GEMMETHOD_(void, SetWindowSize)(int width, int height) = 0;
 
     // Returns the current client-area size in pixels.
     GEMMETHOD_(void, GetClientSize)(int& width, int& height) = 0;
 
-    // Toggles borderless-fullscreen mode.  Entering fullscreen saves the current
-    // window style and placement and resizes the window to cover its monitor;
-    // exiting restores them.  Alt+Enter performs the same toggle automatically.
+    // Toggles borderless-fullscreen mode. Entering fullscreen covers the monitor the window is
+    // on; leaving restores the previous size and position.
     GEMMETHOD_(void, SetFullscreen)(bool fullscreen) = 0;
     GEMMETHOD_(bool, IsFullscreen)() = 0;
 };

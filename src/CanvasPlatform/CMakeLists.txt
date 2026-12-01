@@ -24,7 +24,7 @@ target_compile_definitions(CanvasPlatform PRIVATE
 
 target_link_libraries(CanvasPlatform
     PUBLIC  GEM windowscodecs
-    PRIVATE ThinWin user32 kernel32)
+    PRIVATE Casement::Casement kernel32)
 
 target_precompile_headers(CanvasPlatform PRIVATE pch.h)
 
