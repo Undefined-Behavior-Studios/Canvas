@@ -2,7 +2,7 @@
 
 Something a [UI graph node](XUIGraphNode.md) draws, such as text or a rectangle. An element draws at its node's global position plus its own local offset, in pixels of the render target. A node holds the elements bound to it, and an element refers to its node weakly.
 
-Inherits [`XCanvasElement`](XCanvasElement.md). The UI elements are [`XUITextElement`](XUITextElement.md) and [`XUIRectElement`](XUIRectElement.md), which the graphics device creates with `XGfxDevice::CreateTextElement` and `CreateRectElement`. [`XUIGraphNode::BindElement`](XUIGraphNode.md#bindelement) binds an element to a node.
+Inherits [`XCanvasElement`](../CanvasCore/XCanvasElement.md). The UI elements are [`XUITextElement`](XUITextElement.md) and [`XUIRectElement`](XUIRectElement.md), which the graphics device creates with `XGfxDevice::CreateTextElement` and `CreateRectElement`. [`XUIGraphNode::BindElement`](XUIGraphNode.md#bindelement) binds an element to a node.
 
 ## Type and Visibility
 

@@ -70,7 +70,7 @@ Creates a builder that produces [models](XModel.md) whose GPU resources are on `
 Gem::Result CreateFont(const uint8_t *pTTFData, size_t dataSize, const char *name, XFont **ppFont);
 ```
 
-Creates a [font](XFont.md) from the `dataSize` bytes of TrueType data at `pTTFData`, named `name`. Unlike the other objects, a font is registered with no canvas. Returns `BadPointer` when `pTTFData` is `nullptr`, and the failure from reading the font data.
+Creates a [font](../CanvasUI/XFont.md) from the `dataSize` bytes of TrueType data at `pTTFData`, named `name`. Unlike the other objects, a font is registered with no canvas. Returns `BadPointer` when `pTTFData` is `nullptr`, and the failure from reading the font data.
 
 ### CreateUIGraph
 
@@ -78,7 +78,7 @@ Creates a [font](XFont.md) from the `dataSize` bytes of TrueType data at `pTTFDa
 Gem::Result CreateUIGraph(XGfxDevice *pDevice, XUIGraph **ppGraph);
 ```
 
-Creates a UI graph shown independently of every world, such as a console, that renders with `pDevice`. A world's own UI graphs are created with [`XWorld::CreateUIGraph`](XWorld.md#createuigraph-removeuigraph). Returns `BadPointer` when `pDevice` is `nullptr`.
+Creates a [UI graph](../CanvasUI/XUIGraph.md) shown independently of every world, such as a console, that renders with `pDevice`. A world's own UI graphs are created with [`XWorld::CreateUIGraph`](XWorld.md#createuigraph-removeuigraph). Returns `BadPointer` when `pDevice` is `nullptr`.
 
 ## Registration and Logging
 

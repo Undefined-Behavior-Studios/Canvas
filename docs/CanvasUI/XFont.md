@@ -2,7 +2,7 @@
 
 A TrueType font, which [text elements](XUITextElement.md) draw with. A font holds a copy of its font data. Its glyphs are rendered and cached by the graphics device of each text element that uses it.
 
-Inherits [`XCanvasElement`](XCanvasElement.md). Created by [`XCanvas::CreateFont`](XCanvas.md#createfont), and registered with no canvas: `GetCanvas` returns `nullptr`, and `Register` and `Unregister` change nothing. `GetTypeName` returns `"XFont"`.
+Inherits [`XCanvasElement`](../CanvasCore/XCanvasElement.md). Created by [`XCanvas::CreateFont`](../CanvasCore/XCanvas.md#createfont), and registered with no canvas: `GetCanvas` returns `nullptr`, and `Register` and `Unregister` change nothing. `GetTypeName` returns `"XFont"`.
 
 ## Metrics
 

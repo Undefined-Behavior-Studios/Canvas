@@ -1,0 +1,236 @@
+# CanvasUI
+
+CanvasUI is the Canvas user interface: the HUDs, menus, and in-game screens of a game, and the panels, lists, trees, and text boxes of a tool. A UI is a **UI graph**, a tree of nodes that CanvasUI lays out, styles, routes input through, and draws with the same graphics device, in the same frame, as the worlds it is shown with. Its public interface is `src/Inc/CanvasUI.h`.
+
+CanvasUI is part of the Canvas engine core. [CanvasCore](../CanvasCore/README.md) creates UI graphs, holds a world's UI graphs, and loads the graphics backend that draws them. CanvasUI draws its text with [CanvasText](../CanvasText/), and takes no dependency on a graphics API: it describes what to draw as [draw lists](#rendering), which the graphics backend draws.
+
+## Concepts
+
+| Concept | Interface | What it is |
+|---|---|---|
+| **UI graph** | `XUIGraph` | A tree of nodes shown on one surface, such as a world's HUD, a console, or a tool window |
+| **Node** | `XUIGraphNode` | A rectangle in the graph: it has a layout, a box it draws (background, border, corners), the elements bound to it, and its children |
+| **Element** | `XUIElement` | Content drawn in a node's box: text (`XUITextElement`) or an image (`XUIImageElement`) |
+| **Font** | `XFont` | A font face, read from font data |
+| **Style sheet** | `XUIStyleSheet` | Rules that set node properties by class and state |
+| **Control** | `XUIControl` | Behavior attached to a node, such as a button or a list, which builds and owns the nodes it is made of |
+| **Event listener** | `UIEventListener` | A struct of virtual methods the app implements to receive a node's events |
+| **Item source** | `UIItemSource` | A struct of virtual methods the app implements to supply the items of a list or tree |
+
+A UI graph has a **root node**, which fills the surface, and a **popup root**, whose subtree draws over the root node's subtree and receives input first (see [Popups](#popups)). The graph holds both roots, and each node holds its children, its bound elements, and its control.
+
+## Hosting
+
+A UI graph is created by `XWorld::CreateUIGraph`, which makes it one of the world's UI graphs, or by `XCanvas::CreateUIGraph`, which makes a graph shown independently of every world.
+
+- **World UI graphs** are updated by `XWorld::Update`, after the world's world objects, and drawn over the rendered world, each over the UI graphs created before it. A world's HUD and menus are its UI graphs.
+- **Independent UI graphs** are updated and drawn by the app, such as a console drawn over every world, or the panels of a tool window.
+
+A UI graph draws into the surface the app gives it with `XUIGraph::SetSurface`. That surface is a window's back buffer or a texture, so a UI drawn into a texture can be shown on an object in a world, such as a screen on a wall. A **viewport element**, an image element whose image is a surface that a world is drawn into, shows a world inside a UI, such as the view of a tool's editing window.
+
+## Coordinates and Units
+
+Every UI length is in **UI units**. One UI unit is `XUIGraph::GetScale` pixels of the graph's surface, so a UI keeps its size on screens of different pixel density when the app sets the scale from the window's density. The origin of a graph is the top-left corner of its surface, and y increases downward.
+
+A node's **border box** is the rectangle layout gives it. Its **padding box** lies inside its border, and its **content box** lies inside its padding. Each box is in the graph's coordinates, and layout rounds box edges to whole pixels, so lines and text are crisp.
+
+## Nodes
+
+A node has:
+
+- **Children**, in order. `XUIGraphNode::AddChild` and `InsertChild` move a node, with its subtree, from any parent, and `RemoveChild` takes it out of the graph. A node is never added to its own subtree.
+- **Layout properties**, which [layout](#layout) uses to size and place it and its children.
+- **Box properties**: background color, border width and color per edge, corner radius per corner, and opacity, which multiplies the opacity of the node's subtree.
+- **Text properties**, which its text elements use and which its descendants inherit (see [Text](#text)).
+- **Classes**, names a [style sheet](#style) selects nodes by, such as `"toolbar"` or `"danger"`.
+- **States**: hovered, pressed, focused, disabled, selected, checked, and expanded. CanvasUI sets hovered, pressed, and focused from input; the app and controls set the others.
+- **Visibility.** A hidden node, with its subtree, takes no space in layout, draws nothing, and receives no input.
+- **Clipping.** A node that clips draws its subtree only inside its padding box.
+- **Hit testing.** A node that is not hit-testable is skipped by hit testing, and its children are still tested, so a decorative label over a button lets the button receive the click.
+- **Draw order.** A node draws its box, then its elements in the order they were bound, then its children in order. A child's **layer**, a signed integer, reorders it among its siblings: siblings draw in increasing layer, and in child order within a layer.
+
+A property set on a node with `XUIGraphNode::Set...` is the node's **own value**, which wins over every style sheet. `XUIGraphNode::ClearProperty` removes it.
+
+## Elements
+
+An element is bound to one node, with `XUIGraphNode::BindElement`, and draws in that node's box.
+
+- **Text element** (`XUITextElement`): UTF-8 text, laid out in the node's content box with the node's text properties. An auto-sized node is sized to its text.
+- **Image element** (`XUIImageElement`): a surface, or a rectangle of one, drawn in the node's content box with a tint color. Its fit is one of **stretch**, **contain** (the whole image, keeping its aspect ratio), **cover** (fills the box, keeping its aspect ratio, cropped), or **nine-slice**, which keeps the image's four corners at their size, stretches its edges along one axis, and stretches its center, by the slice insets the element gives. An auto-sized node is sized to its image.
+
+  An image element's **fill** draws only part of its image, without scaling it, such as the bar of a health meter or the sweep of a cooldown. The fill is a fraction from 0 to 1, 1 by default, and a direction: left to right, right to left, top to bottom, bottom to top, or radial, clockwise or counterclockwise from a start angle around the image's center. A fill of 0.73 from left to right draws the left 73% of the image where it would draw the whole image. A nine-slice image fills its whole drawn area the same way.
+
+## Layout
+
+Layout gives each node its border box. `XUIGraph::Update` lays out the nodes whose layout properties, text, images, or children changed since the previous update, and the nodes whose boxes depend on them.
+
+**Size.** A node's width and height are each **auto**, a length in UI units, or a percent of its parent's content box, and each is bounded by a minimum and a maximum. An auto size is the size of the node's content: its children's layout, and its text or image.
+
+**Placement.** A node is placed in **flow**, by its parent's layout, or **absolutely**, by offsets from its parent's padding box edges: left, top, right, and bottom. Each offset is a length in UI units or a percent of the parent's padding box along its axis. An absolute node has a **pivot**, a point in its border box given as a fraction of its width and of its height, (0, 0) at its top-left corner by default: the left and top offsets place the pivot, and the right and bottom offsets place it measured from the opposite edges. A crosshair centered on the screen has left and top offsets of 50% and a pivot of (0.5, 0.5), and a minimap in the top-right corner has right and top offsets of 2% and a pivot of (1, 0). An absolute node with both left and right offsets, and no width, stretches between them, and the same holds for top and bottom. An absolute node takes no space in its parent's flow.
+
+**Flow.** A node lays out its flow children in a line along its **direction**, row or column:
+
+| Property | Values | What it does |
+|---|---|---|
+| Direction | Row, Column | The axis children are placed along |
+| Justify | Start, Center, End, SpaceBetween | Where children sit along the axis when there is space left |
+| Align | Start, Center, End, Stretch | Where children sit across the axis; Stretch fills the content box across the axis |
+| Gap | Length | Space between adjacent children |
+| Padding | Length per edge | Space between the border and the content box |
+| Margin | Length per edge | Space a child keeps around its border box |
+| Grow | Number | A child's share of the space left along the axis |
+| Shrink | Number | A child's share of the space taken back when its siblings overflow the axis |
+
+Start and end are the left and right edges along a row, and the top and bottom edges along a column; across the axis, they are the top and bottom edges for a row, and the left and right edges for a column. A child's own **self-align** overrides its parent's align for that child.
+
+## Text
+
+**Fonts.** `XCanvas::CreateFont` reads a font face from TrueType font data, the glyph outlines of the `glyf` table. A **font family** is a name and the faces registered under it, each with a weight and whether it is italic. `XUIGraph::SetFontFallback` sets an ordered list of families: a character that the chosen face lacks is drawn from the first family in the list that has it, and a character no family has is drawn as the face's missing-glyph shape.
+
+**Text properties** are font family, size, weight, italic, color, line height (a multiple of the face's line spacing), horizontal alignment (start, center, end), wrap (none, at words, at any character), overflow (visible, clip, or ellipsis), and maximum line count. A node inherits each text property from its parent unless the node has its own value or a style sheet sets it. The root node's text properties are the graph's defaults.
+
+**Layout of text.** Text is laid out as UTF-8 code points. Adjacent glyphs are spaced by the face's advance widths and by its kerning pairs, from its `GPOS` pair adjustments, or from its `kern` table when it has no `GPOS` table. A line break in the text starts a new line; wrapping breaks lines at spaces, or between any two characters for character wrap; ellipsis overflow ends the last line that fits with an ellipsis.
+
+**Glyph rendering.** Glyphs are drawn from glyph atlases. Text at or above the **SDF threshold** size is drawn from signed distance field glyphs, which stay sharp under scaling and rotation, such as text on a UI drawn into a texture in a world. Text below it is drawn from glyphs rasterized at its exact pixel size, which are sharper at small sizes.
+
+**Text positions.** A **text position** is a byte offset into a text element's UTF-8 text, at a code point boundary. A text element answers:
+
+- **Hit test**: the text position nearest a point, and whether the point is over the text.
+- **Caret rectangle**: the rectangle of a caret drawn at a text position.
+- **Selection rectangles**: the rectangles covering the text between two positions, one per line.
+- **Line of a position**, and the start and end positions of a line.
+
+## Style
+
+A **style sheet** (`XUIStyleSheet`) is an ordered list of rules. A rule has a **selector** and the property values it sets. A selector names a control type, one or more classes, and one or more states, in any combination, and selects each node that has all of them, such as every `Button` that is hovered, or every node with the class `toolbar`.
+
+`XUIGraph::SetStyleSheet` sets the graph's style sheet. A property of a node resolves to the first of:
+
+1. The node's own value.
+2. The value of the last matching rule that sets it.
+3. For a text property, the parent node's value.
+4. The property's default.
+
+A node whose states change, such as on hover, takes its new values in the next `XUIGraph::Update`. A style sheet is built with `XUIStyleSheet::AddRule`, or read from a style sheet file:
+
+```
+Button {
+    background-color: #2D2D30;
+    corner-radius: 4;
+    padding: 4 8;
+}
+Button:hovered {
+    background-color: #3E3E42;
+}
+.danger:pressed {
+    background-color: #B02020;
+}
+```
+
+A **theme** is a style sheet a tool or game uses for its whole UI, so a creator changes the look of a UI by editing its style sheet, with no change to code.
+
+## Input
+
+The app passes input to a UI graph as **input events**, with `XUIGraph::SendInput`: pointer moves, button presses and releases, wheel scrolls, key presses and releases, text input, and text composition. A pointer position is in the graph's UI units. The graph delivers the events, and the events they cause, during `XUIGraph::Update`.
+
+**Hit testing.** A pointer event targets the topmost node under the pointer: the last in draw order among the visible, hit-testable nodes whose border box holds the point and whose clipping ancestors' padding boxes hold it too. The popup root's subtree is tested before the root node's.
+
+**Routing.** An event is delivered to its target's ancestors from the root down, the **preview** phase, then to the target, then to the target's ancestors from the target up, the **bubble** phase. A listener that marks the event handled stops its routing.
+
+**Pointer capture.** A node that captures the pointer, with `XUIGraphNode::CapturePointer`, is the target of every pointer event until it releases capture or the button that began the capture is released, such as a slider thumb that follows a drag beyond its track.
+
+**Hover.** The hovered nodes are the target of the last pointer move and its ancestors. A node receives pointer enter and pointer leave events when it gains and loses the hovered state.
+
+**Focus.** One node of a graph at most has **keyboard focus**. A focusable node gains focus when it is clicked, when the app calls `XUIGraphNode::Focus`, or by navigation. Key events and text input target the focused node, or the root node when no node has focus.
+
+- **Tab navigation** moves focus to the next focusable node in tree order, or the previous with Shift. A node's **tab index** places it before the nodes of a higher index; nodes of equal index keep tree order.
+- **Directional navigation**, by arrow keys or gamepad, moves focus to the nearest focusable node in that direction, measured between border box centers.
+
+**Text composition.** An input method that composes text, such as one that builds a character from several keystrokes, sends composition events with the text being composed. The focused text box shows that text at its caret, and the app places the input method's candidate window at the rectangle `XUIGraph::GetCompositionRect` returns.
+
+**Events and listeners.** A `UIEventListener` registered on a node with `XUIGraphNode::RegisterListener` receives the node's events:
+
+| Event | Delivered when |
+|---|---|
+| Pointer move, down, up, wheel | A pointer event routes through the node |
+| Pointer enter, leave | The node gains or loses the hovered state |
+| Key down, key up | A key event routes through the node |
+| Text input | Text input routes through the node |
+| Focus gained, focus lost | The node gains or loses keyboard focus |
+| Control events | The node's control raises an event, such as a click (see [Controls](#controls)) |
+
+Each event carries its target, its phase, and its data, such as the pointer position and buttons, or the key and the modifier keys held.
+
+## Controls
+
+A **control** (`XUIControl`) is behavior attached to a node, its **control node**. A control builds the nodes and elements it is made of, its **parts**, as descendants of its control node, sets their states from input, and raises **control events**. Each part has a class naming its role, such as `thumb` and `track` for a slider, so a style sheet styles a control's parts. A control's node is selected by the control's type name, such as `Button`.
+
+A control is created with `XUIGraph::CreateControl`, which creates its control node as the last child of a given node, and is released with its control node.
+
+| Control | What it is | Control events |
+|---|---|---|
+| `Label` | Text | |
+| `Button` | Text, an image, or both, that the user presses | Clicked |
+| `CheckBox` | A box that toggles between checked and unchecked, with a label | Toggled |
+| `Slider` | A thumb on a track, between a minimum and a maximum | ValueChanged |
+| `ScrollView` | A clipped content node, scrolled by the wheel, by dragging its scroll bars, and by keyboard navigation | Scrolled |
+| `TextBox` | Editable text, on one line or many, with a caret, selection, clipboard copy, cut, and paste, and undo of its edits | TextChanged, Submitted |
+| `List` | A scrolled column of rows from an [item source](#item-sources), with single or multiple selection | SelectionChanged, ItemInvoked |
+| `Tree` | A list whose items have children, shown when their item is expanded | SelectionChanged, ItemInvoked, Expanded, Collapsed |
+| `Menu` | A popup of items, each with text, a shortcut label, and an optional submenu | ItemInvoked |
+| `Dialog` | A [modal popup](#popups) with a title, content, and buttons | Closed |
+
+A control event bubbles from the control node like any other event, so a listener on an ancestor receives the events of every control beneath it, such as a panel handling the clicks of all its buttons.
+
+The app makes its own controls by attaching its own `UIEventListener` to a node it builds, and a control may be any node with a control type name that a style sheet can select.
+
+## Item Sources
+
+A list or tree shows the items of a `UIItemSource`, which the app implements. An item is identified by a 64-bit **item id** the source chooses.
+
+| Method | Returns |
+|---|---|
+| `GetItemCount(parent)` | The number of children of `parent`, or of the top level when `parent` is the null item |
+| `GetItem(parent, index)` | The id of a child |
+| `HasChildren(item)` | Whether a tree shows an expander for the item |
+| `BindRow(item, row)` | Fills a row node with the item's content, such as setting a text element's text |
+
+A list creates rows only for the items in view, plus a few beyond each edge, and reuses a row for another item as the view scrolls, so a list of a hundred thousand items costs no more than a list of the rows it shows. Every row of a list or tree has the control's row height. The app calls `XUIList::InvalidateItems` when the source's items change, and the list reads them again in the next `XUIGraph::Update`.
+
+## Popups
+
+A **popup** is a node under the graph's popup root, such as a menu, a tooltip, or a dialog. A popup is placed at a point, or next to an **anchor** node, on the side that fits within the graph's surface. A popup closes when the user clicks outside it or presses Escape, and a menu closes when an item is invoked.
+
+A **modal** popup, such as a dialog, blocks input to the nodes beneath it: while it is open, pointer events outside it are delivered to no node, and focus stays within it. A modal popup draws a dimming layer over the nodes beneath it.
+
+## Rendering
+
+`XUIGraph::Update` produces the graph's **draw list**: the primitives that draw its nodes and elements, in draw order. `XUIGraph::SubmitRenderables` submits the draw list to a render queue, and the graph's update produces no draw list again until a node changes.
+
+A draw list holds:
+
+| Primitive | Draws |
+|---|---|
+| **Box** | A rectangle with a fill color, a border width and color per edge, and a radius per corner, anti-aliased |
+| **Glyph run** | Glyph quads from one glyph atlas page, each with a color, as signed distance field or coverage glyphs |
+| **Image** | A rectangle of a surface, with a tint color, as a quad, or as nine quads for a nine-slice image, drawn within its fill: a rectangle for a linear fill, or a sector around a center for a radial fill |
+
+Each primitive has a **clip rectangle**, the intersection of the padding boxes of its clipping ancestors, and an opacity, the product of its node's and its ancestors' opacities. A graphics backend draws a draw list in order, blending each primitive over the ones before it in premultiplied alpha, and needs no knowledge of nodes, layout, or text.
+
+Glyph atlas pages are surfaces of the graph's graphics device. A glyph is added to an atlas page the first time it is drawn, and the update that adds it uploads it.
+
+## Threads
+
+A UI graph follows CanvasCore's [thread rules](../CanvasCore/README.md#threads). Its **callback thread** is the callback thread of its world, or, for an independent UI graph, the thread that created it. `XUIGraph::Update` is bound to the callback thread, and every `UIEventListener` and `UIItemSource` call is made on it, from inside `XUIGraph::Update`. A listener may change any node of the graph, and the changes apply in the same update.
+
+## API Reference
+
+The [API reference](../../docs/CanvasUI/CanvasUI.md) describes each public interface and function: what each method does and the results it returns.
+
+## Source Layout
+
+| Path | Description |
+|---|---|
+| `src/CanvasUI/README.md` | This spec |
+| `src/Inc/CanvasUI.h` | Public header |
+| `src/CanvasUI/*.cpp`, `src/CanvasUI/*.h` | Implementation and internal headers, a static library linked into CanvasCore |

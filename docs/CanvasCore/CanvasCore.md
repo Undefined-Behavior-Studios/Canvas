@@ -2,7 +2,7 @@
 
 The reference for [`CanvasCore.h`](../../src/Inc/CanvasCore.h), part of the [Canvas API reference](../CanvasReference.md), which gives the conventions every page follows. Each interface has its own page, and the functions are described below. The [CanvasCore spec](../../src/CanvasCore/README.md) describes the concepts the API works with, such as worlds, world objects, and threads, and each page links to it rather than repeating it.
 
-Every interface follows the CanvasCore [thread rules](../../src/CanvasCore/README.md#threads).
+Every interface follows the CanvasCore [thread rules](../../src/CanvasCore/README.md#threads). The UI interfaces, such as `XUIGraph` and `XFont`, are in the [CanvasUI reference](../CanvasUI/CanvasUI.md).
 
 ## Interfaces
 
@@ -13,7 +13,6 @@ Every interface follows the CanvasCore [thread rules](../../src/CanvasCore/READM
 | [`XCanvas`](XCanvas.md)                           | The object that creates every other object |
 | [`XCanvasElement`](XCanvasElement.md)             | An object registered with a canvas         |
 | [`XCanvasPlugin`](XCanvasPlugin.md)               | The entry point of a plugin module         |
-| [`XFont`](XFont.md)                               | A TrueType font                            |
 | [`XLight`](XLight.md)                             | A light                                    |
 | [`XLogger`](XLogger.md)                           | The log sink the app implements            |
 | [`XMeshInstance`](XMeshInstance.md)               | A mesh placed in a world                   |
@@ -23,11 +22,6 @@ Every interface follows the CanvasCore [thread rules](../../src/CanvasCore/READM
 | [`XSceneElement`](XSceneElement.md)               | Something a scene node places in a world   |
 | [`XSceneNode`](XSceneNode.md)                     | A node in a scene graph                    |
 | [`XSkeletonInstance`](XSkeletonInstance.md)       | The pose of a skeleton in a model instance |
-| [`XUIElement`](XUIElement.md)                     | Something a UI graph node draws            |
-| [`XUIGraph`](XUIGraph.md)                         | A tree of screen-space UI                  |
-| [`XUIGraphNode`](XUIGraphNode.md)                 | A node in a UI graph                       |
-| [`XUIRectElement`](XUIRectElement.md)             | A filled rectangle in a UI graph           |
-| [`XUITextElement`](XUITextElement.md)             | Text in a UI graph                         |
 | [`XWorld`](XWorld.md)                             | A world and its world objects              |
 | [`XWorldObject`](XWorldObject.md)                 | A world object                             |
 | [`WorldListener`](WorldListener.md)               | The callbacks a world delivers to the app  |

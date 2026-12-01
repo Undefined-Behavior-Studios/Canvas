@@ -1,6 +1,6 @@
 # CanvasCore
 
-CanvasCore is the Canvas engine core: [worlds and world objects](#worlds-and-world-objects), the scene graph, models, cameras, lights, UI graphs, and the **project runtime** that opens a [project](../CanvasProject/README.md) and runs its [worlds](#project-worlds). It takes no dependency on a graphics API; a graphics backend is loaded at runtime as a [plugin](#plugin-architecture). Its public interface is `src/Inc/CanvasCore.h`.
+CanvasCore is the Canvas engine core: [worlds and world objects](#worlds-and-world-objects), the scene graph, models, cameras, lights, the UI graphs of [CanvasUI](../CanvasUI/README.md), and the **project runtime** that opens a [project](../CanvasProject/README.md) and runs its [worlds](#project-worlds). It takes no dependency on a graphics API; a graphics backend is loaded at runtime as a [plugin](#plugin-architecture). Its public interface is `src/Inc/CanvasCore.h`.
 
 This spec is the **Canvas engine spec** that the [CanvasPkg](../CanvasPkg/README.md) and [CanvasProject](../CanvasProject/README.md) specs refer to: it defines how the engine opens a built project, activates its worlds, resolves path references, and instantiates package content.
 
@@ -41,7 +41,7 @@ These rules cover every public CanvasCore interface. A graphics backend states i
 
 A **world** (`XWorld`) is everything that exists in one place, such as a game level, an entire open world with streaming regions, a main menu, or a loading screen. Several worlds may exist and be shown at once, such as a loading screen shown until the next level is ready, or a character preview drawn over a game in progress. Each world holds its own state, such as its active camera and background. Settings that apply to every world, such as display gamma, upscaling, the frame-rate display, and logging, belong to the engine as a whole.
 
-A world holds a scene graph, a set of **world objects** (`XWorldObject`), and the **UI graphs** of its screen-space UI, such as its HUD and menus, drawn over the rendered world. A UI graph shown independently of every world, such as a console, is created on its own.
+A world holds a scene graph, a set of **world objects** (`XWorldObject`), and the **UI graphs** of its screen-space UI, such as its HUD and menus, drawn over the rendered world. A UI graph shown independently of every world, such as a console, is created on its own. The [CanvasUI spec](../CanvasUI/README.md#hosting) describes UI graphs and how they are hosted.
 
 A world object holds the state of something in a world: an instance of a model, with its nodes, skeleton instances, and animation controller, nodes the app builds itself, or state with no nodes at all, such as a computer opponent in a strategy game. A world object has a scene node as its **root node**, the top of the nodes it is made of, or has no root node and no nodes. `XCanvas::CreateWorldObject` creates a world object in no world: an [instance](#instantiation) of a model, whose root node is the instance root, or an empty world object, which the app gives a root node with `XWorldObject::SetRootNode`. `XWorld::AddWorldObject` adds a world object to a world, and `XWorld::ReleaseWorldObject` takes it out. A world object is in one world at most.
 
@@ -128,7 +128,7 @@ Gem::Result XProject::Update(float dtime);
 A project offers the worlds its manifest lists in `worlds`. Each entry is a **world definition**: one [world bundle](../CanvasPkg/README.md#worlds), its always-present content, and its [world regions](../CanvasPkg/README.md#world-regions). Loading a world definition creates an `XWorld`, and the project keeps it supplied while it is loaded, adding and removing the world objects of its regions as they stream.
 
 - **One world is active.** From the first activation on, a project has exactly one **active world**: the world its latest successful request activated. Other worlds may be loaded at the same time, such as the next level loading while a loading screen is active.
-- **Menus and HUDs are UI graphs.** A world's menus and HUD are its [UI graphs](#worlds-and-world-objects), drawn over the rendered world. A startup screen is a world whose content is mostly UI, and an in-game options screen can be a UI graph of the current world.
+- **Menus and HUDs are UI graphs.** A world's menus and HUD are its [UI graphs](../CanvasUI/README.md), drawn over the rendered world. A startup screen is a world whose content is mostly UI, and an in-game options screen can be a UI graph of the current world.
 - `XProject::GetActiveWorld` returns the active world, or null before the first activation.
 
 ### Requesting a World

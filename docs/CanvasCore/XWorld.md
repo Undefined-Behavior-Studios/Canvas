@@ -159,7 +159,7 @@ Gem::Result CreateUIGraph(XUIGraph **ppGraph);
 Gem::Result RemoveUIGraph(XUIGraph *pGraph);
 ```
 
-`CreateUIGraph` creates a UI graph for the world's screen-space UI, such as its HUD and menus, and holds it until `RemoveUIGraph` or the world's release. `*ppGraph` receives the UI graph. The world updates and submits its UI graphs after its scene content, in the order they were created, so each draws over the world and over the UI graphs created before it. A UI graph shown independently of every world is created with `XCanvas::CreateUIGraph`.
+`CreateUIGraph` creates a [UI graph](../CanvasUI/XUIGraph.md) for the world's screen-space UI, such as its HUD and menus, and holds it until `RemoveUIGraph` or the world's release. `*ppGraph` receives the UI graph. The world updates and submits its UI graphs after its scene content, in the order they were created, so each draws over the world and over the UI graphs created before it. A UI graph shown independently of every world is created with `XCanvas::CreateUIGraph`.
 
 | Result        | When                                                     |
 |---------------|----------------------------------------------------------|

@@ -1,12 +1,13 @@
 # Canvas API Reference
 
-The reference for the Canvas public API, one page per public header. Each header page lists the header's interfaces, each on its own page, and describes its free functions. The specs, such as the [CanvasCore spec](../src/CanvasCore/README.md), describe the concepts the API works with, and the reference pages link to them rather than repeating them.
+The reference for the Canvas public API, one page per public header. Each header page lists the header's interfaces, each on its own page, and describes its free functions. The specs, such as the [CanvasCore spec](../src/CanvasCore/README.md) and the [CanvasUI spec](../src/CanvasUI/README.md), describe the concepts the API works with, and the reference pages link to them rather than repeating them.
 
 ## Headers
 
 | Header                                        | Reference                              | Description                                                    |
 |-----------------------------------------------|----------------------------------------|----------------------------------------------------------------|
-| [`CanvasCore.h`](../src/Inc/CanvasCore.h)     | [CanvasCore](CanvasCore/CanvasCore.md) | Worlds, the scene graph, models, animation, UI graphs, logging |
+| [`CanvasCore.h`](../src/Inc/CanvasCore.h)     | [CanvasCore](CanvasCore/CanvasCore.md) | Worlds, the scene graph, models, animation, logging            |
+| [`CanvasUI.h`](../src/Inc/CanvasUI.h)         | [CanvasUI](CanvasUI/CanvasUI.md)       | UI graphs, their nodes and elements, fonts                     |
 
 ## Conventions
 

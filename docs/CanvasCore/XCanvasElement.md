@@ -12,7 +12,7 @@ Inherits [`XNamedElement`](XNamedElement.md). Every CanvasCore object but `XCanv
 XCanvas *GetCanvas();
 ```
 
-Returns a weak pointer to the canvas the element is registered with, or `nullptr` when it is registered with none. A [font](XFont.md) is registered with no canvas.
+Returns a weak pointer to the canvas the element is registered with, or `nullptr` when it is registered with none. A [font](../CanvasUI/XFont.md) is registered with no canvas.
 
 ### GetTypeName
 
