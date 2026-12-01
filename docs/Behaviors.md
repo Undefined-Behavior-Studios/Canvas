@@ -9,15 +9,15 @@ Behaviors give content what it does. A **behavior type** names something a thing
 | **Behavior type** | A name, such as `Door`, and a schema |
 | **Schema** | A behavior type's parameters, each with a name, a type, and a default |
 | **Behavior** | One use of a behavior type by a behavior host, with a value for each parameter |
-| **Behavior host** | What behaviors are bound to: a world object or a UI object |
+| **Behavior host** | What behaviors are bound to: a world object or a UI graph node |
 | **Behavior implementation** | The code that carries out a behavior type: its lifecycle callbacks and runtime state |
 | **Implementation factory** | What code registers for a behavior type, to create an implementation for each behavior of that type |
 
 ## Behavior Hosts
 
-A behavior is bound to a **behavior host**, which holds any number of behaviors, such as a door that is both a `Door` and `Lockable`. The behavior hosts are world objects and UI objects. Each exposes the `XBehaviorHost` interface, which `QueryInterface` returns, for adding, listing, and finding its behaviors.
+A behavior is bound to a **behavior host**, which holds any number of behaviors, such as a door that is both a `Door` and `Lockable`. The behavior hosts are world objects and UI graph nodes. Each exposes the `XBehaviorHost` interface, which `QueryInterface` returns, for adding, listing, and finding its behaviors.
 
-Each host's spec specifies how the host's lifecycle drives its behaviors: the CanvasCore spec for world objects, and the CanvasUI spec for UI objects.
+Each host's spec specifies how the host's lifecycle drives its behaviors: the CanvasCore spec for world objects, and the CanvasUI spec for UI graph nodes.
 
 ## Behavior and Implementation
 
@@ -39,7 +39,7 @@ A tool such as an editor creates `XBehavior`s with no implementation, to show an
 | CanvasProject | The behavior schema files a project manifest lists, and their format |
 | CanvasPkg | The `Behavior` asset type: a behavior's type name and its parameter values, declared by a bundle and held by the world object created from each instance of the bundle |
 | CanvasCore | `XBehavior`, `XBehaviorHost`, registering implementation factories, creating behaviors with world objects, lifecycle, update order, events, and threads |
-| CanvasUI | `XUIObject`, and how a UI object's lifecycle drives its behaviors |
+| CanvasUI | `XUIGraphNode` as a behavior host, and how a UI graph node's lifecycle drives its behaviors |
 
 **Validation.** A project build validates each behavior against its type's schema: an unknown type, an unknown parameter, or a value of the wrong type fails the build. Loading a world checks that each behavior type its content uses has a registered implementation factory.
 
