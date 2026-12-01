@@ -203,7 +203,7 @@ Canvas pulls in the following libraries as Git submodules or via CMake `FetchCon
 | ---------------------------------------------------------------------- | ---------------------------------------------------------- |
 | [GEM](https://github.com/Undefined-Behavior-Studios/GEM)               | COM-like interface and smart-pointer framework.            |
 | [QLog](https://github.com/Undefined-Behavior-Studios/QLog)             | Lightweight structured logging.                            |
-| [ThinWin](https://github.com/Undefined-Behavior-Studios/ThinWin)       | Minimal Win32 window wrapper.                              |
+| [Casement](https://github.com/Undefined-Behavior-Studios/Casement)     | Cross-platform windows, keyboard and mouse input.          |
 | [InCommand](https://github.com/Undefined-Behavior-Studios/InCommand)   | Command-line argument parsing.                             |
 | [WIL](https://github.com/microsoft/wil)                                | Windows Implementation Libraries (error handling helpers). |
 | [Allocators](https://github.com/Undefined-Behavior-Studios/Allocators) | Header-only allocators (buddy sub-allocator, etc.).        |
@@ -279,7 +279,7 @@ The tests check the JSON files they write, such as package sources and project m
 |--------------------------|----------------------------------------------------------------|
 | `CMakeLists.txt`         | Root build file                                                |
 | `cmake/`                 | CMake modules (WindowsConfig, RuntimeStaging, font/ufbx fetch) |
-| `deps/`                  | Git submodules (GEM, QLog, ThinWin, InCommand, WIL, ...)       |
+| `deps/`                  | Git submodules (GEM, QLog, Casement, InCommand, WIL, ...)       |
 | `docs/`                  | API reference                                                  |
 | `scripts/`               | Utility scripts                                                |
 | `src/Inc/`               | Public headers (CanvasCore.h, CanvasGfx.h, CanvasMath.hpp)     |

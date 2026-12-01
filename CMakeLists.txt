@@ -132,7 +132,6 @@ target_compile_definitions(NlohmannJson INTERFACE JSON_DIAGNOSTIC_POSITIONS=1)
 # Add subdirectories for submodules first (they may be dependencies)
 add_subdirectory(deps/QLog)
 add_subdirectory(deps/Casement)
-add_subdirectory(deps/ThinWin)
 add_subdirectory(deps/InCommand)
 
 # Canvas source is UTF-8, and so are its narrow string literals.

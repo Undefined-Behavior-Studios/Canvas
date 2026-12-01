@@ -2,9 +2,6 @@
 	path = deps/GEM
 	url = https://github.com/Undefined-Behavior-Studios/GEM
 	branch = v0-0-1
-[submodule "deps/ThinWin"]
-	path = deps/ThinWin
-	url = https://github.com/Undefined-Behavior-Studios/ThinWin
 [submodule "deps/QLog"]
 	path = deps/QLog
 	url = https://github.com/Undefined-Behavior-Studios/QLog.git
