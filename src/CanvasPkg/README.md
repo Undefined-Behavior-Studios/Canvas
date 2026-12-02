@@ -1276,20 +1276,48 @@ This follows the same split as the rest of Canvas: public, consumable headers li
 
 ## Future Directions
 
-Directions the current design leaves room for. None are committed plans:
+Directions the current design leaves room for, by area. This section is not part of the spec, and none are committed plans.
+
+### Package Format
 
 - **Compression**: `CpkgCompressionScheme` carries a `Codec` field and both a stored and a raw size, but only `CpkgCodec::None` is implemented. Adding a codec is additive; existing `None`-coded assets keep working. Choosing a codec includes choosing between whole-asset and block compression. Block compression lets the reader decompress through a small fixed pool of block-sized buffers and lets a streaming read path (below) read part of an asset; it also needs a per-asset block table, which could lead the stored payload so the asset table entry keeps its shape.
+- **Streaming / zero-copy reads**: `ReadAsset` always copies into a caller buffer. Large texture payloads may eventually want a memory-mapped access path alongside the copying one.
+- **Decoded, GPU-ready texture data**: a schema for pre-decoded pixel data in a GPU tile-region layout, including any mip packing, for direct-to-GPU-tile streaming. `CpkgImageData` already carries the texture shape and mip chain; this would add a decoded alternative to its encoded images.
+
+### Content
+
 - **Per-instance overrides**: a placement's nested instance is an unmodified instance of the placed bundle. Overrides such as material swaps or script parameters would extend `CpkgPlacementData` with an override list.
 - **Bundle-level settings**: there is no asset type for the model-level metadata `XModel` carries (the active-camera-node designation, overall bounds). It would need its own `AssetType` value and schema.
 - **World attributes**: `CpkgWorldSettingsData` holds the world-wide settings the engine has today. Settings such as gravity, spawn points, or global lighting would extend it as the engine grows them.
 - **World variants**: content subsets of one world toggled on and off at runtime, such as a town before and after its destruction.
 - **Local sky overrides**: volumes that override the active skybox within a bounded area and blend by camera position.
 - **Equirectangular skies**: many HDR skies ship as latitude-longitude images. A skybox could accept one through a mapping field, or a writer could convert it to a `Cube` image at build time.
-- **Streaming / zero-copy reads**: `ReadAsset` always copies into a caller buffer. Large texture payloads may eventually want a memory-mapped access path alongside the copying one.
-- **Decoded, GPU-ready texture data**: a schema for pre-decoded pixel data in a GPU tile-region layout, including any mip packing, for direct-to-GPU-tile streaming. `CpkgImageData` already carries the texture shape and mip chain; this would add a decoded alternative to its encoded images.
+- **UI content**: menus and loading screens are worlds whose content is mostly UI graph, and packages have no asset types for UI graph content yet. Composing them in an editor needs such types.
+
+### Animation
+
 - **Proportional skeleton variants**: characters of different proportions sharing one skeleton and its skeletal animations, each skin with its own bind poses, with per-bone translation retargeting.
 - **Root motion**: clips that move a character through the world from its animation, such as a walk cycle whose root bone travels so that each planted foot stays fixed on the ground. A clip's skeletal animation binding would declare the bone that carries the motion and the parts of it, such as horizontal translation and rotation about +Z, that move the instance's transform, with the rest of the motion staying in the pose.
 - **Compatible skeletons**: a skeletal animation that plays on any skeleton whose bones share the names its tracks reference, such as one walk cycle shared by several humanoid skeletons, in place of the rule that a binding's skeletal animation and skeleton instance name the same skeleton.
 - **Animated attributes**: tracks for properties other than local transforms, such as a light's color and intensity, a camera's field of view, or a material parameter. `CpkgAnimationProperty` and the packed track values leave room for them.
 - **Named value tracks**: tracks whose values the engine user reads by name while a clip plays, such as a footstep weight, a muzzle-flash intensity, or a facial expression weight, keyed alongside the transform tracks they go with. Each would carry a name and a value width, and the engine would expose the value under that name. A value track could live in an `AnimationClip`, or in a `SkeletalAnimation` so that it is shared with the skeleton's motion, such as footstep timing traveling with a walk cycle. Imported source formats such as FBX rarely carry such values; they come mainly from an editor that authors package content directly.
-- **UI content**: menus and loading screens are worlds whose content is mostly UI graph, and packages have no asset types for UI graph content yet. Composing them in an editor needs such types.
+
+### Behaviors
+
+What packages will need to carry [behaviors](../../docs/Behaviors.md), gathered from a content maker's review. Each goal moves into the spec as it is designed.
+
+**Increments.** Behavior content will arrive in small steps, each usable on its own:
+
+1. **Bindings on bundles.** A bundle will declare behavior bindings, each with a type name, parameter values, and whether it starts enabled, and instantiating the bundle will add them to the world object it creates. Every placement of the bundle will share these values.
+2. **Per-placement overrides.** A placement will override parameter values of the bindings in its nested instance, so that one placed door can start locked while the others do not. This is the first of the per-instance overrides under [Content](#content).
+3. **Wiring between placements.** A binding reference will name a binding in another placement of the same world bundle, such as a lever naming the door it opens.
+4. **Event connections.** A world bundle will connect an event of one binding to another binding, such as a lever's `Toggled` to a door's `Open`, so that designers wire a level with no code.
+5. **UI content.** UI graph content in bundles (see [Content](#content)) will carry bindings on UI graph nodes, as world bundles carry them on world objects.
+
+**Storage goals.**
+
+- **Values stored by parameter name**, so that a change to a type's schema does not change the meaning of a built package, and a renamed parameter can be matched through an alias.
+- **Only values that differ from the default**, so that a binding that leaves a parameter out takes the type's current default, and a changed default reaches existing content.
+- **Localized strings**: a value type holding a string-table key, for player-facing text such as a display name.
+
+**Later goals**, recorded so that early steps leave room for them: references into other world regions, spawning a bundle from a behavior, and saving and restoring behavior state.

@@ -547,3 +547,32 @@ The schema checks each file's shape. A package source is also valid only when it
 - **Values.** Each quaternion is a unit quaternion: its squared length is within `8 * FLT_EPSILON`, about `9.5e-7`, of 1, which takes about 7 significant digits in each component. The build stores it as written. Bounds have `min <= max` on every axis. A world's `defaultSkybox` is one of its `skyboxes`.
 - **Imports.** Each `file` is an FBX file the build can read. Each name in `clips` names a clip in the file. Within a clip of the file, at most one animation stack animates each property of a node. Each key of `rename` and `replace` names content of its kind in the file, and each key of `edits` names a node the import builds, so a misspelled key is reported. An import with `nodes` false has no `parent`, `edits`, or `rename` of `nodes`. Each built name follows the rules of [Names and References](#names-and-references) and is unique within the bundle. Each image the import builds has an encoding CanvasPkg stores. A skin deforms with the bones of one skeleton. With `skeleton`, every bone a skin deforms with is a bone of that skeleton; a skeletal animation's tracks on bones the skeleton lacks are left out, and the build reports each one.
 - **Hierarchy.** An import node's placement attaches outside that import node's own subtree. No bundle places itself, directly or through the bundles it places; a cycle through another package is checked when the build has a project. Every other rule of the [package format](../CanvasPkg/README.md) holds for the built package.
+
+## Future Directions
+
+Directions the current design leaves room for, by area. This section is not part of the spec, and none are committed plans.
+
+### Behaviors
+
+What a package source will need for designers to author [behaviors](../../docs/Behaviors.md), gathered from a content maker's review, following the increments in [CanvasPkg](../CanvasPkg/README.md#behaviors). Each goal moves into the spec as it is designed.
+
+**Authoring.**
+
+- **Bindings in bundle files.** A bundle will list its bindings, each with a type name, parameter values by name, and an `enabled` flag, with parameters left out taking their defaults.
+- **Overrides in placements.** A placement will carry overrides of its nested instance's binding values, written by binding type and parameter name.
+- **Wiring by name.** A reference to a binding in another placement will be written as the placement's name and the binding's type, so that a designer wires a lever to a door by naming the door's placement.
+- **Connections.** A world will list event connections: source placement and binding, event name, and target placement and binding.
+- **One binding of a type per placement**, as guidance, so that a reference by type is never ambiguous; a later step may name bindings.
+
+**Schema files.**
+
+- **One file per type**, generated from code for types the game carries out, and written by hand for data-only types, so that designers add data-only types and schema changes rarely conflict.
+- **A flag for types carried by code**, so that content using a new type builds and runs, with a warning, before its code lands, and a release build fails while any such type has no factory.
+- **Editor metadata**: a display name and description for each parameter and enum value, a range and step, units, a category, an advanced flag, and the asset type an `AssetPath` takes.
+- **Type rules**: one binding of a type per host, and types a type requires, such as `Lockable` requiring `Door`.
+- **Renames**: aliases that map a former parameter name to its current one.
+- **Colors** written as sRGB, which the build converts to the linear values a `Color` parameter holds.
+
+**Validation.** The build will check each binding against its type's schema, and each failure will name the package source file and location. A behavior's runtime failure will name its world, placement path, bundle, and binding type.
+
+**Iteration.** Changing a parameter value while the game runs, so that a designer tunes a door's speed without restarting, is a goal that needs a runtime path in the Behaviors spec.
