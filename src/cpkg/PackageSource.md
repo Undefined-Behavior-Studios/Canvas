@@ -561,7 +561,7 @@ What a package source will need for designers to author [behaviors](../../docs/B
 - **Bindings in bundle files.** A bundle will list its bindings, each with a type name, parameter values by name, and an `enabled` flag, with parameters left out taking their defaults.
 - **Overrides in placements.** A placement will carry overrides of its nested instance's binding values, written by binding type and parameter name.
 - **Wiring by name.** A reference to a binding in another placement will be written as the placement's name and the binding's type, so that a designer wires a lever to a door by naming the door's placement.
-- **Connections.** A world will list event connections: source placement and binding, event name, and target placement and binding.
+- **Connections.** A world will list [event](../../docs/Events.md) connections: the source, as a placement and a binding or a UI graph node, the event type, and the target placement, binding, and action.
 - **One binding of a type per placement**, as guidance, so that a reference by type is never ambiguous; a later step may name bindings.
 
 **Schema files.**

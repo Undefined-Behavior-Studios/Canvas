@@ -39,15 +39,11 @@ The `Door` behavior turns the `Hinge` node, which its `Hinge` parameter names, a
 
 ## Parameters
 
-A schema's parameters each have one of these parameter types:
+A schema's parameters each have one of the [value types](Events.md#values) events use, except `ObjectReference`, and two reference types are scoped to the binding's world object:
 
-| Parameter type | Value | Examples |
+| Value type | In a parameter | Examples |
 |---|---|---|
-| `Bool`, `Int`, `Float` | A `bool`, an `int32_t`, a `float` | `Locked`, `Health`, `OpenAngle` |
-| `Vector2`, `Vector3`, `Vector4`, `Color` | A `Math::FloatVector4`; a `Vector2` or `Vector3` has 0 in its unused components, and a `Color` is linear RGBA | `Offset`, `Tint` |
-| `String` | UTF-8 text | `DisplayName` |
-| `Enum` | One of the value names the schema lists, in order | `Inward` or `Outward` |
-| `AssetPath` | An asset path, as UTF-8 text | An `Image`, or a bundle to spawn |
+| `Bool`, `Int`, `Float`, `Vector2`, `Vector3`, `Vector4`, `Color`, `String`, `Enum`, `AssetPath` | A value of the type | `Locked`, `OpenAngle`, `Tint`, `DisplayName` |
 | `NodeReference` | A scene node of the binding's world object | A door's hinge |
 | `BindingReference` | Another binding of the binding's world object, or of a world object its instantiation created | The switch that opens a door |
 
@@ -70,9 +66,9 @@ A behavior type is registered with a canvas, with the factory that creates its b
 struct BehaviorParamDesc
 {
     const char         *Name;
-    BehaviorParamType   Type;
+    ValueType           Type;
     bool                IsArray;
-    BehaviorValue       Default;        // the default of a single value; an array's default is empty
+    Value               Default;        // the default of a single value; an array's default is empty
     uint32_t            EnumValueCount; // for an Enum parameter
     const char *const  *pEnumValues;    // for an Enum parameter, in order
 };
@@ -87,26 +83,9 @@ struct BehaviorTypeDesc
 Gem::Result XCanvas::RegisterBehaviorType(const BehaviorTypeDesc &desc, XBehaviorFactory *pFactory = nullptr);
 ```
 
-`BehaviorTypeDesc` and `BehaviorParamDesc` hold the schema as plain data, which `RegisterBehaviorType` copies. A `BehaviorValue` holds one value and the parameter type it is:
+`BehaviorTypeDesc` and `BehaviorParamDesc` hold the schema as plain data, which `RegisterBehaviorType` copies. A parameter's default and its values are each a [`Value`](Events.md#values).
 
-```cpp
-struct BehaviorValue
-{
-    BehaviorParamType Type;
-    union
-    {
-        bool                Bool;
-        int32_t             Int;
-        float               Float;
-        Math::FloatVector4  Vector;     // Vector2, Vector3, Vector4, Color
-        const char         *Text;       // String, AssetPath, and Enum, by value name
-        XSceneNode         *pNode;      // NodeReference
-        XBehaviorBinding   *pBinding;   // BindingReference
-    };
-};
-```
-
-A `NodeReference` value the app passes names a node of the binding's world object, and a `BindingReference` value names a binding of the same world object; `AddBinding` fails with `Gem::Result::InvalidArg` for one that names anything else. Values in a `BehaviorEvent` are valid for the duration of the `OnEvent` call that receives them.
+A `NodeReference` value the app passes names a node of the binding's world object, and a `BindingReference` value names a binding of the same world object; `AddBinding` fails with `Gem::Result::InvalidArg` for one that names anything else.
 
 `RegisterBehaviorType` registers the behavior type that `desc` names, with the schema `desc` gives:
 
@@ -139,7 +118,7 @@ A type has at most one factory, and one factory may serve several types: a facto
 
 ## Behavior Bindings
 
-`XBehaviorBinding` gives access to a binding's type, host, behavior, parameter values, enabled state, and events:
+`XBehaviorBinding` gives access to a binding's type, host, behavior, parameter values, and enabled state:
 
 ```cpp
 struct XBehaviorBinding : public XCanvasElement
@@ -163,8 +142,6 @@ struct XBehaviorBinding : public XCanvasElement
 
     GEMMETHOD_(bool, IsEnabled)() = 0;
     GEMMETHOD_(void, SetEnabled)(bool enabled) = 0;
-
-    GEMMETHOD(RaiseEvent)(const BehaviorEvent &event) = 0;
 };
 ```
 
@@ -182,6 +159,8 @@ A binding is used by:
 
 A binding starts enabled unless its desc or content says otherwise, and `SetEnabled` delivers no callback.
 
+A binding is an [event source](Events.md#event-sources), and exposes `XEventSource`, which `QueryInterface` returns: its behavior raises the binding's events, and other code adds handlers to it.
+
 ## Adding Bindings
 
 `XBehaviorHost` adds, removes, lists, and finds a host's bindings:
@@ -191,7 +170,7 @@ struct BehaviorParamValue
 {
     const char           *Name;
     uint32_t              ValueCount;   // 1 for a single value
-    const BehaviorValue  *pValues;
+    const Value          *pValues;
 };
 
 struct BehaviorBindingDesc
@@ -247,7 +226,6 @@ struct XBehavior : public Gem::XGeneric
     GEMMETHOD_(void, OnActivate)() = 0;
     GEMMETHOD_(void, OnDeactivate)() = 0;
     GEMMETHOD_(void, OnUpdate)(float dtime) = 0;
-    GEMMETHOD_(void, OnEvent)(const BehaviorEvent &event) = 0;
     GEMMETHOD_(void, OnDestroy)() = 0;
 };
 ```
@@ -256,21 +234,22 @@ struct XBehavior : public Gem::XGeneric
 
 ### Lifecycle
 
-Canvas calls a behavior on its world's [callback thread](../src/CanvasCore/README.md#threads), from inside `XWorld::Update`. OnCreate, OnActivate, OnDeactivate, and OnDestroy are delivered after the world's callbacks and before it updates its world objects, including for the world objects those callbacks release; OnUpdate is delivered during the update of its world object (see Open Issue 2):
+Canvas calls a behavior's lifecycle callbacks on its world's [callback thread](../src/CanvasCore/README.md#threads), from inside `XWorld::Update`, and its event handlers from inside `RaiseEvent` (see Handlers below). OnCreate, OnActivate, OnDeactivate, and OnDestroy are delivered after the world's events and before it updates its world objects, including for the world objects the events' handlers release; OnUpdate is delivered during the update of its world object (see Open Issue 2):
 
 1. **OnCreate**, with the behavior's binding, once the binding's world object is in a world and the instantiation that created the world object, including the world objects of its nested instances, is complete. For a binding whose behavior comes from its type's factory, Canvas calls `CreateBehavior` immediately before OnCreate. A factory whose `CreateBehavior` fails, or a behavior whose `OnCreate` fails, has its failure logged, and the binding has no behavior and receives no further callback.
 2. **OnActivate**, after OnCreate when its world object is active, and when its world object becomes active; **OnDeactivate** when its world object becomes inactive.
 3. **OnUpdate**, with the elapsed time, while its world object is active and its binding is enabled.
-4. **OnEvent**, for each event delivered to its binding while its binding is enabled.
-5. **OnDestroy**, when its binding is removed, or its world object is released from its world with `XWorld::ReleaseWorldObject` or as a world object due for release. A behavior whose world object is active receives OnDeactivate first. The binding then releases the behavior.
+4. **OnDestroy**, when its binding is removed, or its world object is released from its world with `XWorld::ReleaseWorldObject` or as a world object due for release. A behavior whose world object is active receives OnDeactivate first. The binding then releases the behavior.
 
-A disabled binding's behavior receives OnActivate and OnDeactivate like any other, and no OnUpdate or OnEvent.
+A disabled binding's behavior receives OnActivate and OnDeactivate like any other, and no OnUpdate.
 
 **Pending release.** A world holds a released world object that has bindings until its next `XWorld::Update`, which delivers its behaviors' OnDeactivate, if it is active, and OnDestroy, and then releases it. A host is therefore whole, with its nodes and bindings, during its behaviors' OnDestroy, and a world object a behavior releases from its own callback, including its own world object, stays whole until that callback returns. A released world object the app adds back to its world before that `XWorld::Update` leaves the world's hold: its pending OnDeactivate and OnDestroy are cancelled, and its behaviors continue with no callback.
 
 **Teardown.** Releasing the last reference to a world object or a binding, from any thread, delivers no callback, as for every Canvas object: a behavior frees its resources in its destructor. Releasing the last reference to a world delivers no callback to the behaviors of the hosts it holds, including those pending release.
 
-**Calls from a callback.** A behavior's callback may call any method of its world, its world objects, their hosts, and their bindings, except `XWorld::Update`. A binding it adds or removes, including its own, and a world object it releases, including its own, receive their callbacks at the next `XWorld::Update`. A behavior whose binding is removed during the current `XWorld::Update` receives no further OnUpdate or OnEvent in it.
+**Calls from a callback.** A behavior's callback may call any method of its world, its world objects, their hosts, and their bindings, except `XWorld::Update`. A binding it adds or removes, including its own, and a world object it releases, including its own, receive their callbacks at the next `XWorld::Update`. A behavior whose binding is removed during the current `XWorld::Update` receives no further OnUpdate in it, and a behavior whose binding is removed, or whose world object is released, receives no further call from the handlers `BehaviorBase::Listen` added.
+
+**Handlers.** A behavior's event handlers run on its world's callback thread, inside the `RaiseEvent` that delivers each event: inside `XWorld::Update` for the events of a behavior's callback or of the world, and outside it for an event the game raises between updates. A handler runs nested inside the callback or handler that raised its event, which may be a callback of the same behavior. A handler may call what a behavior's callback may call.
 
 ### UI Graph Nodes
 
@@ -292,8 +271,8 @@ A binding on a UI graph node follows the rules this spec gives for a binding on 
 
 ### Threads
 
-- **One thread per world.** Every call Canvas makes to game or script code for a world, `XBehaviorFactory::CreateBehavior` and each `XBehavior` callback, is made on the world's callback thread, from inside `XWorld::Update`. Canvas worker threads, such as those that load content, create bindings and make no such calls.
-- **No concurrency within a world.** Canvas makes one of these calls at a time for a world.
+- **One thread per world.** Every call Canvas makes to game or script code for a world, `XBehaviorFactory::CreateBehavior` and each `XBehavior` callback, is made on the world's callback thread, from inside `XWorld::Update`, and each event handler from inside `RaiseEvent` on that thread. Canvas worker threads, such as those that load content, create bindings and make no such calls.
+- **No concurrency within a world.** Every call for a world is made on one thread, so calls for a world never overlap except by nesting: a handler runs inside the callback or handler that raised its event.
 - **Destructors.** A behavior's destructor runs on the thread that releases its last reference, which may be any thread. A destructor frees the behavior's own resources, and calls neither Canvas nor other behaviors.
 - **Registration.** `XCanvas::RegisterBehaviorType` may be called from any thread, and the canvas carries out registrations one at a time. A world uses a registration from its next `XWorld::Update` on.
 - **Several worlds.** Worlds with different callback threads make their calls on their own threads, so a factory that serves bindings in several such worlds may be called on more than one thread at once.
@@ -303,17 +282,7 @@ A binding on a UI graph node follows the rules this spec gives for a binding on 
 - **Lookup.** A behavior finds the bindings of its host by type, with `XBehaviorHost::FindBinding`, and through each binding its behavior, such as a `Lockable` behavior finding its host's `Door` binding.
 - **Typed interfaces.** A behavior queries another behavior for an interface that behavior offers, such as a switch calling `XDoor::Open` on its door.
 - **References.** Node reference and binding reference parameters link the parts of a world object directly.
-- **Events.** A behavior raises named events with data through its binding, such as a switch raising `Toggled`.
-
-```cpp
-struct BehaviorEvent
-{
-    const char           *Name;
-    XBehaviorBinding     *pSource;      // the binding that raised it
-    uint32_t              ValueCount;
-    const BehaviorValue  *pValues;
-};
-```
+- **Events.** A behavior raises [events](Events.md) through its binding, such as a lever raising `Toggled`, and handles the events of other sources, such as a door handling its lever's `Toggled`.
 
 ## References and Ownership
 
@@ -350,7 +319,8 @@ public:
         type.Name("Door")
             .Param("OpenAngle", &DoorBehavior::m_OpenAngle, 90.0f)
             .Param("Swing", &DoorBehavior::m_Swing, Swing::Inward, { "Inward", "Outward" })
-            .NodeParam("Hinge");
+            .NodeParam("Hinge")
+            .BindingParam("Lever");
     }
 
     void OnUpdate(float dtime) override
@@ -368,6 +338,24 @@ Canvas::RegisterBehavior<DoorBehavior>(pCanvas);
 ```
 
 `Describe` gives each enum parameter's value names in the order of its member's enum type, so the schema and the type list them alike. In its OnCreate, `BehaviorBase` copies each of the binding's parameter values into the member `Describe` names for it, for a behavior a factory creates and for one the app passes alike, so the behavior's code reads its parameters as members. A node or binding reference parameter, declared with `NodeParam` or `BindingParam`, has no member: the behavior reads it with `GetNodeParam` or `GetBindingParam` in each callback that uses it.
+
+**Handling events.** `BehaviorBase::Listen` adds a handler to an [event source](Events.md#event-sources) that calls a member function with the event's arguments. The handler calls it only while the behavior's binding is enabled, and neither removed nor pending release. When the behavior receives OnDestroy, its handlers [expire](Events.md#handlers), and each source releases them; `Listen` keeps no pointer to the source. `Listen` takes any Canvas object that is an event source, as `Canvas::AddHandler` does:
+
+```cpp
+Gem::Result OnStart() override
+{
+    XBehaviorBinding *pLever = nullptr;
+    Gem::Result result = GetBinding()->GetBindingParam("Lever", 0, &pLever);
+    if (Gem::Failed(result) || !pLever)
+        return result;      // a door with no lever opens only when called
+    return Listen<LeverToggledEvent>(pLever, &DoorBehavior::OnLeverToggled);
+}
+
+void OnLeverToggled(const Canvas::Event &, Canvas::EventState &, const LeverToggledEvent &toggled)
+{
+    if (toggled.On) Open();
+}
+```
 
 Each binding of type `Door` then has its own `DoorBehavior` object: one for each door a bundle places, and one for each binding the app adds with no behavior of its own:
 
@@ -401,7 +389,7 @@ Packages carry behavior bindings for the world objects and UI graph nodes they d
 
 | Spec | Specifies |
 |---|---|
-| CanvasCore | `XBehaviorBinding`, `XBehaviorHost`, `XBehavior`, `XBehaviorFactory`, `RegisterBehaviorType`, the desc and value types, `BehaviorBase`, `BehaviorTypeBuilder`, `RegisterBehavior`, `CreateBehavior`, `GetEnumParam`, bindings on world objects and UI graph nodes, `XUIGraph::Update(float dtime)`, lifecycle, update order, events, and threads; and the app-implemented interfaces Canvas holds, `XBehavior` and `XBehaviorFactory` |
+| CanvasCore | `XBehaviorBinding`, `XBehaviorHost`, `XBehavior`, `XBehaviorFactory`, `RegisterBehaviorType`, the desc and value types, `BehaviorBase`, `BehaviorTypeBuilder`, `RegisterBehavior`, `CreateBehavior`, `GetEnumParam`, `BehaviorBase::Listen`, bindings on world objects and UI graph nodes and as event sources, `XUIGraph::Update(float dtime)`, lifecycle, update order, and threads; and the app-implemented interfaces Canvas holds, `XBehavior` and `XBehaviorFactory` |
 | CanvasPkg | The `BehaviorBinding` asset type: a binding's type name, its parameter values, and whether it starts enabled, declared by a bundle; and how a package carries the behavior types its bindings use |
 | CanvasProject | The behavior schema files a project lists, their format, and validating bindings when a project builds |
 
@@ -421,14 +409,13 @@ Behaviors are independent of the language that implements them:
 3. **Missing factories.** Content that binds a type the game carries out, loaded before the game registers the type's factory: does loading fail, and how do tools that load content without game code opt out?
 4. **Type names.** Flat names, or namespaced, such as `Game.Door` and `Canvas.Door`, to keep Canvas types apart from game types?
 5. **Schema files.** One file per type or per project; format, such as JSON like the project manifest.
-6. **Event delivery.** Which bindings receive an event: the source's host, listeners that subscribe by event name, or bindings a reference names? How a binding subscribes; whether events are delivered in the same `XWorld::Update` or the next.
-7. **Schema evolution.** Parameter values stored by name or by index; what content does when a schema drops or renames a parameter.
-8. **Runtime-spawned content.** A behavior that spawns a bundle by asset path: through the project runtime's request API, with the same callbacks?
-9. **Script code in packages.** May a package carry script source or bytecode as assets, which a script runtime loads to register factories for the types its scripts carry out?
-10. **Services.** How a behavior reaches what lies outside its world, such as the project runtime to request a world, or app systems such as input.
-11. **Actions and element events.** Named actions connecting input and UI to behaviors, and how an element's events, such as a button's `Clicked`, reach the behaviors of its host.
-12. **Factories across threads.** A factory serving bindings in worlds with different callback threads may be called on more than one thread at once: whether a factory serves the worlds of one thread, or every factory is thread-safe.
-13. **Reloading code.** Replacing a type's factory, and recreating the behaviors of its bindings from their parameter values.
-14. **World objects that change worlds.** A world object released from one world and added to another: whether its bindings receive new behaviors from their factories, and what becomes of behaviors the app passed.
-15. **Bindings in model templates.** How a model template carries the bindings of the world objects created from it, and the binding row of CanvasCore's instantiation table.
-16. **Lasting references.** A reference type a behavior may keep across callbacks, such as a handle that resolves to null once its node or binding is gone.
+6. **Schema evolution.** Parameter values stored by name or by index; what content does when a schema drops or renames a parameter.
+7. **Runtime-spawned content.** A behavior that spawns a bundle by asset path: through the project runtime's request API, with the same callbacks?
+8. **Script code in packages.** May a package carry script source or bytecode as assets, which a script runtime loads to register factories for the types its scripts carry out?
+9. **Services.** How a behavior reaches what lies outside its world, such as the project runtime to request a world, or app systems such as input.
+10. **Actions.** Actions a behavior type declares, such as a door's `Open`, that input and the connections content declares run (see [Events](Events.md#future-directions)).
+11. **Factories across threads.** A factory serving bindings in worlds with different callback threads may be called on more than one thread at once: whether a factory serves the worlds of one thread, or every factory is thread-safe.
+12. **Reloading code.** Replacing a type's factory, and recreating the behaviors of its bindings from their parameter values.
+13. **World objects that change worlds.** A world object released from one world and added to another: whether its bindings receive new behaviors from their factories, and what becomes of behaviors the app passed.
+14. **Bindings in model templates.** How a model template carries the bindings of the world objects created from it, and the binding row of CanvasCore's instantiation table.
+15. **Lasting references.** A reference a behavior may keep across callbacks: a **weak handle**, a 64-bit value holding a slot index and a generation in a canvas-wide table grown from the canvas's element registry, which resolves to its object, or to null once the object is released (a world object after its pending release, a UI graph node after `XUIGraph::ReleaseNode`, a binding once it is removed) or freed. Resolving is bound to the object's callback thread. Open: whether a detached world object's handle resolves, such as a pooled projectile's. Observers that hold handles check them when they run, so world objects and UI graph nodes raise no lifecycle events for their release.

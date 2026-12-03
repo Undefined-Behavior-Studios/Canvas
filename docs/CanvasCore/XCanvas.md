@@ -24,7 +24,7 @@ Each method below creates an object, registers it with the canvas, and gives it 
 Gem::Result CreateWorld(XGfxDevice *pDevice, XWorld **ppWorld, const char *name = nullptr);
 ```
 
-Creates a [world](XWorld.md) that renders with `pDevice`, with a root node and no world objects. The calling thread is the world's [callback thread](../../src/CanvasCore/README.md#world-callbacks).
+Creates a [world](XWorld.md) that renders with `pDevice`, with a root node and no world objects. The calling thread is the world's [callback thread](../../src/CanvasCore/README.md#threads).
 
 ### CreateSceneNode
 

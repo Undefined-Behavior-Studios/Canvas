@@ -9,7 +9,7 @@ This document describes the current state of the module. CanvasPlatform is still
 CanvasPlatform publishes two interfaces from `CanvasPlatform.h` in the `Canvas::Platform` namespace:
 
 - **`XAppWindow`** - owns a top-level window. Provides `Show`, `GetNativeWindow` (the window as a `Canvas::NativeWindow` for `XGfxRenderQueue::CreateSwapChain`), `HasFocus`, `PumpMessages`, `SetMouseCaptured` / `IsMouseCaptured` for exclusive mouse capture, and `SetWindowSize` / `GetClientSize` / `SetFullscreen` / `IsFullscreen` for window sizing and borderless-fullscreen control (see [Window Sizing & Fullscreen](#window-sizing--fullscreen)).
-- **`XRawInput`** - accumulates keyboard, mouse-delta, mouse-button, and scroll-wheel state from the window's input events. Exposes both level queries (`IsKeyDown`, `IsMouseButtonDown`) and one-frame edge queries (`IsKeyPressed`, `IsKeyReleased`, `IsMouseButtonPressed`, `IsMouseButtonReleased`), plus `GetMouseDelta` and `ConsumeScrollDelta`.
+- **`XRawInput`** - accumulates keyboard, mouse-delta, mouse-button, and scroll-wheel state from the window's input messages. Exposes both level queries (`IsKeyDown`, `IsMouseButtonDown`) and one-frame edge queries (`IsKeyPressed`, `IsKeyReleased`, `IsMouseButtonPressed`, `IsMouseButtonReleased`), plus `GetMouseDelta` and `ConsumeScrollDelta`.
 
 It also exposes a free-function image-loading API in the same namespace:
 
@@ -32,7 +32,7 @@ Gem::Result CreateAppWindow(const AppWindowDesc& desc,
                             XAppWindow**          ppWindow);
 ```
 
-- **`CreatePlatformWindow`** atomically creates a window and a raw-input object that are privately wired to each other at the implementation level. Neither public interface exposes a pointer to the other, but the window forwards its input events into the raw-input object, and `PumpMessages` drives `XRawInput::Update` once per frame. Both objects must remain alive simultaneously; releasing one while the other is still in use is a bug.
+- **`CreatePlatformWindow`** atomically creates a window and a raw-input object that are privately wired to each other at the implementation level. Neither public interface exposes a pointer to the other, but the window forwards its input messages into the raw-input object, and `PumpMessages` drives `XRawInput::Update` once per frame. Both objects must remain alive simultaneously; releasing one while the other is still in use is a bug.
 - **`CreateAppWindow`** creates a window with no raw-input binding - appropriate for UI-only tools that do not need keyboard / mouse polling and only need a window to present to.
 
 `AppWindowDesc` carries the basic window parameters. The window is a standard resizable top-level window whose icon is the executable's first icon resource (the one Explorer shows for the file), or Windows' default application icon when it has none. It is created hidden; `Show` displays it:
@@ -47,10 +47,10 @@ Gem::Result CreateAppWindow(const AppWindowDesc& desc,
 
 `XAppWindow::PumpMessages` is the per-frame entry point:
 
-1. Dispatch every pending window event. Input events update the raw-input object's live state.
+1. Dispatch every pending window message. Input messages update the raw-input object's live state.
 2. If a raw-input object is bound, call `XRawInput::Update` - this latches the live key/button state and the accumulated mouse delta into the state the queries read, keeping the previous frame's state for edge detection.
 
-All windows share one display, so pumping any window dispatches every window's events. Latching in `Update` keeps each window's frame correct whichever window pumps first.
+All windows share one display, so pumping any window dispatches every window's messages. Latching in `Update` keeps each window's frame correct whichever window pumps first.
 3. Return `false` once the user has asked to close the window (the close button, Alt+F4), otherwise `true`. The window stays open until it is released.
 
 The intent is that callers drive the application from a single `while (pWindow->PumpMessages()) { /* simulate + render */ }` loop without writing any platform plumbing themselves.

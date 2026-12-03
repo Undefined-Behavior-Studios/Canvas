@@ -12,7 +12,7 @@ protected:
 };
 ```
 
-The world queues its events and delivers their callbacks from inside [`XWorld::Update`](XWorld.md#update), on the world's callback thread, before it updates its world objects, in the order the events happened. The [World Callbacks](../../src/CanvasCore/README.md#world-callbacks) section of the spec gives the delivery rules, including what a callback may call.
+The world queues its events and delivers their callbacks from inside [`XWorld::Update`](XWorld.md#update), on the world's callback thread, before it updates its world objects, in the order the events happened. The [World Events](../../src/CanvasCore/README.md#world-events) section of the spec gives the delivery rules, including what a callback may call.
 
 ## Callbacks
 

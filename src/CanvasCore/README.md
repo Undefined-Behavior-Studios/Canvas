@@ -21,7 +21,7 @@ Canvas objects expose functionality through **GEM interfaces**, a COM-inspired s
 
 Interfaces are declared with `GEM_INTERFACE_DECLARE` and mapped in concrete classes via `BEGIN_GEM_INTERFACE_MAP` / `GEM_INTERFACE_ENTRY` macros. This gives Canvas a binary-stable ABI boundary and makes the plugin architecture possible. Every call that can fail returns a `Gem::Result`.
 
-Canvas implements its own interfaces, and an app passes to Canvas only objects that Canvas or its graphics backend created. The interfaces an app implements are named as such, such as the `XLogger` it passes to `CreateCanvas`, and the `XBehavior` and `XBehaviorFactory` it passes for [behaviors](../../docs/Behaviors.md), which Canvas holds by reference count. A **listener**, which receives the callbacks a Canvas object delivers, is a plain struct of virtual methods that the app implements, such as `WorldListener`, rather than a GEM interface. The object refers to a listener by pointer, without reference counting, from the listener's registration until its unregistration or the object's release, and the app keeps the listener alive for that time.
+Canvas implements its own interfaces, and an app passes to Canvas only objects that Canvas or its graphics backend created. The interfaces an app implements are named as such, such as the `XLogger` it passes to `CreateCanvas`, and the `XBehavior` and `XBehaviorFactory` it passes for [behaviors](../../docs/Behaviors.md), which Canvas holds by reference count. The app receives what a Canvas object reports as [events](../../docs/Events.md), through the `XEventHandler` objects it adds to the object, which the object holds by reference count.
 
 ## Plugin Architecture
 
@@ -32,7 +32,7 @@ Graphics backends are loaded at runtime as shared libraries. The host calls `XCa
 These rules cover every public CanvasCore interface. A graphics backend states its own rules for its device and resource interfaces.
 
 - **Objects are used from one thread at a time.** A Canvas object may be called from any thread, and the app ensures that no two threads call it concurrently. An interface that may be called concurrently says so: `AddRef`, `Release`, and `QueryInterface` may be called from any thread, concurrently, on every object.
-- **Callbacks arrive on a defined thread.** An object that delivers callbacks to the app has a **callback thread**, and delivers every callback on that thread, at a point the interface defines. The calls that decide where callbacks run, such as `XProject::Update` and listener registration, are bound to the callback thread; called from another thread, they change nothing and return `Gem::Result::WrongThread`.
+- **Callbacks arrive on a defined thread.** An object that delivers callbacks to the app has a **callback thread**, and delivers every callback on that thread, at a point the interface defines. The calls that decide where callbacks run, such as `XProject::Update` and adding event handlers, are bound to the callback thread; called from another thread, they change nothing and return `Gem::Result::WrongThread`.
 - **Teardown delivers no callbacks.** Releasing the last reference to an object, from any thread, cancels its pending work and delivers no callback. Worker threads the object uses stop before it is destroyed.
 - **Worker threads call no app code.** Canvas loads and streams content on its own worker threads, and their results reach the app only through the object that owns them, on that object's callback thread.
 - **Log sinks are called from any thread.** The `XLogger` an app passes to `CreateCanvas` may be called from any thread, concurrently. It is the one app-supplied interface Canvas calls from its own threads.
@@ -76,32 +76,26 @@ In this world, a windmill has an arrow stuck in one of its blades, and an elevat
 
 **Root nodes.** `XWorldObject::SetRootNode` gives a world object a root node, replaces its root node, or clears it. `SetRootNode` accepts only a node that has no parent and is no other world object's root node. When the world object is placed, the new root node takes the old one's place among its siblings, and the old root node leaves the scene graph with its subtree, so an app that keeps several trees for one world object, such as a standing and a fallen statue, can swap them. An animation controller is held by the root node of the tree it was created for, so a tree keeps its animation when it is swapped out, and its animation pauses until it is swapped back in.
 
-**Active world objects.** Each world object is **active** or **inactive**, and starts active. `XWorld::Update` updates the world's active world objects, placed or not, and leaves its inactive ones as they are. Updating a world object updates each of its nodes: the node's animation controller, if it holds one, then the elements bound to the node, such as its skeleton instances, which move their sockets. A world object attached to a node of an inactive world object is updated when it is active itself. The elements bound to nodes that belong to no world object are not updated. `XWorld::DeactivateObject` and `XWorld::ActivateObject` change which world objects are active, such as a pool deactivating the projectiles it holds until their next shot. A change made from a [callback](#world-callbacks) applies to the `XWorld::Update` that delivers the callback, which updates the world objects after it delivers its callbacks.
+**Active world objects.** Each world object is **active** or **inactive**, and starts active. `XWorld::Update` updates the world's active world objects, placed or not, and leaves its inactive ones as they are. Updating a world object updates each of its nodes: the node's animation controller, if it holds one, then the elements bound to the node, such as its skeleton instances, which move their sockets. A world object attached to a node of an inactive world object is updated when it is active itself. The elements bound to nodes that belong to no world object are not updated. `XWorld::DeactivateObject` and `XWorld::ActivateObject` change which world objects are active, such as a pool deactivating the projectiles it holds until their next shot. A change made from a handler of a [world event](#world-events) applies to the `XWorld::Update` that raises the event, which updates the world objects after it raises its events.
 
-**Release.** Releasing a world object, with `XWorld::ReleaseWorldObject`, takes its root node's subtree out of the graph and takes the world object out of its world, which releases its reference to it. A world object the app still holds keeps its root node, and can be added to a world again, such as the world of the next level. Each world object attached to a node of a released world object is **due for release**: it is attached to the node the release detached from, the former parent of the node taken out of the graph, keeping its world transform, and it stays in the world until the next `XWorld::Update`. The world reports each world object due for release to its [listeners](#world-callbacks), and after its callbacks releases it, which makes the world objects attached to its nodes due for release in turn, so a whole tree of attached world objects is released by one `XWorld::Update`. A world object that is moved or detached before then, with `XWorld::PlaceObject`, `XWorld::DetachObject`, or a node operation that moves its root node, stays in the world. Releasing an elevator releases the car on its platform and the driver in the car. An app that moves the car out first, such as onto the floor the elevator stopped at, keeps the car, with the driver in it. Releasing the world object of a world region releases the content attached to its nodes the same way. A released world object with [behavior bindings](../../docs/Behaviors.md#lifecycle) stays whole, held by its world, until the next `XWorld::Update` delivers its behaviors' callbacks. The world's active camera is a camera in its scene graph. `XWorld::Update` clears an active camera that is not, such as one whose node was taken out of the graph, or destroyed with the world object that held it, and reports the loss to the world's listeners; the world then has no active camera until the app sets one.
+**Release.** Releasing a world object, with `XWorld::ReleaseWorldObject`, takes its root node's subtree out of the graph and takes the world object out of its world, which releases its reference to it. A world object the app still holds keeps its root node, and can be added to a world again, such as the world of the next level. Each world object attached to a node of a released world object is **due for release**: it is attached to the node the release detached from, the former parent of the node taken out of the graph, keeping its world transform, and it stays in the world until the next `XWorld::Update`. The world raises `ParentReleased` for each world object due for release (see [World Events](#world-events)), and after its handlers return releases it, which makes the world objects attached to its nodes due for release in turn, so a whole tree of attached world objects is released by one `XWorld::Update`. A world object that is moved or detached before then, with `XWorld::PlaceObject`, `XWorld::DetachObject`, or a node operation that moves its root node, stays in the world. Releasing an elevator releases the car on its platform and the driver in the car. An app that moves the car out first, such as onto the floor the elevator stopped at, keeps the car, with the driver in it. Releasing the world object of a world region releases the content attached to its nodes the same way. A released world object with [behavior bindings](../../docs/Behaviors.md#lifecycle) stays whole, held by its world, until the next `XWorld::Update` delivers its behaviors' callbacks. The world's active camera is a camera in its scene graph. `XWorld::Update` clears an active camera that is not, such as one whose node was taken out of the graph, or destroyed with the world object that held it, and raises `ActiveCameraLost`; the world then has no active camera until the app sets one.
 
 **Node operations.** The scene graph's node operations move nodes with their subtrees, and the world objects whose root nodes are in a subtree move with it. Adding or inserting a node that has a parent moves it in one step, whether to a new parent or among its siblings, and a root node moved to a new parent attaches its world object to that parent, as placing the world object does. A node is never added to its own subtree. Removing a node from its parent takes its subtree out of the graph, and the world objects whose root nodes are in the subtree are detached, as when a world object is detached, so a node removed and then added elsewhere moves with them. A node with no parent has its local transform as its world transform. A world draws the nodes in its scene graph and updates the world objects it holds, wherever their nodes are, so a node moved into another world's scene graph is drawn by that world, and a world object stays in its world until it is released.
 
 **Names.** A world object's name, like that of any Canvas element, is for logs and debugging, and any number of world objects may share one. Nodes have names too, usually unique within a world object: `XWorldObject::FindNode` finds the first of a world object's nodes with a name, and `XSceneNode::FindChild` finds a node's first child with a name. A world object that needs to be found by name has a **unique name**, which no other world object in its world has. `XWorld::SetUniqueName` gives a world object in the world a unique name, or clears it, and `XWorld::FindObject` finds the world object that has a unique name. Giving a world object a unique name that another world object has fails. A world object keeps its unique name whether or not it is placed, and releasing the world object, or releasing the world, releases it.
 
-### World Callbacks
+### World Events
 
-An app that registers a `WorldListener` with a world receives the world's events as callbacks:
+A world is an [event source](../../docs/Events.md#event-sources), and raises these events:
 
-| Callback                                      | Delivered when                                                        |
-|-----------------------------------------------|-----------------------------------------------------------------------|
-| `OnParentReleased(XWorld *, XWorldObject *)`  | A world object is due for release                                     |
-| `OnActiveCameraLost(XWorld *)`                | The world clears an active camera that is not in its scene graph      |
+| Event type | Arguments | Raised when |
+|---|---|---|
+| `ParentReleased` | `Object`: the world object | A world object is due for release |
+| `ActiveCameraLost` | | The world clears an active camera that is not in its scene graph |
 
-```cpp
-Gem::Result XWorld::RegisterListener(WorldListener *pListener);
-Gem::Result XWorld::UnregisterListener(WorldListener *pListener);
-```
-
-- **Callback thread.** A world that a project creates has the project's [callback thread](#threads). A world that `XCanvas::CreateWorld` creates has the thread that created it as its callback thread. `XWorld::Update`, `RegisterListener`, and `UnregisterListener` are bound to the callback thread.
-- **Delivery.** Callbacks are delivered on the world's callback thread, from inside `XWorld::Update`, before it updates the world's world objects, in the order their events happen. `XWorld::Update` checks the active camera before it delivers the callbacks and after each event's callbacks, so a camera that a callback takes out of the scene graph is reported by the same `XWorld::Update`. A call that causes an event, such as `XWorld::ReleaseWorldObject`, delivers no callback itself. A world object due for release that is no longer in the world when its callback is due receives none.
-- **Registration.** After `UnregisterListener` returns, including when it is called from inside a callback, the listener receives no further callback. Each callback does nothing by default, so a listener overrides the callbacks it handles.
-- **Calls from a callback.** A callback may call any world method except `XWorld::Update`. The events its calls cause are delivered by the same `XWorld::Update`, before it updates the world's world objects.
+- **Callback thread.** A world that a project creates has the project's [callback thread](#threads). A world that `XCanvas::CreateWorld` creates has the thread that created it as its callback thread. `XWorld::Update` is bound to the callback thread, and so are adding and removing the world's handlers.
+- **Delivery.** A world raises its events from inside `XWorld::Update`, before it updates the world's world objects, in the order they happen. `XWorld::Update` checks the active camera before it raises the events and after each event's handlers return, so a camera that a handler takes out of the scene graph is reported by the same `XWorld::Update`. A call that causes an event, such as `XWorld::ReleaseWorldObject`, raises no event itself. A world object due for release that is no longer in the world when its event is due has none.
+- **Calls from a handler.** A handler may call any world method except `XWorld::Update`. The events its calls cause are raised by the same `XWorld::Update`, before it updates the world's world objects.
 
 ## Projects
 
@@ -117,7 +111,7 @@ Gem::Result XCanvas::OpenProject(XGfxDevice *pDevice, const char *manifestPath, 
 
 **Startup.** When the project declares a `defaultWorld`, `OpenProject` requests it, as [`RequestWorld`](#requesting-a-world) would, and `XProject::GetWorldRequest` returns that request, so the app can show its progress. A project without a `defaultWorld` opens with no world requested, and its first world is the one the app requests.
 
-**Update.** The app calls `XProject::Update` once per frame on the callback thread. Every change the app can observe in the project happens inside `Update`: a request's status, the active world, instances that finished loading, and the callbacks that report them. Between two calls to `Update`, everything the app reads from the project is stable.
+**Update.** The app calls `XProject::Update` once per frame on the callback thread. Every change the app can observe in the project happens inside `Update`: a request's status, the active world, instances that finished loading, and the events that report them. Between two calls to `Update`, everything the app reads from the project is stable.
 
 ```cpp
 Gem::Result XProject::Update(float dtime);
@@ -154,26 +148,21 @@ An `XWorldRequest` reports its progress. Its status changes only inside `Update`
 | `Failed` | The world did not load; `GetResult` returns the cause, and the log holds the details |
 | `Superseded` | A later request replaced this one before it was activated |
 
-### World Events
+### Project Events
 
-An app that registers a `ProjectListener` receives the project's world events as callbacks:
+A project is an [event source](../../docs/Events.md#event-sources), and raises these events:
 
-| Callback | Delivered when |
-|---|---|
-| `OnWorldActivated(XWorld *)` | A world becomes the active world |
-| `OnWorldDeactivated(XWorld *)` | The active world is replaced |
-| `OnWorldRequestFailed(XWorldRequest *)` | A request fails |
+| Event type | Arguments | Raised when |
+|---|---|---|
+| `WorldActivated` | `World`: the world | A world becomes the active world |
+| `WorldDeactivated` | `World`: the world | The active world is replaced |
+| `WorldRequestFailed` | `Request`: the request | A request fails |
 
-```cpp
-Gem::Result XProject::RegisterListener(ProjectListener *pListener);
-Gem::Result XProject::UnregisterListener(ProjectListener *pListener);
-```
+- **Delivery.** A project raises its events on its callback thread, from inside `Update`, in the order they happen. A call that causes an event, such as `RequestWorld`, raises no event itself. Adding and removing the project's handlers is bound to the callback thread.
+- **Calls from a handler.** A handler may call any project method except `Update`. A world requested from inside a handler is carried out by later calls to `Update`.
 
-- **Delivery.** Callbacks are delivered on the project's callback thread, from inside `Update`, in the order their events happen. A call that causes an event, such as `RequestWorld`, delivers no callback itself.
-- **Registration.** `RegisterListener` and `UnregisterListener` are called on the callback thread. After `UnregisterListener` returns, including when it is called from inside a callback, the listener receives no further callback.
-- **Calls from a callback.** A callback may call any project method except `Update`. A world requested from inside a callback is carried out by later calls to `Update`.
+Handling these events is optional: polling an `XWorldRequest` and calling `GetActiveWorld` observe the same changes, since both change only inside `Update`.
 
-A listener is optional: polling an `XWorldRequest` and calling `GetActiveWorld` observe the same changes, since both change only inside `Update`.
 
 ## Path Resolution
 
@@ -246,6 +235,11 @@ The [API reference](../../docs/CanvasCore/CanvasCore.md) describes each public i
 
 Directions the current design leaves room for. None are committed plans:
 
-- **Input**: engine-side input that maps devices to named actions through switchable contexts, with each world able to select its context, and app or content code giving actions their meaning.
+- **Input**: one input pipeline per project. The app connects its window to its `XProject` once, and the project takes in the window's input messages and passes each through a chain of stages, in order:
+  1. The active world's UI graphs, topmost first, through the same processing as `XUIGraph::SendInput`.
+  2. The active input context, which maps devices to named actions, such as `Jump`, with each world able to select its context.
+  3. Picking: the world object under the pointer.
+
+  A stage that handles an input stops it from reaching the stages after it, so a click on a button does not also reach gameplay. Every stage raises [events](../../docs/Events.md): actions as events that game code and behaviors handle, and pointer events on a picked world object as on a UI graph node. `XUIGraph::SendInput` stays the way to pass input to a UI graph the pipeline does not reach, such as one drawn into a texture on an object in a world, and `XRawInput` stays the way to poll device state.
 - **Overlay content**: UI content types in packages, so a world declares its overlays, and an interface for pushing an overlay over the active world.
 - **Content-driven requests**: content that requests worlds and instances, such as a menu button bound to a world or a script on a portal, through the same operations the app uses.

@@ -1311,7 +1311,7 @@ What packages will need to carry [behaviors](../../docs/Behaviors.md), gathered 
 1. **Bindings on bundles.** A bundle will declare behavior bindings, each with a type name, parameter values, and whether it starts enabled, and instantiating the bundle will add them to the world object it creates. Every placement of the bundle will share these values.
 2. **Per-placement overrides.** A placement will override parameter values of the bindings in its nested instance, so that one placed door can start locked while the others do not. This is the first of the per-instance overrides under [Content](#content).
 3. **Wiring between placements.** A binding reference will name a binding in another placement of the same world bundle, such as a lever naming the door it opens.
-4. **Event connections.** A world bundle will connect an event of one binding to another binding, such as a lever's `Toggled` to a door's `Open`, so that designers wire a level with no code.
+4. **Event connections.** A world bundle will connect an [event](../../docs/Events.md) of one source, such as a binding or a UI graph node, to an action of a binding, such as a lever's `Toggled` to a door's `Open`, so that designers wire a level with no code.
 5. **UI content.** UI graph content in bundles (see [Content](#content)) will carry bindings on UI graph nodes, as world bundles carry them on world objects.
 
 **Storage goals.**
