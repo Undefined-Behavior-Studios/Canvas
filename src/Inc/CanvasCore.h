@@ -71,7 +71,7 @@ struct XGfxRenderQueue;
 struct XGfxDevice;
 struct XFont;
 struct XUIGraph;
-struct XUIGraphNode;
+struct XUINode;
 struct XUIElement;
 struct XUITextElement;
 struct XUIRectElement;
@@ -1164,10 +1164,10 @@ struct XUIElement : public XCanvasElement
     GEMMETHOD_(bool, IsVisible)() const = 0;
     GEMMETHOD_(void, SetVisible)(bool visible) = 0;
 
-    // Node attachment (managed by XUIGraphNode::BindElement)
-    GEMMETHOD_(XUIGraphNode*, GetAttachedNode)() = 0;
+    // Node attachment (managed by XUINode::BindElement)
+    GEMMETHOD_(XUINode*, GetAttachedNode)() = 0;
     GEMMETHOD(Detach)() = 0;
-    GEMMETHOD(NotifyNodeContextChanged)(_In_ XUIGraphNode* pNode) = 0;
+    GEMMETHOD(NotifyNodeContextChanged)(_In_ XUINode* pNode) = 0;
 
     // Signed 2D offset relative to the parent UIGraphNode
     GEMMETHOD_(const Math::FloatVector2&, GetLocalOffset)() const = 0;
@@ -1202,15 +1202,15 @@ struct XUIRectElement : public XUIElement
 };
 
 //------------------------------------------------------------------------------------------------
-struct XUIGraphNode : public XCanvasElement
+struct XUINode : public XCanvasElement
 {
-    GEM_INTERFACE_DECLARE(XUIGraphNode, 0xE5F6071829304152);
+    GEM_INTERFACE_DECLARE(XUINode, 0xE5F6071829304152);
 
-    GEMMETHOD(AddChild)(_In_ XUIGraphNode* pChild) = 0;
-    GEMMETHOD(RemoveChild)(_In_ XUIGraphNode* pChild) = 0;
-    GEMMETHOD_(XUIGraphNode*, GetParent)() = 0;
-    GEMMETHOD_(XUIGraphNode*, GetFirstChild)() = 0;
-    GEMMETHOD_(XUIGraphNode*, GetNextSibling)() = 0;
+    GEMMETHOD(AddChild)(_In_ XUINode* pChild) = 0;
+    GEMMETHOD(RemoveChild)(_In_ XUINode* pChild) = 0;
+    GEMMETHOD_(XUINode*, GetParent)() = 0;
+    GEMMETHOD_(XUINode*, GetFirstChild)() = 0;
+    GEMMETHOD_(XUINode*, GetNextSibling)() = 0;
 
     GEMMETHOD_(const Math::FloatVector2&, GetLocalPosition)() const = 0;
     GEMMETHOD_(void, SetLocalPosition)(const Math::FloatVector2& position) = 0;
@@ -1229,8 +1229,8 @@ struct XUIGraph : public XCanvasElement
 
     GEMMETHOD_(XGfxDevice *, GetDevice)() = 0;
     GEMMETHOD(RemoveElement)(XUIElement* pElement) = 0;
-    GEMMETHOD(CreateNode)(XUIGraphNode* pParent, XUIGraphNode** ppNode) = 0;
-    GEMMETHOD_(XUIGraphNode*, GetRootNode)() = 0;
+    GEMMETHOD(CreateNode)(XUINode* pParent, XUINode** ppNode) = 0;
+    GEMMETHOD_(XUINode*, GetRootNode)() = 0;
     GEMMETHOD(Update)() = 0;
     GEMMETHOD(SubmitRenderables)(XGfxRenderQueue* pRenderQueue) = 0;
 };

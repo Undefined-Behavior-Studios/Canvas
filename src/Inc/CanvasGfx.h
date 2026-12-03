@@ -389,7 +389,7 @@ namespace Canvas
 
         // Scene/UI graph submission
         GEMMETHOD(SubmitForRender)(XSceneNode *pNode) = 0;
-        GEMMETHOD(SubmitForUIRender)(XUIGraphNode *pNode) = 0;
+        GEMMETHOD(SubmitForUIRender)(XUINode *pNode) = 0;
         GEMMETHOD_(void, SetActiveCamera)(XCamera *pCamera) = 0;
 
         // Per-frame light visibility allowlist.  Once called, SubmitLight

@@ -28,8 +28,8 @@ public:
 
     GEMMETHOD_(XGfxDevice*, GetDevice)() override { return m_pDevice.Get(); }
     GEMMETHOD(RemoveElement)(XUIElement* pElement) override;
-    GEMMETHOD(CreateNode)(XUIGraphNode* pParent, XUIGraphNode** ppNode) override;
-    GEMMETHOD_(XUIGraphNode*, GetRootNode)() override { return m_pRootNode.Get(); }
+    GEMMETHOD(CreateNode)(XUINode* pParent, XUINode** ppNode) override;
+    GEMMETHOD_(XUINode*, GetRootNode)() override { return m_pRootNode.Get(); }
     GEMMETHOD(Update)() override;
     GEMMETHOD(SubmitRenderables)(XGfxRenderQueue* pRenderQueue) override;
 

@@ -9,7 +9,7 @@ CanvasUI is part of the Canvas engine core. [CanvasCore](../CanvasCore/README.md
 | Concept | Interface | What it is |
 |---|---|---|
 | **UI graph** | `XUIGraph` | A tree of nodes shown on one surface, such as a world's HUD, a console, or a tool window |
-| **Node** | `XUIGraphNode` | A rectangle in the graph: it has a layout, a box it draws (background, border, corners), the elements bound to it, and its children |
+| **Node** | `XUINode` | A rectangle in the graph: it has a layout, a box it draws (background, border, corners), the elements bound to it, and its children |
 | **Element** | `XUIElement` | Content drawn in a node's box: text (`XUITextElement`) or an image (`XUIImageElement`) |
 | **Font** | `XFont` | A font face, read from font data |
 | **Style sheet** | `XUIStyleSheet` | Rules that set node properties by class and state |
@@ -38,7 +38,7 @@ A node's **border box** is the rectangle layout gives it. Its **padding box** li
 
 A node has:
 
-- **Children**, in order. `XUIGraphNode::AddChild` and `InsertChild` move a node, with its subtree, from any parent, and `RemoveChild` takes it out of the graph. A node is never added to its own subtree.
+- **Children**, in order. `XUINode::AddChild` and `InsertChild` move a node, with its subtree, from any parent, and `RemoveChild` takes it out of the graph. A node is never added to its own subtree.
 - **Layout properties**, which [layout](#layout) uses to size and place it and its children.
 - **Box properties**: background color, border width and color per edge, corner radius per corner, and opacity, which multiplies the opacity of the node's subtree.
 - **Text properties**, which its text elements use and which its descendants inherit (see [Text](#text)).
@@ -49,11 +49,11 @@ A node has:
 - **Hit testing.** A node that is not hit-testable is skipped by hit testing, and its children are still tested, so a decorative label over a button lets the button receive the click.
 - **Draw order.** A node draws its box, then its elements in the order they were bound, then its children in order. A child's **layer**, a signed integer, reorders it among its siblings: siblings draw in increasing layer, and in child order within a layer.
 
-A property set on a node with `XUIGraphNode::Set...` is the node's **own value**, which wins over every style sheet. `XUIGraphNode::ClearProperty` removes it.
+A property set on a node with `XUINode::Set...` is the node's **own value**, which wins over every style sheet. `XUINode::ClearProperty` removes it.
 
 ## Elements
 
-An element is bound to one node, with `XUIGraphNode::BindElement`, and draws in that node's box.
+An element is bound to one node, with `XUINode::BindElement`, and draws in that node's box.
 
 - **Text element** (`XUITextElement`): UTF-8 text, laid out in the node's content box with the node's text properties. An auto-sized node is sized to its text.
 - **Image element** (`XUIImageElement`): a surface, or a rectangle of one, drawn in the node's content box with a tint color. Its fit is one of **stretch**, **contain** (the whole image, keeping its aspect ratio), **cover** (fills the box, keeping its aspect ratio, cropped), or **nine-slice**, which keeps the image's four corners at their size, stretches its edges along one axis, and stretches its center, by the slice insets the element gives. An auto-sized node is sized to its image.
@@ -137,18 +137,18 @@ The app passes input to a UI graph as **input events**, with `XUIGraph::SendInpu
 
 **Routing.** An event is delivered to its target's ancestors from the root down, the **preview** phase, then to the target, then to the target's ancestors from the target up, the **bubble** phase. A listener that marks the event handled stops its routing.
 
-**Pointer capture.** A node that captures the pointer, with `XUIGraphNode::CapturePointer`, is the target of every pointer event until it releases capture or the button that began the capture is released, such as a slider thumb that follows a drag beyond its track.
+**Pointer capture.** A node that captures the pointer, with `XUINode::CapturePointer`, is the target of every pointer event until it releases capture or the button that began the capture is released, such as a slider thumb that follows a drag beyond its track.
 
 **Hover.** The hovered nodes are the target of the last pointer move and its ancestors. A node receives pointer enter and pointer leave events when it gains and loses the hovered state.
 
-**Focus.** One node of a graph at most has **keyboard focus**. A focusable node gains focus when it is clicked, when the app calls `XUIGraphNode::Focus`, or by navigation. Key events and text input target the focused node, or the root node when no node has focus.
+**Focus.** One node of a graph at most has **keyboard focus**. A focusable node gains focus when it is clicked, when the app calls `XUINode::Focus`, or by navigation. Key events and text input target the focused node, or the root node when no node has focus.
 
 - **Tab navigation** moves focus to the next focusable node in tree order, or the previous with Shift. A node's **tab index** places it before the nodes of a higher index; nodes of equal index keep tree order.
 - **Directional navigation**, by arrow keys or gamepad, moves focus to the nearest focusable node in that direction, measured between border box centers.
 
 **Text composition.** An input method that composes text, such as one that builds a character from several keystrokes, sends composition events with the text being composed. The focused text box shows that text at its caret, and the app places the input method's candidate window at the rectangle `XUIGraph::GetCompositionRect` returns.
 
-**Events and listeners.** A `UIEventListener` registered on a node with `XUIGraphNode::RegisterListener` receives the node's events:
+**Events and listeners.** A `UIEventListener` registered on a node with `XUINode::RegisterListener` receives the node's events:
 
 | Event | Delivered when |
 |---|---|

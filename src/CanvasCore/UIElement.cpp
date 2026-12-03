@@ -12,7 +12,7 @@ namespace Canvas
 // CUIGraphNodeImpl
 //================================================================================================
 
-CUIGraphNodeImpl* CUIGraphNodeImpl::GetImpl(XUIGraphNode* pNode)
+CUIGraphNodeImpl* CUIGraphNodeImpl::GetImpl(XUINode* pNode)
 {
     return static_cast<CUIGraphNodeImpl*>(pNode);
 }
@@ -43,7 +43,7 @@ CUIGraphNodeImpl::~CUIGraphNodeImpl()
     }
 }
 
-CUIGraphNodeImpl::ChildNode* CUIGraphNodeImpl::FindChildNode(XUIGraphNode* pChild)
+CUIGraphNodeImpl::ChildNode* CUIGraphNodeImpl::FindChildNode(XUINode* pChild)
 {
     for (ChildNode* pNode = m_pFirstChild; pNode; pNode = pNode->pNext)
     {
@@ -53,7 +53,7 @@ CUIGraphNodeImpl::ChildNode* CUIGraphNodeImpl::FindChildNode(XUIGraphNode* pChil
     return nullptr;
 }
 
-GEMMETHODIMP CUIGraphNodeImpl::AddChild(_In_ XUIGraphNode* pChild)
+GEMMETHODIMP CUIGraphNodeImpl::AddChild(_In_ XUINode* pChild)
 {
     if (!pChild)
         return Gem::Result::BadPointer;
@@ -88,7 +88,7 @@ GEMMETHODIMP CUIGraphNodeImpl::AddChild(_In_ XUIGraphNode* pChild)
     return Gem::Result::Success;
 }
 
-GEMMETHODIMP CUIGraphNodeImpl::RemoveChild(_In_ XUIGraphNode* pChild)
+GEMMETHODIMP CUIGraphNodeImpl::RemoveChild(_In_ XUINode* pChild)
 {
     if (!pChild)
         return Gem::Result::BadPointer;
@@ -118,12 +118,12 @@ GEMMETHODIMP CUIGraphNodeImpl::RemoveChild(_In_ XUIGraphNode* pChild)
     return Gem::Result::Success;
 }
 
-GEMMETHODIMP_(XUIGraphNode*) CUIGraphNodeImpl::GetFirstChild()
+GEMMETHODIMP_(XUINode*) CUIGraphNodeImpl::GetFirstChild()
 {
     return m_pFirstChild ? m_pFirstChild->pNode.Get() : nullptr;
 }
 
-GEMMETHODIMP_(XUIGraphNode*) CUIGraphNodeImpl::GetNextSibling()
+GEMMETHODIMP_(XUINode*) CUIGraphNodeImpl::GetNextSibling()
 {
     if (!m_pMyEntry || !m_pMyEntry->pNext)
         return nullptr;
@@ -154,7 +154,7 @@ GEMMETHODIMP CUIGraphNodeImpl::BindElement(_In_ XUIElement* pElement)
     if (!pElement)
         return Gem::Result::BadPointer;
 
-    XUIGraphNode* pCurrentNode = pElement->GetAttachedNode();
+    XUINode* pCurrentNode = pElement->GetAttachedNode();
     if (pCurrentNode == this)
         return Gem::Result::Success;
 

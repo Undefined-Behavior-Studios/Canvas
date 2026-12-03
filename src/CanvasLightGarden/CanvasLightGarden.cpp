@@ -729,7 +729,7 @@ private:
 
         Gem::ThrowGemError(m_pWorld->CreateUIGraph(&m_pUIGraph));
 
-        Gem::TGemPtr<Canvas::XUIGraphNode> pHud;
+        Gem::TGemPtr<Canvas::XUINode> pHud;
         Gem::ThrowGemError(m_pUIGraph->CreateNode(nullptr, &pHud));
         pHud->SetLocalPosition(FloatVector2(6.0f, 6.0f));
 

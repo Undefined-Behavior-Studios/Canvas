@@ -18,7 +18,7 @@ class CUIRectElement12 : public TGfxElement<Canvas::XUIRectElement>
     Canvas::Math::FloatVector4 m_FillColor = { 1.0f, 1.0f, 1.0f, 1.0f };
     Canvas::Math::FloatVector2 m_Size = {};
 
-    Canvas::XUIGraphNode* m_pAttachedNode = nullptr;
+    Canvas::XUINode* m_pAttachedNode = nullptr;
     Canvas::Math::FloatVector2 m_LocalOffset = {};
     bool m_Visible = true;
 
@@ -43,7 +43,7 @@ public:
     GEMMETHOD_(Canvas::UIElementType, GetType)() const override { return Canvas::UIElementType::Rect; }
     GEMMETHOD_(bool, IsVisible)() const override { return m_Visible; }
     GEMMETHOD_(void, SetVisible)(bool visible) override { m_Visible = visible; }
-    GEMMETHOD_(Canvas::XUIGraphNode*, GetAttachedNode)() override { return m_pAttachedNode; }
+    GEMMETHOD_(Canvas::XUINode*, GetAttachedNode)() override { return m_pAttachedNode; }
     GEMMETHOD(Detach)() override
     {
         if (!m_pAttachedNode)
@@ -52,7 +52,7 @@ public:
         Gem::TGemPtr<Canvas::XUIElement> pKeepAlive(this);
         return m_pAttachedNode->UnbindElement(this);
     }
-    GEMMETHOD(NotifyNodeContextChanged)(_In_ Canvas::XUIGraphNode* pNode) override { m_pAttachedNode = pNode; return Gem::Result::Success; }
+    GEMMETHOD(NotifyNodeContextChanged)(_In_ Canvas::XUINode* pNode) override { m_pAttachedNode = pNode; return Gem::Result::Success; }
     GEMMETHOD(Update)() override { return Gem::Result::Success; }
     GEMMETHOD_(bool, HasContent)() const override { return m_Size.X > 0.0f && m_Size.Y > 0.0f; }
     GEMMETHOD_(const Canvas::Math::FloatVector2&, GetLocalOffset)() const override { return m_LocalOffset; }

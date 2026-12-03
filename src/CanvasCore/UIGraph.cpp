@@ -15,14 +15,14 @@ void CUIGraph::Initialize()
 }
 
 //------------------------------------------------------------------------------------------------
-Gem::Result CUIGraph::CreateNode(XUIGraphNode* pParent, XUIGraphNode** ppNode)
+Gem::Result CUIGraph::CreateNode(XUINode* pParent, XUINode** ppNode)
 {
     if (!ppNode)
         return Gem::Result::BadPointer;
 
     *ppNode = nullptr;
 
-    XUIGraphNode* pParentNode = pParent ? pParent : m_pRootNode.Get();
+    XUINode* pParentNode = pParent ? pParent : m_pRootNode.Get();
 
     Gem::TGemPtr<CUIGraphNodeImpl> pNode;
     Gem::Result result = CreateAndRegister(&pNode, m_pCanvas, "UINode");
@@ -67,7 +67,7 @@ Gem::Result CUIGraph::UpdateNode(CUIGraphNodeImpl* pNode)
     }
 
     // Recurse to child nodes
-    XUIGraphNode* pChild = pNode->GetFirstChild();
+    XUINode* pChild = pNode->GetFirstChild();
     while (pChild)
     {
         Gem::Result result = UpdateNode(static_cast<CUIGraphNodeImpl*>(pChild));
@@ -90,11 +90,11 @@ Gem::Result CUIGraph::SubmitRenderables(XGfxRenderQueue* pRenderQueue)
     try
     {
         // Walk node tree: submit nodes with visible content
-        std::vector<XUIGraphNode*> stack;
+        std::vector<XUINode*> stack;
         stack.push_back(m_pRootNode.Get());
         while (!stack.empty())
         {
-            XUIGraphNode* pNode = stack.back();
+            XUINode* pNode = stack.back();
             stack.pop_back();
 
             bool hasVisibleElements = false;
@@ -115,7 +115,7 @@ Gem::Result CUIGraph::SubmitRenderables(XGfxRenderQueue* pRenderQueue)
                     return result;
             }
 
-            for (XUIGraphNode* pChild = pNode->GetFirstChild(); pChild; pChild = pChild->GetNextSibling())
+            for (XUINode* pChild = pNode->GetFirstChild(); pChild; pChild = pChild->GetNextSibling())
                 stack.push_back(pChild);
         }
     }

@@ -2376,7 +2376,7 @@ GEMMETHODIMP CRenderQueue12::SubmitForRender(Canvas::XSceneNode *pNode)
 }
 
 //------------------------------------------------------------------------------------------------
-GEMMETHODIMP CRenderQueue12::SubmitForUIRender(Canvas::XUIGraphNode *pNode)
+GEMMETHODIMP CRenderQueue12::SubmitForUIRender(Canvas::XUINode *pNode)
 {
     if (!pNode)
         return Gem::Result::InvalidArg;

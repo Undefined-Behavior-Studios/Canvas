@@ -162,7 +162,7 @@ TEST(CanvasInterfacesTest, WorldUIGraphs)
     EXPECT_NE(pHud.Get(), pMenu.Get());
     EXPECT_EQ(pDevice.Get(), pHud->GetDevice());
 
-    Gem::TGemPtr<Canvas::XUIGraphNode> pNode;
+    Gem::TGemPtr<Canvas::XUINode> pNode;
     ASSERT_TRUE(Succeeded(pHud->CreateNode(nullptr, &pNode)));
     EXPECT_TRUE(Succeeded(pWorld->Update(0.0f)));
 
@@ -3025,8 +3025,8 @@ TEST(CanvasInterfacesTest, UIElementBindAndDetach)
 
     Gem::TGemPtr<Canvas::XUIGraph> pGraph;
     ASSERT_TRUE(Succeeded(pCanvas->CreateUIGraph(pDevice, &pGraph)));
-    Gem::TGemPtr<Canvas::XUIGraphNode> pA;
-    Gem::TGemPtr<Canvas::XUIGraphNode> pB;
+    Gem::TGemPtr<Canvas::XUINode> pA;
+    Gem::TGemPtr<Canvas::XUINode> pB;
     ASSERT_TRUE(Succeeded(pGraph->CreateNode(nullptr, &pA)));
     ASSERT_TRUE(Succeeded(pGraph->CreateNode(nullptr, &pB)));
 
