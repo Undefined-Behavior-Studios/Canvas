@@ -410,9 +410,9 @@ Behaviors are independent of the language that implements them:
 4. **Type names.** Flat names, or namespaced, such as `Game.Door` and `Canvas.Door`, to keep Canvas types apart from game types?
 5. **Schema files.** One file per type or per project; format, such as JSON like the project manifest.
 6. **Schema evolution.** Parameter values stored by name or by index; what content does when a schema drops or renames a parameter.
-7. **Runtime-spawned content.** A behavior that spawns a bundle by asset path: through the project runtime's request API, with the same callbacks?
+7. **Runtime-spawned content.** A behavior that spawns a bundle by asset path: through the game runtime's request API, with the same callbacks?
 8. **Script code in packages.** May a package carry script source or bytecode as assets, which a script runtime loads to register factories for the types its scripts carry out?
-9. **Services.** How a behavior reaches what lies outside its world, such as the project runtime to request a world, or app systems such as input.
+9. **Services.** How a behavior reaches what lies outside its world, such as the game runtime to request a world, or app systems such as input.
 10. **Actions.** Actions a behavior type declares, such as a door's `Open`, that input and the connections content declares run (see [Events](Events.md#future-directions)).
 11. **Factories across threads.** A factory serving bindings in worlds with different callback threads may be called on more than one thread at once: whether a factory serves the worlds of one thread, or every factory is thread-safe.
 12. **Reloading code.** Replacing a type's factory, and recreating the behaviors of its bindings from their parameter values.

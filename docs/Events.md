@@ -1,6 +1,6 @@
 # Events
 
-Events are how one part of a game tells others that something happened: a button was clicked, a door opened, a world became active. One event system serves UI graph nodes, world objects, behavior bindings, worlds, and projects. Code raises events and handles them, and each event's arguments are [values](#values) that content and scripts read as well as C++.
+Events are how one part of a game tells others that something happened: a button was clicked, a door opened, a world became active. One event system serves UI graph nodes, world objects, behavior bindings, worlds, and games. Code raises events and handles them, and each event's arguments are [values](#values) that content and scripts read as well as C++.
 
 ## Concepts
 
@@ -88,7 +88,7 @@ Gem::Result XCanvas::FindEventType(const char *name, EventTypeId *pId);
 
 `RegisterEventType` copies `desc`. Registering a name again with the same desc returns the same id, and a desc that differs fails with `Gem::Result::InvalidArg`, so the game, a script runtime, and content may each register the types they use. `FindEventType` returns `Gem::Result::NotFound` for a name no one has registered.
 
-Canvas registers its own event types when the canvas is created: the control and input events of UI graph nodes, which the CanvasUI spec defines, and the events of worlds and projects, which the CanvasCore spec defines in [World Events](../src/CanvasCore/README.md#world-events) and [Project Events](../src/CanvasCore/README.md#project-events). The game registers its own, such as a door's `Opened`.
+Canvas registers its own event types when the canvas is created: the control and input events of UI graph nodes, which the CanvasUI spec defines, and the events of worlds and games, which the CanvasCore spec defines in [World Events](../src/CanvasCore/README.md#world-events) and [Game Events](../src/CanvasCore/README.md#game-events). The game registers its own, such as a door's `Opened`.
 
 **In C++.** A struct declares an event type with a static `Describe` function, which names the type and declares each argument with the member that holds its value, as a behavior class [declares its parameters](Behaviors.md#writing-behaviors):
 
@@ -111,7 +111,7 @@ Canvas's own event types are declared this way in its headers, such as `Canvas::
 
 ## Event Sources
 
-UI graph nodes, world objects, behavior bindings, worlds, and projects are event sources, and each exposes the `XEventSource` interface, which `QueryInterface` returns:
+UI graph nodes, world objects, behavior bindings, worlds, and games are event sources, and each exposes the `XEventSource` interface, which `QueryInterface` returns:
 
 ```cpp
 struct XEventSource : public Gem::XGeneric
@@ -189,7 +189,7 @@ An event is delivered to the handlers of its source. An event type that **bubble
 2. **Target**: to the source, calling its `Preview` handlers and then its `Bubble` handlers.
 3. **Bubble**: to each ancestor, from the source's parent up, calling the handlers added for the `Bubble` phase.
 
-A handler that sets `Handled` stops the route after the source whose handlers are being called. An event of a type that does not bubble, and every event of a world object, binding, world, or project, has only the target phase.
+A handler that sets `Handled` stops the route after the source whose handlers are being called. An event of a type that does not bubble, and every event of a world object, binding, world, or game, has only the target phase.
 
 A panel therefore handles the clicks of every button beneath it with one handler, and a scroll view's preview handler takes a drag that starts on one of its items, setting `Handled` so that the item does not receive it. CanvasUI defines which of its event types bubble, and how a control's own handling of input orders with the handlers of its node.
 
@@ -211,7 +211,7 @@ Every source has a [callback thread](../src/CanvasCore/README.md#threads):
 |---|---|
 | A world, and its world objects and their bindings | The world's callback thread |
 | A UI graph node, and its bindings | Its world's callback thread; for a UI graph created on its own, the thread that calls its `XUIGraph::Update` |
-| A project | The project's callback thread |
+| A game | The game's callback thread |
 
 `AddHandler`, `RemoveHandler`, and `RaiseEvent` are bound to the source's callback thread, and every handler is called on it. Called from another thread, they change nothing and return `Gem::Result::WrongThread`.
 
@@ -224,7 +224,7 @@ A [behavior binding](Behaviors.md#behavior-bindings) is an event source: a behav
 | Spec | Specifies |
 |---|---|
 | This document | Values, event types, sources, delivery, handlers, routing, lifetime, and threads |
-| CanvasCore | `XEventSource`, `XEventHandler`, `XCanvas::RegisterEventType`, and the events worlds and projects raise |
+| CanvasCore | `XEventSource`, `XEventHandler`, `XCanvas::RegisterEventType`, and the events worlds and games raise |
 | CanvasUI | The input and control event types, which bubble, and how controls handle input with the handlers of their node |
 | Behaviors | Bindings as sources, and `BehaviorBase::Listen` |
 
