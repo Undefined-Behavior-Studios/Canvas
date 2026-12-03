@@ -1,6 +1,6 @@
 # CanvasCore
 
-CanvasCore is the Canvas engine core: [worlds and world objects](#worlds-and-world-objects), the scene graph, models, cameras, lights, UI graphs, and the **project runtime** that opens a [project](../CanvasProject/README.md) and runs its [worlds](#project-worlds). It takes no dependency on a graphics API; a graphics backend is loaded at runtime as a [plugin](#plugin-architecture). Its public interface is `src/Inc/CanvasCore.h`.
+CanvasCore is the Canvas engine core: [worlds and world objects](#worlds-and-world-objects), the scene graph, models, cameras, lights, UI graphs, and the **game runtime** that opens a game from its built [project](../CanvasProject/README.md) and runs its [worlds](#game-worlds). It takes no dependency on a graphics API; a graphics backend is loaded at runtime as a [plugin](#plugin-architecture). Its public interface is `src/Inc/CanvasCore.h`.
 
 This spec is the **Canvas engine spec** that the [CanvasPkg](../CanvasPkg/README.md) and [CanvasProject](../CanvasProject/README.md) specs refer to: it defines how the engine opens a built project, activates its worlds, resolves path references, and instantiates package content.
 
@@ -10,10 +10,10 @@ CanvasCore's API has two layers:
 
 | Layer | Holds | Used by |
 |---|---|---|
-| **World API** | `XWorld`, `XWorldObject`, scene nodes and their elements (`XMeshInstance`, `XMeshField`, `XCamera`, `XLight`, ...), `XModel`, `XUIGraph` | An app that builds and renders its own worlds, such as a model viewer, and the project runtime |
-| **Project runtime** | `XProject`, `XWorldRequest`, and the [streaming](#streaming) of package content | An app that runs a project's content |
+| **World API** | `XWorld`, `XWorldObject`, scene nodes and their elements (`XMeshInstance`, `XMeshField`, `XCamera`, `XLight`, ...), `XModel`, `XUIGraph` | An app that builds and renders its own worlds, such as a model viewer, and the game runtime |
+| **Game runtime** | `XGame`, `XWorldRequest`, and the [streaming](#streaming) of package content | An app that runs a game's content |
 
-The project runtime is built on the world API: each world it runs is an `XWorld`, and each instance of package content is a world object. The world API holds no reference to the project runtime. An app may use the world API alone, the project runtime, or both.
+The game runtime is built on the world API: each world it runs is an `XWorld`, and each instance of package content is a world object. The world API holds no reference to the game runtime. An app may use the world API alone, the game runtime, or both.
 
 ## GEM Interface Model
 
@@ -32,7 +32,7 @@ Graphics backends are loaded at runtime as shared libraries. The host calls `XCa
 These rules cover every public CanvasCore interface. A graphics backend states its own rules for its device and resource interfaces.
 
 - **Objects are used from one thread at a time.** A Canvas object may be called from any thread, and the app ensures that no two threads call it concurrently. An interface that may be called concurrently says so: `AddRef`, `Release`, and `QueryInterface` may be called from any thread, concurrently, on every object.
-- **Callbacks arrive on a defined thread.** An object that delivers callbacks to the app has a **callback thread**, and delivers every callback on that thread, at a point the interface defines. The calls that decide where callbacks run, such as `XProject::Update` and adding event handlers, are bound to the callback thread; called from another thread, they change nothing and return `Gem::Result::WrongThread`.
+- **Callbacks arrive on a defined thread.** An object that delivers callbacks to the app has a **callback thread**, and delivers every callback on that thread, at a point the interface defines. The calls that decide where callbacks run, such as `XGame::Update` and adding event handlers, are bound to the callback thread; called from another thread, they change nothing and return `Gem::Result::WrongThread`.
 - **Teardown delivers no callbacks.** Releasing the last reference to an object, from any thread, cancels its pending work and delivers no callback. Worker threads the object uses stop before it is destroyed.
 - **Worker threads call no app code.** Canvas loads and streams content on its own worker threads, and their results reach the app only through the object that owns them, on that object's callback thread.
 - **Log sinks are called from any thread.** The `XLogger` an app passes to `CreateCanvas` may be called from any thread, concurrently. It is the one app-supplied interface Canvas calls from its own threads.
@@ -93,47 +93,47 @@ A world is an [event source](../../docs/Events.md#event-sources), and raises the
 | `ParentReleased` | `Object`: the world object | A world object is due for release |
 | `ActiveCameraLost` | | The world clears an active camera that is not in its scene graph |
 
-- **Callback thread.** A world that a project creates has the project's [callback thread](#threads). A world that `XCanvas::CreateWorld` creates has the thread that created it as its callback thread. `XWorld::Update` is bound to the callback thread, and so are adding and removing the world's handlers.
+- **Callback thread.** A world that a game creates has the game's [callback thread](#threads). A world that `XCanvas::CreateWorld` creates has the thread that created it as its callback thread. `XWorld::Update` is bound to the callback thread, and so are adding and removing the world's handlers.
 - **Delivery.** A world raises its events from inside `XWorld::Update`, before it updates the world's world objects, in the order they happen. `XWorld::Update` checks the active camera before it raises the events and after each event's handlers return, so a camera that a handler takes out of the scene graph is reported by the same `XWorld::Update`. A call that causes an event, such as `XWorld::ReleaseWorldObject`, raises no event itself. A world object due for release that is no longer in the world when its event is due has none.
 - **Calls from a handler.** A handler may call any world method except `XWorld::Update`. The events its calls cause are raised by the same `XWorld::Update`, before it updates the world's world objects.
 
-## Projects
+## Games
 
-An app opens a **built project**, the form of a project manifest that a project build writes (see CanvasProject's [Building a Project](../CanvasProject/README.md#building-a-project)):
-
-```cpp
-Gem::Result XCanvas::OpenProject(XGfxDevice *pDevice, const char *manifestPath, XProject **ppProject);
-```
-
-`OpenProject` reads and validates the manifest, and opens every package it lists with `CCpkgReader`, reading each package's header and name directories and no payload. The packages and their [package names](../CanvasProject/README.md#package-names) are then fixed for the project's lifetime. The thread that calls `OpenProject` is the project's [callback thread](#threads).
-
-**Failure.** `OpenProject` succeeds only when the manifest is a valid built project and every package it lists opens. A missing package file, a file that is not a package, or a manifest entry that is not a `package` fails the open. On failure, `OpenProject` returns the failing `Gem::Result`, writes `*ppProject` as null, and logs each problem it found, naming the manifest entry and file.
-
-**Startup.** When the project declares a `defaultWorld`, `OpenProject` requests it, as [`RequestWorld`](#requesting-a-world) would, and `XProject::GetWorldRequest` returns that request, so the app can show its progress. A project without a `defaultWorld` opens with no world requested, and its first world is the one the app requests.
-
-**Update.** The app calls `XProject::Update` once per frame on the callback thread. Every change the app can observe in the project happens inside `Update`: a request's status, the active world, instances that finished loading, and the events that report them. Between two calls to `Update`, everything the app reads from the project is stable.
+An app opens a **game** from a **built project**, the form of a project manifest that a project build writes (see CanvasProject's [Building a Project](../CanvasProject/README.md#building-a-project)):
 
 ```cpp
-Gem::Result XProject::Update(float dtime);
+Gem::Result XCanvas::OpenGame(XGfxDevice *pDevice, const char *manifestPath, XGame **ppGame);
 ```
 
-## Project Worlds
+`OpenGame` reads and validates the manifest, and opens every package it lists with `CCpkgReader`, reading each package's header and name directories and no payload. The packages and their [package names](../CanvasProject/README.md#package-names) are then fixed for the game's lifetime. The thread that calls `OpenGame` is the game's [callback thread](#threads).
 
-A project offers the worlds its manifest lists in `worlds`. Each entry is a **world definition**: one [world bundle](../CanvasPkg/README.md#worlds), its always-present content, and its [world regions](../CanvasPkg/README.md#world-regions). Loading a world definition creates an `XWorld`, and the project keeps it supplied while it is loaded, adding and removing the world objects of its regions as they stream.
+**Failure.** `OpenGame` succeeds only when the manifest is a valid built project and every package it lists opens. A missing package file, a file that is not a package, or a manifest entry that is not a `package` fails the open. On failure, `OpenGame` returns the failing `Gem::Result`, writes `*ppGame` as null, and logs each problem it found, naming the manifest entry and file.
 
-- **One world is active.** From the first activation on, a project has exactly one **active world**: the world its latest successful request activated. Other worlds may be loaded at the same time, such as the next level loading while a loading screen is active.
+**Startup.** When the built project declares a `defaultWorld`, `OpenGame` requests it, as [`RequestWorld`](#requesting-a-world) would, and `XGame::GetWorldRequest` returns that request, so the app can show its progress. A built project without a `defaultWorld` opens a game with no world requested, and its first world is the one the app requests.
+
+**Update.** The app calls `XGame::Update` once per frame on the callback thread. Every change the app can observe in the game happens inside `Update`: a request's status, the active world, instances that finished loading, and the events that report them. Between two calls to `Update`, everything the app reads from the game is stable.
+
+```cpp
+Gem::Result XGame::Update(float dtime);
+```
+
+## Game Worlds
+
+A game offers the worlds its built project lists in `worlds`. Each entry is a **world definition**: one [world bundle](../CanvasPkg/README.md#worlds), its always-present content, and its [world regions](../CanvasPkg/README.md#world-regions). Loading a world definition creates an `XWorld`, and the game keeps it supplied while it is loaded, adding and removing the world objects of its regions as they stream.
+
+- **One world is active.** From the first activation on, a game has exactly one **active world**: the world its latest successful request activated. Other worlds may be loaded at the same time, such as the next level loading while a loading screen is active.
 - **Menus and HUDs are UI graphs.** A world's menus and HUD are its [UI graphs](#worlds-and-world-objects), drawn over the rendered world. A startup screen is a world whose content is mostly UI, and an in-game options screen can be a UI graph of the current world.
-- `XProject::GetActiveWorld` returns the active world, or null before the first activation.
+- `XGame::GetActiveWorld` returns the active world, or null before the first activation.
 
 ### Requesting a World
 
 Every change of the active world is a request:
 
 ```cpp
-Gem::Result XProject::RequestWorld(const char *worldPath, XWorldRequest **ppRequest);
+Gem::Result XGame::RequestWorld(const char *worldPath, XWorldRequest **ppRequest);
 ```
 
-`worldPath` is one of the project's `worlds` entries, written `package/bundle` with the package's project name. `RequestWorld` returns an error for a request it can reject at once, such as a world the project does not list, and otherwise returns a request that the engine carries out over later calls to `Update`: it loads the world, and activates it once it is loaded. The app requests worlds today; content that requests worlds, such as a menu button or a portal, uses the same operation. `RequestWorld` may be called from any thread, under the [thread rules](#threads).
+`worldPath` is one of the built project's `worlds` entries, written `package/bundle` with the package's project name. `RequestWorld` returns an error for a request it can reject at once, such as a world the built project does not list, and otherwise returns a request that the engine carries out over later calls to `Update`: it loads the world, and activates it once it is loaded. The app requests worlds today; content that requests worlds, such as a menu button or a portal, uses the same operation. `RequestWorld` may be called from any thread, under the [thread rules](#threads).
 
 - **One request is outstanding.** A new request supersedes the outstanding one, which then reports `Superseded`.
 - **A failed request leaves the active world active.** A world that fails to load, such as one with a path reference that does not resolve, is reported as failed, and the active world is unchanged.
@@ -148,9 +148,9 @@ An `XWorldRequest` reports its progress. Its status changes only inside `Update`
 | `Failed` | The world did not load; `GetResult` returns the cause, and the log holds the details |
 | `Superseded` | A later request replaced this one before it was activated |
 
-### Project Events
+### Game Events
 
-A project is an [event source](../../docs/Events.md#event-sources), and raises these events:
+A game is an [event source](../../docs/Events.md#event-sources), and raises these events:
 
 | Event type | Arguments | Raised when |
 |---|---|---|
@@ -158,21 +158,21 @@ A project is an [event source](../../docs/Events.md#event-sources), and raises t
 | `WorldDeactivated` | `World`: the world | The active world is replaced |
 | `WorldRequestFailed` | `Request`: the request | A request fails |
 
-- **Delivery.** A project raises its events on its callback thread, from inside `Update`, in the order they happen. A call that causes an event, such as `RequestWorld`, raises no event itself. Adding and removing the project's handlers is bound to the callback thread.
-- **Calls from a handler.** A handler may call any project method except `Update`. A world requested from inside a handler is carried out by later calls to `Update`.
+- **Delivery.** A game raises its events on its callback thread, from inside `Update`, in the order they happen. A call that causes an event, such as `RequestWorld`, raises no event itself. Adding and removing the game's handlers is bound to the callback thread.
+- **Calls from a handler.** A handler may call any game method except `Update`. A world requested from inside a handler is carried out by later calls to `Update`.
 
 Handling these events is optional: polling an `XWorldRequest` and calling `GetActiveWorld` observe the same changes, since both change only inside `Update`.
 
 
 ## Path Resolution
 
-The engine resolves each [path reference](../CanvasPkg/README.md#paths) in a package through the project: the path's package name resolves by CanvasProject's [package-name rules](../CanvasProject/README.md#package-names), its bundle and asset names resolve through that package's name directories, and the asset it names has the `AssetType` the path's field declares. [Export names](../CanvasPkg/README.md#exports-and-imports) resolve within the placed bundle's `ExportList`.
+The engine resolves each [path reference](../CanvasPkg/README.md#paths) in a package through the game's built project: the path's package name resolves by CanvasProject's [package-name rules](../CanvasProject/README.md#package-names), its bundle and asset names resolve through that package's name directories, and the asset it names has the `AssetType` the path's field declares. [Export names](../CanvasPkg/README.md#exports-and-imports) resolve within the placed bundle's `ExportList`.
 
 A path that does not resolve, or resolves to an asset of another type, fails the load of the content that holds it: a world whose content holds one fails its request. A project build validates every path, so such a path means the project's package files differ from the ones the build validated together.
 
 **Bone names** resolve when the engine loads the asset that holds them, within the skeleton that asset references (see CanvasPkg's [Package Data Types](../CanvasPkg/README.md#package-data-types)): a skin's bones and a socket's parent bone become bone indices of that skeleton, as does each bone track's bone. A skin or socket whose bone name does not resolve fails the load of the content that holds it, as a path does. A bone track whose bone name does not resolve is left out of its animation, and the load logs it, so the animation plays on the bones it does resolve. As with paths, a project build validates every bone name.
 
-**Shared assets are loaded once per project.** A shared asset that several instances or worlds use, such as a texture, is loaded once and kept while any loaded content uses it.
+**Shared assets are loaded once per game.** A shared asset that several instances or worlds use, such as a texture, is loaded once and kept while any loaded content uses it.
 
 ## Instantiation
 
@@ -208,13 +208,13 @@ An instance root's local transform is the instance's instance transform, and the
 
 ## Streaming
 
-A project's content moves through these states:
+A game's content moves through these states:
 
 | State | Holds |
 |---|---|
-| **Project open** | Every package's header and name directories |
+| **Game open** | Every package's header and name directories |
 | **World loaded** | A world bundle's always-present content, and the shared assets it uses |
-| **World active** | The loaded world that is the project's active world |
+| **World active** | The loaded world that is the game's active world |
 | **Region resident** | A world region's content, loaded while the region's `StreamingBounds` is near a streaming source, as a top-level world object |
 
 Loading runs on worker threads, and its results are applied inside `Update`. Which worlds stay loaded when they are not active, what a streaming source is, the distances at which regions load and unload, and how content requested at runtime is loaded, are open; they are the next part of this spec to define.
@@ -235,7 +235,7 @@ The [API reference](../../docs/CanvasCore/CanvasCore.md) describes each public i
 
 Directions the current design leaves room for. None are committed plans:
 
-- **Input**: one input pipeline per project. The app connects its window to its `XProject` once, and the project takes in the window's input messages and passes each through a chain of stages, in order:
+- **Input**: one input pipeline per game. The app connects its window to its `XGame` once, and the game takes in the window's input messages and passes each through a chain of stages, in order:
   1. The active world's UI graphs, topmost first, through the same processing as `XUIGraph::SendInput`.
   2. The active input context, which maps devices to named actions, such as `Jump`, with each world able to select its context.
   3. Picking: the world object under the pointer.
