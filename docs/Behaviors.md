@@ -280,7 +280,7 @@ A binding on a UI graph node follows the rules this spec gives for a binding on 
 |---|---|
 | Its world object | Its UI graph node |
 | Its world, and `XWorld::Update` | The world that holds its UI graph, and `XWorld::Update`; for a UI graph created with `XCanvas::CreateUIGraph`, the UI graph, and `XUIGraph::Update` |
-| The world's callback thread | The world's callback thread; for a UI graph created on its own, the thread that calls its `XUIGraph::Update` |
+| The world's callback thread | The world's callback thread; for a UI graph created on its own, the thread that created it |
 | The elapsed time | The `dtime` of `XWorld::Update`; for a UI graph created on its own, the `dtime` of `XUIGraph::Update(float dtime)` |
 | Active | In its UI graph's tree, under the root node, while the UI graph is in a world or created on its own |
 | In a world, once its instantiation is complete | In the tree of a UI graph that is in a world or created on its own, once the instantiation that created the node, if any, is complete |

@@ -10,14 +10,14 @@ CanvasUI is part of the Canvas engine core. [CanvasCore](../CanvasCore/README.md
 |---|---|---|
 | **UI graph** | `XUIGraph` | A tree of nodes shown on one surface, such as a world's HUD, a console, or a tool window |
 | **Node** | `XUINode` | A rectangle in the graph: it has a layout, a box it draws (background, border, corners), the elements bound to it, and its children |
-| **Element** | `XUIElement` | Content drawn in a node's box: text (`XUITextElement`) or an image (`XUIImageElement`) |
+| **Element** | `XUIElement` | Content drawn in a node's box, text (`XUIText`) or an image (`XUIImage`), or a [control](#controls) |
 | **Font** | `XFont` | A font face, read from font data |
 | **Style sheet** | `XUIStyleSheet` | Rules that set node properties by class and state |
-| **Control** | `XUIControl` | Behavior attached to a node, such as a button or a list, which builds and owns the nodes it is made of |
+| **Control** | `XUIButton`, `XUISlider`, ... | An element that gives its node interaction, such as a button or a list, and raises control events |
 | **Event listener** | `UIEventListener` | A struct of virtual methods the app implements to receive a node's events |
 | **Item source** | `UIItemSource` | A struct of virtual methods the app implements to supply the items of a list or tree |
 
-A UI graph has a **root node**, which fills the surface, and a **popup root**, whose subtree draws over the root node's subtree and receives input first (see [Popups](#popups)). The graph holds both roots, and each node holds its children, its bound elements, and its control.
+A UI graph has a **root node**, which fills the surface, and a **popup root**, whose subtree draws over the root node's subtree and receives input first (see [Popups](#popups)). The graph holds both roots, and each node holds its children and its bound elements.
 
 ## Hosting
 
@@ -38,12 +38,12 @@ A node's **border box** is the rectangle layout gives it. Its **padding box** li
 
 A node has:
 
-- **Children**, in order. `XUINode::AddChild` and `InsertChild` move a node, with its subtree, from any parent, and `RemoveChild` takes it out of the graph. A node is never added to its own subtree.
+- **Children**, in order. `XUINode::AddChild` and `InsertChild` move a node, with its subtree, from any parent. `RemoveChild` takes a node, with its subtree, out of the graph, so that the app may add it back, and `XUIGraph::ReleaseNode` takes it out and releases the graph's reference to it. A node is never added to its own subtree.
 - **Layout properties**, which [layout](#layout) uses to size and place it and its children.
 - **Box properties**: background color, border width and color per edge, corner radius per corner, and opacity, which multiplies the opacity of the node's subtree.
 - **Text properties**, which its text elements use and which its descendants inherit (see [Text](#text)).
 - **Classes**, names a [style sheet](#style) selects nodes by, such as `"toolbar"` or `"danger"`.
-- **States**: hovered, pressed, focused, disabled, selected, checked, and expanded. CanvasUI sets hovered, pressed, and focused from input; the app and controls set the others.
+- **States**: hovered, pressed, focused, disabled, selected, checked, and expanded. CanvasUI sets hovered, pressed, and focused from input; the app and [controls](#controls) set the others.
 - **Visibility.** A hidden node, with its subtree, takes no space in layout, draws nothing, and receives no input.
 - **Clipping.** A node that clips draws its subtree only inside its padding box.
 - **Hit testing.** A node that is not hit-testable is skipped by hit testing, and its children are still tested, so a decorative label over a button lets the button receive the click.
@@ -55,8 +55,8 @@ A property set on a node with `XUINode::Set...` is the node's **own value**, whi
 
 An element is bound to one node, with `XUINode::BindElement`, and draws in that node's box.
 
-- **Text element** (`XUITextElement`): UTF-8 text, laid out in the node's content box with the node's text properties. An auto-sized node is sized to its text.
-- **Image element** (`XUIImageElement`): a surface, or a rectangle of one, drawn in the node's content box with a tint color. Its fit is one of **stretch**, **contain** (the whole image, keeping its aspect ratio), **cover** (fills the box, keeping its aspect ratio, cropped), or **nine-slice**, which keeps the image's four corners at their size, stretches its edges along one axis, and stretches its center, by the slice insets the element gives. An auto-sized node is sized to its image.
+- **Text element** (`XUIText`): UTF-8 text, laid out in the node's content box with the node's text properties. An auto-sized node is sized to its text.
+- **Image element** (`XUIImage`): a surface, or a rectangle of one, drawn in the node's content box with a tint color. Its fit is one of **stretch**, **contain** (the whole image, keeping its aspect ratio), **cover** (fills the box, keeping its aspect ratio, cropped), or **nine-slice**, which keeps the image's four corners at their size, stretches its edges along one axis, and stretches its center, by the slice insets the element gives. An auto-sized node is sized to its image.
 
   An image element's **fill** draws only part of its image, without scaling it, such as the bar of a health meter or the sweep of a cooldown. The fill is a fraction from 0 to 1, 1 by default, and a direction: left to right, right to left, top to bottom, bottom to top, or radial, clockwise or counterclockwise from a start angle around the image's center. A fill of 0.73 from left to right draws the left 73% of the image where it would draw the whole image. A nine-slice image fills its whole drawn area the same way.
 
@@ -102,7 +102,7 @@ Start and end are the left and right edges along a row, and the top and bottom e
 
 ## Style
 
-A **style sheet** (`XUIStyleSheet`) is an ordered list of rules. A rule has a **selector** and the property values it sets. A selector names a control type, one or more classes, and one or more states, in any combination, and selects each node that has all of them, such as every `Button` that is hovered, or every node with the class `toolbar`.
+A **style sheet** (`XUIStyleSheet`) is an ordered list of rules. A rule has a **selector** and the property values it sets. A selector names a control type, a control's part, one or more classes, and one or more states, in any combination, and selects each node that has all of them, such as every `Button` that is hovered, or every node with the class `toolbar`.
 
 `XUIGraph::SetStyleSheet` sets the graph's style sheet. A property of a node resolves to the first of:
 
@@ -157,32 +157,36 @@ The app passes input to a UI graph as **input events**, with `XUIGraph::SendInpu
 | Key down, key up | A key event routes through the node |
 | Text input | Text input routes through the node |
 | Focus gained, focus lost | The node gains or loses keyboard focus |
-| Control events | The node's control raises an event, such as a click (see [Controls](#controls)) |
+| Control events | A control bound to the node raises an event, such as a click (see [Controls](#controls)) |
 
 Each event carries its target, its phase, and its data, such as the pointer position and buttons, or the key and the modifier keys held.
 
 ## Controls
 
-A **control** (`XUIControl`) is behavior attached to a node, its **control node**. A control builds the nodes and elements it is made of, its **parts**, as descendants of its control node, sets their states from input, and raises **control events**. Each part has a class naming its role, such as `thumb` and `track` for a slider, so a style sheet styles a control's parts. A control's node is selected by the control's type name, such as `Button`.
+A **control** is an element that gives its node interaction. Canvas carries out the interaction: a control sets its node's states from input and raises **control events**. A control is bound to a node with `XUINode::BindElement`, like any element, and a style sheet selects the node by the control's type name, such as `Button`.
 
-A control is created with `XUIGraph::CreateControl`, which creates its control node as the last child of a given node, and is released with its control node.
+A control's content is its node's other elements and box. A button's label is a text element, an image element, or both, bound to the button's node, and its background is the node's box, which a style sheet changes with the node's hovered and pressed states:
 
-| Control | What it is | Control events |
-|---|---|---|
-| `Label` | Text | |
-| `Button` | Text, an image, or both, that the user presses | Clicked |
-| `CheckBox` | A box that toggles between checked and unchecked, with a label | Toggled |
-| `Slider` | A thumb on a track, between a minimum and a maximum | ValueChanged |
-| `ScrollView` | A clipped content node, scrolled by the wheel, by dragging its scroll bars, and by keyboard navigation | Scrolled |
-| `TextBox` | Editable text, on one line or many, with a caret, selection, clipboard copy, cut, and paste, and undo of its edits | TextChanged, Submitted |
-| `List` | A scrolled column of rows from an [item source](#item-sources), with single or multiple selection | SelectionChanged, ItemInvoked |
-| `Tree` | A list whose items have children, shown when their item is expanded | SelectionChanged, ItemInvoked, Expanded, Collapsed |
-| `Menu` | A popup of items, each with text, a shortcut label, and an optional submenu | ItemInvoked |
-| `Dialog` | A [modal popup](#popups) with a title, content, and buttons | Closed |
+```
+Button { background-color: #2D2D30; padding: 4 8; }
+Button:pressed { background-color: #1E1E1E; }
+```
 
-A control event bubbles from the control node like any other event, so a listener on an ancestor receives the events of every control beneath it, such as a panel handling the clicks of all its buttons.
+A control that draws more than its node's box and elements draws its **parts** itself, such as a slider's track and thumb. A part has the box properties of a node, and a style sheet sets them by the control's type name and the part's name, such as `Slider::thumb`, with the node's states, such as `Slider:hovered::thumb`.
 
-The app makes its own controls by attaching its own `UIEventListener` to a node it builds, and a control may be any node with a control type name that a style sheet can select.
+| Control | Interface | What it does | Parts | Control events |
+|---|---|---|---|---|
+| `Button` | `XUIButton` | Clicks when the pointer is pressed and released over its node, or when its node has focus and Enter or Space is pressed | | Clicked |
+| `CheckBox` | `XUICheckBox` | Toggles its node's checked state when clicked, and draws its box before its node's other elements | `box`, `check` | Toggled |
+| `Slider` | `XUISlider` | Holds a value between a minimum and a maximum, set by dragging its thumb along its track, by clicking the track, or by arrow keys | `track`, `fill`, `thumb` | ValueChanged |
+| `ScrollView` | `XUIScrollView` | Scrolls its node's children within its node's padding box, which clips them, by the wheel, by dragging its scroll bars, and by keyboard navigation | `scrollbar`, `scrollthumb` | Scrolled |
+| `TextBox` | `XUITextBox` | Edits the text of the text element bound to its node, on one line or many, with a caret, selection, clipboard copy, cut, and paste, and undo of its edits | `caret`, `selection` | TextChanged, Submitted |
+| `List` | `XUIList` | Shows the items of an [item source](#item-sources) as a scrolled column of row nodes, its node's children, with single or multiple selection | | SelectionChanged, ItemInvoked |
+| `Tree` | `XUITree` | A list whose items have children, shown when their item is expanded | `expander` | SelectionChanged, ItemInvoked, Expanded, Collapsed |
+
+A control event bubbles from the control's node like any other event, so a listener on an ancestor receives the events of every control beneath it, such as a panel handling the clicks of all its buttons. [Behaviors](../../docs/Behaviors.md) bound to a node are another way to answer its controls' events.
+
+The app makes its own controls by attaching its own `UIEventListener` to a node it builds, such as a color picker built from image elements. A node with the class of the app's control type is styled like any other.
 
 ## Item Sources
 
@@ -199,7 +203,7 @@ A list creates rows only for the items in view, plus a few beyond each edge, and
 
 ## Popups
 
-A **popup** is a node under the graph's popup root, such as a menu, a tooltip, or a dialog. A popup is placed at a point, or next to an **anchor** node, on the side that fits within the graph's surface. A popup closes when the user clicks outside it or presses Escape, and a menu closes when an item is invoked.
+A **popup** is a node under the graph's popup root, such as a menu, a tooltip, or a dialog. A popup is placed at a point, or next to an **anchor** node, on the side that fits within the graph's surface. A popup closes when the user clicks outside it or presses Escape.
 
 A **modal** popup, such as a dialog, blocks input to the nodes beneath it: while it is open, pointer events outside it are delivered to no node, and focus stays within it. A modal popup draws a dimming layer over the nodes beneath it.
 
@@ -221,7 +225,7 @@ Glyph atlas pages are surfaces of the graph's graphics device. A glyph is added 
 
 ## Threads
 
-A UI graph follows CanvasCore's [thread rules](../CanvasCore/README.md#threads). Its **callback thread** is the callback thread of its world, or, for an independent UI graph, the thread that created it. `XUIGraph::Update` is bound to the callback thread, and every `UIEventListener` and `UIItemSource` call is made on it, from inside `XUIGraph::Update`. A listener may change any node of the graph, and the changes apply in the same update.
+A UI graph follows CanvasCore's [thread rules](../CanvasCore/README.md#threads). Its **callback thread** is the callback thread of its world, or, for an independent UI graph, the thread that created it. `XUIGraph::Update(float dtime)`, which an independent UI graph's app calls with the time elapsed since its previous call, is bound to the callback thread, and every `UIEventListener` and `UIItemSource` call is made on it, from inside `XUIGraph::Update`. A listener may change any node of the graph, and the changes apply in the same update.
 
 ## API Reference
 
