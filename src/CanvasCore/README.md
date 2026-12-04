@@ -31,11 +31,48 @@ Graphics backends are loaded at runtime as shared libraries. The host calls `XCa
 
 These rules cover every public CanvasCore interface. A graphics backend states its own rules for its device and resource interfaces.
 
-- **Objects are used from one thread at a time.** A Canvas object may be called from any thread, and the app ensures that no two threads call it concurrently. An interface that may be called concurrently says so: `AddRef`, `Release`, and `QueryInterface` may be called from any thread, concurrently, on every object.
-- **Callbacks arrive on a defined thread.** An object that delivers callbacks to the app has a **callback thread**, and delivers every callback on that thread, at a point the interface defines. The calls that decide where callbacks run, such as `XGame::Update` and adding event handlers, are bound to the callback thread; called from another thread, they change nothing and return `Gem::Result::WrongThread`.
+### Exclusion Groups
+
+Canvas objects are not thread-safe. The app keeps the calls it makes on the objects of one **exclusion group** from overlapping, and calls on different exclusion groups may run on different threads at the same time. Canvas synchronizes the state that exclusion groups share, such as the canvas's registries and the shared assets of a game.
+
+| Exclusion group | Its objects |
+|---|---|
+| A game | The game, its world requests, its worlds, and the objects in them |
+| A world that `XCanvas::CreateWorld` creates | The world and the objects in it: its world objects, their scene nodes and the nodes' elements, their behavior bindings, and its UI graphs with their nodes and bindings |
+| A UI graph that `XCanvas::CreateUIGraph` creates | The UI graph, its nodes, and their bindings |
+| Objects in no world | Each set of objects that refer to each other, such as a world object being built, with its nodes and their elements |
+
+An object joins a world's exclusion group when it is added to the world, and leaves it once the world no longer holds it, after any pending release. Every call is a call on its exclusion group, including a call that only reads and every `Update`. A call that involves objects of two exclusion groups, such as adding a world object that is being built to a world, is a call on both.
+
+These calls may be made from any thread, concurrently:
+
+- `AddRef`, `Release`, and `QueryInterface`, on every object.
+- Every `XCanvas` method.
+- The methods of an `XModel` that read it. A model is immutable once built, and its instances in every exclusion group share it.
+
+### Callback Threads
+
+Canvas calls app code for an exclusion group, such as behaviors, behavior factories, and event handlers, only from inside four calls: `XGame::Update`, `XWorld::Update`, `XUIGraph::Update`, and `RaiseEvent`. Every other call runs no such code, and the events it causes are raised later, from an `Update`. The exceptions are the [log sink](#canvas-threads) and the destructors of the app objects Canvas holds, which run on the thread that releases their last reference.
+
+A game, a world, and a UI graph that `XCanvas::CreateUIGraph` creates each have a **callback thread**, the one thread on which Canvas calls app code for their exclusion group:
+
+| Exclusion group | Callback thread |
+|---|---|
+| A game | The thread that calls `XCanvas::OpenGame` |
+| A world that `XCanvas::CreateWorld` creates | The thread that calls `CreateWorld` |
+| A UI graph that `XCanvas::CreateUIGraph` creates | The thread that calls `CreateUIGraph` |
+
+The four calls are bound to the callback thread of the exclusion group they are made on: called from another thread, they change nothing and return `Gem::Result::WrongThread`. App code that Canvas calls for an exclusion group may call any method of the group's objects except `XGame::Update`, `XWorld::Update`, and `XUIGraph::Update`, and may call other exclusion groups under these rules.
+
+### Canvas Threads
+
 - **Teardown delivers no callbacks.** Releasing the last reference to an object, from any thread, cancels its pending work and delivers no callback. Worker threads the object uses stop before it is destroyed.
 - **Worker threads call no app code.** Canvas loads and streams content on its own worker threads, and their results reach the app only through the object that owns them, on that object's callback thread.
 - **Log sinks are called from any thread.** The `XLogger` an app passes to `CreateCanvas` may be called from any thread, concurrently. It is the one app-supplied interface Canvas calls from its own threads.
+
+### Loading on Several Threads
+
+Content is loaded in two steps: it is built on any number of threads, and added to its world by calls on the world's exclusion group. Canvas's own loading builds on its worker threads and adds inside `Update` (see [Streaming](#streaming)). An app that loads content on its own threads builds each piece as objects in no world, created through `XCanvas` and instantiated from shared models, one set of objects per thread, and then adds each piece to its world, such as from the world's callback thread. An app that saves a world on another thread copies the state it saves with calls on the world's exclusion group, and serializes the copy on the other thread.
 
 ## Worlds and World Objects
 
@@ -93,9 +130,9 @@ A world is an [event source](../../docs/Events.md#event-sources), and raises the
 | `ParentReleased` | `Object`: the world object | A world object is due for release |
 | `ActiveCameraLost` | | The world clears an active camera that is not in its scene graph |
 
-- **Callback thread.** A world that a game creates has the game's [callback thread](#threads). A world that `XCanvas::CreateWorld` creates has the thread that created it as its callback thread. `XWorld::Update` is bound to the callback thread, and so are adding and removing the world's handlers.
+- **Callback thread.** A world that a game creates is in the game's [exclusion group](#exclusion-groups), and has the game's [callback thread](#callback-threads). A world that `XCanvas::CreateWorld` creates is an exclusion group of its own, and its callback thread is the thread that created it. `XWorld::Update` is bound to the callback thread.
 - **Delivery.** A world raises its events from inside `XWorld::Update`, before it updates the world's world objects, in the order they happen. `XWorld::Update` checks the active camera before it raises the events and after each event's handlers return, so a camera that a handler takes out of the scene graph is reported by the same `XWorld::Update`. A call that causes an event, such as `XWorld::ReleaseWorldObject`, raises no event itself. A world object due for release that is no longer in the world when its event is due has none.
-- **Calls from a handler.** A handler may call any world method except `XWorld::Update`. The events its calls cause are raised by the same `XWorld::Update`, before it updates the world's world objects.
+- **Calls from a handler.** A handler may call any method of the world's exclusion group except an `Update`, as [app code that Canvas calls](#callback-threads) may. The events its calls cause are raised by the same `XWorld::Update`, before it updates the world's world objects.
 
 ## Games
 
@@ -105,7 +142,7 @@ An app opens a **game** from a **built project**, the form of a project manifest
 Gem::Result XCanvas::OpenGame(XGfxDevice *pDevice, const char *manifestPath, XGame **ppGame);
 ```
 
-`OpenGame` reads and validates the manifest, and opens every package it lists with `CCpkgReader`, reading each package's header and name directories and no payload. The packages and their [package names](../CanvasProject/README.md#package-names) are then fixed for the game's lifetime. The thread that calls `OpenGame` is the game's [callback thread](#threads).
+`OpenGame` reads and validates the manifest, and opens every package it lists with `CCpkgReader`, reading each package's header and name directories and no payload. The packages and their [package names](../CanvasProject/README.md#package-names) are then fixed for the game's lifetime. The thread that calls `OpenGame` is the game's [callback thread](#callback-threads).
 
 **Failure.** `OpenGame` succeeds only when the manifest is a valid built project and every package it lists opens. A missing package file, a file that is not a package, or a manifest entry that is not a `package` fails the open. On failure, `OpenGame` returns the failing `Gem::Result`, writes `*ppGame` as null, and logs each problem it found, naming the manifest entry and file.
 
@@ -158,8 +195,8 @@ A game is an [event source](../../docs/Events.md#event-sources), and raises thes
 | `WorldDeactivated` | `World`: the world | The active world is replaced |
 | `WorldRequestFailed` | `Request`: the request | A request fails |
 
-- **Delivery.** A game raises its events on its callback thread, from inside `Update`, in the order they happen. A call that causes an event, such as `RequestWorld`, raises no event itself. Adding and removing the game's handlers is bound to the callback thread.
-- **Calls from a handler.** A handler may call any game method except `Update`. A world requested from inside a handler is carried out by later calls to `Update`.
+- **Delivery.** A game raises its events on its callback thread, from inside `Update`, in the order they happen. A call that causes an event, such as `RequestWorld`, raises no event itself.
+- **Calls from a handler.** A handler may call any method of the game's exclusion group, such as `RequestWorld` or a method of one of its worlds, except an `Update`. A world requested from inside a handler is carried out by later calls to `Update`.
 
 Handling these events is optional: polling an `XWorldRequest` and calling `GetActiveWorld` observe the same changes, since both change only inside `Update`.
 
@@ -243,3 +280,4 @@ Directions the current design leaves room for. None are committed plans:
   A stage that handles an input stops it from reaching the stages after it, so a click on a button does not also reach gameplay. Every stage raises [events](../../docs/Events.md): actions as events that game code and behaviors handle, and pointer events on a picked world object as on a UI graph node. `XUIGraph::SendInput` stays the way to pass input to a UI graph the pipeline does not reach, such as one drawn into a texture on an object in a world, and `XRawInput` stays the way to poll device state.
 - **Overlay content**: UI content types in packages, so a world declares its overlays, and an interface for pushing an overlay over the active world.
 - **Content-driven requests**: content that requests worlds and instances, such as a menu button bound to a world or a script on a portal, through the same operations the app uses.
+- **Deferred calls**: a call, made from any thread, that queues work to run on an exclusion group's callback thread at its next `Update`, so that a loading thread hands its results to a world through Canvas instead of through a queue of the app's own. It relates to deferred event delivery ([Events Open Issue 3](../../docs/Events.md#open-issues)).

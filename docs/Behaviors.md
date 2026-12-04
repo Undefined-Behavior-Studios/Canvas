@@ -247,7 +247,7 @@ A disabled binding's behavior receives OnActivate and OnDeactivate like any othe
 
 **Teardown.** Releasing the last reference to a world object or a binding, from any thread, delivers no callback, as for every Canvas object: a behavior frees its resources in its destructor. Releasing the last reference to a world delivers no callback to the behaviors of the hosts it holds, including those pending release.
 
-**Calls from a callback.** A behavior's callback may call any method of its world, its world objects, their hosts, and their bindings, except `XWorld::Update`. A binding it adds or removes, including its own, and a world object it releases, including its own, receive their callbacks at the next `XWorld::Update`. A behavior whose binding is removed during the current `XWorld::Update` receives no further OnUpdate in it, and a behavior whose binding is removed, or whose world object is released, receives no further call from the handlers `BehaviorBase::Listen` added.
+**Calls from a callback.** A behavior's callback may call any method of the objects in its world's [exclusion group](../src/CanvasCore/README.md#exclusion-groups), such as its world, its world objects, their hosts, and their bindings, except `XGame::Update`, `XWorld::Update`, and `XUIGraph::Update`. A binding it adds or removes, including its own, and a world object it releases, including its own, receive their callbacks at the next `XWorld::Update`. A behavior whose binding is removed during the current `XWorld::Update` receives no further OnUpdate in it, and a behavior whose binding is removed, or whose world object is released, receives no further call from the handlers `BehaviorBase::Listen` added.
 
 **Handlers.** A behavior's event handlers run on its world's callback thread, inside the `RaiseEvent` that delivers each event: inside `XWorld::Update` for the events of a behavior's callback or of the world, and outside it for an event the game raises between updates. A handler runs nested inside the callback or handler that raised its event, which may be a callback of the same behavior. A handler may call what a behavior's callback may call.
 
@@ -259,7 +259,7 @@ A binding on a UI graph node follows the rules this spec gives for a binding on 
 |---|---|
 | Its world object | Its UI graph node |
 | Its world, and `XWorld::Update` | The world that holds its UI graph, and `XWorld::Update`; for a UI graph created with `XCanvas::CreateUIGraph`, the UI graph, and `XUIGraph::Update` |
-| The world's callback thread | The world's callback thread; for a UI graph created on its own, the thread that calls its `XUIGraph::Update` |
+| The world's callback thread | The world's callback thread; for a UI graph created on its own, the UI graph's callback thread |
 | The elapsed time | The `dtime` of `XWorld::Update`; for a UI graph created on its own, the `dtime` of `XUIGraph::Update(float dtime)` |
 | Active | In its UI graph's tree, under the root node, while the UI graph is in a world or created on its own |
 | In a world, once its instantiation is complete | In the tree of a UI graph that is in a world or created on its own, once the instantiation that created the node, if any, is complete |

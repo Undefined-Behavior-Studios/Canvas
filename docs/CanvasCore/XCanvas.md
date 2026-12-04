@@ -24,7 +24,7 @@ Each method below creates an object, registers it with the canvas, and gives it 
 Gem::Result CreateWorld(XGfxDevice *pDevice, XWorld **ppWorld, const char *name = nullptr);
 ```
 
-Creates a [world](XWorld.md) that renders with `pDevice`, with a root node and no world objects. The calling thread is the world's [callback thread](../../src/CanvasCore/README.md#threads).
+Creates a [world](XWorld.md) that renders with `pDevice`, with a root node and no world objects. The calling thread is the world's [callback thread](../../src/CanvasCore/README.md#callback-threads).
 
 ### CreateSceneNode
 
@@ -78,7 +78,7 @@ Creates a [font](XFont.md) from the `dataSize` bytes of TrueType data at `pTTFDa
 Gem::Result CreateUIGraph(XGfxDevice *pDevice, XUIGraph **ppGraph);
 ```
 
-Creates a UI graph shown independently of every world, such as a console, that renders with `pDevice`. A world's own UI graphs are created with [`XWorld::CreateUIGraph`](XWorld.md#createuigraph-removeuigraph). Returns `BadPointer` when `pDevice` is `nullptr`.
+Creates a UI graph shown independently of every world, such as a console, that renders with `pDevice`. A world's own UI graphs are created with [`XWorld::CreateUIGraph`](XWorld.md#createuigraph-removeuigraph). The calling thread is the UI graph's [callback thread](../../src/CanvasCore/README.md#callback-threads). Returns `BadPointer` when `pDevice` is `nullptr`.
 
 ## Registration and Logging
 
