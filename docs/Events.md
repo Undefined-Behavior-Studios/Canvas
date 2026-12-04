@@ -167,7 +167,7 @@ struct EventState
 
 `Event` describes what happened, and every handler on the route receives the same `Event`, unchanged. `EventState` describes where delivery is: Canvas passes each handler its own state, with the source whose handlers are being called and the phase, and with `Handled` as the handlers before it on the route left it. Canvas reads `Handled` back when the handler returns, and nothing else a handler writes to its state changes delivery. For a button in a panel, the panel's handler of the button's `Clicked` receives the button as the event's `pSource` and the panel as its state's `pCurrent`. For an event that does not bubble, `pCurrent` is always the event's source.
 
-**Expired handlers.** A handler is **expired** once it will never run again, such as a handler whose behavior was destroyed, and `IsExpired` returns `true` from then on. The handler decides when it expires, so a handler that cannot reach the sources it was added to, which may already be released, retires without them. A source releases an expired handler instead of calling it, as it delivers an event to it, and releases each of its expired handlers when a handler is added once it holds twice the handlers it held after it last did so. A source therefore holds at most about twice the handlers that have not expired, and adding a handler costs constant time on average.
+**Expired handlers.** A handler is **expired** once it will never run again, such as a handler whose behavior was destroyed, and `IsExpired` returns `true` from then on. The handler decides when it expires, so a handler that cannot reach the sources it was added to, which may already be released, retires without them. A source releases an expired handler instead of calling it, as it delivers an event to it. A source that holds twice the handlers it held after it last released its expired handlers releases each of them at the next `Update` that updates it. Canvas calls `IsExpired` on the source's [callback thread](#threads), from inside `RaiseEvent` and `Update`. A source therefore holds, at each `Update`, at most about twice the handlers that have not expired, and adding a handler costs constant time.
 
 **In C++.** `Canvas::AddHandler` adds a function, such as a lambda, as a handler for the event type a struct declares, and calls it with the event, its state, and its arguments copied into the struct's members:
 
@@ -210,10 +210,10 @@ Every source has a [callback thread](../src/CanvasCore/README.md#threads):
 | Source | Callback thread |
 |---|---|
 | A world, and its world objects and their bindings | The world's callback thread |
-| A UI graph node, and its bindings | Its world's callback thread; for a UI graph created on its own, the thread that calls its `XUIGraph::Update` |
+| A UI graph node, and its bindings | Its world's callback thread; for a UI graph created on its own, the UI graph's callback thread |
 | A game | The game's callback thread |
 
-`AddHandler`, `RemoveHandler`, and `RaiseEvent` are bound to the source's callback thread, and every handler is called on it. Called from another thread, they change nothing and return `Gem::Result::WrongThread`.
+`RaiseEvent` is bound to the source's callback thread, and every handler is called on it. Called from another thread, it changes nothing and returns `Gem::Result::WrongThread`. `AddHandler` and `RemoveHandler` are calls on the source's [exclusion group](../src/CanvasCore/README.md#exclusion-groups).
 
 ## Events and Behaviors
 
