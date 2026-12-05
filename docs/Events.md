@@ -86,6 +86,8 @@ Gem::Result XCanvas::RegisterEventType(const EventTypeDesc &desc, EventTypeId *p
 Gem::Result XCanvas::FindEventType(const char *name, EventTypeId *pId);
 ```
 
+Canvas's event types and the game's share the names of one canvas, such as `Clicked` and `Opened`.
+
 `RegisterEventType` copies `desc`. Registering a name again with the same desc returns the same id, and a desc that differs fails with `Gem::Result::InvalidArg`, so the game, a script runtime, and content may each register the types they use. `FindEventType` returns `Gem::Result::NotFound` for a name no one has registered.
 
 Canvas registers its own event types when the canvas is created: the control and input events of UI graph nodes, which the CanvasUI spec defines, and the events of worlds and games, which the CanvasCore spec defines in [World Events](../src/CanvasCore/README.md#world-events) and [Game Events](../src/CanvasCore/README.md#game-events). The game registers its own, such as a door's `Opened`.
@@ -238,6 +240,5 @@ These are aspirational goals, not part of the spec:
 
 ## Open Issues
 
-1. **Event type names.** Flat names, or namespaced, such as `Canvas.Clicked` and `Game.Opened`, to keep Canvas types apart from game types (shared with Behaviors Open Issue 4).
-2. **World-wide handlers.** Whether a handler may receive an event type from every source of a world, such as every door's `Opened`, or only from the sources it is added to.
-3. **Deferred delivery.** Whether a handler may ask to receive an event at its source's next update, as an option of the event system.
+1. **World-wide handlers.** Whether a handler may receive an event type from every source of a world, such as every door's `Opened`, or only from the sources it is added to.
+2. **Deferred delivery.** Whether a handler may ask to receive an event at its source's next update, as an option of the event system.
