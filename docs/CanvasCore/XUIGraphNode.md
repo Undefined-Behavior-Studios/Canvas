@@ -33,11 +33,12 @@ Returns this node's position in the render target.
 Gem::Result AddChild(XUIGraphNode *pChild);
 ```
 
-Makes `pChild` this node's last child. A child that has another parent moves, with its subtree. Adding a node that is already one of this node's children changes nothing. `pChild` must not be this node or an ancestor of it.
+Makes `pChild` this node's last child. A child that has another parent moves, with its subtree. Adding a node that is already one of this node's children changes nothing. A node is never added to its own subtree.
 
-| Result       | When                  |
-|--------------|-----------------------|
-| `BadPointer` | `pChild` is `nullptr` |
+| Result       | When                                         |
+|--------------|----------------------------------------------|
+| `BadPointer` | `pChild` is `nullptr`                        |
+| `InvalidArg` | `pChild` is this node or an ancestor of it   |
 
 ### RemoveChild
 
