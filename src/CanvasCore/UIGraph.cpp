@@ -28,6 +28,7 @@ Gem::Result CUIGraph::CreateNode(XUIGraphNode* pParent, XUIGraphNode** ppNode)
     Gem::Result result = CreateAndRegister(&pNode, m_pCanvas, "UINode");
     if (Gem::Failed(result))
         return result;
+    pNode->SetCallbackThread(m_CallbackThread);
     result = pParentNode->AddChild(pNode.Get());
     if (Gem::Failed(result))
         return result;
@@ -55,12 +56,24 @@ Gem::Result CUIGraph::Update()
         return Gem::Result::WrongThread;
     }
 
-    return UpdateNode(m_pRootNode.Get());
+    // Releasing expired handlers runs app code, so it waits until the walk is done
+    CExpiredHandlerRelease release;
+    Gem::Result result = UpdateNodes(release);
+    release.Release();
+    return result;
 }
 
 //------------------------------------------------------------------------------------------------
-Gem::Result CUIGraph::UpdateNode(CUIGraphNodeImpl* pNode)
+Gem::Result CUIGraph::UpdateNodes(CExpiredHandlerRelease &release)
 {
+    return UpdateNode(m_pRootNode.Get(), release);
+}
+
+//------------------------------------------------------------------------------------------------
+Gem::Result CUIGraph::UpdateNode(CUIGraphNodeImpl* pNode, CExpiredHandlerRelease &release)
+{
+    pNode->GetEventSource().CollectExpiredHandlers(release);
+
     for (uint32_t i = 0; i < pNode->GetBoundElementCount(); ++i)
     {
         XUIElement* pElem = pNode->GetBoundElement(i);
@@ -76,7 +89,7 @@ Gem::Result CUIGraph::UpdateNode(CUIGraphNodeImpl* pNode)
     XUIGraphNode* pChild = pNode->GetFirstChild();
     while (pChild)
     {
-        Gem::Result result = UpdateNode(static_cast<CUIGraphNodeImpl*>(pChild));
+        Gem::Result result = UpdateNode(static_cast<CUIGraphNodeImpl*>(pChild), release);
         if (Gem::Failed(result))
             return result;
         pChild = pChild->GetNextSibling();

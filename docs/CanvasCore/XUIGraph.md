@@ -47,7 +47,7 @@ Unbinds `pElement` from its node, as [`XUIElement::Detach`](XUIElement.md#detach
 Gem::Result Update();
 ```
 
-Calls [`XUIElement::Update`](XUIElement.md#update) on each visible element of the graph, each node's elements in binding order, a node's before its children's, and the children in order. Stops at the first element whose `Update` fails, and returns that element's result.
+Calls [`XUIElement::Update`](XUIElement.md#update) on each visible element of the graph, each node's elements in binding order, a node's before its children's, and the children in order, and releases each node's expired [handlers](../Events.md#handlers). Stops at the first element whose `Update` fails, and returns that element's result.
 
 | Result        | When |
 |---------------|------|

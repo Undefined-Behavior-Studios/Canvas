@@ -13,7 +13,8 @@ namespace Canvas
 //------------------------------------------------------------------------------------------------
 CWorld::CWorld(XCanvas *pCanvas, XGfxDevice *pDevice) :
     TCanvasElement(pCanvas),
-    m_pDevice(pDevice)
+    m_pDevice(pDevice),
+    m_EventSource(this, this, pCanvas)
 {
 }
 
@@ -33,6 +34,7 @@ void CWorld::Uninitialize()
     // Teardown delivers no callbacks
     m_Events.clear();
     m_Listeners.clear();
+    m_EventSource.ClearHandlers();
     m_UniqueNames.clear();
 
     // A world object the app still holds outlives its world.
@@ -592,21 +594,19 @@ GEMMETHODIMP CWorld::Update(float dtime)
     if (Gem::Failed(result))
         return result;
 
-    for (size_t i = 0; i < m_ActiveObjectCount; ++i)
+    // Releasing expired handlers runs app code, so it waits until the walks are done
+    CExpiredHandlerRelease release;
+    for (size_t i = 0; Gem::Succeeded(result) && i < m_ActiveObjectCount; ++i)
     {
+        m_WorldObjects[i]->GetEventSource().CollectExpiredHandlers(release);
         result = m_WorldObjects[i]->Update(dtime);
-        if (Gem::Failed(result))
-            return result;
     }
+    for (size_t i = 0; Gem::Succeeded(result) && i < m_UIGraphs.size(); ++i)
+        result = static_cast<CUIGraph *>(m_UIGraphs[i].Get())->UpdateNodes(release);
+    m_EventSource.CollectExpiredHandlers(release);
 
-    for (auto &pGraph : m_UIGraphs)
-    {
-        result = pGraph->Update();
-        if (Gem::Failed(result))
-            return result;
-    }
-
-    return Gem::Result::Success;
+    release.Release();
+    return result;
 }
 
 //------------------------------------------------------------------------------------------------

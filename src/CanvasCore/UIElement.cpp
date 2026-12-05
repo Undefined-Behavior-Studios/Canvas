@@ -43,6 +43,13 @@ CUIGraphNodeImpl::~CUIGraphNodeImpl()
     }
 }
 
+void CUIGraphNodeImpl::SetCallbackThread(std::thread::id callbackThread)
+{
+    m_CallbackThread = callbackThread;
+    for (ChildNode* pChild = m_pFirstChild; pChild; pChild = pChild->pNext)
+        GetImpl(pChild->pNode)->SetCallbackThread(callbackThread);
+}
+
 CUIGraphNodeImpl::ChildNode* CUIGraphNodeImpl::FindChildNode(XUIGraphNode* pChild)
 {
     for (ChildNode* pNode = m_pFirstChild; pNode; pNode = pNode->pNext)
@@ -79,6 +86,7 @@ GEMMETHODIMP CUIGraphNodeImpl::AddChild(_In_ XUIGraphNode* pChild)
 
     pImpl->m_pParent = this;
     pImpl->m_pMyEntry = pEntry;
+    pImpl->SetCallbackThread(m_CallbackThread);
 
     if (!m_pFirstChild)
     {

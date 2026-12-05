@@ -12,8 +12,21 @@ namespace Canvas
 
 //------------------------------------------------------------------------------------------------
 CWorldObject::CWorldObject(XCanvas *pCanvas) :
-    TCanvasElement(pCanvas)
+    TCanvasElement(pCanvas),
+    m_EventSource(this, this, pCanvas)
 {
+}
+
+//------------------------------------------------------------------------------------------------
+bool CWorldObject::IsOnCallbackThread() const
+{
+    return m_pWorld && m_pWorld->IsOnCallbackThread();
+}
+
+//------------------------------------------------------------------------------------------------
+bool CWorldObject::CanRaiseEvents() const
+{
+    return m_pWorld && m_pWorld->IsObjectActive(this);
 }
 
 //------------------------------------------------------------------------------------------------
@@ -23,6 +36,7 @@ void CWorldObject::Uninitialize()
         m_pRootNode->SetRootedObject(nullptr);
     m_pRootNode = nullptr;
     m_pDevice = nullptr;
+    m_EventSource.ClearHandlers();
 }
 
 //------------------------------------------------------------------------------------------------

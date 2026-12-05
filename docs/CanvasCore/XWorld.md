@@ -2,7 +2,7 @@
 
 A world: a scene graph, the [world objects](../../src/CanvasCore/README.md#worlds-and-world-objects) in it, and the world-wide state they share: the active camera, the background, and the world's UI graphs. A world holds its root node, its world objects, its UI graphs, and its active camera, and refers to its listeners by pointer.
 
-Inherits `XCanvasElement`. Created by `XCanvas::CreateWorld`, which binds the world to a graphics device.
+Inherits `XCanvasElement`. Created by `XCanvas::CreateWorld`, which binds the world to a graphics device. A world is an [event source](XEventSource.md), which `QueryInterface` returns.
 
 ## Scene Graph
 
@@ -46,7 +46,7 @@ Gem::Result ActivateObject(XWorldObject *pObject);
 Gem::Result DeactivateObject(XWorldObject *pObject);
 ```
 
-Make `pObject` active or inactive. `Update` updates the active world objects and leaves the inactive ones as they are. Activating an active world object, or deactivating an inactive one, changes nothing. A change made from a [callback](WorldListener.md) applies to the `Update` that delivers the callback, which updates its world objects after it delivers its callbacks.
+Make `pObject` active or inactive. `Update` updates the active world objects and leaves the inactive ones as they are. Activating an active world object, or deactivating an inactive one, changes nothing. An inactive world object raises no [events](XEventSource.md#raiseevent). A change made from a [callback](WorldListener.md) applies to the `Update` that delivers the callback, which updates its world objects after it delivers its callbacks.
 
 | Result     | When                                               |
 |------------|----------------------------------------------------|
@@ -180,6 +180,8 @@ Advances the world by `dtime` seconds:
 1. Delivers the callbacks for the events since the previous `Update` to the world's [listeners](WorldListener.md), checking the active camera before the callbacks and after each event's callbacks.
 2. Updates each active world object, placed or not, by updating each of its nodes: the node's [animation controller](XAnimationController.md), if it holds one, then the elements bound to the node, such as its skeleton instances, which move their sockets. The elements bound to nodes that belong to no world object are not updated.
 3. Updates the world's UI graphs.
+
+`Update` also releases the expired handlers of the world and of each world object and UI graph node it updates, as [Handlers](../Events.md#handlers) describes.
 
 Returns the first failure, and updates nothing after it.
 

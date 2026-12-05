@@ -7,6 +7,7 @@ add_library(CanvasCore SHARED
     Animation.cpp
     Camera.cpp
     CanvasCore.cpp
+    Events.cpp
     dllmain.cpp
     Model.cpp
     World.cpp
@@ -31,6 +32,8 @@ add_library(CanvasCore SHARED
     Animation.h
     Camera.h
     Canvas.h
+    Events.h
+    EventSource.h
     UIElement.h
     FontImpl.h
     TextLayout.h

@@ -17,6 +17,7 @@ FetchContent_MakeAvailable(googletest)
 
 # Define the test executable (GoogleTest)
 add_executable(CanvasUnitTest
+    CanvasEventsTest.cpp
     CanvasInterfacesTest.cpp
     CanvasMathTest.cpp
     CanvasPkgTest.cpp

@@ -7,6 +7,7 @@
 #pragma once
 #include "Canvas.h"
 #include "CanvasElement.h"
+#include "EventSource.h"
 
 namespace Canvas
 {
@@ -35,19 +36,35 @@ protected:
 
     std::vector<Gem::TGemPtr<XUIElement>> m_Elements;
 
+    // The callback thread of the UI graph whose tree the node is in, or was last in.
+    std::thread::id m_CallbackThread = std::this_thread::get_id();
+
+    Gem::TAggregate<TEventSource<CUIGraphNodeImpl>, CUIGraphNodeImpl> m_EventSource;
+
 public:
     BEGIN_GEM_INTERFACE_MAP()
         GEM_INTERFACE_ENTRY(XUIGraphNode)
         GEM_INTERFACE_ENTRY(XCanvasElement)
         GEM_INTERFACE_ENTRY(XNamedElement)
+        GEM_INTERFACE_ENTRY_AGGREGATE(XEventSource, &m_EventSource)
     END_GEM_INTERFACE_MAP()
 
-    CUIGraphNodeImpl() = default;
-    CUIGraphNodeImpl(XCanvas* pCanvas) : TCanvasElement(pCanvas) {}
+    CUIGraphNodeImpl(XCanvas* pCanvas) : TCanvasElement(pCanvas), m_EventSource(this, this, pCanvas) {}
     ~CUIGraphNodeImpl();
 
     void Initialize() {}
-    void Uninitialize() {}
+    void Uninitialize() { m_EventSource.ClearHandlers(); }
+
+    // The node's event source, and what it asks of the node.
+    TEventSource<CUIGraphNodeImpl> &GetEventSource() { return m_EventSource; }
+    bool HasCallbackThread() const { return true; }
+    bool CanRaiseEvents() const { return true; }
+    bool IsOnCallbackThread() const { return std::this_thread::get_id() == m_CallbackThread; }
+
+    CUIGraphNodeImpl *GetParentImpl() { return m_pParent; }
+
+    // Gives the node and its subtree a UI graph's callback thread.
+    void SetCallbackThread(std::thread::id callbackThread);
 
     // XUIGraphNode interface
     GEMMETHOD(AddChild)(_In_ XUIGraphNode* pChild) final;

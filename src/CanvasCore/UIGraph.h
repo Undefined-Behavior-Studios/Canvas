@@ -30,7 +30,11 @@ public:
     void Initialize();
     void Uninitialize() {}
 
-    void SetCallbackThread(std::thread::id callbackThread) { m_CallbackThread = callbackThread; }
+    void SetCallbackThread(std::thread::id callbackThread)
+    {
+        m_CallbackThread = callbackThread;
+        m_pRootNode->SetCallbackThread(callbackThread);
+    }
 
     GEMMETHOD_(XGfxDevice*, GetDevice)() override { return m_pDevice.Get(); }
     GEMMETHOD(RemoveElement)(XUIElement* pElement) override;
@@ -39,8 +43,12 @@ public:
     GEMMETHOD(Update)() override;
     GEMMETHOD(SubmitRenderables)(XGfxRenderQueue* pRenderQueue) override;
 
+    // Updates the nodes' bound elements, which runs no app code, and adds the nodes' handlers to
+    // release.  Called by Update, and by the Update of the world that holds the graph.
+    Gem::Result UpdateNodes(CExpiredHandlerRelease &release);
+
 private:
-    Gem::Result UpdateNode(CUIGraphNodeImpl* pNode);
+    Gem::Result UpdateNode(CUIGraphNodeImpl* pNode, CExpiredHandlerRelease &release);
 };
 
 } // namespace Canvas

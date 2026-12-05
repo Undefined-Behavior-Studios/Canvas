@@ -339,7 +339,7 @@ Canvas::RegisterBehavior<DoorBehavior>(pCanvas);
 
 `Describe` gives each enum parameter's value names in the order of its member's enum type, so the schema and the type list them alike. In its OnCreate, `BehaviorBase` copies each of the binding's parameter values into the member `Describe` names for it, for a behavior a factory creates and for one the app passes alike, so the behavior's code reads its parameters as members. A node or binding reference parameter, declared with `NodeParam` or `BindingParam`, has no member: the behavior reads it with `GetNodeParam` or `GetBindingParam` in each callback that uses it.
 
-**Handling events.** `BehaviorBase::Listen` adds a handler to an [event source](Events.md#event-sources) that calls a member function with the event's arguments. The handler calls it only while the behavior's binding is enabled, and neither removed nor pending release. When the behavior receives OnDestroy, its handlers [expire](Events.md#handlers), and each source releases them; `Listen` keeps no pointer to the source. `Listen` takes any Canvas object that is an event source, as `Canvas::AddHandler` does:
+**Handling events.** `BehaviorBase::Listen` adds a handler to an [event source](Events.md#event-sources) that calls a member function with the event's arguments. The handler calls it only while the behavior's binding is enabled, its world object is active, and the binding is neither removed nor pending release. When the behavior receives OnDestroy, its handlers [expire](Events.md#handlers), and each source releases them; `Listen` keeps no pointer to the source. `Listen` takes any Canvas object that is an event source, as `Canvas::AddHandler` does:
 
 ```cpp
 Gem::Result OnStart() override

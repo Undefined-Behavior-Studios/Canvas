@@ -274,6 +274,18 @@ GEMMETHODIMP CCanvas::CreateUIGraph(XGfxDevice* pDevice, XUIGraph** ppGraph)
 }
 
 //------------------------------------------------------------------------------------------------
+GEMMETHODIMP CCanvas::RegisterEventType(const EventTypeDesc &desc, EventTypeId *pId)
+{
+    return m_EventTypes.Register(desc, pId, m_pLogger);
+}
+
+//------------------------------------------------------------------------------------------------
+GEMMETHODIMP CCanvas::FindEventType(const char *name, EventTypeId *pId)
+{
+    return m_EventTypes.Find(name, pId);
+}
+
+//------------------------------------------------------------------------------------------------
 Gem::Result CANVAS_API CreateCanvas(XLogger *pLogger, XCanvas **ppCanvas)
 {
     CFunctionSentinel sentinel("CreateCanvas", pLogger);

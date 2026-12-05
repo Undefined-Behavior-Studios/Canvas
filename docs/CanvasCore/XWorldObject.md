@@ -2,7 +2,7 @@
 
 The identity and state of something in a world, such as an instance of a model. A world object has a scene node as its root node, the top of the nodes that [belong to](../../src/CanvasCore/README.md#worlds-and-world-objects) it, or has no root node and no nodes. The world it is in holds it, and it holds its root node; the root node refers back to it weakly.
 
-Inherits `XCanvasElement`. Created by [`XCanvas::CreateWorldObject`](XCanvas.md#createworldobject) in no world, and added to a world by [`XWorld::AddWorldObject`](XWorld.md#addworldobject). Its world places, detaches, activates, names, and releases it.
+Inherits `XCanvasElement`. Created by [`XCanvas::CreateWorldObject`](XCanvas.md#createworldobject) in no world, and added to a world by [`XWorld::AddWorldObject`](XWorld.md#addworldobject). Its world places, detaches, activates, names, and releases it. A world object is an [event source](XEventSource.md), which `QueryInterface` returns; its callback thread is its world's. A world object raises events only while it is active in a world, and holds the handlers added to it at any time.
 
 ## Methods
 

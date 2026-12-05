@@ -33,7 +33,7 @@ A value has one of these value types:
 | Value type | Value | Examples |
 |---|---|---|
 | `Bool`, `Int`, `Float` | A `bool`, an `int32_t`, a `float` | `Locked`, `Health`, `OpenAngle` |
-| `Vector2`, `Vector3`, `Vector4`, `Color` | A `Math::FloatVector4`; a `Vector2` or `Vector3` has 0 in its unused components, and a `Color` is linear RGBA | `Offset`, `Tint` |
+| `Vector2`, `Vector3`, `Vector4`, `Color` | Four floats; a `Vector2` or `Vector3` has 0 in its unused components, and a `Color` is linear RGBA | `Offset`, `Tint` |
 | `String` | UTF-8 text | `DisplayName` |
 | `Enum` | One of the value names its declaration lists, in order | `Inward` or `Outward` |
 | `AssetPath` | An asset path, as UTF-8 text | An `Image`, or a bundle to spawn |
@@ -50,7 +50,7 @@ struct Value
         bool                Bool;
         int32_t             Int;
         float               Float;
-        Math::FloatVector4  Vector;     // Vector2, Vector3, Vector4, Color
+        float               Vector[4];  // Vector2, Vector3, Vector4, Color
         const char         *Text;       // String, AssetPath, and Enum, by value name
         XSceneNode         *pNode;      // NodeReference
         XBehaviorBinding   *pBinding;   // BindingReference
@@ -215,7 +215,7 @@ Every source has a [callback thread](../src/CanvasCore/README.md#threads):
 | A UI graph node, and its bindings | Its world's callback thread; for a UI graph created on its own, the UI graph's callback thread |
 | A game | The game's callback thread |
 
-`RaiseEvent` is bound to the source's callback thread, and every handler is called on it. Called from another thread, it changes nothing and returns `Gem::Result::WrongThread`. `AddHandler` and `RemoveHandler` are calls on the source's [exclusion group](../src/CanvasCore/README.md#exclusion-groups).
+`RaiseEvent` is bound to the source's callback thread, and every handler is called on it. Called from another thread, it changes nothing and returns `Gem::Result::WrongThread`. A world object raises events only while it is active in a world: `RaiseEvent` on an inactive world object or one of its bindings, or on a world object in no world, such as one being built or one released from its world, changes nothing and returns `Gem::Result::Unavailable`. `AddHandler` and `RemoveHandler` are calls on the source's [exclusion group](../src/CanvasCore/README.md#exclusion-groups).
 
 ## Events and Behaviors
 

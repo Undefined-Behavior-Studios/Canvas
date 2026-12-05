@@ -80,6 +80,42 @@ Gem::Result CreateUIGraph(XGfxDevice *pDevice, XUIGraph **ppGraph);
 
 Creates a UI graph shown independently of every world, such as a console, that renders with `pDevice`. A world's own UI graphs are created with [`XWorld::CreateUIGraph`](XWorld.md#createuigraph-removeuigraph). The calling thread is the UI graph's [callback thread](../../src/CanvasCore/README.md#callback-threads). Returns `BadPointer` when `pDevice` is `nullptr`.
 
+## Event Types
+
+### RegisterEventType, FindEventType
+
+```cpp
+Gem::Result RegisterEventType(const EventTypeDesc &desc, EventTypeId *pId);
+Gem::Result FindEventType(const char *name, EventTypeId *pId);
+```
+
+`RegisterEventType` registers the [event type](../Events.md#event-types) `desc` describes, copying it, and `*pId` receives its id, when `pId` is not `nullptr`. Registering a name again with the same desc returns the same id, so the game, a script runtime, and content may each register the types they use. `FindEventType` returns the id of a registered type in `*pId`. Both may be called from any thread. [`Canvas::RegisterEventType`](CanvasCore.md#registereventtype) registers a type declared as a struct.
+
+```cpp
+struct EventArgDesc
+{
+    const char         *Name;
+    ValueType           Type;
+    uint32_t            EnumValueCount;     // for an Enum argument, and 0 for any other
+    const char *const  *pEnumValues;        // for an Enum argument, in order
+};
+
+struct EventTypeDesc
+{
+    const char          *Name;              // such as "Clicked"
+    bool                 Bubbles;           // whether a UI graph node's event reaches its ancestors
+    uint32_t             ArgCount;
+    const EventArgDesc  *pArgs;
+};
+```
+
+| Result        | When                                                                                       |
+|---------------|--------------------------------------------------------------------------------------------|
+| `InvalidArg`  | `RegisterEventType`: `desc` has no name, an argument with no name or the name of another argument, an argument whose type is not a `ValueType`, an `Enum` argument with no value names, an argument of another type with value names, or `ArgCount` arguments and a `nullptr` `pArgs`; or the name is registered with another desc |
+| `OutOfMemory` | `RegisterEventType`: the type cannot be registered                                         |
+| `BadPointer`  | `FindEventType`: `name` or `pId` is `nullptr`                                              |
+| `NotFound`    | `FindEventType`: no type is registered with `name`                                         |
+
 ## Registration and Logging
 
 ### RegisterElement, UnregisterElement
