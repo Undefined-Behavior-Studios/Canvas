@@ -32,7 +32,6 @@ Every interface follows the CanvasCore [thread rules](../../src/CanvasCore/READM
 | [`XUITextElement`](XUITextElement.md)             | Text in a UI graph                         |
 | [`XWorld`](XWorld.md)                             | A world and its world objects              |
 | [`XWorldObject`](XWorldObject.md)                 | A world object                             |
-| [`WorldListener`](WorldListener.md)               | The callbacks a world delivers to the app  |
 
 ## Functions
 
@@ -102,6 +101,8 @@ struct DoorOpenedEvent
     }
 };
 ```
+
+Canvas declares its own event types this way, such as the [world events](XWorld.md#events) `ParentReleasedEvent` and `ActiveCameraLostEvent`.
 
 ### RegisterEventType
 

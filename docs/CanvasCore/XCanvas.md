@@ -89,7 +89,7 @@ Gem::Result RegisterEventType(const EventTypeDesc &desc, EventTypeId *pId);
 Gem::Result FindEventType(const char *name, EventTypeId *pId);
 ```
 
-`RegisterEventType` registers the [event type](../Events.md#event-types) `desc` describes, copying it, and `*pId` receives its id, when `pId` is not `nullptr`. Registering a name again with the same desc returns the same id, so the game, a script runtime, and content may each register the types they use. `FindEventType` returns the id of a registered type in `*pId`. Both may be called from any thread. [`Canvas::RegisterEventType`](CanvasCore.md#registereventtype) registers a type declared as a struct.
+`RegisterEventType` registers the [event type](../Events.md#event-types) `desc` describes, copying it, and `*pId` receives its id, when `pId` is not `nullptr`. Registering a name again with the same desc returns the same id, so the game, a script runtime, and content may each register the types they use. `FindEventType` returns the id of a registered type in `*pId`. Both may be called from any thread. The canvas registers the [world events](XWorld.md#events) when it is created. [`Canvas::RegisterEventType`](CanvasCore.md#registereventtype) registers a type declared as a struct.
 
 ```cpp
 struct EventArgDesc

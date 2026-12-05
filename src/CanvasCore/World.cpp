@@ -31,9 +31,8 @@ void CWorld::Initialize()
 //------------------------------------------------------------------------------------------------
 void CWorld::Uninitialize()
 {
-    // Teardown delivers no callbacks
-    m_Events.clear();
-    m_Listeners.clear();
+    // Teardown raises no events
+    m_PendingEvents.clear();
     m_EventSource.ClearHandlers();
     m_UniqueNames.clear();
 
@@ -185,7 +184,7 @@ Gem::Result CWorld::CheckActiveCamera()
         m_pActiveCamera = nullptr;
         try
         {
-            m_Events.push_back({ EventType::ActiveCameraLost, nullptr });
+            m_PendingEvents.push_back({ PendingEventType::ActiveCameraLost, nullptr });
         }
         catch (const std::bad_alloc &)
         {
@@ -356,7 +355,7 @@ GEMMETHODIMP CWorld::ReleaseWorldObject(XWorldObject *pObject)
             Gem::ThrowGemError(ReparentKeepingWorld(entry.pObject->GetRoot(), pDetachedFrom, entry.world));
             entry.pObject->SetReleasePending(true);
             if (!entry.wasPending)
-                m_Events.push_back({ EventType::ParentReleased, entry.pObject });
+                m_PendingEvents.push_back({ PendingEventType::ParentReleased, entry.pObject });
         }
 
         EraseObject(pImpl->GetWorldIndex());
@@ -492,73 +491,39 @@ GEMMETHODIMP CWorld::RemoveUIGraph(XUIGraph *pGraph)
 }
 
 //------------------------------------------------------------------------------------------------
-GEMMETHODIMP CWorld::RegisterListener(WorldListener *pListener)
+// Raises each pending event, in order.  Events that handlers cause are queued behind the rest
+// and raised in the same pass.  A world object due for release that is no longer in this world
+// has no event, and one still due for release after its handlers return is released.  The active
+// camera is checked first and after each event's handlers.
+Gem::Result CWorld::RaiseEvents()
 {
-    if (!pListener)
-        return Gem::Result::InvalidArg;
-    if (std::find(m_Listeners.begin(), m_Listeners.end(), pListener) != m_Listeners.end())
-        return Gem::Result::AlreadyExists;
-
-    try
-    {
-        m_Listeners.push_back(pListener);
-    }
-    catch (const std::bad_alloc &)
-    {
-        return Gem::Result::OutOfMemory;
-    }
-    return Gem::Result::Success;
-}
-
-//------------------------------------------------------------------------------------------------
-GEMMETHODIMP CWorld::UnregisterListener(WorldListener *pListener)
-{
-    auto it = pListener ? std::find(m_Listeners.begin(), m_Listeners.end(), pListener) : m_Listeners.end();
-    if (it == m_Listeners.end())
-        return Gem::Result::NotFound;
-
-    // During delivery the list is being walked, so the slot is cleared and compacted afterward
-    if (m_Delivering)
-        *it = nullptr;
-    else
-        m_Listeners.erase(it);
-    return Gem::Result::Success;
-}
-
-//------------------------------------------------------------------------------------------------
-// Delivers each queued event to each listener, in order.  Events that callbacks cause are
-// queued behind the rest and delivered in the same pass.  A world object due for release that is
-// no longer in this world gets no callback, and one still due for release after its callbacks is
-// released.  The active camera is checked first and after each event's callbacks.
-Gem::Result CWorld::DeliverEvents()
-{
-    m_Delivering = true;
+    const CCanvas::EventTypeIds &ids = static_cast<CCanvas *>(m_pCanvas)->GetEventTypeIds();
     Gem::Result result = CheckActiveCamera();
-    for (size_t e = 0; Gem::Succeeded(result) && e < m_Events.size(); ++e)
+    for (size_t e = 0; Gem::Succeeded(result) && e < m_PendingEvents.size(); ++e)
     {
-        Event event = m_Events[e];  // A copy, since callbacks may queue events
-        if (event.type == EventType::ParentReleased && !FindObject(event.pObject.Get()))
-            continue;
-
-        for (size_t l = 0; l < m_Listeners.size(); ++l)
+        PendingEvent event = m_PendingEvents[e];  // A copy, since handlers may queue events
+        switch (event.type)
         {
-            WorldListener *pListener = m_Listeners[l];
-            if (!pListener)
+        case PendingEventType::ParentReleased:
+        {
+            if (!FindObject(event.pObject.Get()))
                 continue;
-            switch (event.type)
-            {
-            case EventType::ParentReleased:
-                pListener->OnParentReleased(this, event.pObject.Get());
-                break;
-            case EventType::ActiveCameraLost:
-                pListener->OnActiveCameraLost(this);
-                break;
-            }
+            Value object = {};
+            object.Type = ValueType::ObjectReference;
+            object.pObject = event.pObject.Get();
+            result = m_EventSource.Raise(ids.ParentReleased, 1, &object);
+            break;
         }
+        case PendingEventType::ActiveCameraLost:
+            result = m_EventSource.Raise(ids.ActiveCameraLost, 0, nullptr);
+            break;
+        }
+        if (Gem::Failed(result))
+            break;
 
-        // A world object the callbacks did not move or detach, and that is still in this world,
+        // A world object the handlers did not move or detach, and that is still in this world,
         // is released, and the world objects attached to it are due for release in turn
-        if (event.type == EventType::ParentReleased && event.pObject->IsReleasePending() &&
+        if (event.type == PendingEventType::ParentReleased && event.pObject->IsReleasePending() &&
             FindObject(event.pObject.Get()))
         {
             result = ReleaseWorldObject(event.pObject.Get());
@@ -566,12 +531,10 @@ Gem::Result CWorld::DeliverEvents()
                 break;
         }
 
-        // A callback may have moved the active camera
+        // A handler may have moved the active camera
         result = CheckActiveCamera();
     }
-    m_Events.clear();
-    m_Listeners.erase(std::remove(m_Listeners.begin(), m_Listeners.end(), nullptr), m_Listeners.end());
-    m_Delivering = false;
+    m_PendingEvents.clear();
     return result;
 }
 
@@ -584,13 +547,24 @@ GEMMETHODIMP CWorld::Update(float dtime)
         return Gem::Result::WrongThread;
     }
 
-    if (m_Delivering)
+    if (m_Updating)
     {
-        Canvas::LogError(m_pCanvas->GetLogger(), "XWorld::Update: called from a WorldListener callback");
+        Canvas::LogError(m_pCanvas->GetLogger(), "XWorld::Update: called from inside XWorld::Update");
         return Gem::Result::Unavailable;
     }
 
-    Gem::Result result = DeliverEvents();
+    // Held for the update, since a handler may release the world's last reference
+    Gem::TGemPtr<XWorld> pThis = this;
+    m_Updating = true;
+    Gem::Result result = UpdateContents(dtime);
+    m_Updating = false;
+    return result;
+}
+
+//------------------------------------------------------------------------------------------------
+Gem::Result CWorld::UpdateContents(float dtime)
+{
+    Gem::Result result = RaiseEvents();
     if (Gem::Failed(result))
         return result;
 

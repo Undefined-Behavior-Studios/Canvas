@@ -94,25 +94,25 @@ private:
     // Clears the active camera, and queues its event, when it is not in this world's scene graph.
     Gem::Result CheckActiveCamera();
 
-    // The events for the next Update to deliver, in the order they happened.  Each event type
-    // matches a WorldListener callback, and its payload holds that callback's arguments.
-    enum class EventType
+    // The events for the next Update to raise, in the order they happened.
+    enum class PendingEventType
     {
         ParentReleased,     // pObject is the world object due for release
-        ActiveCameraLost,   // no payload
+        ActiveCameraLost,   // pObject is nullptr
     };
-    struct Event
+    struct PendingEvent
     {
-        EventType type;
+        PendingEventType type;
         Gem::TGemPtr<CWorldObject> pObject;
     };
-    std::vector<Event> m_Events;
+    std::vector<PendingEvent> m_PendingEvents;
+    Gem::Result RaiseEvents();
 
-    // Registered listeners.  A listener unregistered while callbacks are being delivered is set
-    // to nullptr, and the list is compacted after delivery.
-    std::vector<WorldListener *> m_Listeners;
-    bool m_Delivering = false;
-    Gem::Result DeliverEvents();
+    // Raises the pending events, then updates the world objects and UI graphs.
+    Gem::Result UpdateContents(float dtime);
+
+    // Whether Update is running, which a handler or other code Update calls may not call again.
+    bool m_Updating = false;
 
     // The thread that created the world.  Update is bound to it, and so are the world's UI graphs.
     std::thread::id m_CallbackThread = std::this_thread::get_id();
@@ -157,8 +157,6 @@ public: // XWorld methods
     GEMMETHOD(ReleaseWorldObject)(_In_ XWorldObject *pObject) final;
     GEMMETHOD(SetUniqueName)(_In_ XWorldObject *pObject, _In_opt_z_ const char *uniqueName) final;
     GEMMETHOD_(XWorldObject *, FindObject)(_In_opt_z_ const char *uniqueName) final;
-    GEMMETHOD(RegisterListener)(_In_ WorldListener *pListener) final;
-    GEMMETHOD(UnregisterListener)(_In_ WorldListener *pListener) final;
 
     GEMMETHOD_(void, SetActiveCamera)(XCamera *pCamera) final
     {
