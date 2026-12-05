@@ -5,6 +5,7 @@
 #pragma once
 
 #include "Canvas.h"
+#include "EventSource.h"
 #include "SceneGraph.h"
 #include "WorldBVH.h"
 #include "LightBVH.h"
@@ -116,17 +117,29 @@ private:
     // The thread that created the world.  Update is bound to it, and so are the world's UI graphs.
     std::thread::id m_CallbackThread = std::this_thread::get_id();
 
+    Gem::TAggregate<TEventSource<CWorld>, CWorld> m_EventSource;
+
 public:
     BEGIN_GEM_INTERFACE_MAP()
         GEM_INTERFACE_ENTRY(XNamedElement)
         GEM_INTERFACE_ENTRY(XCanvasElement)
         GEM_INTERFACE_ENTRY(XWorld)
+        GEM_INTERFACE_ENTRY_AGGREGATE(XEventSource, &m_EventSource)
     END_GEM_INTERFACE_MAP()
 
     CWorld(XCanvas *pCanvas, XGfxDevice *pDevice);
 
     void Initialize();
     void Uninitialize();
+
+    // The world's event source, and what it asks of the world.
+    TEventSource<CWorld> &GetEventSource() { return m_EventSource; }
+    bool HasCallbackThread() const { return true; }
+    bool CanRaiseEvents() const { return true; }
+    bool IsOnCallbackThread() const { return std::this_thread::get_id() == m_CallbackThread; }
+
+    // Whether pObject, one of this world's world objects, is active.
+    bool IsObjectActive(const CWorldObject *pObject) const { return pObject->GetWorldIndex() < m_ActiveObjectCount; }
     
 public: // XWorld methods
     GEMMETHOD_(XGfxDevice *, GetDevice)() final

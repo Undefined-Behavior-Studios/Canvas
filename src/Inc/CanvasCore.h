@@ -9,7 +9,12 @@
 #include "CanvasEnumFlags.h"
 #include <cstdarg>
 #include <cstdint>
+#include <functional>
+#include <initializer_list>
+#include <new>
+#include <string_view>
 #include <type_traits>
+#include <vector>
 
 //------------------------------------------------------------------------------------------------
 // SAL annotations.  MSVC supplies them through <sal.h>; other compilers get empty definitions
@@ -194,11 +199,105 @@ inline void LogCritical(XLogger* logger, const char * format, ...)
     }
 }
 
+//================================================================================================
+// Events - see docs/Events.md
+//================================================================================================
+
+struct XCanvas;
+struct XCanvasElement;
+struct XBehaviorBinding;
+struct XEventSource;
+struct XEventHandler;
+
+//------------------------------------------------------------------------------------------------
+// The type of a Value.  Each value is permanent: a new type takes the next value.
+enum class ValueType : uint32_t
+{
+    Bool = 0,
+    Int,
+    Float,
+    Vector2,            // in Vector, with 0 in Z and W
+    Vector3,            // in Vector, with 0 in W
+    Vector4,
+    Color,              // in Vector, linear RGBA
+    String,             // UTF-8 text
+    Enum,               // in Text, by value name
+    AssetPath,          // UTF-8 text
+    NodeReference,
+    BindingReference,
+    ObjectReference,
+};
+
+//------------------------------------------------------------------------------------------------
+// One typed value, such as an event argument.  A reference value is a weak pointer.
+struct Value
+{
+    ValueType Type;
+    union
+    {
+        bool                Bool;
+        int32_t             Int;
+        float               Float;
+        float               Vector[4];  // Vector2, Vector3, Vector4, Color
+        const char         *Text;       // String, AssetPath, and Enum, by value name
+        XSceneNode         *pNode;      // NodeReference
+        XBehaviorBinding   *pBinding;   // BindingReference
+        XCanvasElement     *pObject;    // ObjectReference
+    };
+};
+
+//------------------------------------------------------------------------------------------------
+// The id XCanvas::RegisterEventType assigns to an event type.  No event type has id 0.
+using EventTypeId = uint32_t;
+
+struct EventArgDesc
+{
+    const char         *Name;
+    ValueType           Type;
+    uint32_t            EnumValueCount;     // for an Enum argument, and 0 for any other
+    const char *const  *pEnumValues;        // for an Enum argument, in order
+};
+
+struct EventTypeDesc
+{
+    const char          *Name;              // such as "Clicked"
+    bool                 Bubbles;           // whether a UI graph node's event reaches its ancestors
+    uint32_t             ArgCount;
+    const EventArgDesc  *pArgs;
+};
+
+//------------------------------------------------------------------------------------------------
+// The phase in which a handler is called.  A handler is added for Preview or Bubble; Target is
+// the phase of the source itself.
+enum class EventPhase : uint32_t
+{
+    Preview = 0,
+    Target,
+    Bubble,
+};
+
+// One occurrence of an event type.  Every handler on its route receives the same Event.
+struct Event
+{
+    EventTypeId     Type;
+    XEventSource   *pSource;        // weak pointer: the source that raised it
+    uint32_t        ArgCount;
+    const Value    *pArgs;          // in the order the type declares them
+};
+
+// Where an event's delivery is.  Each handler receives its own copy; Canvas reads back Handled.
+struct EventState
+{
+    XEventSource   *pCurrent;       // weak pointer: the source whose handlers are being called
+    EventPhase      Phase;
+    bool            Handled;        // set by a handler to stop routing
+};
+
 //------------------------------------------------------------------------------------------------
 struct
 XCanvas : public Gem::XGeneric
 {
-    GEM_INTERFACE_DECLARE(XCanvas, 0x0F215E5907B4651D);
+    GEM_INTERFACE_DECLARE(XCanvas, 0xB2A16CA84556C422);
 
     GEMMETHOD(LoadPlugin)(const char * path, struct XCanvasPlugin **ppPlugin) = 0;
 
@@ -216,7 +315,14 @@ XCanvas : public Gem::XGeneric
     // Text/UI factory methods
     GEMMETHOD(CreateFont)(const uint8_t* pTTFData, size_t dataSize, const char * name, XFont** ppFont) = 0;
     GEMMETHOD(CreateUIGraph)(XGfxDevice* pDevice, XUIGraph** ppGraph) = 0;
-    
+
+    // Registers an event type and returns its id in pId, which may be nullptr.  Registering a
+    // name again with the same desc returns the same id, and a desc that differs fails with
+    // Gem::Result::InvalidArg.  The canvas copies desc.
+    GEMMETHOD(RegisterEventType)(const EventTypeDesc &desc, _Out_opt_ EventTypeId *pId) = 0;
+    // Returns Gem::Result::NotFound for a name no one has registered.
+    GEMMETHOD(FindEventType)(_In_z_ const char *name, _Out_ EventTypeId *pId) = 0;
+
     // Element registration methods - ONLY call from XCanvasElement::Register/Unregister implementations
     // External code should call element->Register(canvas), NOT canvas->RegisterElement(element)
     GEMMETHOD(RegisterElement)(struct XCanvasElement *) = 0;
@@ -247,6 +353,47 @@ XCanvasElement : public XNamedElement
     // Public API for element registration - external code should call these methods
     GEMMETHOD(Register)(XCanvas *pCanvas) = 0;
     GEMMETHOD(Unregister)() = 0;
+};
+
+//------------------------------------------------------------------------------------------------
+// XEventHandler - code that runs when an event reaches a source it was added to.  Implemented by
+// the app, the game, or a script runtime; each source it is added to holds it.
+struct
+XEventHandler : public Gem::XGeneric
+{
+    GEM_INTERFACE_DECLARE(XEventHandler, 0xAF0B1A32CAA2B56D);
+
+    // Called on the source's callback thread, from inside the RaiseEvent that delivers the event.
+    GEMMETHOD_(void, Invoke)(const Event &event, EventState &state) = 0;
+
+    // Returns true once the handler will never run again.  A source releases an expired handler
+    // instead of calling it.
+    GEMMETHOD_(bool, IsExpired)() = 0;
+};
+
+//------------------------------------------------------------------------------------------------
+// XEventSource - an object that raises events and holds the handlers added to it.  World objects,
+// UI graph nodes, and worlds expose it through QueryInterface.
+struct
+XEventSource : public Gem::XGeneric
+{
+    GEM_INTERFACE_DECLARE(XEventSource, 0x574E946489C8AAF2);
+
+    GEMMETHOD_(XCanvas *, GetCanvas)() = 0;
+
+    // Adds pHandler for one event type and phase, which is Preview or Bubble.  Returns
+    // Gem::Result::AlreadyExists when it is already added for them, Gem::Result::NotFound for an
+    // id the canvas did not assign, and Gem::Result::InvalidArg for EventPhase::Target.
+    GEMMETHOD(AddHandler)(EventTypeId type, _In_ XEventHandler *pHandler, EventPhase phase = EventPhase::Bubble) = 0;
+
+    // Returns Gem::Result::NotFound when pHandler is not added for the type and phase.
+    GEMMETHOD(RemoveHandler)(EventTypeId type, _In_ XEventHandler *pHandler, EventPhase phase = EventPhase::Bubble) = 0;
+
+    // Delivers an event of type, with the arguments in the order the type declares them, before
+    // it returns.  Returns Gem::Result::InvalidArg for arguments that do not match the type, and
+    // Gem::Result::WrongThread, changing nothing, when called from a thread other than the
+    // source's callback thread.
+    GEMMETHOD(RaiseEvent)(EventTypeId type, uint32_t argCount, _In_reads_opt_(argCount) const Value *pArgs) = 0;
 };
 
 //------------------------------------------------------------------------------------------------
@@ -711,6 +858,8 @@ protected:
 };
 
 //------------------------------------------------------------------------------------------------
+// XWorld - a scene graph, the world objects in it, and the state they share.  A world is an event
+// source, which QueryInterface reaches as XEventSource.
 struct
 XWorld : public XCanvasElement
 {
@@ -804,7 +953,8 @@ XWorld : public XCanvasElement
 // placed.  A world holds each of its world objects strongly, and a
 // world object holds its root node strongly; the root node refers back to its world object
 // weakly.  Created by XCanvas::CreateWorldObject in no world, and added to one by
-// XWorld::AddWorldObject.
+// XWorld::AddWorldObject.  A world object is an event source, which QueryInterface reaches as
+// XEventSource.
 struct
 XWorldObject : public XCanvasElement
 {
@@ -1255,6 +1405,308 @@ struct XCanvasPlugin : public Gem::XGeneric
 
     GEMMETHOD(CreateCanvasElement)(XCanvas *pCanvas, TypeId typeId, const char *name, Gem::InterfaceId iid, void **ppElement) = 0;
 };
+
+//================================================================================================
+// Event helpers - declare an event type as a struct, and handle and raise its events with the
+// struct's members as the arguments.  See docs/Events.md.
+//================================================================================================
+
+//------------------------------------------------------------------------------------------------
+// Collects the event type that a struct's static Describe function declares: its name, whether it
+// bubbles, and each argument with the member that holds its value.
+template<class TEvent>
+class EventTypeBuilder
+{
+    struct ArgAccess
+    {
+        std::function<bool(const Value &, TEvent &)> Read;
+        std::function<void(const TEvent &, Value &)> Write;
+    };
+
+    const char *m_Name = nullptr;
+    bool m_Bubbles = false;
+    std::vector<EventArgDesc> m_Args;
+    std::vector<std::vector<const char *>> m_EnumValues;    // one list per argument
+    std::vector<ArgAccess> m_Access;
+
+    template<class TMember>
+    EventTypeBuilder &AddArg(const char *name, ValueType type, TMember TEvent::*member,
+        TMember Value::*field)
+    {
+        m_Args.push_back({ name, type, 0, nullptr });
+        m_EnumValues.emplace_back();
+        m_Access.push_back({
+            [type, member, field](const Value &value, TEvent &args)
+            {
+                if (value.Type != type)
+                    return false;
+                args.*member = value.*field;
+                return true;
+            },
+            [type, member, field](const TEvent &args, Value &value)
+            {
+                value.Type = type;
+                value.*field = args.*member;
+            } });
+        return *this;
+    }
+
+    template<size_t N>
+    EventTypeBuilder &AddVectorArg(const char *name, ValueType type, float (TEvent::*member)[N])
+    {
+        m_Args.push_back({ name, type, 0, nullptr });
+        m_EnumValues.emplace_back();
+        m_Access.push_back({
+            [type, member](const Value &value, TEvent &args)
+            {
+                if (value.Type != type)
+                    return false;
+                for (size_t i = 0; i < N; ++i)
+                    (args.*member)[i] = value.Vector[i];
+                return true;
+            },
+            [type, member](const TEvent &args, Value &value)
+            {
+                value.Type = type;
+                for (size_t i = 0; i < 4; ++i)
+                    value.Vector[i] = i < N ? (args.*member)[i] : 0.0f;
+            } });
+        return *this;
+    }
+
+public:
+    EventTypeBuilder &Name(const char *name) { m_Name = name; return *this; }
+    EventTypeBuilder &Bubbles(bool bubbles = true) { m_Bubbles = bubbles; return *this; }
+
+    EventTypeBuilder &Arg(const char *name, bool TEvent::*member) { return AddArg(name, ValueType::Bool, member, &Value::Bool); }
+    EventTypeBuilder &Arg(const char *name, int32_t TEvent::*member) { return AddArg(name, ValueType::Int, member, &Value::Int); }
+    EventTypeBuilder &Arg(const char *name, float TEvent::*member) { return AddArg(name, ValueType::Float, member, &Value::Float); }
+
+    EventTypeBuilder &Arg(const char *name, float (TEvent::*member)[2]) { return AddVectorArg(name, ValueType::Vector2, member); }
+    EventTypeBuilder &Arg(const char *name, float (TEvent::*member)[3]) { return AddVectorArg(name, ValueType::Vector3, member); }
+
+    // type is Vector4 or Color.
+    EventTypeBuilder &Arg(const char *name, float (TEvent::*member)[4], ValueType type = ValueType::Vector4)
+    {
+        return AddVectorArg(name, type, member);
+    }
+
+    // type is String or AssetPath.  The text a handler receives is valid during its Invoke.
+    EventTypeBuilder &Arg(const char *name, const char *TEvent::*member, ValueType type = ValueType::String)
+    {
+        return AddArg(name, type, member, &Value::Text);
+    }
+
+    EventTypeBuilder &Arg(const char *name, XSceneNode *TEvent::*member) { return AddArg(name, ValueType::NodeReference, member, &Value::pNode); }
+    EventTypeBuilder &Arg(const char *name, XBehaviorBinding *TEvent::*member) { return AddArg(name, ValueType::BindingReference, member, &Value::pBinding); }
+    EventTypeBuilder &Arg(const char *name, XCanvasElement *TEvent::*member) { return AddArg(name, ValueType::ObjectReference, member, &Value::pObject); }
+
+    // An Enum argument held in a member of an enum type whose values are in the order of
+    // valueNames, which are string literals.
+    template<class TEnum> requires std::is_enum_v<TEnum>
+    EventTypeBuilder &Arg(const char *name, TEnum TEvent::*member, std::initializer_list<const char *> valueNames)
+    {
+        m_Args.push_back({ name, ValueType::Enum, 0, nullptr });
+        m_EnumValues.emplace_back(valueNames);
+        std::vector<const char *> names(valueNames);
+        m_Access.push_back({
+            [member, names](const Value &value, TEvent &args)
+            {
+                if (value.Type != ValueType::Enum || !value.Text)
+                    return false;
+                for (size_t i = 0; i < names.size(); ++i)
+                {
+                    if (std::string_view(names[i]) == value.Text)
+                    {
+                        args.*member = static_cast<TEnum>(i);
+                        return true;
+                    }
+                }
+                return false;
+            },
+            [member, names](const TEvent &args, Value &value)
+            {
+                size_t index = static_cast<size_t>(args.*member);
+                value.Type = ValueType::Enum;
+                value.Text = index < names.size() ? names[index] : nullptr;
+            } });
+        return *this;
+    }
+
+    // Points each Enum argument's desc at its value names.  Called once Describe returns.
+    void Finish()
+    {
+        for (size_t i = 0; i < m_Args.size(); ++i)
+        {
+            m_Args[i].EnumValueCount = static_cast<uint32_t>(m_EnumValues[i].size());
+            m_Args[i].pEnumValues = m_EnumValues[i].empty() ? nullptr : m_EnumValues[i].data();
+        }
+    }
+
+    // The desc of the declared type, valid while the builder exists.
+    EventTypeDesc GetDesc() const
+    {
+        return { m_Name, m_Bubbles, static_cast<uint32_t>(m_Args.size()), m_Args.data() };
+    }
+
+    const char *GetName() const { return m_Name; }
+    uint32_t GetArgCount() const { return static_cast<uint32_t>(m_Args.size()); }
+
+    // Copies an event's arguments into args.  Returns false when they do not match the type.
+    bool ReadArgs(const Event &event, TEvent &args) const
+    {
+        if (event.ArgCount != m_Access.size())
+            return false;
+        for (size_t i = 0; i < m_Access.size(); ++i)
+        {
+            if (!m_Access[i].Read(event.pArgs[i], args))
+                return false;
+        }
+        return true;
+    }
+
+    // Writes args as the event's arguments, in pValues, which holds GetArgCount() values.
+    void WriteArgs(const TEvent &args, Value *pValues) const
+    {
+        for (size_t i = 0; i < m_Access.size(); ++i)
+            m_Access[i].Write(args, pValues[i]);
+    }
+};
+
+namespace Detail
+{
+    // The event type TEvent::Describe declares, built once per module.
+    template<class TEvent>
+    const EventTypeBuilder<TEvent> &GetEventType()
+    {
+        static const EventTypeBuilder<TEvent> type = []
+        {
+            EventTypeBuilder<TEvent> builder;
+            TEvent::Describe(builder);
+            builder.Finish();
+            return builder;
+        }();
+        return type;
+    }
+
+    // Finds the id of TEvent's event type in the canvas of pSource, and pSource's XEventSource.
+    template<class TEvent>
+    Gem::Result FindEventSource(Gem::XGeneric *pSource, XEventSource **ppSource, EventTypeId *pId)
+    {
+        if (!pSource)
+            return Gem::Result::BadPointer;
+        Gem::Result result = pSource->QueryInterface(ppSource);
+        if (Gem::Failed(result))
+            return result;
+        result = (*ppSource)->GetCanvas()->FindEventType(GetEventType<TEvent>().GetName(), pId);
+        if (Gem::Failed(result))
+        {
+            (*ppSource)->Release();
+            *ppSource = nullptr;
+        }
+        return result;
+    }
+
+    // A handler that calls a function with the event, its state, and its arguments as a TEvent.
+    // Built in the module that adds it, so the function is created, called, and destroyed there.
+    template<class TEvent, class TFunction>
+    class TFunctionEventHandler : public Gem::TGeneric<XEventHandler>
+    {
+        TFunction m_Function;
+
+    public:
+        BEGIN_GEM_INTERFACE_MAP()
+            GEM_INTERFACE_ENTRY(XEventHandler)
+        END_GEM_INTERFACE_MAP()
+
+        explicit TFunctionEventHandler(const TFunction &function) : m_Function(function) {}
+
+        void Initialize() {}
+
+        GEMMETHOD_(void, Invoke)(const Event &event, EventState &state) final
+        {
+            TEvent args{};
+            if (GetEventType<TEvent>().ReadArgs(event, args))
+                m_Function(event, state, static_cast<const TEvent &>(args));
+        }
+
+        GEMMETHOD_(bool, IsExpired)() final { return false; }
+    };
+}
+
+//------------------------------------------------------------------------------------------------
+// Registers the event type TEvent::Describe declares with pCanvas.  pId receives its id.
+template<class TEvent>
+Gem::Result RegisterEventType(XCanvas *pCanvas, EventTypeId *pId = nullptr)
+{
+    if (!pCanvas)
+        return Gem::Result::BadPointer;
+    try
+    {
+        return pCanvas->RegisterEventType(Detail::GetEventType<TEvent>().GetDesc(), pId);
+    }
+    catch (const std::bad_alloc &)
+    {
+        return Gem::Result::OutOfMemory;
+    }
+}
+
+//------------------------------------------------------------------------------------------------
+// Adds handler, a function called as handler(const Event &, EventState &, const TEvent &), to
+// pSource, which is any Canvas object that is an event source, for TEvent's event type.  Returns
+// Gem::Result::NoInterface when pSource is not an event source, and Gem::Result::NotFound when
+// TEvent's type is not registered with pSource's canvas.  ppHandler receives the handler, for a
+// caller that removes it later.  The handler never expires.
+template<class TEvent, class TFunction>
+Gem::Result AddHandler(Gem::XGeneric *pSource, TFunction &&handler,
+    XEventHandler **ppHandler = nullptr, EventPhase phase = EventPhase::Bubble)
+{
+    if (ppHandler)
+        *ppHandler = nullptr;
+    try
+    {
+        Gem::TGemPtr<XEventSource> pEventSource;
+        EventTypeId id = 0;
+        Gem::Result result = Detail::FindEventSource<TEvent>(pSource, &pEventSource, &id);
+        if (Gem::Failed(result))
+            return result;
+
+        using THandler = Detail::TFunctionEventHandler<TEvent, std::decay_t<TFunction>>;
+        Gem::TGemPtr<XEventHandler> pHandler = new Gem::TGenericImpl<THandler>(handler);
+        result = pEventSource->AddHandler(id, pHandler, phase);
+        if (Gem::Succeeded(result) && ppHandler)
+            *ppHandler = pHandler.Detach();
+        return result;
+    }
+    catch (const std::bad_alloc &)
+    {
+        return Gem::Result::OutOfMemory;
+    }
+}
+
+//------------------------------------------------------------------------------------------------
+// Raises TEvent's event type from pSource, with the members of args as the arguments.
+template<class TEvent>
+Gem::Result RaiseEvent(Gem::XGeneric *pSource, const TEvent &args)
+{
+    try
+    {
+        Gem::TGemPtr<XEventSource> pEventSource;
+        EventTypeId id = 0;
+        Gem::Result result = Detail::FindEventSource<TEvent>(pSource, &pEventSource, &id);
+        if (Gem::Failed(result))
+            return result;
+
+        const EventTypeBuilder<TEvent> &type = Detail::GetEventType<TEvent>();
+        std::vector<Value> values(type.GetArgCount());
+        type.WriteArgs(args, values.data());
+        return pEventSource->RaiseEvent(id, type.GetArgCount(), values.data());
+    }
+    catch (const std::bad_alloc &)
+    {
+        return Gem::Result::OutOfMemory;
+    }
+}
 
 //------------------------------------------------------------------------------------------------
 // Helper classes

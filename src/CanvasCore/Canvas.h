@@ -7,6 +7,7 @@
 #include "CanvasCore.h"
 #include "CanvasGfx.h"
 #include "CanvasElement.h"
+#include "Events.h"
 #include <Gem.hpp>
 #include "Timer.h"
 
@@ -107,6 +108,8 @@ class CCanvas :
 
     std::vector<std::unique_ptr<CCanvasPluginModule>> m_PluginModules;
 
+    CEventTypeRegistry m_EventTypes;
+
 public:
     BEGIN_GEM_INTERFACE_MAP()
         GEM_INTERFACE_ENTRY(XCanvas)
@@ -136,6 +139,9 @@ public:
     GEMMETHOD(CreateFont)(const uint8_t* pTTFData, size_t dataSize, const char * name, XFont** ppFont) final;
     GEMMETHOD(CreateUIGraph)(XGfxDevice* pDevice, XUIGraph** ppGraph) final;
 
+    GEMMETHOD(RegisterEventType)(const EventTypeDesc &desc, EventTypeId *pId) final;
+    GEMMETHOD(FindEventType)(const char *name, EventTypeId *pId) final;
+
     GEMMETHOD_(XLogger *, GetLogger)() final
     {
         return m_pLogger;
@@ -143,6 +149,8 @@ public:
 
 public:
     // CCanvas methods
+    CEventTypeRegistry &GetEventTypes() { return m_EventTypes; }
+
     template<class _Type, typename... Args>
     Gem::Result CreateElement(typename _Type::BaseType **ppElement, const char * name, Args... args)
     {

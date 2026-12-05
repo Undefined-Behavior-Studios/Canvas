@@ -5,6 +5,7 @@
 #pragma once
 
 #include "Canvas.h"
+#include "EventSource.h"
 #include "SceneGraph.h"
 
 namespace Canvas
@@ -22,18 +23,27 @@ class CWorldObject :
     const std::string *m_pUniqueName = nullptr;     // Points at its world's copy, in the world's unique-name map
     Gem::TGemPtr<XGfxDevice> m_pDevice;             // The device of the model it instantiates, if any
     bool m_ReleasePending = false;
+    Gem::TAggregate<TEventSource<CWorldObject>, CWorldObject> m_EventSource;
 
 public:
     BEGIN_GEM_INTERFACE_MAP()
         GEM_INTERFACE_ENTRY(XNamedElement)
         GEM_INTERFACE_ENTRY(XCanvasElement)
         GEM_INTERFACE_ENTRY(XWorldObject)
+        GEM_INTERFACE_ENTRY_AGGREGATE(XEventSource, &m_EventSource)
     END_GEM_INTERFACE_MAP()
 
     explicit CWorldObject(XCanvas *pCanvas);
 
     void Initialize() {}
     void Uninitialize();
+
+    // The object's event source, and what it asks of the object.  A world object in a world has
+    // its world's callback thread, and raises events while it is active.
+    TEventSource<CWorldObject> &GetEventSource() { return m_EventSource; }
+    bool HasCallbackThread() const { return m_pWorld != nullptr; }
+    bool IsOnCallbackThread() const;
+    bool CanRaiseEvents() const;
 
     // Set by the world when the object joins it, and cleared when it leaves it, by
     // ReleaseWorldObject or the world's release.
