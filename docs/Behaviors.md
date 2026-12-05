@@ -1,6 +1,6 @@
 # Behaviors
 
-Behaviors give things in worlds and UI what they do. A **behavior type** names something a thing can do, such as `Door`, `Spawner`, or `Pickup`, and declares its parameters. A **behavior binding** binds a behavior type to a world object or a UI graph node, with values for its parameters, and the game's code, native or scripted, carries out each type. An app binds `Door` to a door's world object with an `OpenAngle` of 90, and the game's `Door` behavior opens the door to that angle.
+Behaviors are the game's own logic on things in worlds and UI. Canvas's elements do their own work, such as a mesh instance drawing its mesh and a button raising its clicks as events; behaviors add what the game itself does. A **behavior type** names something the game adds, such as `Door`, `Spawner`, or `Pickup`, and declares its parameters. A **behavior binding** binds a behavior type to a world object or a UI graph node, with values for its parameters, and the game's code, native or scripted, carries out each type. An app binds `Door` to a door's world object with an `OpenAngle` of 90, and the game's `Door` behavior opens the door to that angle.
 
 ## Concepts
 
