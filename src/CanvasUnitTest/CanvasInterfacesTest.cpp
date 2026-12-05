@@ -2692,24 +2692,35 @@ TEST(CanvasInterfacesTest, WorldObjectDetach)
 
 namespace
 {
-// A WorldListener that records each callback as "parent released <name>" or "camera lost", and
-// runs onEvent after recording it.
-struct RecordingListener : Canvas::WorldListener
+// Handlers of a world's events that record each event as "parent released <name>" or "camera
+// lost", and run onEvent after recording it.
+struct WorldEventRecorder
 {
     std::vector<std::string> events;
     std::function<void()> onEvent;
+    Gem::TGemPtr<Canvas::XEventHandler> pParentReleased;
+    Gem::TGemPtr<Canvas::XEventHandler> pCameraLost;
 
-    void OnParentReleased(Canvas::XWorld *, Canvas::XWorldObject *pObject) override
+    Gem::Result Listen(Canvas::XWorld *pWorld)
     {
-        events.push_back(std::string("parent released ") + pObject->GetName());
-        if (onEvent)
-            onEvent();
-    }
-    void OnActiveCameraLost(Canvas::XWorld *) override
-    {
-        events.push_back("camera lost");
-        if (onEvent)
-            onEvent();
+        Gem::Result result = Canvas::AddHandler<Canvas::ParentReleasedEvent>(pWorld,
+            [this](const Canvas::Event &, Canvas::EventState &, const Canvas::ParentReleasedEvent &args)
+            {
+                Gem::TGemPtr<Canvas::XWorldObject> pObject;
+                EXPECT_TRUE(Succeeded(args.Object->QueryInterface(&pObject)));
+                events.push_back(std::string("parent released ") + (pObject ? pObject->GetName() : ""));
+                if (onEvent)
+                    onEvent();
+            }, &pParentReleased);
+        if (Failed(result))
+            return result;
+        return Canvas::AddHandler<Canvas::ActiveCameraLostEvent>(pWorld,
+            [this](const Canvas::Event &, Canvas::EventState &, const Canvas::ActiveCameraLostEvent &)
+            {
+                events.push_back("camera lost");
+                if (onEvent)
+                    onEvent();
+            }, &pCameraLost);
     }
 };
 } // anonymous namespace
@@ -2722,8 +2733,8 @@ TEST(CanvasInterfacesTest, WorldObjectReleaseReleasesAttached)
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
     CreateTestCanvasAndDevice(pCanvas, pDevice);
     ElevatorWorld w(pCanvas, pDevice);
-    RecordingListener listener;
-    ASSERT_TRUE(Succeeded(w.pWorld->RegisterListener(&listener)));
+    WorldEventRecorder listener;
+    ASSERT_TRUE(Succeeded(listener.Listen(w.pWorld)));
 
     // The camera is on the driver, who goes with the car
     Gem::TGemPtr<Canvas::XCamera> pCamera;
@@ -2744,7 +2755,7 @@ TEST(CanvasInterfacesTest, WorldObjectReleaseReleasesAttached)
     // The released world object is no longer one of the world's
     EXPECT_EQ(Gem::Result::NotFound, w.pWorld->ReleaseWorldObject(w.pCar));
 
-    // The release delivers no callback.  The next Update reports the driver once, then releases
+    // The release raises no event.  The next Update reports the driver once, then releases
     // it, and reports the loss of the camera that went with it.
     EXPECT_TRUE(listener.events.empty());
     ASSERT_TRUE(Succeeded(w.pWorld->Update(0.0f)));
@@ -2765,8 +2776,8 @@ TEST(CanvasInterfacesTest, WorldObjectReleaseTopLevel)
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
     CreateTestCanvasAndDevice(pCanvas, pDevice);
     ElevatorWorld w(pCanvas, pDevice);
-    RecordingListener listener;
-    ASSERT_TRUE(Succeeded(w.pWorld->RegisterListener(&listener)));
+    WorldEventRecorder listener;
+    ASSERT_TRUE(Succeeded(listener.Listen(w.pWorld)));
 
     // The camera rides on the platform, which goes with the elevator
     Gem::TGemPtr<Canvas::XCamera> pCamera;
@@ -2783,7 +2794,7 @@ TEST(CanvasInterfacesTest, WorldObjectReleaseTopLevel)
     EXPECT_EQ(w.pSeat.Get(), w.pDriverNode->GetParent());
     EXPECT_TRUE(AlmostEqual(w.pDriverNode->GetGlobalTranslation(), FloatVector4(11.0f, 6.0f, 0.5f, 1.0f)));
 
-    // A world object released before the next Update gets no callback, and the driver is due for
+    // A world object released before the next Update has no event, and the driver is due for
     // release with it.  The next Update releases the driver and reports the loss of the camera.
     ASSERT_TRUE(Succeeded(w.pWorld->ReleaseWorldObject(w.pCar)));
     EXPECT_EQ(pCamera.Get(), w.pWorld->GetActiveCamera());
@@ -2799,8 +2810,8 @@ TEST(CanvasInterfacesTest, WorldObjectReleaseCascades)
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
     CreateTestCanvasAndDevice(pCanvas, pDevice);
     ElevatorWorld w(pCanvas, pDevice);
-    RecordingListener listener;
-    ASSERT_TRUE(Succeeded(w.pWorld->RegisterListener(&listener)));
+    WorldEventRecorder listener;
+    ASSERT_TRUE(Succeeded(listener.Listen(w.pWorld)));
 
     // Releasing the elevator releases the car at the next Update, and the car's release
     // releases its driver in the same Update.  The driver rides in the car until then.
@@ -2828,11 +2839,11 @@ TEST(CanvasInterfacesTest, WorldObjectReleaseKeepsMovedObjects)
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
     CreateTestCanvasAndDevice(pCanvas, pDevice);
     ElevatorWorld w(pCanvas, pDevice);
-    RecordingListener listener;
-    ASSERT_TRUE(Succeeded(w.pWorld->RegisterListener(&listener)));
+    WorldEventRecorder listener;
+    ASSERT_TRUE(Succeeded(listener.Listen(w.pWorld)));
     auto pGround = MakeNode(pCanvas, w.pWorld->GetRootNode(), "Ground", 0.0f, -1.0f, 0.0f);
 
-    // A callback that places the car keeps it, and the driver in it gets no callback
+    // A handler that places the car keeps it, and the driver in it has no event
     listener.onEvent = [&]
     {
         if (listener.events.back() == "parent released Car")
@@ -2870,30 +2881,36 @@ TEST(CanvasInterfacesTest, WorldObjectReleaseKeepsMovedObjects)
     EXPECT_EQ(pGround.Get(), w.pDriverNode->GetParent());
 }
 
-TEST(CanvasInterfacesTest, WorldListenerCallbacks)
+TEST(CanvasInterfacesTest, WorldEventHandlers)
 {
     Gem::TGemPtr<XCanvas> pCanvas;
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
     CreateTestCanvasAndDevice(pCanvas, pDevice);
     ElevatorWorld w(pCanvas, pDevice);
-    RecordingListener first, second;
+    WorldEventRecorder first, second;
+    ASSERT_TRUE(Succeeded(first.Listen(w.pWorld)));
+    ASSERT_TRUE(Succeeded(second.Listen(w.pWorld)));
 
-    // Registration
-    EXPECT_EQ(Gem::Result::InvalidArg, w.pWorld->RegisterListener(nullptr));
-    ASSERT_TRUE(Succeeded(w.pWorld->RegisterListener(&first)));
-    EXPECT_EQ(Gem::Result::AlreadyExists, w.pWorld->RegisterListener(&first));
-    ASSERT_TRUE(Succeeded(w.pWorld->RegisterListener(&second)));
-    EXPECT_EQ(Gem::Result::NotFound, w.pWorld->UnregisterListener(nullptr));
+    Gem::TGemPtr<Canvas::XEventSource> pSource;
+    ASSERT_TRUE(Succeeded(w.pWorld->QueryInterface(&pSource)));
+    EXPECT_EQ(pCanvas.Get(), pSource->GetCanvas());
+    Canvas::EventTypeId parentReleased = 0;
+    ASSERT_TRUE(Succeeded(pCanvas->FindEventType("ParentReleased", &parentReleased)));
 
-    // A callback may release a world object, and the callbacks that causes are delivered by the
-    // same Update.  The first listener unregisters the second, which receives nothing after it.
+    // A handler is added once for each type and phase
+    EXPECT_EQ(Gem::Result::AlreadyExists, pSource->AddHandler(parentReleased, first.pParentReleased));
+    EXPECT_EQ(Gem::Result::NotFound,
+              pSource->RemoveHandler(parentReleased, first.pParentReleased, Canvas::EventPhase::Preview));
+
+    // A handler may release a world object, and the events that causes are raised by the same
+    // Update.  The first handler removes the second's, which is not called after it.
     first.onEvent = [&]
     {
         if (first.events.size() == 1)
         {
             EXPECT_EQ(Gem::Result::Unavailable, w.pWorld->Update(0.0f));
             EXPECT_TRUE(Succeeded(w.pWorld->ReleaseWorldObject(w.pCar)));
-            EXPECT_TRUE(Succeeded(w.pWorld->UnregisterListener(&second)));
+            EXPECT_TRUE(Succeeded(pSource->RemoveHandler(parentReleased, second.pParentReleased)));
         }
     };
     ASSERT_TRUE(Succeeded(w.pWorld->ReleaseWorldObject(w.pElevator)));
@@ -2902,9 +2919,9 @@ TEST(CanvasInterfacesTest, WorldListenerCallbacks)
     EXPECT_TRUE(second.events.empty());
     EXPECT_EQ(nullptr, w.pCar->GetWorld());
     EXPECT_EQ(nullptr, w.pDriver->GetWorld());
-    EXPECT_EQ(Gem::Result::NotFound, w.pWorld->UnregisterListener(&second));
+    EXPECT_EQ(Gem::Result::NotFound, pSource->RemoveHandler(parentReleased, second.pParentReleased));
 
-    // Releasing a world delivers no callback
+    // Releasing a world raises no event
     first.onEvent = nullptr;
     Gem::TGemPtr<Canvas::XWorldObject> pBus, pRider;
     auto pBusNode = MakeNode(pCanvas, w.pWorld->GetRootNode(), "Bus", 0.0f, 0.0f, 0.0f);
@@ -2912,6 +2929,7 @@ TEST(CanvasInterfacesTest, WorldListenerCallbacks)
     ASSERT_TRUE(Succeeded(MakeWorldObject(w.pWorld, pBusNode, &pBus, "Bus")));
     ASSERT_TRUE(Succeeded(MakeWorldObject(w.pWorld, pRiderNode, &pRider, "Rider")));
     ASSERT_TRUE(Succeeded(w.pWorld->ReleaseWorldObject(pBus)));
+    pSource = nullptr;
     w.pWorld = nullptr;
     EXPECT_EQ(2u, first.events.size());
     EXPECT_EQ(nullptr, pRider->GetWorld());
@@ -2923,8 +2941,8 @@ TEST(CanvasInterfacesTest, WorldActiveCameraLeavesSceneGraph)
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
     CreateTestCanvasAndDevice(pCanvas, pDevice);
     ElevatorWorld w(pCanvas, pDevice);
-    RecordingListener listener;
-    ASSERT_TRUE(Succeeded(w.pWorld->RegisterListener(&listener)));
+    WorldEventRecorder listener;
+    ASSERT_TRUE(Succeeded(listener.Listen(w.pWorld)));
 
     // A camera with no node is not in the scene graph
     Gem::TGemPtr<Canvas::XCamera> pCamera;
@@ -2949,8 +2967,8 @@ TEST(CanvasInterfacesTest, WorldActiveCameraLeavesSceneGraph)
     EXPECT_EQ(nullptr, w.pWorld->GetActiveCamera());
     EXPECT_EQ(2u, listener.events.size());
 
-    // A callback that takes the active camera out of the scene graph has its loss reported by
-    // the same Update
+    // A handler that takes the active camera out of the scene graph has its loss reported by the
+    // same Update
     ASSERT_TRUE(Succeeded(w.pSeat->BindElement(pCamera)));
     w.pWorld->SetActiveCamera(pCamera);
     listener.onEvent = [&]
@@ -2971,8 +2989,8 @@ TEST(CanvasInterfacesTest, WorldRootNestedInAnotherWorld)
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
     CreateTestCanvasAndDevice(pCanvas, pDevice);
     ElevatorWorld w(pCanvas, pDevice);
-    RecordingListener listener;
-    ASSERT_TRUE(Succeeded(w.pWorld->RegisterListener(&listener)));
+    WorldEventRecorder listener;
+    ASSERT_TRUE(Succeeded(listener.Listen(w.pWorld)));
 
     Gem::TGemPtr<Canvas::XCamera> pCamera;
     ASSERT_TRUE(Succeeded(pCanvas->CreateCamera(&pCamera, "SeatCamera")));
@@ -3188,8 +3206,8 @@ TEST(CanvasInterfacesTest, SceneNodeOperationsOnWorldObjects)
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
     CreateTestCanvasAndDevice(pCanvas, pDevice);
     ElevatorWorld w(pCanvas, pDevice);
-    RecordingListener listener;
-    ASSERT_TRUE(Succeeded(w.pWorld->RegisterListener(&listener)));
+    WorldEventRecorder listener;
+    ASSERT_TRUE(Succeeded(listener.Listen(w.pWorld)));
     Canvas::XSceneNode *pRoot = w.pWorld->GetRootNode();
 
     // Removing a node detaches the world objects whose root nodes are in its subtree, which stay in the

@@ -111,6 +111,17 @@ class CCanvas :
     CEventTypeRegistry m_EventTypes;
 
 public:
+    // The ids of the event types Canvas registers when the canvas is created.
+    struct EventTypeIds
+    {
+        EventTypeId ParentReleased = 0;
+        EventTypeId ActiveCameraLost = 0;
+    };
+
+private:
+    EventTypeIds m_EventTypeIds;
+
+public:
     BEGIN_GEM_INTERFACE_MAP()
         GEM_INTERFACE_ENTRY(XCanvas)
     END_GEM_INTERFACE_MAP()
@@ -150,6 +161,7 @@ public:
 public:
     // CCanvas methods
     CEventTypeRegistry &GetEventTypes() { return m_EventTypes; }
+    const EventTypeIds &GetEventTypeIds() const { return m_EventTypeIds; }
 
     template<class _Type, typename... Args>
     Gem::Result CreateElement(typename _Type::BaseType **ppElement, const char * name, Args... args)

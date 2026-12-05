@@ -21,6 +21,8 @@ namespace Canvas
 //------------------------------------------------------------------------------------------------
 void CCanvas::Initialize()
 {
+    Gem::ThrowGemError(Canvas::RegisterEventType<ParentReleasedEvent>(this, &m_EventTypeIds.ParentReleased)); // throw(Gem::GemError)
+    Gem::ThrowGemError(Canvas::RegisterEventType<ActiveCameraLostEvent>(this, &m_EventTypeIds.ActiveCameraLost)); // throw(Gem::GemError)
 }
 
 //------------------------------------------------------------------------------------------------

@@ -124,7 +124,11 @@ TEST(CanvasEventsTest, EventTypeRegistration)
     Gem::TGemPtr<Canvas::XCanvas> pCanvas;
     ASSERT_TRUE(Succeeded(Canvas::CreateCanvas(nullptr, &pCanvas)));
 
+    // Canvas registers the world events
     Canvas::EventTypeId id = 0;
+    EXPECT_TRUE(Succeeded(pCanvas->FindEventType("ParentReleased", &id)));
+    EXPECT_NE(0u, id);
+    EXPECT_TRUE(Succeeded(pCanvas->FindEventType("ActiveCameraLost", &id)));
     EXPECT_EQ(Gem::Result::NotFound, pCanvas->FindEventType("Opened", &id));
     EXPECT_EQ(0u, id);
 

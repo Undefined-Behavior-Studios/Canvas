@@ -836,34 +836,13 @@ XLight : public XSceneElement
 };
 
 //------------------------------------------------------------------------------------------------
-// WorldListener - the callbacks a world delivers to the app, which implements this struct and
-// registers it with XWorld::RegisterListener.  The world refers to the listener by pointer,
-// without holding it, from RegisterListener until UnregisterListener returns or the world is
-// released.  The world delivers callbacks on its callback thread, from inside XWorld::Update,
-// before Update updates the world objects, in the order the events happened.  Each callback
-// does nothing by default.
-struct WorldListener
-{
-    // The world object whose node pObject was attached to was released.  pObject is attached to
-    // the node the release detached from, keeping its world transform, and is due for release:
-    // after this callback, pWorld releases it unless it was moved or detached, such as with
-    // XWorld::PlaceObject or XWorld::DetachObject.
-    virtual void OnParentReleased(XWorld * /*pWorld*/, XWorldObject * /*pObject*/) {}
-
-    // pWorld's active camera was not in its scene graph, and pWorld cleared it.
-    virtual void OnActiveCameraLost(XWorld * /*pWorld*/) {}
-
-protected:
-    ~WorldListener() = default;
-};
-
-//------------------------------------------------------------------------------------------------
 // XWorld - a scene graph, the world objects in it, and the state they share.  A world is an event
-// source, which QueryInterface reaches as XEventSource.
+// source, which QueryInterface reaches as XEventSource, and raises ParentReleasedEvent and
+// ActiveCameraLostEvent from inside Update.
 struct
 XWorld : public XCanvasElement
 {
-    GEM_INTERFACE_DECLARE(XWorld, 0x0A470E86351AF96A);
+    GEM_INTERFACE_DECLARE(XWorld, 0xD29869DF1545FA56);
 
     GEMMETHOD_(XGfxDevice *, GetDevice)() = 0;
     GEMMETHOD_(XSceneNode *, GetRootNode)() = 0;
@@ -893,7 +872,7 @@ XWorld : public XCanvasElement
 
     // Takes pObject out of this world: detaches it and releases it.  The world objects attached to
     // its nodes are due for release, and the next Update releases each one that is not moved or
-    // detached first (see WorldListener::OnParentReleased).  A world object the app still holds
+    // detached first (see ParentReleasedEvent).  A world object the app still holds
     // keeps its root node, returns nullptr from GetWorld, and can be added to a world again.
     // Returns Gem::Result::NotFound when pObject is not one of this world's world objects.
     GEMMETHOD(ReleaseWorldObject)(_In_ XWorldObject *pObject) = 0;
@@ -901,16 +880,8 @@ XWorld : public XCanvasElement
     GEMMETHOD(SetUniqueName)(_In_ XWorldObject *pObject, _In_opt_z_ const char *uniqueName) = 0;
     GEMMETHOD_(XWorldObject *, FindObject)(_In_opt_z_ const char *uniqueName) = 0;
 
-    // Registers pListener to receive this world's callbacks.  Returns Gem::Result::InvalidArg
-    // when pListener is nullptr and Gem::Result::AlreadyExists when it is already registered.
-    GEMMETHOD(RegisterListener)(_In_ WorldListener *pListener) = 0;
-    // After UnregisterListener returns, including when it is called from a callback, pListener
-    // receives no further callback.  Returns Gem::Result::NotFound when pListener is not
-    // registered.
-    GEMMETHOD(UnregisterListener)(_In_ WorldListener *pListener) = 0;
-
     // The active camera is a camera in this world's scene graph.  Update clears an active camera
-    // that is not (see WorldListener::OnActiveCameraLost).
+    // that is not (see ActiveCameraLostEvent).
     GEMMETHOD_(void, SetActiveCamera)(XCamera *pCamera) = 0;
     GEMMETHOD_(XCamera *, GetActiveCamera)() const = 0;
 
@@ -935,9 +906,10 @@ XWorld : public XCanvasElement
     // UI graphs.
     GEMMETHOD(RemoveUIGraph)(XUIGraph *pGraph) = 0;
 
-    // Delivers the callbacks for the events since the previous Update, then updates the active
-    // world objects, placed or not, then updates the world's UI graphs.
-    // Returns Gem::Result::Unavailable when called from a callback, and
+    // Raises the world's events since the previous Update, then updates the active world
+    // objects, placed or not, then updates the world's UI graphs.
+    // Returns Gem::Result::Unavailable when called from inside Update, such as from a handler of
+    // the world's events, and
     // Gem::Result::WrongThread when called from a thread other than the world's callback thread.
     GEMMETHOD(Update)(float dtime) = 0;
     // Submits the world's scene content, then its UI graphs.
@@ -1707,6 +1679,30 @@ Gem::Result RaiseEvent(Gem::XGeneric *pSource, const TEvent &args)
         return Gem::Result::OutOfMemory;
     }
 }
+
+//------------------------------------------------------------------------------------------------
+// World events (see the World Events section of the CanvasCore spec)
+
+// A world object is due for release.  Object is the world object.
+struct ParentReleasedEvent
+{
+    XCanvasElement *Object = nullptr;
+
+    static void Describe(EventTypeBuilder<ParentReleasedEvent> &type)
+    {
+        type.Name("ParentReleased")
+            .Arg("Object", &ParentReleasedEvent::Object);
+    }
+};
+
+// The world cleared an active camera that was not in its scene graph.
+struct ActiveCameraLostEvent
+{
+    static void Describe(EventTypeBuilder<ActiveCameraLostEvent> &type)
+    {
+        type.Name("ActiveCameraLost");
+    }
+};
 
 //------------------------------------------------------------------------------------------------
 // Helper classes

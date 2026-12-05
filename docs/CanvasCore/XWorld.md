@@ -1,6 +1,6 @@
 # XWorld
 
-A world: a scene graph, the [world objects](../../src/CanvasCore/README.md#worlds-and-world-objects) in it, and the world-wide state they share: the active camera, the background, and the world's UI graphs. A world holds its root node, its world objects, its UI graphs, and its active camera, and refers to its listeners by pointer.
+A world: a scene graph, the [world objects](../../src/CanvasCore/README.md#worlds-and-world-objects) in it, and the world-wide state they share: the active camera, the background, and the world's UI graphs. A world holds its root node, its world objects, its UI graphs, its active camera, and the handlers added to it.
 
 Inherits `XCanvasElement`. Created by `XCanvas::CreateWorld`, which binds the world to a graphics device. A world is an [event source](XEventSource.md), which `QueryInterface` returns.
 
@@ -46,7 +46,7 @@ Gem::Result ActivateObject(XWorldObject *pObject);
 Gem::Result DeactivateObject(XWorldObject *pObject);
 ```
 
-Make `pObject` active or inactive. `Update` updates the active world objects and leaves the inactive ones as they are. Activating an active world object, or deactivating an inactive one, changes nothing. An inactive world object raises no [events](XEventSource.md#raiseevent). A change made from a [callback](WorldListener.md) applies to the `Update` that delivers the callback, which updates its world objects after it delivers its callbacks.
+Make `pObject` active or inactive. `Update` updates the active world objects and leaves the inactive ones as they are. Activating an active world object, or deactivating an inactive one, changes nothing. An inactive world object raises no [events](XEventSource.md#raiseevent). A change made from a handler of one of the world's [events](#events) applies to the `Update` that raises the event, which updates its world objects after it raises its events.
 
 | Result     | When                                               |
 |------------|----------------------------------------------------|
@@ -83,7 +83,7 @@ Detaches `pObject` by taking its root node, with the root node's subtree, out of
 Gem::Result ReleaseWorldObject(XWorldObject *pObject);
 ```
 
-Takes `pObject` out of this world. Its root node's subtree leaves the graph, and each world object attached to one of `pObject`'s nodes is [due for release](../../src/CanvasCore/README.md#worlds-and-world-objects): it is attached to the node the release detached from, keeping its world transform, its listeners receive [`OnParentReleased`](WorldListener.md#onparentreleased) at the next `Update`, and that `Update` then releases it unless it was moved or detached first. The world releases `pObject`'s unique name, then `pObject` itself, which ends it unless the app holds it. A world object the app still holds keeps its root node, its `GetWorld` returns `nullptr`, and it can be added to a world again.
+Takes `pObject` out of this world. Its root node's subtree leaves the graph, and each world object attached to one of `pObject`'s nodes is [due for release](../../src/CanvasCore/README.md#worlds-and-world-objects): it is attached to the node the release detached from, keeping its world transform, the next `Update` raises [`ParentReleased`](#events) for it, and then releases it unless it was moved or detached first. The world releases `pObject`'s unique name, then `pObject` itself, which ends it unless the app holds it. A world object the app still holds keeps its root node, its `GetWorld` returns `nullptr`, and it can be added to a world again.
 
 | Result     | When                                               |
 |------------|----------------------------------------------------|
@@ -112,23 +112,14 @@ XWorldObject *FindObject(const char *uniqueName);
 
 Returns a weak pointer to the world object in this world whose unique name is `uniqueName`, or `nullptr` when there is none or `uniqueName` is `nullptr`.
 
-## Listeners
+## Events
 
-### RegisterListener, UnregisterListener
+A world raises two events, `ParentReleased` and `ActiveCameraLost`, from inside `Update`, on its callback thread. The [World Events](../../src/CanvasCore/README.md#world-events) section of the spec describes them. Canvas declares each as a struct for [`AddHandler`](CanvasCore.md#addhandler):
 
-```cpp
-Gem::Result RegisterListener(WorldListener *pListener);
-Gem::Result UnregisterListener(WorldListener *pListener);
-```
-
-Register and unregister a [`WorldListener`](WorldListener.md), which receives this world's callbacks. The world refers to `pListener` by pointer, without holding it, until `UnregisterListener` returns or the world is released. After `UnregisterListener` returns, including when it is called from a callback, `pListener` receives no further callback.
-
-| Result          | When                                                       |
-|-----------------|------------------------------------------------------------|
-| `InvalidArg`    | `RegisterListener`: `pListener` is `nullptr`               |
-| `AlreadyExists` | `RegisterListener`: `pListener` is already registered      |
-| `OutOfMemory`   | `RegisterListener`: the listener cannot be added           |
-| `NotFound`      | `UnregisterListener`: `pListener` is not registered        |
+| Event type | Struct | Arguments | Raised when |
+|---|---|---|---|
+| `ParentReleased` | `ParentReleasedEvent` | `Object`: the world object | A world object is due for release. After the event's handlers return, the world releases the world object unless a handler moved or detached it, with [`PlaceObject`](#placeobject), [`DetachObject`](#detachobject), or a node operation that moves its root node. A world object released before its event is due has none. |
+| `ActiveCameraLost` | `ActiveCameraLostEvent` | | The world cleared an active camera that was not in its scene graph. The world has no active camera, and renders only its background, until the app sets one. |
 
 ## Camera and Background
 
@@ -139,7 +130,7 @@ void SetActiveCamera(XCamera *pCamera);
 XCamera *GetActiveCamera() const;
 ```
 
-`SetActiveCamera` sets the camera this world renders from, and holds it, or clears it when `pCamera` is `nullptr`. `GetActiveCamera` returns a weak pointer to the active camera, or `nullptr` when there is none. The active camera is a camera in this world's scene graph: `Update` clears an active camera whose node is not this world's root node or a node in its subtree, and its listeners receive `OnActiveCameraLost`.
+`SetActiveCamera` sets the camera this world renders from, and holds it, or clears it when `pCamera` is `nullptr`. `GetActiveCamera` returns a weak pointer to the active camera, or `nullptr` when there is none. The active camera is a camera in this world's scene graph: `Update` clears an active camera whose node is not this world's root node or a node in its subtree, and raises [`ActiveCameraLost`](#events).
 
 ### SetBackground, GetBackground
 
@@ -177,7 +168,7 @@ Gem::Result Update(float dtime);
 
 Advances the world by `dtime` seconds:
 
-1. Delivers the callbacks for the events since the previous `Update` to the world's [listeners](WorldListener.md), checking the active camera before the callbacks and after each event's callbacks.
+1. Raises the world's [events](#events) since the previous `Update`, checking the active camera before it raises them and after each event's handlers return.
 2. Updates each active world object, placed or not, by updating each of its nodes: the node's [animation controller](XAnimationController.md), if it holds one, then the elements bound to the node, such as its skeleton instances, which move their sockets. The elements bound to nodes that belong to no world object are not updated.
 3. Updates the world's UI graphs.
 
@@ -187,7 +178,7 @@ Returns the first failure, and updates nothing after it.
 
 | Result        | When                                    |
 |---------------|-----------------------------------------|
-| `Unavailable` | `Update` is called from a callback      |
+| `Unavailable` | `Update` is called from inside `Update`, such as from a handler of the world's events |
 | `WrongThread` | `Update` is called from a thread other than the world's [callback thread](../../src/CanvasCore/README.md#callback-threads); it changes nothing |
 
 ### SubmitRenderables
