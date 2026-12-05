@@ -113,6 +113,9 @@ private:
     bool m_Delivering = false;
     Gem::Result DeliverEvents();
 
+    // The thread that created the world.  Update is bound to it, and so are the world's UI graphs.
+    std::thread::id m_CallbackThread = std::this_thread::get_id();
+
 public:
     BEGIN_GEM_INTERFACE_MAP()
         GEM_INTERFACE_ENTRY(XNamedElement)

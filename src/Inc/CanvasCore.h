@@ -788,7 +788,8 @@ XWorld : public XCanvasElement
 
     // Delivers the callbacks for the events since the previous Update, then updates the active
     // world objects, placed or not, then updates the world's UI graphs.
-    // Returns Gem::Result::Unavailable when called from a callback.
+    // Returns Gem::Result::Unavailable when called from a callback, and
+    // Gem::Result::WrongThread when called from a thread other than the world's callback thread.
     GEMMETHOD(Update)(float dtime) = 0;
     // Submits the world's scene content, then its UI graphs.
     GEMMETHOD(SubmitRenderables)(XGfxRenderQueue *pRenderQueue) = 0;
@@ -1231,6 +1232,8 @@ struct XUIGraph : public XCanvasElement
     GEMMETHOD(RemoveElement)(XUIElement* pElement) = 0;
     GEMMETHOD(CreateNode)(XUIGraphNode* pParent, XUIGraphNode** ppNode) = 0;
     GEMMETHOD_(XUIGraphNode*, GetRootNode)() = 0;
+    // Returns Gem::Result::WrongThread when called from a thread other than the UI graph's
+    // callback thread.
     GEMMETHOD(Update)() = 0;
     GEMMETHOD(SubmitRenderables)(XGfxRenderQueue* pRenderQueue) = 0;
 };

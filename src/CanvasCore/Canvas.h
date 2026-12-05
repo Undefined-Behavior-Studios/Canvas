@@ -105,7 +105,7 @@ class CCanvas :
     // Database of active XCanvasElement objects
     std::unordered_set<XCanvasElement *> m_ActiveCanvasElements;
 
-    std::deque<CCanvasPluginModule> m_PluginModules;
+    std::vector<std::unique_ptr<CCanvasPluginModule>> m_PluginModules;
 
 public:
     BEGIN_GEM_INTERFACE_MAP()
