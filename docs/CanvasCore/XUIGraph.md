@@ -49,6 +49,10 @@ Gem::Result Update();
 
 Calls [`XUIElement::Update`](XUIElement.md#update) on each visible element of the graph, each node's elements in binding order, a node's before its children's, and the children in order. Stops at the first element whose `Update` fails, and returns that element's result.
 
+| Result        | When |
+|---------------|------|
+| `WrongThread` | `Update` is called from a thread other than the UI graph's [callback thread](../../src/CanvasCore/README.md#callback-threads): the world's callback thread for a world's UI graph, and otherwise the thread that created it; it changes nothing |
+
 ### SubmitRenderables
 
 ```cpp

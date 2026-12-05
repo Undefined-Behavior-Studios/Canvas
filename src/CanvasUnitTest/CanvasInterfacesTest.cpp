@@ -178,6 +178,99 @@ TEST(CanvasInterfacesTest, WorldUIGraphs)
     EXPECT_TRUE(Succeeded(pWorld->Update(0.0f)));
 }
 
+TEST(CanvasInterfacesTest, CallbackThreads)
+{
+    Gem::TGemPtr<XCanvas> pCanvas;
+    Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
+    CreateTestCanvasAndDevice(pCanvas, pDevice);
+
+    // A world's callback thread is the thread that creates it
+    Gem::TGemPtr<Canvas::XWorld> pWorld;
+    ASSERT_TRUE(Succeeded(pCanvas->CreateWorld(pDevice, &pWorld, "MainWorld")));
+
+    // A world's UI graph has the world's callback thread, whichever thread creates it, and a
+    // UI graph created on its own has the thread that creates it
+    Gem::TGemPtr<Canvas::XUIGraph> pHud;
+    Gem::TGemPtr<Canvas::XUIGraph> pConsole;
+    Gem::TGemPtr<Canvas::XWorld> pWorkerWorld;
+    std::thread([&]
+    {
+        ASSERT_TRUE(Succeeded(pWorld->CreateUIGraph(&pHud)));
+        ASSERT_TRUE(Succeeded(pCanvas->CreateUIGraph(pDevice, &pConsole)));
+        ASSERT_TRUE(Succeeded(pCanvas->CreateWorld(pDevice, &pWorkerWorld, "WorkerWorld")));
+
+        EXPECT_EQ(Gem::Result::WrongThread, pWorld->Update(0.0f));
+        EXPECT_EQ(Gem::Result::WrongThread, pHud->Update());
+        EXPECT_TRUE(Succeeded(pConsole->Update()));
+        EXPECT_TRUE(Succeeded(pWorkerWorld->Update(0.0f)));
+    }).join();
+    ASSERT_NE(nullptr, pHud.Get());
+    ASSERT_NE(nullptr, pConsole.Get());
+    ASSERT_NE(nullptr, pWorkerWorld.Get());
+
+    EXPECT_TRUE(Succeeded(pWorld->Update(0.0f)));
+    EXPECT_TRUE(Succeeded(pHud->Update()));
+    EXPECT_EQ(Gem::Result::WrongThread, pConsole->Update());
+    EXPECT_EQ(Gem::Result::WrongThread, pWorkerWorld->Update(0.0f));
+}
+
+TEST(CanvasInterfacesTest, WrongThreadUpdateChangesNothing)
+{
+    Gem::TGemPtr<XCanvas> pCanvas;
+    Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
+    CreateTestCanvasAndDevice(pCanvas, pDevice);
+
+    Gem::TGemPtr<Canvas::XWorld> pWorld;
+    ASSERT_TRUE(Succeeded(pCanvas->CreateWorld(pDevice, &pWorld, "ElevatorWorld")));
+
+    // Releasing the elevator makes the car attached to it due for release at the next Update
+    Gem::TGemPtr<Canvas::XWorldObject> pElevator;
+    Gem::TGemPtr<Canvas::XWorldObject> pCar;
+    Gem::TGemPtr<Canvas::XSceneNode> pPlatform;
+    Gem::TGemPtr<Canvas::XSceneNode> pCarRoot;
+    ASSERT_TRUE(Succeeded(pCanvas->CreateWorldObject(nullptr, &pElevator, "Elevator")));
+    ASSERT_TRUE(Succeeded(pCanvas->CreateWorldObject(nullptr, &pCar, "Car")));
+    ASSERT_TRUE(Succeeded(pCanvas->CreateSceneNode(&pPlatform, "Platform")));
+    ASSERT_TRUE(Succeeded(pCanvas->CreateSceneNode(&pCarRoot, "CarRoot")));
+    ASSERT_TRUE(Succeeded(pElevator->SetRootNode(pPlatform)));
+    ASSERT_TRUE(Succeeded(pCar->SetRootNode(pCarRoot)));
+    ASSERT_TRUE(Succeeded(pWorld->AddWorldObject(pElevator)));
+    ASSERT_TRUE(Succeeded(pWorld->AddWorldObject(pCar)));
+    ASSERT_TRUE(Succeeded(pWorld->PlaceObject(pElevator, pWorld->GetRootNode(), false)));
+    ASSERT_TRUE(Succeeded(pWorld->PlaceObject(pCar, pPlatform, false)));
+    ASSERT_TRUE(Succeeded(pWorld->ReleaseWorldObject(pElevator)));
+    ASSERT_EQ(pWorld.Get(), pCar->GetWorld());
+
+    Gem::Result result = Gem::Result::Success;
+    std::thread([&] { result = pWorld->Update(0.0f); }).join();
+    EXPECT_EQ(Gem::Result::WrongThread, result);
+    EXPECT_EQ(pWorld.Get(), pCar->GetWorld());
+
+    EXPECT_TRUE(Succeeded(pWorld->Update(0.0f)));
+    EXPECT_EQ(nullptr, pCar->GetWorld());
+}
+
+TEST(CanvasInterfacesTest, ConcurrentLoadPlugin)
+{
+    Gem::TGemPtr<XCanvas> pCanvas;
+    ASSERT_TRUE(Succeeded(Canvas::CreateCanvas(nullptr, &pCanvas)));
+
+    constexpr int ThreadCount = 8;
+    Gem::TGemPtr<Canvas::XCanvasPlugin> plugins[ThreadCount];
+    Gem::Result results[ThreadCount] = {};
+    std::vector<std::thread> threads;
+    for (int i = 0; i < ThreadCount; ++i)
+        threads.emplace_back([&, i] { results[i] = pCanvas->LoadPlugin("CanvasGfx12.dll", &plugins[i]); });
+    for (std::thread &thread : threads)
+        thread.join();
+
+    for (int i = 0; i < ThreadCount; ++i)
+    {
+        EXPECT_TRUE(Succeeded(results[i]));
+        EXPECT_NE(nullptr, plugins[i].Get());
+    }
+}
+
 TEST(CanvasInterfacesTest, WorldObjectNodes)
 {
     Gem::TGemPtr<XCanvas> pCanvas;

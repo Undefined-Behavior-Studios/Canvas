@@ -303,8 +303,14 @@ GEMMETHODIMP CCanvas::LoadPlugin(const char * path, XCanvasPlugin **ppPlugin)
 
     try
     {
-        auto &module = m_PluginModules.emplace_back(path);
-        Gem::ThrowGemError(module.LoadPlugin(ppPlugin));
+        // The library loads outside the lock; the lock guards only the list of modules.
+        auto pModule = std::make_unique<CCanvasPluginModule>(path);
+        CCanvasPluginModule *pLoaded = pModule.get();
+        {
+            std::lock_guard<std::mutex> lock(m_Mutex);
+            m_PluginModules.push_back(std::move(pModule));
+        }
+        Gem::ThrowGemError(pLoaded->LoadPlugin(ppPlugin));
     }
     catch (const std::bad_alloc &)
     {

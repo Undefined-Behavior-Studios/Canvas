@@ -5,6 +5,7 @@
 #include "pch.h"
 
 #include "World.h"
+#include "UIGraph.h"
 
 namespace Canvas
 {
@@ -460,6 +461,7 @@ GEMMETHODIMP CWorld::CreateUIGraph(XUIGraph **ppGraph)
     {
         Gem::TGemPtr<XUIGraph> pGraph;
         Gem::ThrowGemError(m_pCanvas->CreateUIGraph(m_pDevice, &pGraph));
+        static_cast<CUIGraph *>(pGraph.Get())->SetCallbackThread(m_CallbackThread);
         m_UIGraphs.push_back(pGraph);
         *ppGraph = pGraph.Detach();
     }
@@ -574,6 +576,12 @@ Gem::Result CWorld::DeliverEvents()
 //------------------------------------------------------------------------------------------------
 GEMMETHODIMP CWorld::Update(float dtime)
 {
+    if (std::this_thread::get_id() != m_CallbackThread)
+    {
+        Canvas::LogError(m_pCanvas->GetLogger(), "XWorld::Update: called from a thread other than the world's callback thread");
+        return Gem::Result::WrongThread;
+    }
+
     if (m_Delivering)
     {
         Canvas::LogError(m_pCanvas->GetLogger(), "XWorld::Update: called from a WorldListener callback");

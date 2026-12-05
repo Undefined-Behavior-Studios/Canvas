@@ -28,6 +28,7 @@ using namespace Gem;
 #include <vector>
 #include <map>
 #include <string>
+#include <thread>
 
 // Shared helper: spin up a real GFX device for tests that need to construct
 // scene-graphs or other objects whose APIs require an XGfxDevice.  Tests run

@@ -49,6 +49,12 @@ Gem::Result CUIGraph::RemoveElement(XUIElement* pElement)
 //------------------------------------------------------------------------------------------------
 Gem::Result CUIGraph::Update()
 {
+    if (std::this_thread::get_id() != m_CallbackThread)
+    {
+        Canvas::LogError(m_pCanvas->GetLogger(), "XUIGraph::Update: called from a thread other than the UI graph's callback thread");
+        return Gem::Result::WrongThread;
+    }
+
     return UpdateNode(m_pRootNode.Get());
 }
 

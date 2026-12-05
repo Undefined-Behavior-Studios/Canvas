@@ -14,6 +14,7 @@
 #include <intrin.h>
 
 #include <new>
+#include <memory>
 #include <vector>
 #include <string>
 #include <map>
@@ -24,6 +25,7 @@
 #include <iostream>
 #include <sstream>
 #include <mutex>
+#include <thread>
 #include <algorithm>
 
 // reference additional headers your program requires here

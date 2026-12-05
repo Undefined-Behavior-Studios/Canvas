@@ -186,6 +186,7 @@ Returns the first failure, and updates nothing after it.
 | Result        | When                                    |
 |---------------|-----------------------------------------|
 | `Unavailable` | `Update` is called from a callback      |
+| `WrongThread` | `Update` is called from a thread other than the world's [callback thread](../../src/CanvasCore/README.md#callback-threads); it changes nothing |
 
 ### SubmitRenderables
 

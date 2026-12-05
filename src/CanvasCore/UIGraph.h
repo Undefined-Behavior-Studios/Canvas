@@ -13,6 +13,10 @@ class CUIGraph : public TCanvasElement<XUIGraph>
     Gem::TGemPtr<CUIGraphNodeImpl> m_pRootNode;
     Gem::TGemPtr<XGfxDevice> m_pDevice;
 
+    // The thread Update is bound to: the creating thread, or the callback thread of the world
+    // that holds the graph.
+    std::thread::id m_CallbackThread = std::this_thread::get_id();
+
 public:
     BEGIN_GEM_INTERFACE_MAP()
         GEM_INTERFACE_ENTRY(XUIGraph)
@@ -25,6 +29,8 @@ public:
 
     void Initialize();
     void Uninitialize() {}
+
+    void SetCallbackThread(std::thread::id callbackThread) { m_CallbackThread = callbackThread; }
 
     GEMMETHOD_(XGfxDevice*, GetDevice)() override { return m_pDevice.Get(); }
     GEMMETHOD(RemoveElement)(XUIElement* pElement) override;
