@@ -62,6 +62,13 @@ GEMMETHODIMP CUIGraphNodeImpl::AddChild(_In_ XUIGraphNode* pChild)
     if (!pImpl || pImpl->m_pParent == this)
         return Gem::Result::Success;
 
+    // A node is never added to its own subtree
+    for (CUIGraphNodeImpl* pAncestor = this; pAncestor; pAncestor = pAncestor->m_pParent)
+    {
+        if (pAncestor == pImpl)
+            return Gem::Result::InvalidArg;
+    }
+
     ChildNode* pEntry = new (std::nothrow) ChildNode();
     if (!pEntry)
         return Gem::Result::OutOfMemory;

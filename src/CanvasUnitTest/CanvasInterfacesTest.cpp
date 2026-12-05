@@ -166,6 +166,14 @@ TEST(CanvasInterfacesTest, WorldUIGraphs)
     ASSERT_TRUE(Succeeded(pHud->CreateNode(nullptr, &pNode)));
     EXPECT_TRUE(Succeeded(pWorld->Update(0.0f)));
 
+    // A node is never added to its own subtree
+    Gem::TGemPtr<Canvas::XUIGraphNode> pChild;
+    ASSERT_TRUE(Succeeded(pHud->CreateNode(nullptr, &pChild)));
+    ASSERT_TRUE(Succeeded(pNode->AddChild(pChild)));
+    EXPECT_EQ(Gem::Result::InvalidArg, pNode->AddChild(pNode));
+    EXPECT_EQ(Gem::Result::InvalidArg, pChild->AddChild(pNode));
+    EXPECT_EQ(pNode.Get(), pChild->GetParent());
+
     // A UI graph created on its own is not one of the world's
     Gem::TGemPtr<Canvas::XUIGraph> pConsole;
     ASSERT_TRUE(Succeeded(pCanvas->CreateUIGraph(pDevice, &pConsole)));
