@@ -2,7 +2,7 @@
 
 A node in a scene graph. A node has a local transform, an ordered list of children, and the scene elements bound to it, such as meshes, lights, and cameras. A node holds its children and its bound elements, and refers to its parent weakly. A node can be a [world object](XWorldObject.md)'s root node.
 
-Inherits `XCanvasElement`. Created by `XCanvas::CreateSceneNode`.
+Inherits `XObject`. Created by `XEngine::CreateSceneNode`.
 
 ## Transforms
 

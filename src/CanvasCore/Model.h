@@ -16,8 +16,8 @@
 #pragma once
 
 #include "pch.h"
-#include "Canvas.h"
-#include "CanvasElement.h"
+#include "Engine.h"
+#include "Object.h"
 #include "Animation.h"
 #include "Skeleton.h"
 
@@ -92,21 +92,20 @@ struct ModelContent
 
 //------------------------------------------------------------------------------------------------
 class CModel :
-    public TCanvasElement<XModel>
+    public TObject<XModel>
 {
     Gem::TGemPtr<XGfxDevice> m_pDevice;
     ModelContent m_Content;     // immutable after construction
 
 public:
     BEGIN_GEM_INTERFACE_MAP()
-        GEM_INTERFACE_ENTRY(XNamedElement)
-        GEM_INTERFACE_ENTRY(XCanvasElement)
+        GEM_INTERFACE_ENTRY(XObject)
         GEM_INTERFACE_ENTRY(XModel)
     END_GEM_INTERFACE_MAP()
 
     // Moves content into the model.
-    CModel(XCanvas *pCanvas, XGfxDevice *pDevice, ModelContent &content) :
-        TCanvasElement(pCanvas),
+    CModel(XEngine *pEngine, XGfxDevice *pDevice, ModelContent &content) :
+        TObject(pEngine),
         m_pDevice(pDevice),
         m_Content(std::move(content))
     {}
@@ -210,7 +209,7 @@ public: // XModel methods
 
 //------------------------------------------------------------------------------------------------
 class CModelBuilder :
-    public TCanvasElement<XModelBuilder>
+    public TObject<XModelBuilder>
 {
     Gem::TGemPtr<XGfxDevice> m_pDevice;
     bool m_Building = false;
@@ -224,13 +223,12 @@ class CModelBuilder :
 
 public:
     BEGIN_GEM_INTERFACE_MAP()
-        GEM_INTERFACE_ENTRY(XNamedElement)
-        GEM_INTERFACE_ENTRY(XCanvasElement)
+        GEM_INTERFACE_ENTRY(XObject)
         GEM_INTERFACE_ENTRY(XModelBuilder)
     END_GEM_INTERFACE_MAP()
 
-    CModelBuilder(XCanvas *pCanvas, XGfxDevice *pDevice) :
-        TCanvasElement(pCanvas),
+    CModelBuilder(XEngine *pEngine, XGfxDevice *pDevice) :
+        TObject(pEngine),
         m_pDevice(pDevice)
     {}
 

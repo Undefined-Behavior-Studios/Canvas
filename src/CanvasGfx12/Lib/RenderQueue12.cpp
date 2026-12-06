@@ -94,8 +94,8 @@ static_assert(static_cast<uint32_t>(Canvas::LightType::Area)        == LIGHT_ARE
 
 //------------------------------------------------------------------------------------------------
 //------------------------------------------------------------------------------------------------
-CRenderQueue12::CRenderQueue12(Canvas::XCanvas* pCanvas, CDevice12 *pDevice, const char * name) :
-    TGfxElement(pCanvas),
+CRenderQueue12::CRenderQueue12(Canvas::XEngine* pEngine, CDevice12 *pDevice, const char * name) :
+    TGfxObject(pEngine),
     m_pDevice(pDevice)
 {
     if (name != nullptr)
@@ -218,7 +218,7 @@ CRenderQueue12::CRenderQueue12(Canvas::XCanvas* pCanvas, CDevice12 *pDevice, con
     m_pCommandQueue.Attach(pCQ.Detach());
     m_pFence.Attach(pFence.Detach());
 
-    // Propagate Canvas element name to D3D12 objects for debug tools
+    // Propagate the engine object name to D3D12 objects for debug tools
     if (name)
     {
         SetD3D12DebugName(m_pCommandQueue,                name, "CommandQueue");
@@ -279,7 +279,7 @@ GEMMETHODIMP CRenderQueue12::CreateSwapChain(const Canvas::NativeWindow &window,
         // Create and register the swapchain
         DXGI_FORMAT dxgiFormat = CanvasFormatToDXGIFormat(Format);
         Gem::TGemPtr<CSwapChain12> pSwapChain;
-        Gem::ThrowGemError(TGfxElement<CSwapChain12>::CreateAndRegister<CSwapChain12>(&pSwapChain, GetCanvas(), hWnd, Windowed, this, dxgiFormat, NumBuffers, "SwapChain"));
+        Gem::ThrowGemError(TGfxObject<CSwapChain12>::CreateAndRegister<CSwapChain12>(&pSwapChain, GetEngine(), hWnd, Windowed, this, dxgiFormat, NumBuffers, "SwapChain"));
         
         return pSwapChain->QueryInterface(ppSwapChain);
     }

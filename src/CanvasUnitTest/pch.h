@@ -33,14 +33,14 @@ using namespace Gem;
 // Shared helper: spin up a real GFX device for tests that need to construct
 // scene-graphs or other objects whose APIs require an XGfxDevice.  Tests run
 // from the runtime image directory so CanvasGfx12.dll is loadable.
-inline void CreateTestCanvasAndDevice(
-    Gem::TGemPtr<Canvas::XCanvas>& pCanvas,
+inline void CreateTestEngineAndDevice(
+    Gem::TGemPtr<Canvas::XEngine>& pEngine,
     Gem::TGemPtr<Canvas::XGfxDevice>& pDevice)
 {
-    ASSERT_TRUE(Succeeded(Canvas::CreateCanvas(nullptr, &pCanvas)));
+    ASSERT_TRUE(Succeeded(Canvas::CreateEngine(nullptr, &pEngine)));
     Gem::TGemPtr<Canvas::XCanvasPlugin> pPlugin;
-    ASSERT_TRUE(Succeeded(pCanvas->LoadPlugin("CanvasGfx12.dll", &pPlugin)));
-    ASSERT_TRUE(Succeeded(pPlugin->CreateCanvasElement(
-        pCanvas, Canvas::TypeId::GfxDevice, "TestDevice",
+    ASSERT_TRUE(Succeeded(pEngine->LoadPlugin("CanvasGfx12.dll", &pPlugin)));
+    ASSERT_TRUE(Succeeded(pPlugin->CreateObject(
+        pEngine, Canvas::TypeId::GfxDevice, "TestDevice",
         Canvas::XGfxDevice::IId, reinterpret_cast<void**>(&pDevice))));
 }

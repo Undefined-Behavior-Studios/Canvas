@@ -20,7 +20,7 @@ using GlyphInstance = HlslTypes::HlslGlyphInstance;
 class CDevice12;
 class CRenderQueue12;
 
-class CUITextElement12 : public TGfxElement<Canvas::XUITextElement>
+class CUITextElement12 : public TGfxObject<Canvas::XUITextElement>
 {
     // Content
     std::string m_Text;
@@ -48,13 +48,12 @@ public:
     BEGIN_GEM_INTERFACE_MAP()
         GEM_INTERFACE_ENTRY(Canvas::XUIElement)
         GEM_INTERFACE_ENTRY(Canvas::XUITextElement)
-        GEM_INTERFACE_ENTRY(Canvas::XCanvasElement)
-        GEM_INTERFACE_ENTRY(Canvas::XNamedElement)
+        GEM_INTERFACE_ENTRY(Canvas::XObject)
     END_GEM_INTERFACE_MAP()
 
     CUITextElement12() = default;
-    CUITextElement12(Canvas::XCanvas* pCanvas, Canvas::CGlyphCache* pGlyphCache, const char * name = nullptr)
-        : TGfxElement(pCanvas)
+    CUITextElement12(Canvas::XEngine* pEngine, Canvas::CGlyphCache* pGlyphCache, const char * name = nullptr)
+        : TGfxObject(pEngine)
         , m_pGlyphCache(pGlyphCache)
     {
         if (name) SetName(name);

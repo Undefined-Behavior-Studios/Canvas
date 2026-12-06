@@ -11,7 +11,7 @@ class CDevice12;
 
 //------------------------------------------------------------------------------------------------
 class CBuffer12 :
-    public TGfxElement<Canvas::XGfxBuffer>,
+    public TGfxObject<Canvas::XGfxBuffer>,
     public CResource
 {
     // Raw, non-owning: the CResourceManager that owns this buffer's allocation is a
@@ -24,12 +24,11 @@ class CBuffer12 :
 public:
     BEGIN_GEM_INTERFACE_MAP()
         GEM_INTERFACE_ENTRY(Canvas::XGfxBuffer)
-        GEM_INTERFACE_ENTRY(Canvas::XCanvasElement)
-        GEM_INTERFACE_ENTRY(Canvas::XNamedElement)
+        GEM_INTERFACE_ENTRY(Canvas::XObject)
     END_GEM_INTERFACE_MAP()
 
-    CBuffer12(Canvas::XCanvas* pCanvas, ID3D12Resource *pResource, const char * name = nullptr)
-        : TGfxElement(pCanvas),
+    CBuffer12(Canvas::XEngine* pEngine, ID3D12Resource *pResource, const char * name = nullptr)
+        : TGfxObject(pEngine),
           CResource(pResource)
     {
         if (name != nullptr)

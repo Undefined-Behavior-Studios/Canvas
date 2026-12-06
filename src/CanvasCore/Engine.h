@@ -1,12 +1,12 @@
 //================================================================================================
-// Canvas
+// Engine
 //================================================================================================
 
 #pragma once
 
 #include "CanvasCore.h"
 #include "CanvasGfx.h"
-#include "CanvasElement.h"
+#include "Object.h"
 #include "Events.h"
 #include <Gem.hpp>
 #include "Timer.h"
@@ -94,8 +94,8 @@ protected:
 };
 
 //------------------------------------------------------------------------------------------------
-class CCanvas :
-    public Gem::TGeneric<XCanvas>
+class CEngine :
+    public Gem::TGeneric<XEngine>
 {
     std::mutex m_Mutex;
 
@@ -103,15 +103,15 @@ class CCanvas :
     CTimer m_FrameTimer;
     UINT64 m_FrameEndTimeLast = 0;
 
-    // Database of active XCanvasElement objects
-    std::unordered_set<XCanvasElement *> m_ActiveCanvasElements;
+    // Database of active XObject objects
+    std::unordered_set<XObject *> m_ActiveEngineObjects;
 
     std::vector<std::unique_ptr<CCanvasPluginModule>> m_PluginModules;
 
     CEventTypeRegistry m_EventTypes;
 
 public:
-    // The ids of the event types Canvas registers when the canvas is created.
+    // The ids of the event types Canvas registers when the engine is created.
     struct EventTypeIds
     {
         EventTypeId ParentReleased = 0;
@@ -123,19 +123,19 @@ private:
 
 public:
     BEGIN_GEM_INTERFACE_MAP()
-        GEM_INTERFACE_ENTRY(XCanvas)
+        GEM_INTERFACE_ENTRY(XEngine)
     END_GEM_INTERFACE_MAP()
 
-    CCanvas(XLogger* pLogger)
+    CEngine(XLogger* pLogger)
         : m_pLogger(pLogger)
     {}
 
-    ~CCanvas();
+    ~CEngine();
 
 public:
-    // XCanvas methods
-    GEMMETHOD(RegisterElement)(XCanvasElement *) final;
-    GEMMETHOD(UnregisterElement)(XCanvasElement *) final;
+    // XEngine methods
+    GEMMETHOD(RegisterObject)(XObject *) final;
+    GEMMETHOD(UnregisterObject)(XObject *) final;
 
     GEMMETHOD(LoadPlugin)(const char * path, XCanvasPlugin **ppPlugin) final;
     GEMMETHOD(CreateWorld)(XGfxDevice *pDevice, XWorld **ppWorld, const char * name = nullptr) final;
@@ -159,29 +159,29 @@ public:
     }
 
 public:
-    // CCanvas methods
+    // CEngine methods
     CEventTypeRegistry &GetEventTypes() { return m_EventTypes; }
     const EventTypeIds &GetEventTypeIds() const { return m_EventTypeIds; }
 
     template<class _Type, typename... Args>
-    Gem::Result CreateElement(typename _Type::BaseType **ppElement, const char * name, Args... args)
+    Gem::Result CreateObject(typename _Type::BaseType **ppObject, const char * name, Args... args)
     {
-        if (!ppElement)
+        if (!ppObject)
         {
             return Gem::Result::BadPointer;
         }
 
         if (!name || !name[0])
         {
-            Canvas::LogWarn(GetLogger(), "CCanvas::CreateElement<%s>: unnamed object created", _Type::BaseType::XFaceName);
+            Canvas::LogWarn(GetLogger(), "CEngine::CreateObject<%s>: unnamed object created", _Type::BaseType::XFaceName);
         }
 
         try
         {
             Gem::TGemPtr<_Type> pObj;
-            Gem::ThrowGemError(TCanvasElement<_Type>::CreateAndRegister(&pObj, this, name, args...));
+            Gem::ThrowGemError(TObject<_Type>::CreateAndRegister(&pObj, this, name, args...));
             
-            *ppElement = pObj.Detach();
+            *ppObject = pObj.Detach();
         }
         catch(const Gem::GemError &e)
         {

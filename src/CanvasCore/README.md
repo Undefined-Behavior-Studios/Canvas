@@ -21,11 +21,11 @@ Canvas objects expose functionality through **GEM interfaces**, a COM-inspired s
 
 Interfaces are declared with `GEM_INTERFACE_DECLARE` and mapped in concrete classes via `BEGIN_GEM_INTERFACE_MAP` / `GEM_INTERFACE_ENTRY` macros. This gives Canvas a binary-stable ABI boundary and makes the plugin architecture possible. Every call that can fail returns a `Gem::Result`.
 
-Canvas implements its own interfaces, and an app passes to Canvas only objects that Canvas or its graphics backend created. The interfaces an app implements are named as such, such as the `XLogger` it passes to `CreateCanvas`, and the `XBehavior` and `XBehaviorFactory` it passes for [behaviors](../../docs/Behaviors.md), which Canvas holds by reference count. The app receives what a Canvas object reports as [events](../../docs/Events.md), through the `XEventHandler` objects it adds to the object, which the object holds by reference count.
+Canvas implements its own interfaces, and an app passes to Canvas only objects that Canvas or its graphics backend created. The interfaces an app implements are named as such, such as the `XLogger` it passes to `CreateEngine`, and the `XBehavior` and `XBehaviorFactory` it passes for [behaviors](../../docs/Behaviors.md), which Canvas holds by reference count. The app receives what a Canvas object reports as [events](../../docs/Events.md), through the `XEventHandler` objects it adds to the object, which the object holds by reference count.
 
 ## Plugin Architecture
 
-Graphics backends are loaded at runtime as shared libraries. The host calls `XCanvas::LoadPlugin(path)`, which loads the library and calls its exported `CreateCanvasPlugin` factory. This keeps CanvasCore free of any graphics-API dependency and leaves room for alternative backends.
+Graphics backends are loaded at runtime as shared libraries. The host calls `XEngine::LoadPlugin(path)`, which loads the library and calls its exported `CreateCanvasPlugin` factory. This keeps CanvasCore free of any graphics-API dependency and leaves room for alternative backends.
 
 ## Threads
 
@@ -33,13 +33,13 @@ These rules cover every public CanvasCore interface. A graphics backend states i
 
 ### Exclusion Groups
 
-Canvas objects are not thread-safe. The app keeps the calls it makes on the objects of one **exclusion group** from overlapping, and calls on different exclusion groups may run on different threads at the same time. Canvas synchronizes the state that exclusion groups share, such as the canvas's registries and the shared assets of a game.
+Canvas objects are not thread-safe. The app keeps the calls it makes on the objects of one **exclusion group** from overlapping, and calls on different exclusion groups may run on different threads at the same time. Canvas synchronizes the state that exclusion groups share, such as the engine's registries and the shared assets of a game.
 
 | Exclusion group | Its objects |
 |---|---|
 | A game | The game, its world requests, its worlds, and the objects in them |
-| A world that `XCanvas::CreateWorld` creates | The world and the objects in it: its world objects, their scene nodes and the nodes' elements, their behavior bindings, and its UI graphs with their nodes and bindings |
-| A UI graph that `XCanvas::CreateUIGraph` creates | The UI graph, its nodes, and their bindings |
+| A world that `XEngine::CreateWorld` creates | The world and the objects in it: its world objects, their scene nodes and the nodes' elements, their behavior bindings, and its UI graphs with their nodes and bindings |
+| A UI graph that `XEngine::CreateUIGraph` creates | The UI graph, its nodes, and their bindings |
 | Objects in no world | Each set of objects that refer to each other, such as a world object being built, with its nodes and their elements |
 
 An object joins a world's exclusion group when it is added to the world, and leaves it once the world no longer holds it, after any pending release. Every call is a call on its exclusion group, including a call that only reads and every `Update`. A call that involves objects of two exclusion groups, such as adding a world object that is being built to a world, is a call on both.
@@ -47,20 +47,20 @@ An object joins a world's exclusion group when it is added to the world, and lea
 These calls may be made from any thread, concurrently:
 
 - `AddRef`, `Release`, and `QueryInterface`, on every object.
-- Every `XCanvas` method.
+- Every `XEngine` method.
 - The methods of an `XModel` that read it. A model is immutable once built, and its instances in every exclusion group share it.
 
 ### Callback Threads
 
 Canvas calls app code for an exclusion group, such as behaviors, behavior factories, and event handlers, only from inside four calls: `XGame::Update`, `XWorld::Update`, `XUIGraph::Update`, and `RaiseEvent`. Every other call runs no such code, and the events it causes are raised later, from an `Update`. The exceptions are the [log sink](#canvas-threads) and the destructors of the app objects Canvas holds, which run on the thread that releases their last reference.
 
-A game, a world, and a UI graph that `XCanvas::CreateUIGraph` creates each have a **callback thread**, the one thread on which Canvas calls app code for their exclusion group:
+A game, a world, and a UI graph that `XEngine::CreateUIGraph` creates each have a **callback thread**, the one thread on which Canvas calls app code for their exclusion group:
 
 | Exclusion group | Callback thread |
 |---|---|
-| A game | The thread that calls `XCanvas::OpenGame` |
-| A world that `XCanvas::CreateWorld` creates | The thread that calls `CreateWorld` |
-| A UI graph that `XCanvas::CreateUIGraph` creates | The thread that calls `CreateUIGraph` |
+| A game | The thread that calls `XEngine::OpenGame` |
+| A world that `XEngine::CreateWorld` creates | The thread that calls `CreateWorld` |
+| A UI graph that `XEngine::CreateUIGraph` creates | The thread that calls `CreateUIGraph` |
 
 The four calls are bound to the callback thread of the exclusion group they are made on: called from another thread, they change nothing and return `Gem::Result::WrongThread`. App code that Canvas calls for an exclusion group may call any method of the group's objects except `XGame::Update`, `XWorld::Update`, and `XUIGraph::Update`, and may call other exclusion groups under these rules.
 
@@ -68,11 +68,11 @@ The four calls are bound to the callback thread of the exclusion group they are 
 
 - **Teardown delivers no callbacks.** Releasing the last reference to an object, from any thread, cancels its pending work and delivers no callback. Worker threads the object uses stop before it is destroyed.
 - **Worker threads call no app code.** Canvas loads and streams content on its own worker threads, and their results reach the app only through the object that owns them, on that object's callback thread.
-- **Log sinks are called from any thread.** The `XLogger` an app passes to `CreateCanvas` may be called from any thread, concurrently. It is the one app-supplied interface Canvas calls from its own threads.
+- **Log sinks are called from any thread.** The `XLogger` an app passes to `CreateEngine` may be called from any thread, concurrently. It is the one app-supplied interface Canvas calls from its own threads.
 
 ### Loading on Several Threads
 
-Content is loaded in two steps: it is built on any number of threads, and added to its world by calls on the world's exclusion group. Canvas's own loading builds on its worker threads and adds inside `Update` (see [Streaming](#streaming)). An app that loads content on its own threads builds each piece as objects in no world, created through `XCanvas` and instantiated from shared models, one set of objects per thread, and then adds each piece to its world, such as from the world's callback thread. An app that saves a world on another thread copies the state it saves with calls on the world's exclusion group, and serializes the copy on the other thread.
+Content is loaded in two steps: it is built on any number of threads, and added to its world by calls on the world's exclusion group. Canvas's own loading builds on its worker threads and adds inside `Update` (see [Streaming](#streaming)). An app that loads content on its own threads builds each piece as objects in no world, created through `XEngine` and instantiated from shared models, one set of objects per thread, and then adds each piece to its world, such as from the world's callback thread. An app that saves a world on another thread copies the state it saves with calls on the world's exclusion group, and serializes the copy on the other thread.
 
 ## Worlds and World Objects
 
@@ -80,7 +80,7 @@ A **world** (`XWorld`) is everything that exists in one place, such as a game le
 
 A world holds a scene graph, a set of **world objects** (`XWorldObject`), and the **UI graphs** of its screen-space UI, such as its HUD and menus, drawn over the rendered world. A UI graph shown independently of every world, such as a console, is created on its own.
 
-A world object holds the state of something in a world: an instance of a model, with its nodes, skeleton instances, and animation controller, nodes the app builds itself, or state with no nodes at all, such as a computer opponent in a strategy game. A world object has a scene node as its **root node**, the top of the nodes it is made of, or has no root node and no nodes. `XCanvas::CreateWorldObject` creates a world object in no world: an [instance](#instantiation) of a model, whose root node is the instance root, or an empty world object, which the app gives a root node with `XWorldObject::SetRootNode`. `XWorld::AddWorldObject` adds a world object to a world, and `XWorld::ReleaseWorldObject` takes it out. A world object is in one world at most.
+A world object holds the state of something in a world: an instance of a model, with its nodes, skeleton instances, and animation controller, nodes the app builds itself, or state with no nodes at all, such as a computer opponent in a strategy game. A world object has a scene node as its **root node**, the top of the nodes it is made of, or has no root node and no nodes. `XEngine::CreateWorldObject` creates a world object in no world: an [instance](#instantiation) of a model, whose root node is the instance root, or an empty world object, which the app gives a root node with `XWorldObject::SetRootNode`. `XWorld::AddWorldObject` adds a world object to a world, and `XWorld::ReleaseWorldObject` takes it out. A world object is in one world at most.
 
 **References.** A world holds a strong reference to each of its world objects, and a world object holds a strong reference to its root node, if it has one. The graph holds every other node, through each node's references to its children. A world object holds a weak reference to the world it is in, and a root node holds a weak reference back to its world object.
 
@@ -119,7 +119,7 @@ In this world, a windmill has an arrow stuck in one of its blades, and an elevat
 
 **Node operations.** The scene graph's node operations move nodes with their subtrees, and the world objects whose root nodes are in a subtree move with it. Adding or inserting a node that has a parent moves it in one step, whether to a new parent or among its siblings, and a root node moved to a new parent attaches its world object to that parent, as placing the world object does. A node is never added to its own subtree. Removing a node from its parent takes its subtree out of the graph, and the world objects whose root nodes are in the subtree are detached, as when a world object is detached, so a node removed and then added elsewhere moves with them. A node with no parent has its local transform as its world transform. A world draws the nodes in its scene graph and updates the world objects it holds, wherever their nodes are, so a node moved into another world's scene graph is drawn by that world, and a world object stays in its world until it is released.
 
-**Names.** A world object's name, like that of any Canvas element, is for logs and debugging, and any number of world objects may share one. Nodes have names too, usually unique within a world object: `XWorldObject::FindNode` finds the first of a world object's nodes with a name, and `XSceneNode::FindChild` finds a node's first child with a name. A world object that needs to be found by name has a **unique name**, which no other world object in its world has. `XWorld::SetUniqueName` gives a world object in the world a unique name, or clears it, and `XWorld::FindObject` finds the world object that has a unique name. Giving a world object a unique name that another world object has fails. A world object keeps its unique name whether or not it is placed, and releasing the world object, or releasing the world, releases it.
+**Names.** A world object's name, like that of any engine object, is for logs and debugging, and any number of world objects may share one. Nodes have names too, usually unique within a world object: `XWorldObject::FindNode` finds the first of a world object's nodes with a name, and `XSceneNode::FindChild` finds a node's first child with a name. A world object that needs to be found by name has a **unique name**, which no other world object in its world has. `XWorld::SetUniqueName` gives a world object in the world a unique name, or clears it, and `XWorld::FindObject` finds the world object that has a unique name. Giving a world object a unique name that another world object has fails. A world object keeps its unique name whether or not it is placed, and releasing the world object, or releasing the world, releases it.
 
 ### World Events
 
@@ -130,7 +130,7 @@ A world is an [event source](../../docs/Events.md#event-sources), and raises the
 | `ParentReleased` | `Object`: the world object | A world object is due for release |
 | `ActiveCameraLost` | | The world clears an active camera that is not in its scene graph |
 
-- **Callback thread.** A world that a game creates is in the game's [exclusion group](#exclusion-groups), and has the game's [callback thread](#callback-threads). A world that `XCanvas::CreateWorld` creates is an exclusion group of its own, and its callback thread is the thread that created it. `XWorld::Update` is bound to the callback thread.
+- **Callback thread.** A world that a game creates is in the game's [exclusion group](#exclusion-groups), and has the game's [callback thread](#callback-threads). A world that `XEngine::CreateWorld` creates is an exclusion group of its own, and its callback thread is the thread that created it. `XWorld::Update` is bound to the callback thread.
 - **Delivery.** A world raises its events from inside `XWorld::Update`, before it updates the world's world objects, in the order they happen. `XWorld::Update` checks the active camera before it raises the events and after each event's handlers return, so a camera that a handler takes out of the scene graph is reported by the same `XWorld::Update`. A call that causes an event, such as `XWorld::ReleaseWorldObject`, raises no event itself. A world object due for release that is no longer in the world when its event is due has none.
 - **Calls from a handler.** A handler may call any method of the world's exclusion group except an `Update`, as [app code that Canvas calls](#callback-threads) may. The events its calls cause are raised by the same `XWorld::Update`, before it updates the world's world objects.
 
@@ -139,7 +139,7 @@ A world is an [event source](../../docs/Events.md#event-sources), and raises the
 An app opens a **game** from a **built project**, the form of a project manifest that a project build writes (see CanvasProject's [Building a Project](../CanvasProject/README.md#building-a-project)):
 
 ```cpp
-Gem::Result XCanvas::OpenGame(XGfxDevice *pDevice, const char *manifestPath, XGame **ppGame);
+Gem::Result XEngine::OpenGame(XGfxDevice *pDevice, const char *manifestPath, XGame **ppGame);
 ```
 
 `OpenGame` reads and validates the manifest, and opens every package it lists with `CCpkgReader`, reading each package's header and name directories and no payload. The packages and their [package names](../CanvasProject/README.md#package-names) are then fixed for the game's lifetime. The thread that calls `OpenGame` is the game's [callback thread](#callback-threads).
@@ -229,7 +229,7 @@ Package content becomes engine objects through `XModel`. A bundle that the engin
 | `AnimationClip`, with the `SkeletalAnimation` assets it binds | An animation clip, played through each instance's `XAnimationController` |
 | `WorldSettings` | The world's settings: its background and skyboxes, and its initial active camera |
 
-`XCanvas::CreateWorldObject` instantiates the model it is given, creating the instance's world object, whose root node is a new **instance root** node with no parent. The instance root holds the instance's animation controller when the model has animation clips. The app adds the world object to a world and places it there. Instantiating leaves every world's active camera unchanged.
+`XEngine::CreateWorldObject` instantiates the model it is given, creating the instance's world object, whose root node is a new **instance root** node with no parent. The instance root holds the instance's animation controller when the model has animation clips. The app adds the world object to a world and places it there. Instantiating leaves every world's active camera unchanged.
 
 An instance root's local transform is the instance's instance transform, and the bundle's nodes and attachments that are relative to the instance transform are on the instance root. A nested instance's world object is attached to its placement's node, with the placement's `Transform`. A world bundle's or world region's root node is a child of the world's root node, with the identity transform, so its world object is top-level.
 

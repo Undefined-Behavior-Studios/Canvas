@@ -49,7 +49,7 @@ Gem::Result InstantiateModel(Canvas::XWorld *pWorld, Canvas::XModel *pModel, Can
     if (!ppObject)
         return Gem::Result::BadPointer;
     Gem::TGemPtr<Canvas::XWorldObject> pObject;
-    Gem::Result result = pWorld->GetCanvas()->CreateWorldObject(pModel, &pObject);
+    Gem::Result result = pWorld->GetEngine()->CreateWorldObject(pModel, &pObject);
     if (Gem::Succeeded(result))
         result = pWorld->AddWorldObject(pObject);
     if (Gem::Succeeded(result) && pParent)
@@ -67,7 +67,7 @@ Gem::Result MakeWorldObject(Canvas::XWorld *pWorld, Canvas::XSceneNode *pRootNod
     if (!ppObject)
         return Gem::Result::BadPointer;
     Gem::TGemPtr<Canvas::XWorldObject> pObject;
-    Gem::Result result = pWorld->GetCanvas()->CreateWorldObject(nullptr, &pObject, name);
+    Gem::Result result = pWorld->GetEngine()->CreateWorldObject(nullptr, &pObject, name);
     if (Gem::Succeeded(result) && pRootNode)
     {
         Gem::TGemPtr<Canvas::XSceneNode> pHold = pRootNode;
@@ -95,19 +95,19 @@ Gem::Result MakeWorldObject(Canvas::XWorld *pWorld, Canvas::XSceneNode *pRootNod
 
 TEST(CanvasInterfacesTest, SimpleInterfaces)
 {
-    // Create XCanvas object
-    Gem::TGemPtr<XCanvas> pCanvas;
+    // Create XEngine object
+    Gem::TGemPtr<XEngine> pEngine;
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
-    CreateTestCanvasAndDevice(pCanvas, pDevice);
+    CreateTestEngineAndDevice(pEngine, pDevice);
 
     // Create XWorld object
     Gem::TGemPtr<Canvas::XWorld> pWorld;
-    EXPECT_TRUE(Succeeded(pCanvas->CreateWorld(pDevice, &pWorld)));
+    EXPECT_TRUE(Succeeded(pEngine->CreateWorld(pDevice, &pWorld)));
 
     // Create an empty XSceneNode
     Gem::TGemPtr<Canvas::XSceneNode> pSceneNode;
     const char szNodeName[] = "NullNode";
-    EXPECT_TRUE(Succeeded(pCanvas->CreateSceneNode(&pSceneNode)));
+    EXPECT_TRUE(Succeeded(pEngine->CreateSceneNode(&pSceneNode)));
     pSceneNode->SetName(szNodeName);
 
     // Verify QI for XGeneric
@@ -120,35 +120,35 @@ TEST(CanvasInterfacesTest, SimpleInterfaces)
 
 TEST(CanvasInterfacesTest, PluginCreationErrors)
 {
-    Gem::TGemPtr<XCanvas> pCanvas;
-    ASSERT_TRUE(Succeeded(Canvas::CreateCanvas(nullptr, &pCanvas)));
+    Gem::TGemPtr<XEngine> pEngine;
+    ASSERT_TRUE(Succeeded(Canvas::CreateEngine(nullptr, &pEngine)));
     Gem::TGemPtr<Canvas::XCanvasPlugin> pPlugin;
-    ASSERT_TRUE(Succeeded(pCanvas->LoadPlugin("CanvasGfx12.dll", &pPlugin)));
+    ASSERT_TRUE(Succeeded(pEngine->LoadPlugin("CanvasGfx12.dll", &pPlugin)));
 
-    EXPECT_EQ(Gem::Result::BadPointer, pPlugin->CreateCanvasElement(
-        pCanvas, Canvas::TypeId::GfxDevice, "Device", Canvas::XGfxDevice::IId, nullptr));
+    EXPECT_EQ(Gem::Result::BadPointer, pPlugin->CreateObject(
+        pEngine, Canvas::TypeId::GfxDevice, "Device", Canvas::XGfxDevice::IId, nullptr));
 
     // A type the plugin does not provide
     void *pElement = reinterpret_cast<void *>(1);
-    EXPECT_EQ(Gem::Result::NotFound, pPlugin->CreateCanvasElement(
-        pCanvas, Canvas::TypeId::Undefined, "Undefined", Canvas::XGfxDevice::IId, &pElement));
+    EXPECT_EQ(Gem::Result::NotFound, pPlugin->CreateObject(
+        pEngine, Canvas::TypeId::Undefined, "Undefined", Canvas::XGfxDevice::IId, &pElement));
     EXPECT_EQ(nullptr, pElement);
 
     // An interface the object does not have
     pElement = reinterpret_cast<void *>(1);
-    EXPECT_EQ(Gem::Result::NoInterface, pPlugin->CreateCanvasElement(
-        pCanvas, Canvas::TypeId::GfxDevice, "Device", Canvas::XGfxRenderQueue::IId, &pElement));
+    EXPECT_EQ(Gem::Result::NoInterface, pPlugin->CreateObject(
+        pEngine, Canvas::TypeId::GfxDevice, "Device", Canvas::XGfxRenderQueue::IId, &pElement));
     EXPECT_EQ(nullptr, pElement);
 }
 
 TEST(CanvasInterfacesTest, WorldUIGraphs)
 {
-    Gem::TGemPtr<XCanvas> pCanvas;
+    Gem::TGemPtr<XEngine> pEngine;
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
-    CreateTestCanvasAndDevice(pCanvas, pDevice);
+    CreateTestEngineAndDevice(pEngine, pDevice);
 
     Gem::TGemPtr<Canvas::XWorld> pWorld;
-    ASSERT_TRUE(Succeeded(pCanvas->CreateWorld(pDevice, &pWorld, "UIWorld")));
+    ASSERT_TRUE(Succeeded(pEngine->CreateWorld(pDevice, &pWorld, "UIWorld")));
 
     EXPECT_EQ(Gem::Result::BadPointer, pWorld->CreateUIGraph(nullptr));
 
@@ -176,7 +176,7 @@ TEST(CanvasInterfacesTest, WorldUIGraphs)
 
     // A UI graph created on its own is not one of the world's
     Gem::TGemPtr<Canvas::XUIGraph> pConsole;
-    ASSERT_TRUE(Succeeded(pCanvas->CreateUIGraph(pDevice, &pConsole)));
+    ASSERT_TRUE(Succeeded(pEngine->CreateUIGraph(pDevice, &pConsole)));
     EXPECT_EQ(Gem::Result::NotFound, pWorld->RemoveUIGraph(pConsole));
     EXPECT_EQ(Gem::Result::NotFound, pWorld->RemoveUIGraph(nullptr));
 
@@ -188,13 +188,13 @@ TEST(CanvasInterfacesTest, WorldUIGraphs)
 
 TEST(CanvasInterfacesTest, CallbackThreads)
 {
-    Gem::TGemPtr<XCanvas> pCanvas;
+    Gem::TGemPtr<XEngine> pEngine;
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
-    CreateTestCanvasAndDevice(pCanvas, pDevice);
+    CreateTestEngineAndDevice(pEngine, pDevice);
 
     // A world's callback thread is the thread that creates it
     Gem::TGemPtr<Canvas::XWorld> pWorld;
-    ASSERT_TRUE(Succeeded(pCanvas->CreateWorld(pDevice, &pWorld, "MainWorld")));
+    ASSERT_TRUE(Succeeded(pEngine->CreateWorld(pDevice, &pWorld, "MainWorld")));
 
     // A world's UI graph has the world's callback thread, whichever thread creates it, and a
     // UI graph created on its own has the thread that creates it
@@ -204,8 +204,8 @@ TEST(CanvasInterfacesTest, CallbackThreads)
     std::thread([&]
     {
         ASSERT_TRUE(Succeeded(pWorld->CreateUIGraph(&pHud)));
-        ASSERT_TRUE(Succeeded(pCanvas->CreateUIGraph(pDevice, &pConsole)));
-        ASSERT_TRUE(Succeeded(pCanvas->CreateWorld(pDevice, &pWorkerWorld, "WorkerWorld")));
+        ASSERT_TRUE(Succeeded(pEngine->CreateUIGraph(pDevice, &pConsole)));
+        ASSERT_TRUE(Succeeded(pEngine->CreateWorld(pDevice, &pWorkerWorld, "WorkerWorld")));
 
         EXPECT_EQ(Gem::Result::WrongThread, pWorld->Update(0.0f));
         EXPECT_EQ(Gem::Result::WrongThread, pHud->Update());
@@ -224,22 +224,22 @@ TEST(CanvasInterfacesTest, CallbackThreads)
 
 TEST(CanvasInterfacesTest, WrongThreadUpdateChangesNothing)
 {
-    Gem::TGemPtr<XCanvas> pCanvas;
+    Gem::TGemPtr<XEngine> pEngine;
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
-    CreateTestCanvasAndDevice(pCanvas, pDevice);
+    CreateTestEngineAndDevice(pEngine, pDevice);
 
     Gem::TGemPtr<Canvas::XWorld> pWorld;
-    ASSERT_TRUE(Succeeded(pCanvas->CreateWorld(pDevice, &pWorld, "ElevatorWorld")));
+    ASSERT_TRUE(Succeeded(pEngine->CreateWorld(pDevice, &pWorld, "ElevatorWorld")));
 
     // Releasing the elevator makes the car attached to it due for release at the next Update
     Gem::TGemPtr<Canvas::XWorldObject> pElevator;
     Gem::TGemPtr<Canvas::XWorldObject> pCar;
     Gem::TGemPtr<Canvas::XSceneNode> pPlatform;
     Gem::TGemPtr<Canvas::XSceneNode> pCarRoot;
-    ASSERT_TRUE(Succeeded(pCanvas->CreateWorldObject(nullptr, &pElevator, "Elevator")));
-    ASSERT_TRUE(Succeeded(pCanvas->CreateWorldObject(nullptr, &pCar, "Car")));
-    ASSERT_TRUE(Succeeded(pCanvas->CreateSceneNode(&pPlatform, "Platform")));
-    ASSERT_TRUE(Succeeded(pCanvas->CreateSceneNode(&pCarRoot, "CarRoot")));
+    ASSERT_TRUE(Succeeded(pEngine->CreateWorldObject(nullptr, &pElevator, "Elevator")));
+    ASSERT_TRUE(Succeeded(pEngine->CreateWorldObject(nullptr, &pCar, "Car")));
+    ASSERT_TRUE(Succeeded(pEngine->CreateSceneNode(&pPlatform, "Platform")));
+    ASSERT_TRUE(Succeeded(pEngine->CreateSceneNode(&pCarRoot, "CarRoot")));
     ASSERT_TRUE(Succeeded(pElevator->SetRootNode(pPlatform)));
     ASSERT_TRUE(Succeeded(pCar->SetRootNode(pCarRoot)));
     ASSERT_TRUE(Succeeded(pWorld->AddWorldObject(pElevator)));
@@ -260,15 +260,15 @@ TEST(CanvasInterfacesTest, WrongThreadUpdateChangesNothing)
 
 TEST(CanvasInterfacesTest, ConcurrentLoadPlugin)
 {
-    Gem::TGemPtr<XCanvas> pCanvas;
-    ASSERT_TRUE(Succeeded(Canvas::CreateCanvas(nullptr, &pCanvas)));
+    Gem::TGemPtr<XEngine> pEngine;
+    ASSERT_TRUE(Succeeded(Canvas::CreateEngine(nullptr, &pEngine)));
 
     constexpr int ThreadCount = 8;
     Gem::TGemPtr<Canvas::XCanvasPlugin> plugins[ThreadCount];
     Gem::Result results[ThreadCount] = {};
     std::vector<std::thread> threads;
     for (int i = 0; i < ThreadCount; ++i)
-        threads.emplace_back([&, i] { results[i] = pCanvas->LoadPlugin("CanvasGfx12.dll", &plugins[i]); });
+        threads.emplace_back([&, i] { results[i] = pEngine->LoadPlugin("CanvasGfx12.dll", &plugins[i]); });
     for (std::thread &thread : threads)
         thread.join();
 
@@ -281,23 +281,23 @@ TEST(CanvasInterfacesTest, ConcurrentLoadPlugin)
 
 TEST(CanvasInterfacesTest, WorldObjectNodes)
 {
-    Gem::TGemPtr<XCanvas> pCanvas;
+    Gem::TGemPtr<XEngine> pEngine;
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
-    CreateTestCanvasAndDevice(pCanvas, pDevice);
+    CreateTestEngineAndDevice(pEngine, pDevice);
 
     Gem::TGemPtr<Canvas::XWorld> pWorld;
-    ASSERT_TRUE(Succeeded(pCanvas->CreateWorld(pDevice, &pWorld, "ObjectWorld")));
+    ASSERT_TRUE(Succeeded(pEngine->CreateWorld(pDevice, &pWorld, "ObjectWorld")));
     Canvas::XSceneNode *pRoot = pWorld->GetRootNode();
 
     // A windmill with an arrow in one of its blades, beside hand-built ground
     Gem::TGemPtr<Canvas::XSceneNode> pWindmillNode, pShaft, pBlade1, pBlade2, pGround, pArrowNode, pTip;
-    ASSERT_TRUE(Succeeded(pCanvas->CreateSceneNode(&pWindmillNode, "Windmill")));
-    ASSERT_TRUE(Succeeded(pCanvas->CreateSceneNode(&pShaft, "Shaft")));
-    ASSERT_TRUE(Succeeded(pCanvas->CreateSceneNode(&pBlade1, "Blade1")));
-    ASSERT_TRUE(Succeeded(pCanvas->CreateSceneNode(&pBlade2, "Blade2")));
-    ASSERT_TRUE(Succeeded(pCanvas->CreateSceneNode(&pGround, "Ground")));
-    ASSERT_TRUE(Succeeded(pCanvas->CreateSceneNode(&pArrowNode, "Arrow")));
-    ASSERT_TRUE(Succeeded(pCanvas->CreateSceneNode(&pTip, "Tip")));
+    ASSERT_TRUE(Succeeded(pEngine->CreateSceneNode(&pWindmillNode, "Windmill")));
+    ASSERT_TRUE(Succeeded(pEngine->CreateSceneNode(&pShaft, "Shaft")));
+    ASSERT_TRUE(Succeeded(pEngine->CreateSceneNode(&pBlade1, "Blade1")));
+    ASSERT_TRUE(Succeeded(pEngine->CreateSceneNode(&pBlade2, "Blade2")));
+    ASSERT_TRUE(Succeeded(pEngine->CreateSceneNode(&pGround, "Ground")));
+    ASSERT_TRUE(Succeeded(pEngine->CreateSceneNode(&pArrowNode, "Arrow")));
+    ASSERT_TRUE(Succeeded(pEngine->CreateSceneNode(&pTip, "Tip")));
     ASSERT_TRUE(Succeeded(pRoot->AddChild(pWindmillNode)));
     ASSERT_TRUE(Succeeded(pWindmillNode->AddChild(pShaft)));
     ASSERT_TRUE(Succeeded(pShaft->AddChild(pBlade1)));
@@ -338,18 +338,18 @@ TEST(CanvasInterfacesTest, WorldObjectNodes)
 // attached to them.
 TEST(CanvasInterfacesTest, WorldObjectFindNode)
 {
-    Gem::TGemPtr<XCanvas> pCanvas;
+    Gem::TGemPtr<XEngine> pEngine;
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
-    CreateTestCanvasAndDevice(pCanvas, pDevice);
+    CreateTestEngineAndDevice(pEngine, pDevice);
 
     Gem::TGemPtr<Canvas::XWorld> pWorld;
-    ASSERT_TRUE(Succeeded(pCanvas->CreateWorld(pDevice, &pWorld, "FindWorld")));
+    ASSERT_TRUE(Succeeded(pEngine->CreateWorld(pDevice, &pWorld, "FindWorld")));
 
     // Windmill > Frame > Shaft > { Blade, Blade > Arrow > Tip }, with a Blade under Frame too
     auto make = [&](const char *name, Canvas::XSceneNode *pParent)
     {
         Gem::TGemPtr<Canvas::XSceneNode> pNode;
-        EXPECT_TRUE(Succeeded(pCanvas->CreateSceneNode(&pNode, name)));
+        EXPECT_TRUE(Succeeded(pEngine->CreateSceneNode(&pNode, name)));
         if (pParent)
             EXPECT_TRUE(Succeeded(pParent->AddChild(pNode)));
         return pNode;
@@ -393,12 +393,12 @@ TEST(CanvasInterfacesTest, WorldObjectFindNode)
 
 TEST(CanvasInterfacesTest, WorldObjectPlacementStates)
 {
-    Gem::TGemPtr<XCanvas> pCanvas;
+    Gem::TGemPtr<XEngine> pEngine;
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
-    CreateTestCanvasAndDevice(pCanvas, pDevice);
+    CreateTestEngineAndDevice(pEngine, pDevice);
 
     Gem::TGemPtr<Canvas::XWorld> pWorld;
-    ASSERT_TRUE(Succeeded(pCanvas->CreateWorld(pDevice, &pWorld, "StatesWorld")));
+    ASSERT_TRUE(Succeeded(pEngine->CreateWorld(pDevice, &pWorld, "StatesWorld")));
 
     // A world object with no root node has no nodes, and is not placed
     Gem::TGemPtr<Canvas::XWorldObject> pRules;
@@ -409,8 +409,8 @@ TEST(CanvasInterfacesTest, WorldObjectPlacementStates)
     // A world object whose root node is in no scene graph is not placed; adding its root node
     // to the graph places it
     Gem::TGemPtr<Canvas::XSceneNode> pProjectileNode, pTrail;
-    ASSERT_TRUE(Succeeded(pCanvas->CreateSceneNode(&pProjectileNode, "Projectile")));
-    ASSERT_TRUE(Succeeded(pCanvas->CreateSceneNode(&pTrail, "Trail")));
+    ASSERT_TRUE(Succeeded(pEngine->CreateSceneNode(&pProjectileNode, "Projectile")));
+    ASSERT_TRUE(Succeeded(pEngine->CreateSceneNode(&pTrail, "Trail")));
     ASSERT_TRUE(Succeeded(pProjectileNode->AddChild(pTrail)));
     Gem::TGemPtr<Canvas::XWorldObject> pProjectile;
     ASSERT_TRUE(Succeeded(MakeWorldObject(pWorld, pProjectileNode, &pProjectile, "Projectile")));
@@ -425,20 +425,20 @@ TEST(CanvasInterfacesTest, WorldObjectPlacementStates)
 
 TEST(CanvasInterfacesTest, WorldObjectCreationErrors)
 {
-    Gem::TGemPtr<XCanvas> pCanvas;
+    Gem::TGemPtr<XEngine> pEngine;
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
-    CreateTestCanvasAndDevice(pCanvas, pDevice);
+    CreateTestEngineAndDevice(pEngine, pDevice);
 
     Gem::TGemPtr<Canvas::XWorld> pWorld, pOtherWorld;
-    ASSERT_TRUE(Succeeded(pCanvas->CreateWorld(pDevice, &pWorld, "World")));
-    ASSERT_TRUE(Succeeded(pCanvas->CreateWorld(pDevice, &pOtherWorld, "OtherWorld")));
+    ASSERT_TRUE(Succeeded(pEngine->CreateWorld(pDevice, &pWorld, "World")));
+    ASSERT_TRUE(Succeeded(pEngine->CreateWorld(pDevice, &pOtherWorld, "OtherWorld")));
 
-    EXPECT_EQ(Gem::Result::BadPointer, pCanvas->CreateWorldObject(nullptr, nullptr));
+    EXPECT_EQ(Gem::Result::BadPointer, pEngine->CreateWorldObject(nullptr, nullptr));
 
     // A new world object is empty and in no world
     Gem::TGemPtr<Canvas::XWorldObject> pObject, pSecond;
-    ASSERT_TRUE(Succeeded(pCanvas->CreateWorldObject(nullptr, &pObject, "Object")));
-    ASSERT_TRUE(Succeeded(pCanvas->CreateWorldObject(nullptr, &pSecond, "Second")));
+    ASSERT_TRUE(Succeeded(pEngine->CreateWorldObject(nullptr, &pObject, "Object")));
+    ASSERT_TRUE(Succeeded(pEngine->CreateWorldObject(nullptr, &pSecond, "Second")));
     EXPECT_EQ(nullptr, pObject->GetWorld());
     EXPECT_EQ(nullptr, pObject->GetRootNode());
     EXPECT_EQ(Gem::Result::NotFound, pWorld->PlaceObject(pObject, pWorld->GetRootNode(), false));
@@ -446,8 +446,8 @@ TEST(CanvasInterfacesTest, WorldObjectCreationErrors)
 
     // A root node has no parent and is the root node of one world object at most
     Gem::TGemPtr<Canvas::XSceneNode> pNode, pPlaced;
-    ASSERT_TRUE(Succeeded(pCanvas->CreateSceneNode(&pNode, "Node")));
-    ASSERT_TRUE(Succeeded(pCanvas->CreateSceneNode(&pPlaced, "Placed")));
+    ASSERT_TRUE(Succeeded(pEngine->CreateSceneNode(&pNode, "Node")));
+    ASSERT_TRUE(Succeeded(pEngine->CreateSceneNode(&pPlaced, "Placed")));
     ASSERT_TRUE(Succeeded(pWorld->GetRootNode()->AddChild(pPlaced)));
     EXPECT_EQ(Gem::Result::InvalidArg, pObject->SetRootNode(pPlaced));
     ASSERT_TRUE(Succeeded(pObject->SetRootNode(pNode)));
@@ -469,28 +469,28 @@ TEST(CanvasInterfacesTest, WorldObjectCreationErrors)
     EXPECT_EQ(Gem::Result::InvalidArg, pSecond->SetRootNode(pWorld->GetRootNode()));
     EXPECT_EQ(nullptr, pSecond->GetRootNode());
 
-    // A world object is placed under a node of its own canvas
-    Gem::TGemPtr<Canvas::XCanvas> pForeignCanvas;
-    ASSERT_TRUE(Succeeded(Canvas::CreateCanvas(nullptr, &pForeignCanvas)));
+    // A world object is placed under a node of its own engine
+    Gem::TGemPtr<Canvas::XEngine> pForeignEngine;
+    ASSERT_TRUE(Succeeded(Canvas::CreateEngine(nullptr, &pForeignEngine)));
     Gem::TGemPtr<Canvas::XSceneNode> pForeignNode;
-    ASSERT_TRUE(Succeeded(pForeignCanvas->CreateSceneNode(&pForeignNode, "Foreign")));
+    ASSERT_TRUE(Succeeded(pForeignEngine->CreateSceneNode(&pForeignNode, "Foreign")));
     EXPECT_EQ(Gem::Result::InvalidArg, pWorld->PlaceObject(pObject, pForeignNode, false));
     EXPECT_EQ(nullptr, pNode->GetParent());
 }
 
 TEST(CanvasInterfacesTest, WorldObjectLifetime)
 {
-    Gem::TGemPtr<XCanvas> pCanvas;
+    Gem::TGemPtr<XEngine> pEngine;
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
-    CreateTestCanvasAndDevice(pCanvas, pDevice);
+    CreateTestEngineAndDevice(pEngine, pDevice);
 
     Gem::TGemPtr<Canvas::XWorldObject> pObject;
     Gem::TGemPtr<Canvas::XSceneNode> pObjectRoot, pChild;
     {
         Gem::TGemPtr<Canvas::XWorld> pWorld;
-        ASSERT_TRUE(Succeeded(pCanvas->CreateWorld(pDevice, &pWorld, "ShortWorld")));
-        ASSERT_TRUE(Succeeded(pCanvas->CreateSceneNode(&pObjectRoot, "Survivor")));
-        ASSERT_TRUE(Succeeded(pCanvas->CreateSceneNode(&pChild, "Child")));
+        ASSERT_TRUE(Succeeded(pEngine->CreateWorld(pDevice, &pWorld, "ShortWorld")));
+        ASSERT_TRUE(Succeeded(pEngine->CreateSceneNode(&pObjectRoot, "Survivor")));
+        ASSERT_TRUE(Succeeded(pEngine->CreateSceneNode(&pChild, "Child")));
         ASSERT_TRUE(Succeeded(pObjectRoot->AddChild(pChild)));
         ASSERT_TRUE(Succeeded(pWorld->GetRootNode()->AddChild(pObjectRoot)));
         ASSERT_TRUE(Succeeded(MakeWorldObject(pWorld, pObjectRoot, &pObject, "Survivor")));
@@ -515,25 +515,25 @@ TEST(CanvasInterfacesTest, WorldObjectLifetime)
 // the old root node, with its subtree, leaves the scene graph and the world object.
 TEST(CanvasInterfacesTest, WorldObjectSetRootNode)
 {
-    Gem::TGemPtr<XCanvas> pCanvas;
+    Gem::TGemPtr<XEngine> pEngine;
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
-    CreateTestCanvasAndDevice(pCanvas, pDevice);
+    CreateTestEngineAndDevice(pEngine, pDevice);
 
     Gem::TGemPtr<Canvas::XWorld> pWorld;
-    ASSERT_TRUE(Succeeded(pCanvas->CreateWorld(pDevice, &pWorld, "SwapWorld")));
+    ASSERT_TRUE(Succeeded(pEngine->CreateWorld(pDevice, &pWorld, "SwapWorld")));
     Canvas::XSceneNode *pRoot = pWorld->GetRootNode();
 
     Gem::TGemPtr<Canvas::XSceneNode> pBefore, pStanding, pStandingArm, pFallen, pAfter;
-    ASSERT_TRUE(Succeeded(pCanvas->CreateSceneNode(&pBefore, "Before")));
-    ASSERT_TRUE(Succeeded(pCanvas->CreateSceneNode(&pStanding, "Standing")));
-    ASSERT_TRUE(Succeeded(pCanvas->CreateSceneNode(&pStandingArm, "StandingArm")));
-    ASSERT_TRUE(Succeeded(pCanvas->CreateSceneNode(&pFallen, "Fallen")));
-    ASSERT_TRUE(Succeeded(pCanvas->CreateSceneNode(&pAfter, "After")));
+    ASSERT_TRUE(Succeeded(pEngine->CreateSceneNode(&pBefore, "Before")));
+    ASSERT_TRUE(Succeeded(pEngine->CreateSceneNode(&pStanding, "Standing")));
+    ASSERT_TRUE(Succeeded(pEngine->CreateSceneNode(&pStandingArm, "StandingArm")));
+    ASSERT_TRUE(Succeeded(pEngine->CreateSceneNode(&pFallen, "Fallen")));
+    ASSERT_TRUE(Succeeded(pEngine->CreateSceneNode(&pAfter, "After")));
     ASSERT_TRUE(Succeeded(pStanding->AddChild(pStandingArm)));
     ASSERT_TRUE(Succeeded(pRoot->AddChild(pBefore)));
 
     Gem::TGemPtr<Canvas::XWorldObject> pStatue;
-    ASSERT_TRUE(Succeeded(pCanvas->CreateWorldObject(nullptr, &pStatue, "Statue")));
+    ASSERT_TRUE(Succeeded(pEngine->CreateWorldObject(nullptr, &pStatue, "Statue")));
     ASSERT_TRUE(Succeeded(pStatue->SetRootNode(pStanding)));
     ASSERT_TRUE(Succeeded(pWorld->AddWorldObject(pStatue)));
     ASSERT_TRUE(Succeeded(pWorld->PlaceObject(pStatue, pRoot, false)));
@@ -566,16 +566,16 @@ TEST(CanvasInterfacesTest, WorldObjectSetRootNode)
 // then be added to another world.
 TEST(CanvasInterfacesTest, WorldObjectMovesBetweenWorlds)
 {
-    Gem::TGemPtr<XCanvas> pCanvas;
+    Gem::TGemPtr<XEngine> pEngine;
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
-    CreateTestCanvasAndDevice(pCanvas, pDevice);
+    CreateTestEngineAndDevice(pEngine, pDevice);
 
     Gem::TGemPtr<Canvas::XWorld> pLevel, pNextLevel;
-    ASSERT_TRUE(Succeeded(pCanvas->CreateWorld(pDevice, &pLevel, "Level")));
-    ASSERT_TRUE(Succeeded(pCanvas->CreateWorld(pDevice, &pNextLevel, "NextLevel")));
+    ASSERT_TRUE(Succeeded(pEngine->CreateWorld(pDevice, &pLevel, "Level")));
+    ASSERT_TRUE(Succeeded(pEngine->CreateWorld(pDevice, &pNextLevel, "NextLevel")));
 
     Gem::TGemPtr<Canvas::XSceneNode> pNode;
-    ASSERT_TRUE(Succeeded(pCanvas->CreateSceneNode(&pNode, "Hero")));
+    ASSERT_TRUE(Succeeded(pEngine->CreateSceneNode(&pNode, "Hero")));
     Gem::TGemPtr<Canvas::XWorldObject> pHero;
     ASSERT_TRUE(Succeeded(MakeWorldObject(pLevel, pNode, &pHero, "Hero")));
     ASSERT_TRUE(Succeeded(pLevel->PlaceObject(pHero, pLevel->GetRootNode(), false)));
@@ -599,28 +599,28 @@ TEST(CanvasInterfacesTest, WorldObjectMovesBetweenWorlds)
 
 TEST(CanvasInterfacesTest, SceneNodesTest)
 {
-    // Create XCanvas object
-    Gem::TGemPtr<XCanvas> pCanvas;
+    // Create XEngine object
+    Gem::TGemPtr<XEngine> pEngine;
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
-    CreateTestCanvasAndDevice(pCanvas, pDevice);
+    CreateTestEngineAndDevice(pEngine, pDevice);
 
     // Create XWorld object
     Gem::TGemPtr<XWorld> pWorld;
-    EXPECT_TRUE(Succeeded(pCanvas->CreateWorld(pDevice, &pWorld)));
+    EXPECT_TRUE(Succeeded(pEngine->CreateWorld(pDevice, &pWorld)));
 
     // Create nodes
     Gem::TGemPtr<XSceneNode> pNodes[6];
-    EXPECT_TRUE(Succeeded(pCanvas->CreateSceneNode(&pNodes[0])));
+    EXPECT_TRUE(Succeeded(pEngine->CreateSceneNode(&pNodes[0])));
     pNodes[0]->SetName("Node0");
-    EXPECT_TRUE(Succeeded(pCanvas->CreateSceneNode(&pNodes[1])));
+    EXPECT_TRUE(Succeeded(pEngine->CreateSceneNode(&pNodes[1])));
     pNodes[1]->SetName("Node1");
-    EXPECT_TRUE(Succeeded(pCanvas->CreateSceneNode(&pNodes[2])));
+    EXPECT_TRUE(Succeeded(pEngine->CreateSceneNode(&pNodes[2])));
     pNodes[2]->SetName("Node2");
-    EXPECT_TRUE(Succeeded(pCanvas->CreateSceneNode(&pNodes[3])));
+    EXPECT_TRUE(Succeeded(pEngine->CreateSceneNode(&pNodes[3])));
     pNodes[3]->SetName("Node3");
-    EXPECT_TRUE(Succeeded(pCanvas->CreateSceneNode(&pNodes[4])));
+    EXPECT_TRUE(Succeeded(pEngine->CreateSceneNode(&pNodes[4])));
     pNodes[4]->SetName("Node4");
-    EXPECT_TRUE(Succeeded(pCanvas->CreateSceneNode(&pNodes[5])));
+    EXPECT_TRUE(Succeeded(pEngine->CreateSceneNode(&pNodes[5])));
     pNodes[5]->SetName("Node5");
 
     // Build the following tree
@@ -647,16 +647,16 @@ TEST(CanvasInterfacesTest, SceneGraphTransforms)
     using namespace Canvas::Math;
 
     // Create Canvas and Scene
-    Gem::TGemPtr<XCanvas> pCanvas;
+    Gem::TGemPtr<XEngine> pEngine;
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
-    CreateTestCanvasAndDevice(pCanvas, pDevice);
+    CreateTestEngineAndDevice(pEngine, pDevice);
     Gem::TGemPtr<XWorld> pWorld;
-    EXPECT_TRUE(Succeeded(pCanvas->CreateWorld(pDevice, &pWorld)));
+    EXPECT_TRUE(Succeeded(pEngine->CreateWorld(pDevice, &pWorld)));
 
     // Create a small hierarchy: root -> A -> B
     Gem::TGemPtr<XSceneNode> pA, pB;
-    EXPECT_TRUE(Succeeded(pCanvas->CreateSceneNode(&pA)));
-    EXPECT_TRUE(Succeeded(pCanvas->CreateSceneNode(&pB)));
+    EXPECT_TRUE(Succeeded(pEngine->CreateSceneNode(&pA)));
+    EXPECT_TRUE(Succeeded(pEngine->CreateSceneNode(&pB)));
 
     Gem::TGemPtr<XSceneNode> pRoot = pWorld->GetRootNode();
     EXPECT_NE(pRoot.Get(), nullptr);
@@ -724,7 +724,7 @@ TEST(CanvasInterfacesTest, SceneGraphTransforms)
 
     // First, create a new node C under Root for verification
     Gem::TGemPtr<XSceneNode> pC;
-    EXPECT_TRUE(Succeeded(pCanvas->CreateSceneNode(&pC)));
+    EXPECT_TRUE(Succeeded(pEngine->CreateSceneNode(&pC)));
     auto qC = FloatQuaternion::FromEulerXYZ(0.0f, ninety, 0.0f);  // 90° around Y
     pC->SetLocalRotation(qC);
     pC->SetLocalTranslation(FloatVector4(0.0f, 0.0f, 1.0f, 1.0f));
@@ -813,15 +813,15 @@ TEST(CanvasInterfacesTest, SceneGraphGlobalTranslationInheritsScale)
 {
     using namespace Canvas::Math;
 
-    Gem::TGemPtr<XCanvas> pCanvas;
+    Gem::TGemPtr<XEngine> pEngine;
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
-    CreateTestCanvasAndDevice(pCanvas, pDevice);
+    CreateTestEngineAndDevice(pEngine, pDevice);
     Gem::TGemPtr<XWorld> pWorld;
-    EXPECT_TRUE(Succeeded(pCanvas->CreateWorld(pDevice, &pWorld)));
+    EXPECT_TRUE(Succeeded(pEngine->CreateWorld(pDevice, &pWorld)));
 
     Gem::TGemPtr<XSceneNode> pParent, pChild;
-    EXPECT_TRUE(Succeeded(pCanvas->CreateSceneNode(&pParent)));
-    EXPECT_TRUE(Succeeded(pCanvas->CreateSceneNode(&pChild)));
+    EXPECT_TRUE(Succeeded(pEngine->CreateSceneNode(&pParent)));
+    EXPECT_TRUE(Succeeded(pEngine->CreateSceneNode(&pChild)));
     EXPECT_TRUE(Succeeded(pWorld->GetRootNode()->AddChild(pParent)));
     EXPECT_TRUE(Succeeded(pParent->AddChild(pChild)));
 
@@ -847,15 +847,15 @@ TEST(CanvasInterfacesTest, SceneGraphLocalTransform)
 {
     using namespace Canvas::Math;
 
-    Gem::TGemPtr<XCanvas> pCanvas;
+    Gem::TGemPtr<XEngine> pEngine;
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
-    CreateTestCanvasAndDevice(pCanvas, pDevice);
+    CreateTestEngineAndDevice(pEngine, pDevice);
     Gem::TGemPtr<XWorld> pWorld;
-    EXPECT_TRUE(Succeeded(pCanvas->CreateWorld(pDevice, &pWorld)));
+    EXPECT_TRUE(Succeeded(pEngine->CreateWorld(pDevice, &pWorld)));
 
     Gem::TGemPtr<XSceneNode> pParent, pChild;
-    EXPECT_TRUE(Succeeded(pCanvas->CreateSceneNode(&pParent)));
-    EXPECT_TRUE(Succeeded(pCanvas->CreateSceneNode(&pChild)));
+    EXPECT_TRUE(Succeeded(pEngine->CreateSceneNode(&pParent)));
+    EXPECT_TRUE(Succeeded(pEngine->CreateSceneNode(&pChild)));
     EXPECT_TRUE(Succeeded(pWorld->GetRootNode()->AddChild(pParent)));
     EXPECT_TRUE(Succeeded(pParent->AddChild(pChild)));
     pChild->SetLocalTranslation(FloatVector4(1.0f, 1.0f, 0.0f, 1.0f));
@@ -899,17 +899,17 @@ TEST(CanvasInterfacesTest, CameraTest)
     using namespace Canvas::Math;
 
     // Create Canvas and Scene
-    Gem::TGemPtr<XCanvas> pCanvas;
+    Gem::TGemPtr<XEngine> pEngine;
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
-    CreateTestCanvasAndDevice(pCanvas, pDevice);
+    CreateTestEngineAndDevice(pEngine, pDevice);
     Gem::TGemPtr<XWorld> pWorld;
-    EXPECT_TRUE(Succeeded(pCanvas->CreateWorld(pDevice, &pWorld)));
+    EXPECT_TRUE(Succeeded(pEngine->CreateWorld(pDevice, &pWorld)));
 
     // Create a hierarchy: root -> A -> B -> cameraNode
     Gem::TGemPtr<XSceneNode> pA, pB, pCameraNode;
-    EXPECT_TRUE(Succeeded(pCanvas->CreateSceneNode(&pA)));
-    EXPECT_TRUE(Succeeded(pCanvas->CreateSceneNode(&pB)));
-    EXPECT_TRUE(Succeeded(pCanvas->CreateSceneNode(&pCameraNode)));
+    EXPECT_TRUE(Succeeded(pEngine->CreateSceneNode(&pA)));
+    EXPECT_TRUE(Succeeded(pEngine->CreateSceneNode(&pB)));
+    EXPECT_TRUE(Succeeded(pEngine->CreateSceneNode(&pCameraNode)));
 
     Gem::TGemPtr<XSceneNode> pRoot = pWorld->GetRootNode();
     EXPECT_NE(pRoot.Get(), nullptr);
@@ -919,7 +919,7 @@ TEST(CanvasInterfacesTest, CameraTest)
 
     // Create camera and attach to cameraNode
     Gem::TGemPtr<XCamera> pCamera;
-    EXPECT_TRUE(Succeeded(pCanvas->CreateCamera(&pCamera)));
+    EXPECT_TRUE(Succeeded(pEngine->CreateCamera(&pCamera)));
     EXPECT_TRUE(Succeeded(pCameraNode->BindElement(pCamera)));
 
     // Set initial camera parameters
@@ -1055,17 +1055,17 @@ TEST(CanvasInterfacesTest, CameraNodeReparenting)
     using namespace Canvas::Math;
 
     // Create Canvas and Scene
-    Gem::TGemPtr<XCanvas> pCanvas;
+    Gem::TGemPtr<XEngine> pEngine;
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
-    CreateTestCanvasAndDevice(pCanvas, pDevice);
+    CreateTestEngineAndDevice(pEngine, pDevice);
     Gem::TGemPtr<XWorld> pWorld;
-    EXPECT_TRUE(Succeeded(pCanvas->CreateWorld(pDevice, &pWorld)));
+    EXPECT_TRUE(Succeeded(pEngine->CreateWorld(pDevice, &pWorld)));
 
     // Create two separate branches: root -> A and root -> B
     Gem::TGemPtr<XSceneNode> pA, pB, pCameraNode;
-    EXPECT_TRUE(Succeeded(pCanvas->CreateSceneNode(&pA)));
-    EXPECT_TRUE(Succeeded(pCanvas->CreateSceneNode(&pB)));
-    EXPECT_TRUE(Succeeded(pCanvas->CreateSceneNode(&pCameraNode)));
+    EXPECT_TRUE(Succeeded(pEngine->CreateSceneNode(&pA)));
+    EXPECT_TRUE(Succeeded(pEngine->CreateSceneNode(&pB)));
+    EXPECT_TRUE(Succeeded(pEngine->CreateSceneNode(&pCameraNode)));
 
     Gem::TGemPtr<XSceneNode> pRoot = pWorld->GetRootNode();
     EXPECT_NE(pRoot.Get(), nullptr);
@@ -1077,7 +1077,7 @@ TEST(CanvasInterfacesTest, CameraNodeReparenting)
 
     // Create camera and attach
     Gem::TGemPtr<XCamera> pCamera;
-    EXPECT_TRUE(Succeeded(pCanvas->CreateCamera(&pCamera)));
+    EXPECT_TRUE(Succeeded(pEngine->CreateCamera(&pCamera)));
     EXPECT_TRUE(Succeeded(pCameraNode->BindElement(pCamera)));
 
     // Set different transforms for A and B
@@ -1144,22 +1144,22 @@ TEST(CanvasInterfacesTest, CameraMatrixConsistency)
     using namespace Canvas::Math;
 
     // Create Canvas and Scene
-    Gem::TGemPtr<XCanvas> pCanvas;
+    Gem::TGemPtr<XEngine> pEngine;
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
-    CreateTestCanvasAndDevice(pCanvas, pDevice);
+    CreateTestEngineAndDevice(pEngine, pDevice);
     Gem::TGemPtr<XWorld> pWorld;
-    EXPECT_TRUE(Succeeded(pCanvas->CreateWorld(pDevice, &pWorld)));
+    EXPECT_TRUE(Succeeded(pEngine->CreateWorld(pDevice, &pWorld)));
 
     // Create camera node
     Gem::TGemPtr<XSceneNode> pCameraNode;
-    EXPECT_TRUE(Succeeded(pCanvas->CreateSceneNode(&pCameraNode)));
+    EXPECT_TRUE(Succeeded(pEngine->CreateSceneNode(&pCameraNode)));
 
     Gem::TGemPtr<XSceneNode> pRoot = pWorld->GetRootNode();
     EXPECT_TRUE(Succeeded(pRoot->AddChild(pCameraNode)));
 
     // Create and attach camera
     Gem::TGemPtr<XCamera> pCamera;
-    EXPECT_TRUE(Succeeded(pCanvas->CreateCamera(&pCamera)));
+    EXPECT_TRUE(Succeeded(pEngine->CreateCamera(&pCamera)));
     EXPECT_TRUE(Succeeded(pCameraNode->BindElement(pCamera)));
 
     // Set camera parameters
@@ -1214,17 +1214,17 @@ TEST(CanvasInterfacesTest, LightTest)
     using namespace Canvas::Math;
 
     // Create Canvas and Scene
-    Gem::TGemPtr<XCanvas> pCanvas;
+    Gem::TGemPtr<XEngine> pEngine;
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
-    CreateTestCanvasAndDevice(pCanvas, pDevice);
+    CreateTestEngineAndDevice(pEngine, pDevice);
     Gem::TGemPtr<XWorld> pWorld;
-    EXPECT_TRUE(Succeeded(pCanvas->CreateWorld(pDevice, &pWorld)));
+    EXPECT_TRUE(Succeeded(pEngine->CreateWorld(pDevice, &pWorld)));
 
     // Create a hierarchy: root -> A -> B -> lightNode
     Gem::TGemPtr<XSceneNode> pA, pB, pLightNode;
-    EXPECT_TRUE(Succeeded(pCanvas->CreateSceneNode(&pA)));
-    EXPECT_TRUE(Succeeded(pCanvas->CreateSceneNode(&pB)));
-    EXPECT_TRUE(Succeeded(pCanvas->CreateSceneNode(&pLightNode)));
+    EXPECT_TRUE(Succeeded(pEngine->CreateSceneNode(&pA)));
+    EXPECT_TRUE(Succeeded(pEngine->CreateSceneNode(&pB)));
+    EXPECT_TRUE(Succeeded(pEngine->CreateSceneNode(&pLightNode)));
 
     Gem::TGemPtr<XSceneNode> pRoot = pWorld->GetRootNode();
     EXPECT_NE(pRoot.Get(), nullptr);
@@ -1234,7 +1234,7 @@ TEST(CanvasInterfacesTest, LightTest)
 
     // Create light and attach to lightNode
     Gem::TGemPtr<XLight> pLight;
-    EXPECT_TRUE(Succeeded(pCanvas->CreateLight(LightType::Point, &pLight)));
+    EXPECT_TRUE(Succeeded(pEngine->CreateLight(LightType::Point, &pLight)));
     EXPECT_TRUE(Succeeded(pLightNode->BindElement(pLight)));
 
     // Verify light is attached to correct node
@@ -1281,17 +1281,17 @@ TEST(CanvasInterfacesTest, LightNodeReparenting)
     using namespace Canvas::Math;
 
     // Create Canvas and Scene
-    Gem::TGemPtr<XCanvas> pCanvas;
+    Gem::TGemPtr<XEngine> pEngine;
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
-    CreateTestCanvasAndDevice(pCanvas, pDevice);
+    CreateTestEngineAndDevice(pEngine, pDevice);
     Gem::TGemPtr<XWorld> pWorld;
-    EXPECT_TRUE(Succeeded(pCanvas->CreateWorld(pDevice, &pWorld)));
+    EXPECT_TRUE(Succeeded(pEngine->CreateWorld(pDevice, &pWorld)));
 
     // Create nodes: A, B, and lightNode
     Gem::TGemPtr<XSceneNode> pA, pB, pLightNode;
-    EXPECT_TRUE(Succeeded(pCanvas->CreateSceneNode(&pA)));
-    EXPECT_TRUE(Succeeded(pCanvas->CreateSceneNode(&pB)));
-    EXPECT_TRUE(Succeeded(pCanvas->CreateSceneNode(&pLightNode)));
+    EXPECT_TRUE(Succeeded(pEngine->CreateSceneNode(&pA)));
+    EXPECT_TRUE(Succeeded(pEngine->CreateSceneNode(&pB)));
+    EXPECT_TRUE(Succeeded(pEngine->CreateSceneNode(&pLightNode)));
 
     Gem::TGemPtr<XSceneNode> pRoot = pWorld->GetRootNode();
 
@@ -1302,7 +1302,7 @@ TEST(CanvasInterfacesTest, LightNodeReparenting)
 
     // Create and attach light
     Gem::TGemPtr<XLight> pLight;
-    EXPECT_TRUE(Succeeded(pCanvas->CreateLight(LightType::Spot, &pLight)));
+    EXPECT_TRUE(Succeeded(pEngine->CreateLight(LightType::Spot, &pLight)));
     EXPECT_TRUE(Succeeded(pLightNode->BindElement(pLight)));
 
     // Set different transforms for A and B
@@ -1353,16 +1353,16 @@ TEST(CanvasInterfacesTest, LightTransformPropagation)
     using namespace Canvas::Math;
 
     // Create Canvas and Scene
-    Gem::TGemPtr<XCanvas> pCanvas;
+    Gem::TGemPtr<XEngine> pEngine;
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
-    CreateTestCanvasAndDevice(pCanvas, pDevice);
+    CreateTestEngineAndDevice(pEngine, pDevice);
     Gem::TGemPtr<XWorld> pWorld;
-    EXPECT_TRUE(Succeeded(pCanvas->CreateWorld(pDevice, &pWorld)));
+    EXPECT_TRUE(Succeeded(pEngine->CreateWorld(pDevice, &pWorld)));
 
     // Create hierarchy: root -> parent -> lightNode
     Gem::TGemPtr<XSceneNode> pParent, pLightNode;
-    EXPECT_TRUE(Succeeded(pCanvas->CreateSceneNode(&pParent)));
-    EXPECT_TRUE(Succeeded(pCanvas->CreateSceneNode(&pLightNode)));
+    EXPECT_TRUE(Succeeded(pEngine->CreateSceneNode(&pParent)));
+    EXPECT_TRUE(Succeeded(pEngine->CreateSceneNode(&pLightNode)));
 
     Gem::TGemPtr<XSceneNode> pRoot = pWorld->GetRootNode();
     EXPECT_TRUE(Succeeded(pRoot->AddChild(pParent)));
@@ -1370,7 +1370,7 @@ TEST(CanvasInterfacesTest, LightTransformPropagation)
 
     // Create and attach light
     Gem::TGemPtr<XLight> pLight;
-    EXPECT_TRUE(Succeeded(pCanvas->CreateLight(LightType::Directional, &pLight)));
+    EXPECT_TRUE(Succeeded(pEngine->CreateLight(LightType::Directional, &pLight)));
     EXPECT_TRUE(Succeeded(pLightNode->BindElement(pLight)));
 
     // Set initial transforms
@@ -1418,13 +1418,13 @@ TEST(CanvasInterfacesTest, LightProperties)
     using namespace Canvas::Math;
 
     // Create Canvas
-    Gem::TGemPtr<XCanvas> pCanvas;
+    Gem::TGemPtr<XEngine> pEngine;
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
-    CreateTestCanvasAndDevice(pCanvas, pDevice);
+    CreateTestEngineAndDevice(pEngine, pDevice);
 
     // Test Point Light
     Gem::TGemPtr<XLight> pPointLight;
-    EXPECT_TRUE(Succeeded(pCanvas->CreateLight(LightType::Point, &pPointLight)));
+    EXPECT_TRUE(Succeeded(pEngine->CreateLight(LightType::Point, &pPointLight)));
 
     // Verify immutable type
     EXPECT_TRUE(pPointLight->GetType() == LightType::Point);
@@ -1457,7 +1457,7 @@ TEST(CanvasInterfacesTest, LightProperties)
 
     // Test Spot Light
     Gem::TGemPtr<XLight> pSpotLight;
-    EXPECT_TRUE(Succeeded(pCanvas->CreateLight(LightType::Spot, &pSpotLight)));
+    EXPECT_TRUE(Succeeded(pEngine->CreateLight(LightType::Spot, &pSpotLight)));
 
     // Verify type
     EXPECT_TRUE(pSpotLight->GetType() == LightType::Spot);
@@ -1473,7 +1473,7 @@ TEST(CanvasInterfacesTest, LightProperties)
 
     // Test Directional Light
     Gem::TGemPtr<XLight> pDirectionalLight;
-    EXPECT_TRUE(Succeeded(pCanvas->CreateLight(LightType::Directional, &pDirectionalLight)));
+    EXPECT_TRUE(Succeeded(pEngine->CreateLight(LightType::Directional, &pDirectionalLight)));
     EXPECT_TRUE(pDirectionalLight->GetType() == LightType::Directional);
 
     // Directional lights can still have color and intensity
@@ -1485,7 +1485,7 @@ TEST(CanvasInterfacesTest, LightProperties)
 
     // Test Ambient Light
     Gem::TGemPtr<XLight> pAmbientLight;
-    EXPECT_TRUE(Succeeded(pCanvas->CreateLight(LightType::Ambient, &pAmbientLight)));
+    EXPECT_TRUE(Succeeded(pEngine->CreateLight(LightType::Ambient, &pAmbientLight)));
     EXPECT_TRUE(pAmbientLight->GetType() == LightType::Ambient);
 
     // Ambient light should support color and intensity
@@ -1559,10 +1559,10 @@ Canvas::AnimationClipDesc Clip(const char *name, float duration,
 }
 
 // A new builder, already Building a model with the given name.
-Gem::TGemPtr<Canvas::XModelBuilder> BeginModel(XCanvas *pCanvas, Canvas::XGfxDevice *pDevice, const char *name)
+Gem::TGemPtr<Canvas::XModelBuilder> BeginModel(XEngine *pEngine, Canvas::XGfxDevice *pDevice, const char *name)
 {
     Gem::TGemPtr<Canvas::XModelBuilder> pBuilder;
-    EXPECT_TRUE(Succeeded(pCanvas->CreateModelBuilder(pDevice, &pBuilder, "TestBuilder")));
+    EXPECT_TRUE(Succeeded(pEngine->CreateModelBuilder(pDevice, &pBuilder, "TestBuilder")));
     if (pBuilder)
         EXPECT_TRUE(Succeeded(pBuilder->Begin(name)));
     return pBuilder;
@@ -1614,12 +1614,12 @@ T *FindElement(Canvas::XSceneNode *pNode)
 
 TEST(CanvasInterfacesTest, ModelBuilderLifecycle)
 {
-    Gem::TGemPtr<XCanvas> pCanvas;
+    Gem::TGemPtr<XEngine> pEngine;
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
-    CreateTestCanvasAndDevice(pCanvas, pDevice);
+    CreateTestEngineAndDevice(pEngine, pDevice);
 
     Gem::TGemPtr<Canvas::XModelBuilder> pBuilder;
-    EXPECT_TRUE(Succeeded(pCanvas->CreateModelBuilder(pDevice, &pBuilder, "Builder")));
+    EXPECT_TRUE(Succeeded(pEngine->CreateModelBuilder(pDevice, &pBuilder, "Builder")));
     ASSERT_NE(pBuilder.Get(), nullptr);
     EXPECT_TRUE(pBuilder->GetDevice() == pDevice.Get());
     EXPECT_FALSE(pBuilder->IsBuilding());
@@ -1674,11 +1674,11 @@ TEST(CanvasInterfacesTest, ModelResourceLibrary)
 {
     using namespace Canvas::Math;
 
-    Gem::TGemPtr<XCanvas> pCanvas;
+    Gem::TGemPtr<XEngine> pEngine;
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
-    CreateTestCanvasAndDevice(pCanvas, pDevice);
+    CreateTestEngineAndDevice(pEngine, pDevice);
 
-    auto pBuilder = BeginModel(pCanvas, pDevice, "ResourceModel");
+    auto pBuilder = BeginModel(pEngine, pDevice, "ResourceModel");
     ASSERT_NE(pBuilder.Get(), nullptr);
 
     auto pMesh = CreateTriangle(pDevice, "TriMesh");
@@ -1728,11 +1728,11 @@ TEST(CanvasInterfacesTest, ModelBuilderValidatesIndices)
 {
     using namespace Canvas::Math;
 
-    Gem::TGemPtr<XCanvas> pCanvas;
+    Gem::TGemPtr<XEngine> pEngine;
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
-    CreateTestCanvasAndDevice(pCanvas, pDevice);
+    CreateTestEngineAndDevice(pEngine, pDevice);
 
-    auto pBuilder = BeginModel(pCanvas, pDevice, "Indices");
+    auto pBuilder = BeginModel(pEngine, pDevice, "Indices");
     ASSERT_NE(pBuilder.Get(), nullptr);
 
     // Model nodes are listed parents first.
@@ -1800,15 +1800,15 @@ TEST(CanvasInterfacesTest, ModelAuthoringAndInstantiation)
 {
     using namespace Canvas::Math;
 
-    Gem::TGemPtr<XCanvas> pCanvas;
+    Gem::TGemPtr<XEngine> pEngine;
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
-    CreateTestCanvasAndDevice(pCanvas, pDevice);
+    CreateTestEngineAndDevice(pEngine, pDevice);
 
     // Build a model with a simple hierarchy:
     //   - NodeA (mesh)
     //   - NodeB
     //       - NodeC (mesh)
-    auto pBuilder = BeginModel(pCanvas, pDevice, "TestModel");
+    auto pBuilder = BeginModel(pEngine, pDevice, "TestModel");
     ASSERT_NE(pBuilder.Get(), nullptr);
 
     auto pMesh = CreateTriangle(pDevice, "SharedMesh");
@@ -1841,7 +1841,7 @@ TEST(CanvasInterfacesTest, ModelAuthoringAndInstantiation)
 
     // Instantiate into a scene
     Gem::TGemPtr<Canvas::XWorld> pWorld;
-    EXPECT_TRUE(Succeeded(pCanvas->CreateWorld(pDevice, &pWorld, "TestWorld")));
+    EXPECT_TRUE(Succeeded(pEngine->CreateWorld(pDevice, &pWorld, "TestWorld")));
 
     Gem::TGemPtr<Canvas::XWorldObject> pInstance;
     EXPECT_TRUE(Succeeded(InstantiateModel(pWorld, pModel, pWorld->GetRootNode(), &pInstance)));
@@ -1894,11 +1894,11 @@ TEST(CanvasInterfacesTest, ModelInstantiateTransformIndependence)
 {
     using namespace Canvas::Math;
 
-    Gem::TGemPtr<XCanvas> pCanvas;
+    Gem::TGemPtr<XEngine> pEngine;
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
-    CreateTestCanvasAndDevice(pCanvas, pDevice);
+    CreateTestEngineAndDevice(pEngine, pDevice);
 
-    auto pBuilder = BeginModel(pCanvas, pDevice, "TestModel");
+    auto pBuilder = BeginModel(pEngine, pDevice, "TestModel");
     ASSERT_NE(pBuilder.Get(), nullptr);
     AddNode(pBuilder, "NodeA", InvalidIndex, Translation(1.0f, 0.0f, 0.0f));
     auto pModel = BuildModel(pBuilder);
@@ -1906,7 +1906,7 @@ TEST(CanvasInterfacesTest, ModelInstantiateTransformIndependence)
 
     // Create scene and instantiate twice
     Gem::TGemPtr<Canvas::XWorld> pWorld;
-    EXPECT_TRUE(Succeeded(pCanvas->CreateWorld(pDevice, &pWorld, "TestWorld")));
+    EXPECT_TRUE(Succeeded(pEngine->CreateWorld(pDevice, &pWorld, "TestWorld")));
 
     Gem::TGemPtr<Canvas::XWorldObject> pInstance1, pInstance2;
     EXPECT_TRUE(Succeeded(InstantiateModel(pWorld, pModel, pWorld->GetRootNode(), &pInstance1)));
@@ -1936,23 +1936,23 @@ TEST(CanvasInterfacesTest, ModelInstantiateCopiesTransforms)
 {
     using namespace Canvas::Math;
 
-    Gem::TGemPtr<XCanvas> pCanvas;
+    Gem::TGemPtr<XEngine> pEngine;
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
-    CreateTestCanvasAndDevice(pCanvas, pDevice);
+    CreateTestEngineAndDevice(pEngine, pDevice);
 
     Canvas::Transform transform;
     transform.Translation = FloatVector4(1.0f, 2.0f, 3.0f, 0.0f);
     transform.Rotation    = FloatQuaternion::FromEulerXYZ(0.0f, 0.0f, 0.5f);
     transform.Scale       = FloatVector4(100.0f, 2.0f, 0.5f, 0.0f);
 
-    auto pBuilder = BeginModel(pCanvas, pDevice, "TestModel");
+    auto pBuilder = BeginModel(pEngine, pDevice, "TestModel");
     ASSERT_NE(pBuilder.Get(), nullptr);
     AddNode(pBuilder, "Scaled", InvalidIndex, transform);
     auto pModel = BuildModel(pBuilder);
     ASSERT_NE(pModel.Get(), nullptr);
 
     Gem::TGemPtr<Canvas::XWorld> pWorld;
-    EXPECT_TRUE(Succeeded(pCanvas->CreateWorld(pDevice, &pWorld, "TestWorld")));
+    EXPECT_TRUE(Succeeded(pEngine->CreateWorld(pDevice, &pWorld, "TestWorld")));
 
     Gem::TGemPtr<Canvas::XWorldObject> pInstance;
     EXPECT_TRUE(Succeeded(InstantiateModel(pWorld, pModel, pWorld->GetRootNode(), &pInstance)));
@@ -1968,11 +1968,11 @@ TEST(CanvasInterfacesTest, ModelCameraInstantiation)
 {
     using namespace Canvas::Math;
 
-    Gem::TGemPtr<XCanvas> pCanvas;
+    Gem::TGemPtr<XEngine> pEngine;
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
-    CreateTestCanvasAndDevice(pCanvas, pDevice);
+    CreateTestEngineAndDevice(pEngine, pDevice);
 
-    auto pBuilder = BeginModel(pCanvas, pDevice, "CameraModel");
+    auto pBuilder = BeginModel(pEngine, pDevice, "CameraModel");
     ASSERT_NE(pBuilder.Get(), nullptr);
     const uint32_t camNode = AddNode(pBuilder, "CamNode", InvalidIndex, Translation(0.0f, -5.0f, 2.0f));
 
@@ -1990,7 +1990,7 @@ TEST(CanvasInterfacesTest, ModelCameraInstantiation)
     EXPECT_EQ(1u, pModel->GetCameraCount());
 
     Gem::TGemPtr<Canvas::XWorld> pWorld;
-    EXPECT_TRUE(Succeeded(pCanvas->CreateWorld(pDevice, &pWorld, "TestWorld")));
+    EXPECT_TRUE(Succeeded(pEngine->CreateWorld(pDevice, &pWorld, "TestWorld")));
 
     Gem::TGemPtr<Canvas::XWorldObject> pInstance;
     EXPECT_TRUE(Succeeded(InstantiateModel(pWorld, pModel, pWorld->GetRootNode(), &pInstance)));
@@ -2016,11 +2016,11 @@ TEST(CanvasInterfacesTest, ModelLightInstantiation)
 {
     using namespace Canvas::Math;
 
-    Gem::TGemPtr<XCanvas> pCanvas;
+    Gem::TGemPtr<XEngine> pEngine;
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
-    CreateTestCanvasAndDevice(pCanvas, pDevice);
+    CreateTestEngineAndDevice(pEngine, pDevice);
 
-    auto pBuilder = BeginModel(pCanvas, pDevice, "LightModel");
+    auto pBuilder = BeginModel(pEngine, pDevice, "LightModel");
     ASSERT_NE(pBuilder.Get(), nullptr);
     const uint32_t lightNode = AddNode(pBuilder, "LightNode", InvalidIndex);
 
@@ -2037,7 +2037,7 @@ TEST(CanvasInterfacesTest, ModelLightInstantiation)
     ASSERT_NE(pModel.Get(), nullptr);
 
     Gem::TGemPtr<Canvas::XWorld> pWorld;
-    EXPECT_TRUE(Succeeded(pCanvas->CreateWorld(pDevice, &pWorld, "TestWorld")));
+    EXPECT_TRUE(Succeeded(pEngine->CreateWorld(pDevice, &pWorld, "TestWorld")));
 
     Gem::TGemPtr<Canvas::XWorldObject> pInstance;
     EXPECT_TRUE(Succeeded(InstantiateModel(pWorld, pModel, pWorld->GetRootNode(), &pInstance)));
@@ -2059,23 +2059,23 @@ TEST(CanvasInterfacesTest, ModelLightInstantiation)
 // to a world leaves it not placed until it is placed.
 TEST(CanvasInterfacesTest, ModelInstantiateNotPlaced)
 {
-    Gem::TGemPtr<XCanvas> pCanvas;
+    Gem::TGemPtr<XEngine> pEngine;
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
-    CreateTestCanvasAndDevice(pCanvas, pDevice);
+    CreateTestEngineAndDevice(pEngine, pDevice);
 
-    auto pBuilder = BeginModel(pCanvas, pDevice, "TestModel");
+    auto pBuilder = BeginModel(pEngine, pDevice, "TestModel");
     ASSERT_NE(pBuilder.Get(), nullptr);
     AddNode(pBuilder, "Node", InvalidIndex);
     auto pModel = BuildModel(pBuilder);
     ASSERT_NE(pModel.Get(), nullptr);
 
     Gem::TGemPtr<Canvas::XWorld> pWorld;
-    ASSERT_TRUE(Succeeded(pCanvas->CreateWorld(pDevice, &pWorld, "TestWorld")));
+    ASSERT_TRUE(Succeeded(pEngine->CreateWorld(pDevice, &pWorld, "TestWorld")));
 
     Gem::TGemPtr<Canvas::XWorldObject> pInstance, pNamed;
-    EXPECT_EQ(Gem::Result::BadPointer, pCanvas->CreateWorldObject(pModel, nullptr));
-    ASSERT_TRUE(Succeeded(pCanvas->CreateWorldObject(pModel, &pInstance)));
-    ASSERT_TRUE(Succeeded(pCanvas->CreateWorldObject(pModel, &pNamed, "Named")));
+    EXPECT_EQ(Gem::Result::BadPointer, pEngine->CreateWorldObject(pModel, nullptr));
+    ASSERT_TRUE(Succeeded(pEngine->CreateWorldObject(pModel, &pInstance)));
+    ASSERT_TRUE(Succeeded(pEngine->CreateWorldObject(pModel, &pNamed, "Named")));
     EXPECT_STREQ("TestModel", pInstance->GetName());
     EXPECT_STREQ("Named", pNamed->GetName());
     EXPECT_EQ(nullptr, pInstance->GetWorld());
@@ -2100,11 +2100,11 @@ TEST(CanvasInterfacesTest, SkeletonInstancePoseAndSockets)
 {
     using namespace Canvas::Math;
 
-    Gem::TGemPtr<XCanvas> pCanvas;
+    Gem::TGemPtr<XEngine> pEngine;
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
-    CreateTestCanvasAndDevice(pCanvas, pDevice);
+    CreateTestEngineAndDevice(pEngine, pDevice);
 
-    auto pBuilder = BeginModel(pCanvas, pDevice, "Rig");
+    auto pBuilder = BeginModel(pEngine, pDevice, "Rig");
     ASSERT_NE(pBuilder.Get(), nullptr);
     const uint32_t armature = AddNode(pBuilder, "Armature", InvalidIndex, Translation(10.0f, 0.0f, 0.0f));
 
@@ -2140,7 +2140,7 @@ TEST(CanvasInterfacesTest, SkeletonInstancePoseAndSockets)
     EXPECT_EQ(armature, pModel->GetNodeParent(socketNode));
 
     Gem::TGemPtr<Canvas::XWorld> pWorld;
-    EXPECT_TRUE(Succeeded(pCanvas->CreateWorld(pDevice, &pWorld, "TestWorld")));
+    EXPECT_TRUE(Succeeded(pEngine->CreateWorld(pDevice, &pWorld, "TestWorld")));
     Gem::TGemPtr<Canvas::XWorldObject> pInstance;
     EXPECT_TRUE(Succeeded(InstantiateModel(pWorld, pModel, pWorld->GetRootNode(), &pInstance)));
 
@@ -2166,7 +2166,7 @@ TEST(CanvasInterfacesTest, SkeletonInstancePoseAndSockets)
     const auto MakeNode = [&](const Canvas::Transform &t, Canvas::XSceneNode *pParent)
     {
         Gem::TGemPtr<Canvas::XSceneNode> pNode;
-        EXPECT_TRUE(Succeeded(pCanvas->CreateSceneNode(&pNode, "Reference")));
+        EXPECT_TRUE(Succeeded(pEngine->CreateSceneNode(&pNode, "Reference")));
         pNode->SetLocalTranslation(t.Translation);
         pNode->SetLocalRotation(t.Rotation);
         pNode->SetLocalScale(t.Scale);
@@ -2224,11 +2224,11 @@ TEST(CanvasInterfacesTest, SkinBindingComputesPalette)
 {
     using namespace Canvas::Math;
 
-    Gem::TGemPtr<XCanvas> pCanvas;
+    Gem::TGemPtr<XEngine> pEngine;
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
-    CreateTestCanvasAndDevice(pCanvas, pDevice);
+    CreateTestEngineAndDevice(pEngine, pDevice);
 
-    auto pBuilder = BeginModel(pCanvas, pDevice, "Skinned");
+    auto pBuilder = BeginModel(pEngine, pDevice, "Skinned");
     ASSERT_NE(pBuilder.Get(), nullptr);
     const uint32_t armature = AddNode(pBuilder, "Armature", InvalidIndex, Translation(0.0f, 5.0f, 0.0f));
     const uint32_t body     = AddNode(pBuilder, "Body", armature, Translation(3.0f, 3.0f, 3.0f));
@@ -2267,7 +2267,7 @@ TEST(CanvasInterfacesTest, SkinBindingComputesPalette)
     invBinds[1][3][0] = 99.0f;
 
     Gem::TGemPtr<Canvas::XWorld> pWorld;
-    EXPECT_TRUE(Succeeded(pCanvas->CreateWorld(pDevice, &pWorld, "TestWorld")));
+    EXPECT_TRUE(Succeeded(pEngine->CreateWorld(pDevice, &pWorld, "TestWorld")));
     Gem::TGemPtr<Canvas::XWorldObject> pInstance;
     EXPECT_TRUE(Succeeded(InstantiateModel(pWorld, pModel, pWorld->GetRootNode(), &pInstance)));
 
@@ -2352,12 +2352,12 @@ TEST(CanvasInterfacesTest, AnimationControllerPlaybackLoopAndReset)
 {
     using namespace Canvas::Math;
 
-    Gem::TGemPtr<XCanvas> pCanvas;
+    Gem::TGemPtr<XEngine> pEngine;
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
-    CreateTestCanvasAndDevice(pCanvas, pDevice);
+    CreateTestEngineAndDevice(pEngine, pDevice);
 
     // Model with a single node authored at a distinctive bind pose.
-    auto pBuilder = BeginModel(pCanvas, pDevice, "AnimModel");
+    auto pBuilder = BeginModel(pEngine, pDevice, "AnimModel");
     ASSERT_NE(pBuilder.Get(), nullptr);
     const uint32_t node = AddNode(pBuilder, "Bone", InvalidIndex, Translation(7.0f, 7.0f, 7.0f));
 
@@ -2375,7 +2375,7 @@ TEST(CanvasInterfacesTest, AnimationControllerPlaybackLoopAndReset)
     EXPECT_STREQ("Slide", pModel->GetAnimationClipName(0));
 
     Gem::TGemPtr<Canvas::XWorld> pWorld;
-    EXPECT_TRUE(Succeeded(pCanvas->CreateWorld(pDevice, &pWorld, "AnimWorld")));
+    EXPECT_TRUE(Succeeded(pEngine->CreateWorld(pDevice, &pWorld, "AnimWorld")));
 
     Gem::TGemPtr<Canvas::XWorldObject> pInstance;
     EXPECT_TRUE(Succeeded(InstantiateModel(pWorld, pModel, pWorld->GetRootNode(), &pInstance)));
@@ -2424,11 +2424,11 @@ TEST(CanvasInterfacesTest, WorldUpdateAdvancesWorldObjectsNotPlaced)
 {
     using namespace Canvas::Math;
 
-    Gem::TGemPtr<XCanvas> pCanvas;
+    Gem::TGemPtr<XEngine> pEngine;
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
-    CreateTestCanvasAndDevice(pCanvas, pDevice);
+    CreateTestEngineAndDevice(pEngine, pDevice);
 
-    auto pBuilder = BeginModel(pCanvas, pDevice, "SlideModel");
+    auto pBuilder = BeginModel(pEngine, pDevice, "SlideModel");
     ASSERT_NE(pBuilder.Get(), nullptr);
     const uint32_t node = AddNode(pBuilder, "Body", InvalidIndex, Translation(0.0f, 0.0f, 0.0f));
     const uint32_t target = AddNodeTarget(pBuilder, node, Canvas::AnimationTargetType::SceneNodeTranslation);
@@ -2441,7 +2441,7 @@ TEST(CanvasInterfacesTest, WorldUpdateAdvancesWorldObjectsNotPlaced)
     ASSERT_NE(pModel.Get(), nullptr);
 
     Gem::TGemPtr<Canvas::XWorld> pWorld;
-    ASSERT_TRUE(Succeeded(pCanvas->CreateWorld(pDevice, &pWorld, "PoolWorld")));
+    ASSERT_TRUE(Succeeded(pEngine->CreateWorld(pDevice, &pWorld, "PoolWorld")));
 
     // One instance in the scene graph, one attached to its node, and one not placed
     Gem::TGemPtr<Canvas::XWorldObject> pShown, pRider, pPooled;
@@ -2479,11 +2479,11 @@ TEST(CanvasInterfacesTest, WorldUpdateSkipsInactiveWorldObjects)
 {
     using namespace Canvas::Math;
 
-    Gem::TGemPtr<XCanvas> pCanvas;
+    Gem::TGemPtr<XEngine> pEngine;
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
-    CreateTestCanvasAndDevice(pCanvas, pDevice);
+    CreateTestEngineAndDevice(pEngine, pDevice);
 
-    auto pBuilder = BeginModel(pCanvas, pDevice, "SlideModel");
+    auto pBuilder = BeginModel(pEngine, pDevice, "SlideModel");
     ASSERT_NE(pBuilder.Get(), nullptr);
     const uint32_t node = AddNode(pBuilder, "Body", InvalidIndex, Translation(0.0f, 0.0f, 0.0f));
     const uint32_t target = AddNodeTarget(pBuilder, node, Canvas::AnimationTargetType::SceneNodeTranslation);
@@ -2496,8 +2496,8 @@ TEST(CanvasInterfacesTest, WorldUpdateSkipsInactiveWorldObjects)
     ASSERT_NE(pModel.Get(), nullptr);
 
     Gem::TGemPtr<Canvas::XWorld> pWorld, pOtherWorld;
-    ASSERT_TRUE(Succeeded(pCanvas->CreateWorld(pDevice, &pWorld, "PoolWorld")));
-    ASSERT_TRUE(Succeeded(pCanvas->CreateWorld(pDevice, &pOtherWorld, "OtherWorld")));
+    ASSERT_TRUE(Succeeded(pEngine->CreateWorld(pDevice, &pWorld, "PoolWorld")));
+    ASSERT_TRUE(Succeeded(pEngine->CreateWorld(pDevice, &pOtherWorld, "OtherWorld")));
 
     // Three pooled projectiles, each a world object that is not placed, playing the same clip
     constexpr int kCount = 3;
@@ -2554,11 +2554,11 @@ namespace
 {
 // A node named name, with the given local translation, added as the last child of pParent when
 // pParent is not nullptr.
-Gem::TGemPtr<Canvas::XSceneNode> MakeNode(XCanvas *pCanvas, Canvas::XSceneNode *pParent,
+Gem::TGemPtr<Canvas::XSceneNode> MakeNode(XEngine *pEngine, Canvas::XSceneNode *pParent,
                                                const char *name, float x, float y, float z)
 {
     Gem::TGemPtr<Canvas::XSceneNode> pNode;
-    EXPECT_TRUE(Succeeded(pCanvas->CreateSceneNode(&pNode, name)));
+    EXPECT_TRUE(Succeeded(pEngine->CreateSceneNode(&pNode, name)));
     pNode->SetLocalTransform(Translation(x, y, z));
     if (pParent)
         EXPECT_TRUE(Succeeded(pParent->AddChild(pNode)));
@@ -2572,15 +2572,15 @@ struct ElevatorWorld
     Gem::TGemPtr<Canvas::XSceneNode> pElevatorNode, pPlatform, pCarNode, pSeat, pDriverNode;
     Gem::TGemPtr<Canvas::XWorldObject> pElevator, pCar, pDriver;
 
-    ElevatorWorld(XCanvas *pCanvas, Canvas::XGfxDevice *pDevice)
+    ElevatorWorld(XEngine *pEngine, Canvas::XGfxDevice *pDevice)
     {
-        EXPECT_TRUE(Succeeded(pCanvas->CreateWorld(pDevice, &pWorld, "ElevatorWorld")));
+        EXPECT_TRUE(Succeeded(pEngine->CreateWorld(pDevice, &pWorld, "ElevatorWorld")));
         Canvas::XSceneNode *pRoot = pWorld->GetRootNode();
-        pElevatorNode = MakeNode(pCanvas, pRoot, "Elevator", 10.0f, 0.0f, 0.0f);
-        pPlatform     = MakeNode(pCanvas, pElevatorNode, "Platform", 0.0f, 5.0f, 0.0f);
-        pCarNode      = MakeNode(pCanvas, pPlatform, "Car", 1.0f, 0.0f, 0.0f);
-        pSeat         = MakeNode(pCanvas, pCarNode, "Seat", 0.0f, 1.0f, 0.0f);
-        pDriverNode   = MakeNode(pCanvas, pSeat, "Driver", 0.0f, 0.0f, 0.5f);
+        pElevatorNode = MakeNode(pEngine, pRoot, "Elevator", 10.0f, 0.0f, 0.0f);
+        pPlatform     = MakeNode(pEngine, pElevatorNode, "Platform", 0.0f, 5.0f, 0.0f);
+        pCarNode      = MakeNode(pEngine, pPlatform, "Car", 1.0f, 0.0f, 0.0f);
+        pSeat         = MakeNode(pEngine, pCarNode, "Seat", 0.0f, 1.0f, 0.0f);
+        pDriverNode   = MakeNode(pEngine, pSeat, "Driver", 0.0f, 0.0f, 0.5f);
         EXPECT_TRUE(Succeeded(MakeWorldObject(pWorld, pElevatorNode, &pElevator, "Elevator")));
         EXPECT_TRUE(Succeeded(MakeWorldObject(pWorld, pCarNode, &pCar, "Car")));
         EXPECT_TRUE(Succeeded(MakeWorldObject(pWorld, pDriverNode, &pDriver, "Driver")));
@@ -2592,14 +2592,14 @@ TEST(CanvasInterfacesTest, WorldObjectPlace)
 {
     using namespace Canvas::Math;
 
-    Gem::TGemPtr<XCanvas> pCanvas;
+    Gem::TGemPtr<XEngine> pEngine;
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
-    CreateTestCanvasAndDevice(pCanvas, pDevice);
-    ElevatorWorld w(pCanvas, pDevice);
+    CreateTestEngineAndDevice(pEngine, pDevice);
+    ElevatorWorld w(pEngine, pDevice);
     Canvas::XSceneNode *pRoot = w.pWorld->GetRootNode();
 
     // The driver at (11, 6, 0.5) gets out onto the ground, keeping its world transform
-    auto pGround = MakeNode(pCanvas, pRoot, "Ground", 0.0f, -1.0f, 0.0f);
+    auto pGround = MakeNode(pEngine, pRoot, "Ground", 0.0f, -1.0f, 0.0f);
     EXPECT_TRUE(AlmostEqual(w.pDriverNode->GetGlobalTranslation(), FloatVector4(11.0f, 6.0f, 0.5f, 1.0f)));
     ASSERT_TRUE(Succeeded(w.pWorld->PlaceObject(w.pDriver, pGround, true)));
     EXPECT_EQ(pGround.Get(), w.pDriverNode->GetParent());
@@ -2608,7 +2608,7 @@ TEST(CanvasInterfacesTest, WorldObjectPlace)
     EXPECT_TRUE(AlmostEqual(w.pDriverNode->GetLocalTranslation(), FloatVector4(11.0f, 7.0f, 0.5f, 1.0f)));
 
     // Keeping the world transform under a rotated, scaled, and mirrored parent
-    auto pTurntable = MakeNode(pCanvas, pRoot, "Turntable", 3.0f, 2.0f, -4.0f);
+    auto pTurntable = MakeNode(pEngine, pRoot, "Turntable", 3.0f, 2.0f, -4.0f);
     Canvas::Transform turn = pTurntable->GetLocalTransform();
     turn.Rotation = QuaternionFromAngleAxis(FloatVector4(0.0f, 1.0f, 0.0f, 1.2f));
     turn.Scale    = FloatVector4(-2.0f, 2.0f, 2.0f, 0.0f);
@@ -2644,7 +2644,7 @@ TEST(CanvasInterfacesTest, WorldObjectPlace)
 
     // Only the world's own world objects
     Gem::TGemPtr<Canvas::XWorld> pOtherWorld;
-    ASSERT_TRUE(Succeeded(pCanvas->CreateWorld(pDevice, &pOtherWorld, "OtherWorld")));
+    ASSERT_TRUE(Succeeded(pEngine->CreateWorld(pDevice, &pOtherWorld, "OtherWorld")));
     EXPECT_EQ(Gem::Result::NotFound, pOtherWorld->PlaceObject(w.pCar, pGround, false));
 }
 
@@ -2652,14 +2652,14 @@ TEST(CanvasInterfacesTest, WorldObjectDetach)
 {
     using namespace Canvas::Math;
 
-    Gem::TGemPtr<XCanvas> pCanvas;
+    Gem::TGemPtr<XEngine> pEngine;
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
-    CreateTestCanvasAndDevice(pCanvas, pDevice);
-    ElevatorWorld w(pCanvas, pDevice);
+    CreateTestEngineAndDevice(pEngine, pDevice);
+    ElevatorWorld w(pEngine, pDevice);
 
     // The camera rides in the car
     Gem::TGemPtr<Canvas::XCamera> pCamera;
-    ASSERT_TRUE(Succeeded(pCanvas->CreateCamera(&pCamera, "CarCamera")));
+    ASSERT_TRUE(Succeeded(pEngine->CreateCamera(&pCamera, "CarCamera")));
     ASSERT_TRUE(Succeeded(w.pSeat->BindElement(pCamera)));
     w.pWorld->SetActiveCamera(pCamera);
 
@@ -2686,7 +2686,7 @@ TEST(CanvasInterfacesTest, WorldObjectDetach)
 
     // Only the world's own world objects
     Gem::TGemPtr<Canvas::XWorld> pOtherWorld;
-    ASSERT_TRUE(Succeeded(pCanvas->CreateWorld(pDevice, &pOtherWorld, "OtherWorld")));
+    ASSERT_TRUE(Succeeded(pEngine->CreateWorld(pDevice, &pOtherWorld, "OtherWorld")));
     EXPECT_EQ(Gem::Result::NotFound, pOtherWorld->DetachObject(w.pCar));
 }
 
@@ -2729,16 +2729,16 @@ TEST(CanvasInterfacesTest, WorldObjectReleaseReleasesAttached)
 {
     using namespace Canvas::Math;
 
-    Gem::TGemPtr<XCanvas> pCanvas;
+    Gem::TGemPtr<XEngine> pEngine;
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
-    CreateTestCanvasAndDevice(pCanvas, pDevice);
-    ElevatorWorld w(pCanvas, pDevice);
+    CreateTestEngineAndDevice(pEngine, pDevice);
+    ElevatorWorld w(pEngine, pDevice);
     WorldEventRecorder listener;
     ASSERT_TRUE(Succeeded(listener.Listen(w.pWorld)));
 
     // The camera is on the driver, who goes with the car
     Gem::TGemPtr<Canvas::XCamera> pCamera;
-    ASSERT_TRUE(Succeeded(pCanvas->CreateCamera(&pCamera, "DriverCamera")));
+    ASSERT_TRUE(Succeeded(pEngine->CreateCamera(&pCamera, "DriverCamera")));
     ASSERT_TRUE(Succeeded(w.pDriverNode->BindElement(pCamera)));
     w.pWorld->SetActiveCamera(pCamera);
 
@@ -2772,16 +2772,16 @@ TEST(CanvasInterfacesTest, WorldObjectReleaseTopLevel)
 {
     using namespace Canvas::Math;
 
-    Gem::TGemPtr<XCanvas> pCanvas;
+    Gem::TGemPtr<XEngine> pEngine;
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
-    CreateTestCanvasAndDevice(pCanvas, pDevice);
-    ElevatorWorld w(pCanvas, pDevice);
+    CreateTestEngineAndDevice(pEngine, pDevice);
+    ElevatorWorld w(pEngine, pDevice);
     WorldEventRecorder listener;
     ASSERT_TRUE(Succeeded(listener.Listen(w.pWorld)));
 
     // The camera rides on the platform, which goes with the elevator
     Gem::TGemPtr<Canvas::XCamera> pCamera;
-    ASSERT_TRUE(Succeeded(pCanvas->CreateCamera(&pCamera, "PlatformCamera")));
+    ASSERT_TRUE(Succeeded(pEngine->CreateCamera(&pCamera, "PlatformCamera")));
     ASSERT_TRUE(Succeeded(w.pPlatform->BindElement(pCamera)));
     w.pWorld->SetActiveCamera(pCamera);
 
@@ -2806,10 +2806,10 @@ TEST(CanvasInterfacesTest, WorldObjectReleaseTopLevel)
 
 TEST(CanvasInterfacesTest, WorldObjectReleaseCascades)
 {
-    Gem::TGemPtr<XCanvas> pCanvas;
+    Gem::TGemPtr<XEngine> pEngine;
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
-    CreateTestCanvasAndDevice(pCanvas, pDevice);
-    ElevatorWorld w(pCanvas, pDevice);
+    CreateTestEngineAndDevice(pEngine, pDevice);
+    ElevatorWorld w(pEngine, pDevice);
     WorldEventRecorder listener;
     ASSERT_TRUE(Succeeded(listener.Listen(w.pWorld)));
 
@@ -2835,13 +2835,13 @@ TEST(CanvasInterfacesTest, WorldObjectReleaseKeepsMovedObjects)
 {
     using namespace Canvas::Math;
 
-    Gem::TGemPtr<XCanvas> pCanvas;
+    Gem::TGemPtr<XEngine> pEngine;
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
-    CreateTestCanvasAndDevice(pCanvas, pDevice);
-    ElevatorWorld w(pCanvas, pDevice);
+    CreateTestEngineAndDevice(pEngine, pDevice);
+    ElevatorWorld w(pEngine, pDevice);
     WorldEventRecorder listener;
     ASSERT_TRUE(Succeeded(listener.Listen(w.pWorld)));
-    auto pGround = MakeNode(pCanvas, w.pWorld->GetRootNode(), "Ground", 0.0f, -1.0f, 0.0f);
+    auto pGround = MakeNode(pEngine, w.pWorld->GetRootNode(), "Ground", 0.0f, -1.0f, 0.0f);
 
     // A handler that places the car keeps it, and the driver in it has no event
     listener.onEvent = [&]
@@ -2870,7 +2870,7 @@ TEST(CanvasInterfacesTest, WorldObjectReleaseKeepsMovedObjects)
 
     // Moving the driver's root node with the node methods keeps it too
     Gem::TGemPtr<Canvas::XWorldObject> pBus;
-    auto pBusNode = MakeNode(pCanvas, w.pWorld->GetRootNode(), "Bus", 0.0f, 0.0f, 0.0f);
+    auto pBusNode = MakeNode(pEngine, w.pWorld->GetRootNode(), "Bus", 0.0f, 0.0f, 0.0f);
     ASSERT_TRUE(Succeeded(MakeWorldObject(w.pWorld, pBusNode, &pBus, "Bus")));
     ASSERT_TRUE(Succeeded(w.pWorld->PlaceObject(w.pDriver, pBusNode, false)));
     ASSERT_TRUE(Succeeded(w.pWorld->ReleaseWorldObject(pBus)));
@@ -2883,19 +2883,19 @@ TEST(CanvasInterfacesTest, WorldObjectReleaseKeepsMovedObjects)
 
 TEST(CanvasInterfacesTest, WorldEventHandlers)
 {
-    Gem::TGemPtr<XCanvas> pCanvas;
+    Gem::TGemPtr<XEngine> pEngine;
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
-    CreateTestCanvasAndDevice(pCanvas, pDevice);
-    ElevatorWorld w(pCanvas, pDevice);
+    CreateTestEngineAndDevice(pEngine, pDevice);
+    ElevatorWorld w(pEngine, pDevice);
     WorldEventRecorder first, second;
     ASSERT_TRUE(Succeeded(first.Listen(w.pWorld)));
     ASSERT_TRUE(Succeeded(second.Listen(w.pWorld)));
 
     Gem::TGemPtr<Canvas::XEventSource> pSource;
     ASSERT_TRUE(Succeeded(w.pWorld->QueryInterface(&pSource)));
-    EXPECT_EQ(pCanvas.Get(), pSource->GetCanvas());
+    EXPECT_EQ(pEngine.Get(), pSource->GetEngine());
     Canvas::EventTypeId parentReleased = 0;
-    ASSERT_TRUE(Succeeded(pCanvas->FindEventType("ParentReleased", &parentReleased)));
+    ASSERT_TRUE(Succeeded(pEngine->FindEventType("ParentReleased", &parentReleased)));
 
     // A handler is added once for each type and phase
     EXPECT_EQ(Gem::Result::AlreadyExists, pSource->AddHandler(parentReleased, first.pParentReleased));
@@ -2924,8 +2924,8 @@ TEST(CanvasInterfacesTest, WorldEventHandlers)
     // Releasing a world raises no event
     first.onEvent = nullptr;
     Gem::TGemPtr<Canvas::XWorldObject> pBus, pRider;
-    auto pBusNode = MakeNode(pCanvas, w.pWorld->GetRootNode(), "Bus", 0.0f, 0.0f, 0.0f);
-    auto pRiderNode = MakeNode(pCanvas, pBusNode, "Rider", 0.0f, 0.0f, 0.0f);
+    auto pBusNode = MakeNode(pEngine, w.pWorld->GetRootNode(), "Bus", 0.0f, 0.0f, 0.0f);
+    auto pRiderNode = MakeNode(pEngine, pBusNode, "Rider", 0.0f, 0.0f, 0.0f);
     ASSERT_TRUE(Succeeded(MakeWorldObject(w.pWorld, pBusNode, &pBus, "Bus")));
     ASSERT_TRUE(Succeeded(MakeWorldObject(w.pWorld, pRiderNode, &pRider, "Rider")));
     ASSERT_TRUE(Succeeded(w.pWorld->ReleaseWorldObject(pBus)));
@@ -2937,16 +2937,16 @@ TEST(CanvasInterfacesTest, WorldEventHandlers)
 
 TEST(CanvasInterfacesTest, WorldActiveCameraLeavesSceneGraph)
 {
-    Gem::TGemPtr<XCanvas> pCanvas;
+    Gem::TGemPtr<XEngine> pEngine;
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
-    CreateTestCanvasAndDevice(pCanvas, pDevice);
-    ElevatorWorld w(pCanvas, pDevice);
+    CreateTestEngineAndDevice(pEngine, pDevice);
+    ElevatorWorld w(pEngine, pDevice);
     WorldEventRecorder listener;
     ASSERT_TRUE(Succeeded(listener.Listen(w.pWorld)));
 
     // A camera with no node is not in the scene graph
     Gem::TGemPtr<Canvas::XCamera> pCamera;
-    ASSERT_TRUE(Succeeded(pCanvas->CreateCamera(&pCamera, "Camera")));
+    ASSERT_TRUE(Succeeded(pEngine->CreateCamera(&pCamera, "Camera")));
     w.pWorld->SetActiveCamera(pCamera);
     ASSERT_TRUE(Succeeded(w.pWorld->Update(0.0f)));
     EXPECT_EQ(nullptr, w.pWorld->GetActiveCamera());
@@ -2954,7 +2954,7 @@ TEST(CanvasInterfacesTest, WorldActiveCameraLeavesSceneGraph)
 
     // A camera whose node is destroyed has no node
     {
-        auto pNode = MakeNode(pCanvas, w.pWorld->GetRootNode(), "CameraNode", 0.0f, 0.0f, 0.0f);
+        auto pNode = MakeNode(pEngine, w.pWorld->GetRootNode(), "CameraNode", 0.0f, 0.0f, 0.0f);
         ASSERT_TRUE(Succeeded(pNode->BindElement(pCamera)));
     }
     w.pWorld->SetActiveCamera(pCamera);
@@ -2985,22 +2985,22 @@ TEST(CanvasInterfacesTest, WorldActiveCameraLeavesSceneGraph)
 
 TEST(CanvasInterfacesTest, WorldRootNestedInAnotherWorld)
 {
-    Gem::TGemPtr<XCanvas> pCanvas;
+    Gem::TGemPtr<XEngine> pEngine;
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
-    CreateTestCanvasAndDevice(pCanvas, pDevice);
-    ElevatorWorld w(pCanvas, pDevice);
+    CreateTestEngineAndDevice(pEngine, pDevice);
+    ElevatorWorld w(pEngine, pDevice);
     WorldEventRecorder listener;
     ASSERT_TRUE(Succeeded(listener.Listen(w.pWorld)));
 
     Gem::TGemPtr<Canvas::XCamera> pCamera;
-    ASSERT_TRUE(Succeeded(pCanvas->CreateCamera(&pCamera, "SeatCamera")));
+    ASSERT_TRUE(Succeeded(pEngine->CreateCamera(&pCamera, "SeatCamera")));
     ASSERT_TRUE(Succeeded(w.pSeat->BindElement(pCamera)));
     w.pWorld->SetActiveCamera(pCamera);
 
     // With its root node under a node of another world, the world keeps its active camera
     Gem::TGemPtr<Canvas::XWorld> pOuterWorld;
-    ASSERT_TRUE(Succeeded(pCanvas->CreateWorld(pDevice, &pOuterWorld, "OuterWorld")));
-    auto pHolder = MakeNode(pCanvas, pOuterWorld->GetRootNode(), "Holder", 0.0f, 0.0f, 0.0f);
+    ASSERT_TRUE(Succeeded(pEngine->CreateWorld(pDevice, &pOuterWorld, "OuterWorld")));
+    auto pHolder = MakeNode(pEngine, pOuterWorld->GetRootNode(), "Holder", 0.0f, 0.0f, 0.0f);
     ASSERT_TRUE(Succeeded(pHolder->AddChild(w.pWorld->GetRootNode())));
     ASSERT_TRUE(Succeeded(w.pWorld->Update(0.0f)));
     EXPECT_EQ(pCamera.Get(), w.pWorld->GetActiveCamera());
@@ -3031,17 +3031,17 @@ TEST(CanvasInterfacesTest, SceneNodeMoves)
 {
     using namespace Canvas::Math;
 
-    Gem::TGemPtr<XCanvas> pCanvas;
+    Gem::TGemPtr<XEngine> pEngine;
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
-    CreateTestCanvasAndDevice(pCanvas, pDevice);
+    CreateTestEngineAndDevice(pEngine, pDevice);
 
-    auto pA = MakeNode(pCanvas, nullptr, "A", 0.0f, 0.0f, 0.0f);
-    auto pB = MakeNode(pCanvas, nullptr, "B", 0.0f, 0.0f, 0.0f);
+    auto pA = MakeNode(pEngine, nullptr, "A", 0.0f, 0.0f, 0.0f);
+    auto pB = MakeNode(pEngine, nullptr, "B", 0.0f, 0.0f, 0.0f);
 
     // A node that only its parent holds moves to a new parent intact
     {
-        auto pChild = MakeNode(pCanvas, pA, "Child", 1.0f, 2.0f, 3.0f);
-        auto pGrandchild = MakeNode(pCanvas, pChild, "Grandchild", 0.0f, 0.0f, 0.0f);
+        auto pChild = MakeNode(pEngine, pA, "Child", 1.0f, 2.0f, 3.0f);
+        auto pGrandchild = MakeNode(pEngine, pChild, "Grandchild", 0.0f, 0.0f, 0.0f);
     }
     ASSERT_TRUE(Succeeded(pB->AddChild(pA->GetFirstChild())));
     EXPECT_EQ(nullptr, pA->GetFirstChild());
@@ -3051,8 +3051,8 @@ TEST(CanvasInterfacesTest, SceneNodeMoves)
     EXPECT_STREQ("Grandchild", pB->GetFirstChild()->GetFirstChild()->GetName());
 
     // Ordering among siblings, moving within a parent and from another
-    auto pX = MakeNode(pCanvas, pB, "X", 0.0f, 0.0f, 0.0f);
-    auto pY = MakeNode(pCanvas, pB, "Y", 0.0f, 0.0f, 0.0f);
+    auto pX = MakeNode(pEngine, pB, "X", 0.0f, 0.0f, 0.0f);
+    auto pY = MakeNode(pEngine, pB, "Y", 0.0f, 0.0f, 0.0f);
     EXPECT_EQ(std::vector<std::string>({ "Child", "X", "Y" }), ChildNames(pB));
     ASSERT_TRUE(Succeeded(pB->InsertChildBefore(pY, pX)));
     EXPECT_EQ(std::vector<std::string>({ "Child", "Y", "X" }), ChildNames(pB));
@@ -3062,7 +3062,7 @@ TEST(CanvasInterfacesTest, SceneNodeMoves)
     EXPECT_EQ(std::vector<std::string>({ "Y", "X", "Child" }), ChildNames(pB));
     ASSERT_TRUE(Succeeded(pB->AddChild(pY)));
     EXPECT_EQ(std::vector<std::string>({ "X", "Child", "Y" }), ChildNames(pB));
-    auto pZ = MakeNode(pCanvas, pA, "Z", 0.0f, 0.0f, 0.0f);
+    auto pZ = MakeNode(pEngine, pA, "Z", 0.0f, 0.0f, 0.0f);
     ASSERT_TRUE(Succeeded(pB->InsertChildBefore(pZ, pX)));
     EXPECT_EQ(std::vector<std::string>({ "Z", "X", "Child", "Y" }), ChildNames(pB));
     EXPECT_EQ(nullptr, pA->GetFirstChild());
@@ -3095,15 +3095,15 @@ TEST(CanvasInterfacesTest, SceneNodeMoves)
 
 TEST(CanvasInterfacesTest, SceneElementBindAndDetach)
 {
-    Gem::TGemPtr<XCanvas> pCanvas;
+    Gem::TGemPtr<XEngine> pEngine;
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
-    CreateTestCanvasAndDevice(pCanvas, pDevice);
+    CreateTestEngineAndDevice(pEngine, pDevice);
 
-    auto pA = MakeNode(pCanvas, nullptr, "A", 0.0f, 0.0f, 0.0f);
-    auto pB = MakeNode(pCanvas, nullptr, "B", 0.0f, 0.0f, 0.0f);
+    auto pA = MakeNode(pEngine, nullptr, "A", 0.0f, 0.0f, 0.0f);
+    auto pB = MakeNode(pEngine, nullptr, "B", 0.0f, 0.0f, 0.0f);
 
     Gem::TGemPtr<Canvas::XLight> pLight;
-    ASSERT_TRUE(Succeeded(pCanvas->CreateLight(Canvas::LightType::Point, &pLight)));
+    ASSERT_TRUE(Succeeded(pEngine->CreateLight(Canvas::LightType::Point, &pLight)));
 
     // Binding to a second node moves the element; binding it again where it is changes nothing
     ASSERT_TRUE(Succeeded(pA->BindElement(pLight)));
@@ -3125,7 +3125,7 @@ TEST(CanvasInterfacesTest, SceneElementBindAndDetach)
     // releases it
     {
         Gem::TGemPtr<Canvas::XMeshInstance> pMesh;
-        ASSERT_TRUE(Succeeded(pCanvas->CreateMeshInstance(&pMesh)));
+        ASSERT_TRUE(Succeeded(pEngine->CreateMeshInstance(&pMesh)));
         ASSERT_TRUE(Succeeded(pA->BindElement(pMesh)));
     }
     ASSERT_TRUE(Succeeded(pB->BindElement(pA->GetBoundElement(0))));
@@ -3138,12 +3138,12 @@ TEST(CanvasInterfacesTest, SceneElementBindAndDetach)
 
 TEST(CanvasInterfacesTest, UIElementBindAndDetach)
 {
-    Gem::TGemPtr<XCanvas> pCanvas;
+    Gem::TGemPtr<XEngine> pEngine;
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
-    CreateTestCanvasAndDevice(pCanvas, pDevice);
+    CreateTestEngineAndDevice(pEngine, pDevice);
 
     Gem::TGemPtr<Canvas::XUIGraph> pGraph;
-    ASSERT_TRUE(Succeeded(pCanvas->CreateUIGraph(pDevice, &pGraph)));
+    ASSERT_TRUE(Succeeded(pEngine->CreateUIGraph(pDevice, &pGraph)));
     Gem::TGemPtr<Canvas::XUIGraphNode> pA;
     Gem::TGemPtr<Canvas::XUIGraphNode> pB;
     ASSERT_TRUE(Succeeded(pGraph->CreateNode(nullptr, &pA)));
@@ -3202,10 +3202,10 @@ TEST(CanvasInterfacesTest, SceneNodeOperationsOnWorldObjects)
 {
     using namespace Canvas::Math;
 
-    Gem::TGemPtr<XCanvas> pCanvas;
+    Gem::TGemPtr<XEngine> pEngine;
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
-    CreateTestCanvasAndDevice(pCanvas, pDevice);
-    ElevatorWorld w(pCanvas, pDevice);
+    CreateTestEngineAndDevice(pEngine, pDevice);
+    ElevatorWorld w(pEngine, pDevice);
     WorldEventRecorder listener;
     ASSERT_TRUE(Succeeded(listener.Listen(w.pWorld)));
     Canvas::XSceneNode *pRoot = w.pWorld->GetRootNode();
@@ -3219,7 +3219,7 @@ TEST(CanvasInterfacesTest, SceneNodeOperationsOnWorldObjects)
     EXPECT_EQ(nullptr, w.pPlatform->GetWorldObject());
 
     // Adding it elsewhere moves them with it
-    auto pGround = MakeNode(pCanvas, pRoot, "Ground", 0.0f, 0.0f, 0.0f);
+    auto pGround = MakeNode(pEngine, pRoot, "Ground", 0.0f, 0.0f, 0.0f);
     ASSERT_TRUE(Succeeded(pGround->AddChild(w.pPlatform)));
     EXPECT_EQ(w.pPlatform.Get(), w.pCarNode->GetParent());
     EXPECT_TRUE(AlmostEqual(w.pDriverNode->GetGlobalTranslation(), FloatVector4(1.0f, 6.0f, 0.5f, 1.0f)));
@@ -3246,10 +3246,10 @@ TEST(CanvasInterfacesTest, WorldObjectReleaseNotPlaced)
 {
     using namespace Canvas::Math;
 
-    Gem::TGemPtr<XCanvas> pCanvas;
+    Gem::TGemPtr<XEngine> pEngine;
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
-    CreateTestCanvasAndDevice(pCanvas, pDevice);
-    ElevatorWorld w(pCanvas, pDevice);
+    CreateTestEngineAndDevice(pEngine, pDevice);
+    ElevatorWorld w(pEngine, pDevice);
 
     // Releasing a car that is not placed leaves its driver not placed, with no parent, due
     // for release; detaching it keeps it
@@ -3277,10 +3277,10 @@ TEST(CanvasInterfacesTest, WorldObjectReleaseNotPlaced)
 
 TEST(CanvasInterfacesTest, WorldObjectUniqueNames)
 {
-    Gem::TGemPtr<XCanvas> pCanvas;
+    Gem::TGemPtr<XEngine> pEngine;
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
-    CreateTestCanvasAndDevice(pCanvas, pDevice);
-    ElevatorWorld w(pCanvas, pDevice);
+    CreateTestEngineAndDevice(pEngine, pDevice);
+    ElevatorWorld w(pEngine, pDevice);
 
     // A world object has no unique name until it is given one
     EXPECT_EQ(nullptr, w.pCar->GetUniqueName());
@@ -3302,7 +3302,7 @@ TEST(CanvasInterfacesTest, WorldObjectUniqueNames)
     EXPECT_EQ(Gem::Result::InvalidArg, w.pWorld->SetUniqueName(w.pCar, ""));
     EXPECT_STREQ("Car", w.pCar->GetUniqueName());
     Gem::TGemPtr<Canvas::XWorld> pOtherWorld;
-    ASSERT_TRUE(Succeeded(pCanvas->CreateWorld(pDevice, &pOtherWorld, "OtherWorld")));
+    ASSERT_TRUE(Succeeded(pEngine->CreateWorld(pDevice, &pOtherWorld, "OtherWorld")));
     EXPECT_EQ(Gem::Result::NotFound, pOtherWorld->SetUniqueName(w.pCar, "Car"));
     EXPECT_EQ(nullptr, pOtherWorld->FindObject("Car"));
 
@@ -3341,11 +3341,11 @@ TEST(CanvasInterfacesTest, AnimationControllerCrossFadeBlend)
 {
     using namespace Canvas::Math;
 
-    Gem::TGemPtr<XCanvas> pCanvas;
+    Gem::TGemPtr<XEngine> pEngine;
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
-    CreateTestCanvasAndDevice(pCanvas, pDevice);
+    CreateTestEngineAndDevice(pEngine, pDevice);
 
-    auto pBuilder = BeginModel(pCanvas, pDevice, "BlendModel");
+    auto pBuilder = BeginModel(pEngine, pDevice, "BlendModel");
     ASSERT_NE(pBuilder.Get(), nullptr);
     const uint32_t node = AddNode(pBuilder, "Bone", InvalidIndex);
 
@@ -3366,7 +3366,7 @@ TEST(CanvasInterfacesTest, AnimationControllerCrossFadeBlend)
     ASSERT_NE(pModel.Get(), nullptr);
 
     Gem::TGemPtr<Canvas::XWorld> pWorld;
-    EXPECT_TRUE(Succeeded(pCanvas->CreateWorld(pDevice, &pWorld, "BlendWorld")));
+    EXPECT_TRUE(Succeeded(pEngine->CreateWorld(pDevice, &pWorld, "BlendWorld")));
 
     Gem::TGemPtr<Canvas::XWorldObject> pInstance;
     EXPECT_TRUE(Succeeded(InstantiateModel(pWorld, pModel, pWorld->GetRootNode(), &pInstance)));
@@ -3407,11 +3407,11 @@ TEST(CanvasInterfacesTest, AnimationControllerDrivesBones)
 {
     using namespace Canvas::Math;
 
-    Gem::TGemPtr<XCanvas> pCanvas;
+    Gem::TGemPtr<XEngine> pEngine;
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
-    CreateTestCanvasAndDevice(pCanvas, pDevice);
+    CreateTestEngineAndDevice(pEngine, pDevice);
 
-    auto pBuilder = BeginModel(pCanvas, pDevice, "ArmModel");
+    auto pBuilder = BeginModel(pEngine, pDevice, "ArmModel");
     ASSERT_NE(pBuilder.Get(), nullptr);
     const uint32_t armature = AddNode(pBuilder, "Armature", InvalidIndex);
 
@@ -3449,7 +3449,7 @@ TEST(CanvasInterfacesTest, AnimationControllerDrivesBones)
     ASSERT_NE(pModel.Get(), nullptr);
 
     Gem::TGemPtr<Canvas::XWorld> pWorld;
-    EXPECT_TRUE(Succeeded(pCanvas->CreateWorld(pDevice, &pWorld, "ArmWorld")));
+    EXPECT_TRUE(Succeeded(pEngine->CreateWorld(pDevice, &pWorld, "ArmWorld")));
     Gem::TGemPtr<Canvas::XWorldObject> pInstance;
     EXPECT_TRUE(Succeeded(InstantiateModel(pWorld, pModel, pWorld->GetRootNode(), &pInstance)));
     ASSERT_NE(pInstance->GetRootNode()->GetAnimationController(), nullptr);
@@ -3485,11 +3485,11 @@ TEST(CanvasInterfacesTest, AnimationControllerFillsUntrackedTargets)
 {
     using namespace Canvas::Math;
 
-    Gem::TGemPtr<XCanvas> pCanvas;
+    Gem::TGemPtr<XEngine> pEngine;
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
-    CreateTestCanvasAndDevice(pCanvas, pDevice);
+    CreateTestEngineAndDevice(pEngine, pDevice);
 
-    auto pBuilder = BeginModel(pCanvas, pDevice, "PropertyModel");
+    auto pBuilder = BeginModel(pEngine, pDevice, "PropertyModel");
     ASSERT_NE(pBuilder.Get(), nullptr);
 
     // Bind pose: translated, turned 90 degrees about Z, and scaled by 2.
@@ -3516,7 +3516,7 @@ TEST(CanvasInterfacesTest, AnimationControllerFillsUntrackedTargets)
     auto pModel = BuildModel(pBuilder);
     ASSERT_NE(pModel.Get(), nullptr);
     Gem::TGemPtr<Canvas::XWorld> pWorld;
-    EXPECT_TRUE(Succeeded(pCanvas->CreateWorld(pDevice, &pWorld, "PropertyWorld")));
+    EXPECT_TRUE(Succeeded(pEngine->CreateWorld(pDevice, &pWorld, "PropertyWorld")));
     Gem::TGemPtr<Canvas::XWorldObject> pInstance;
     EXPECT_TRUE(Succeeded(InstantiateModel(pWorld, pModel, pWorld->GetRootNode(), &pInstance)));
     ASSERT_NE(pInstance->GetRootNode()->GetAnimationController(), nullptr);
@@ -3545,11 +3545,11 @@ TEST(CanvasInterfacesTest, AnimationControllerStepInterpolation)
 {
     using namespace Canvas::Math;
 
-    Gem::TGemPtr<XCanvas> pCanvas;
+    Gem::TGemPtr<XEngine> pEngine;
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
-    CreateTestCanvasAndDevice(pCanvas, pDevice);
+    CreateTestEngineAndDevice(pEngine, pDevice);
 
-    auto pBuilder = BeginModel(pCanvas, pDevice, "StepModel");
+    auto pBuilder = BeginModel(pEngine, pDevice, "StepModel");
     ASSERT_NE(pBuilder.Get(), nullptr);
     const uint32_t node = AddNode(pBuilder, "Node", InvalidIndex);
 
@@ -3564,7 +3564,7 @@ TEST(CanvasInterfacesTest, AnimationControllerStepInterpolation)
     auto pModel = BuildModel(pBuilder);
     ASSERT_NE(pModel.Get(), nullptr);
     Gem::TGemPtr<Canvas::XWorld> pWorld;
-    EXPECT_TRUE(Succeeded(pCanvas->CreateWorld(pDevice, &pWorld, "StepWorld")));
+    EXPECT_TRUE(Succeeded(pEngine->CreateWorld(pDevice, &pWorld, "StepWorld")));
     Gem::TGemPtr<Canvas::XWorldObject> pInstance;
     EXPECT_TRUE(Succeeded(InstantiateModel(pWorld, pModel, pWorld->GetRootNode(), &pInstance)));
     ASSERT_NE(pInstance->GetRootNode()->GetAnimationController(), nullptr);
@@ -3608,11 +3608,11 @@ TEST(CanvasInterfacesTest, AnimationControllerCubicInterpolation)
     using Canvas::AnimationValueType;
     using Canvas::AnimationInterpolation;
 
-    Gem::TGemPtr<XCanvas> pCanvas;
+    Gem::TGemPtr<XEngine> pEngine;
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
-    CreateTestCanvasAndDevice(pCanvas, pDevice);
+    CreateTestEngineAndDevice(pEngine, pDevice);
 
-    auto pBuilder = BeginModel(pCanvas, pDevice, "CubicModel");
+    auto pBuilder = BeginModel(pEngine, pDevice, "CubicModel");
     ASSERT_NE(pBuilder.Get(), nullptr);
     const uint32_t node = AddNode(pBuilder, "Node", InvalidIndex);
 
@@ -3668,7 +3668,7 @@ TEST(CanvasInterfacesTest, AnimationControllerCubicInterpolation)
     auto pModel = BuildModel(pBuilder);
     ASSERT_NE(pModel.Get(), nullptr);
     Gem::TGemPtr<Canvas::XWorld> pWorld;
-    EXPECT_TRUE(Succeeded(pCanvas->CreateWorld(pDevice, &pWorld, "CubicWorld")));
+    EXPECT_TRUE(Succeeded(pEngine->CreateWorld(pDevice, &pWorld, "CubicWorld")));
     Gem::TGemPtr<Canvas::XWorldObject> pInstance;
     Canvas::XAnimationController *pCtrl = InstantiateAnimated(pModel.Get(), pWorld.Get(), pInstance);
     ASSERT_NE(pCtrl, nullptr);
@@ -3706,11 +3706,11 @@ TEST(CanvasInterfacesTest, AnimationControllerSharedKeyTimes)
     using Canvas::AnimationValueType;
     using Canvas::AnimationInterpolation;
 
-    Gem::TGemPtr<XCanvas> pCanvas;
+    Gem::TGemPtr<XEngine> pEngine;
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
-    CreateTestCanvasAndDevice(pCanvas, pDevice);
+    CreateTestEngineAndDevice(pEngine, pDevice);
 
-    auto pBuilder = BeginModel(pCanvas, pDevice, "SharedKeyModel");
+    auto pBuilder = BeginModel(pEngine, pDevice, "SharedKeyModel");
     ASSERT_NE(pBuilder.Get(), nullptr);
     AddNode(pBuilder, "Node", InvalidIndex);
 
@@ -3737,7 +3737,7 @@ TEST(CanvasInterfacesTest, AnimationControllerSharedKeyTimes)
     auto pModel = BuildModel(pBuilder);
     ASSERT_NE(pModel.Get(), nullptr);
     Gem::TGemPtr<Canvas::XWorld> pWorld;
-    EXPECT_TRUE(Succeeded(pCanvas->CreateWorld(pDevice, &pWorld, "SharedKeyWorld")));
+    EXPECT_TRUE(Succeeded(pEngine->CreateWorld(pDevice, &pWorld, "SharedKeyWorld")));
     Gem::TGemPtr<Canvas::XWorldObject> pInstance;
     Canvas::XAnimationController *pCtrl = InstantiateAnimated(pModel.Get(), pWorld.Get(), pInstance);
     ASSERT_NE(pCtrl, nullptr);
@@ -3761,11 +3761,11 @@ TEST(CanvasInterfacesTest, AnimationControllerValueTargets)
 {
     using namespace Canvas::Math;
 
-    Gem::TGemPtr<XCanvas> pCanvas;
+    Gem::TGemPtr<XEngine> pEngine;
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
-    CreateTestCanvasAndDevice(pCanvas, pDevice);
+    CreateTestEngineAndDevice(pEngine, pDevice);
 
-    auto pBuilder = BeginModel(pCanvas, pDevice, "WindModel");
+    auto pBuilder = BeginModel(pEngine, pDevice, "WindModel");
     ASSERT_NE(pBuilder.Get(), nullptr);
     AddNode(pBuilder, "Node", InvalidIndex);
 
@@ -3782,7 +3782,7 @@ TEST(CanvasInterfacesTest, AnimationControllerValueTargets)
     auto pModel = BuildModel(pBuilder);
     ASSERT_NE(pModel.Get(), nullptr);
     Gem::TGemPtr<Canvas::XWorld> pWorld;
-    EXPECT_TRUE(Succeeded(pCanvas->CreateWorld(pDevice, &pWorld, "WindWorld")));
+    EXPECT_TRUE(Succeeded(pEngine->CreateWorld(pDevice, &pWorld, "WindWorld")));
     Gem::TGemPtr<Canvas::XWorldObject> pInstance;
     Canvas::XAnimationController *pCtrl = InstantiateAnimated(pModel.Get(), pWorld.Get(), pInstance);
     ASSERT_NE(pCtrl, nullptr);
@@ -3830,11 +3830,11 @@ TEST(CanvasInterfacesTest, ModelBuilderValidatesAnimation)
     using Canvas::AnimationInterpolation;
     using Canvas::AnimationTargetType;
 
-    Gem::TGemPtr<XCanvas> pCanvas;
+    Gem::TGemPtr<XEngine> pEngine;
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
-    CreateTestCanvasAndDevice(pCanvas, pDevice);
+    CreateTestEngineAndDevice(pEngine, pDevice);
 
-    auto pBuilder = BeginModel(pCanvas, pDevice, "ValidationModel");
+    auto pBuilder = BeginModel(pEngine, pDevice, "ValidationModel");
     ASSERT_NE(pBuilder.Get(), nullptr);
     const uint32_t node = AddNode(pBuilder, "Node", InvalidIndex);
 
@@ -3924,11 +3924,11 @@ TEST(CanvasInterfacesTest, ModelBuilderValidatesAnimation)
 // instance root of a model without clips, and a node the app builds, hold none.
 TEST(CanvasInterfacesTest, SceneNodeAnimationController)
 {
-    Gem::TGemPtr<XCanvas> pCanvas;
+    Gem::TGemPtr<XEngine> pEngine;
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
-    CreateTestCanvasAndDevice(pCanvas, pDevice);
+    CreateTestEngineAndDevice(pEngine, pDevice);
 
-    auto pAnimatedBuilder = BeginModel(pCanvas, pDevice, "Animated");
+    auto pAnimatedBuilder = BeginModel(pEngine, pDevice, "Animated");
     ASSERT_NE(pAnimatedBuilder.Get(), nullptr);
     AddNode(pAnimatedBuilder, "Node", InvalidIndex);
     const uint32_t target = AddValueTarget(pAnimatedBuilder, Canvas::AnimationValueType::Float);
@@ -3940,14 +3940,14 @@ TEST(CanvasInterfacesTest, SceneNodeAnimationController)
     auto pAnimated = BuildModel(pAnimatedBuilder);
     ASSERT_NE(pAnimated.Get(), nullptr);
 
-    auto pStillBuilder = BeginModel(pCanvas, pDevice, "Still");
+    auto pStillBuilder = BeginModel(pEngine, pDevice, "Still");
     ASSERT_NE(pStillBuilder.Get(), nullptr);
     AddNode(pStillBuilder, "Node", InvalidIndex);
     auto pStill = BuildModel(pStillBuilder);
     ASSERT_NE(pStill.Get(), nullptr);
 
     Gem::TGemPtr<Canvas::XWorld> pWorld;
-    EXPECT_TRUE(Succeeded(pCanvas->CreateWorld(pDevice, &pWorld, "ReuseWorld")));
+    EXPECT_TRUE(Succeeded(pEngine->CreateWorld(pDevice, &pWorld, "ReuseWorld")));
     Gem::TGemPtr<Canvas::XWorldObject> pFirst, pSecond, pStillInstance, pBuilt;
     Canvas::XAnimationController *pFirstCtrl = InstantiateAnimated(pAnimated.Get(), pWorld.Get(), pFirst);
     Canvas::XAnimationController *pSecondCtrl = InstantiateAnimated(pAnimated.Get(), pWorld.Get(), pSecond);
@@ -3958,7 +3958,7 @@ TEST(CanvasInterfacesTest, SceneNodeAnimationController)
     EXPECT_NE(pStillInstance->GetRootNode(), nullptr);
 
     Gem::TGemPtr<Canvas::XSceneNode> pBuiltNode;
-    ASSERT_TRUE(Succeeded(pCanvas->CreateSceneNode(&pBuiltNode, "Built")));
+    ASSERT_TRUE(Succeeded(pEngine->CreateSceneNode(&pBuiltNode, "Built")));
     ASSERT_TRUE(Succeeded(MakeWorldObject(pWorld, pBuiltNode, &pBuilt, "Built")));
     EXPECT_EQ(pBuiltNode->GetAnimationController(), nullptr);
 

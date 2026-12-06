@@ -4,8 +4,8 @@
 
 #include "pch.h"
 
-#include "Canvas.h"
-#include "CanvasElement.h"
+#include "Engine.h"
+#include "Object.h"
 #include "Camera.h"
 #include "Light.h"
 #include "Mesh.h"
@@ -19,57 +19,57 @@ namespace Canvas
 {
 
 //------------------------------------------------------------------------------------------------
-void CCanvas::Initialize()
+void CEngine::Initialize()
 {
     Gem::ThrowGemError(Canvas::RegisterEventType<ParentReleasedEvent>(this, &m_EventTypeIds.ParentReleased)); // throw(Gem::GemError)
     Gem::ThrowGemError(Canvas::RegisterEventType<ActiveCameraLostEvent>(this, &m_EventTypeIds.ActiveCameraLost)); // throw(Gem::GemError)
 }
 
 //------------------------------------------------------------------------------------------------
-void CCanvas::Uninitialize()
+void CEngine::Uninitialize()
 {
-    // Iterate still active XCanvasElement objects and report them as leaks
-    for(XCanvasElement *pElement : m_ActiveCanvasElements)
+    // Iterate still active XObject objects and report them as leaks
+    for(XObject *pObject : m_ActiveEngineObjects)
     {
-        const char * pszName = pElement->GetName();
+        const char * pszName = pObject->GetName();
         if(pszName)
         {
-            Canvas::LogError(GetLogger(), "%s leaked, Name: %s", pElement->GetTypeName(), pszName);
+            Canvas::LogError(GetLogger(), "%s leaked, Name: %s", pObject->GetTypeName(), pszName);
         }
         else
         {
-            Canvas::LogError(GetLogger(), "%s leaked", pElement->GetTypeName());
+            Canvas::LogError(GetLogger(), "%s leaked", pObject->GetTypeName());
         }
     }
 }
 
 //------------------------------------------------------------------------------------------------
-CCanvas::~CCanvas()
+CEngine::~CEngine()
 {
 }
 
 //------------------------------------------------------------------------------------------------
-GEMMETHODIMP CCanvas::RegisterElement(XCanvasElement *pElement)
+GEMMETHODIMP CEngine::RegisterObject(XObject *pObject)
 {
-    if (!pElement)
+    if (!pObject)
         return Gem::Result::BadPointer;
 
     std::lock_guard<std::mutex> lock(m_Mutex);
 
-    const char * pszName = pElement->GetName();
+    const char * pszName = pObject->GetName();
 
-    if (m_ActiveCanvasElements.find(pElement) != m_ActiveCanvasElements.end())
+    if (m_ActiveEngineObjects.find(pObject) != m_ActiveEngineObjects.end())
     {
         if (GetLogger())
         {
             if (pszName)
             {
-                Canvas::LogWarn(GetLogger(), "Element already registered: %s (Name: %s)",
-                               pElement->GetTypeName(), pszName);
+                Canvas::LogWarn(GetLogger(), "Object already registered: %s (Name: %s)",
+                               pObject->GetTypeName(), pszName);
             }
             else
             {
-                Canvas::LogWarn(GetLogger(), "Element already registered: %s", pElement->GetTypeName());
+                Canvas::LogWarn(GetLogger(), "Object already registered: %s", pObject->GetTypeName());
             }
         }
         return Gem::Result::InvalidArg;
@@ -77,7 +77,7 @@ GEMMETHODIMP CCanvas::RegisterElement(XCanvasElement *pElement)
 
     try
     {
-        m_ActiveCanvasElements.emplace(pElement);
+        m_ActiveEngineObjects.emplace(pObject);
     }
     catch (const std::bad_alloc &)
     {
@@ -88,17 +88,17 @@ GEMMETHODIMP CCanvas::RegisterElement(XCanvasElement *pElement)
     {
         if (pszName)
         {
-            Canvas::LogInfo(GetLogger(), "Registered element: %s (Name: %s)",
-                           pElement->GetTypeName(), pszName);
+            Canvas::LogInfo(GetLogger(), "Registered object: %s (Name: %s)",
+                           pObject->GetTypeName(), pszName);
         }
         else
         {
             // A world object's name is an optional label
             Gem::TGemPtr<XWorldObject> pWorldObject;
-            if (Gem::Succeeded(pElement->QueryInterface(&pWorldObject)))
-                Canvas::LogInfo(GetLogger(), "Registered element: %s", pElement->GetTypeName());
+            if (Gem::Succeeded(pObject->QueryInterface(&pWorldObject)))
+                Canvas::LogInfo(GetLogger(), "Registered object: %s", pObject->GetTypeName());
             else
-                Canvas::LogError(GetLogger(), "Registered unnamed element: %s", pElement->GetTypeName());
+                Canvas::LogError(GetLogger(), "Registered unnamed object: %s", pObject->GetTypeName());
         }
     }
     
@@ -106,29 +106,29 @@ GEMMETHODIMP CCanvas::RegisterElement(XCanvasElement *pElement)
 }
 
 //------------------------------------------------------------------------------------------------
-GEMMETHODIMP CCanvas::UnregisterElement(XCanvasElement *pElement)
+GEMMETHODIMP CEngine::UnregisterObject(XObject *pObject)
 {
-    if (!pElement)
+    if (!pObject)
         return Gem::Result::BadPointer;
 
     std::lock_guard<std::mutex> lock(m_Mutex);
 
-    const char * pszName = pElement->GetName();
+    const char * pszName = pObject->GetName();
 
-    auto it = m_ActiveCanvasElements.find(pElement);
-    if (it == m_ActiveCanvasElements.end())
+    auto it = m_ActiveEngineObjects.find(pObject);
+    if (it == m_ActiveEngineObjects.end())
     {
         if (GetLogger())
         {
             if (pszName)
             {
-                Canvas::LogError(GetLogger(), "Attempted to unregister element that was not registered: %s (Name: %s)",
-                                pElement->GetTypeName(), pszName);
+                Canvas::LogError(GetLogger(), "Attempted to unregister object that was not registered: %s (Name: %s)",
+                                pObject->GetTypeName(), pszName);
             }
             else
             {
-                Canvas::LogError(GetLogger(), "Attempted to unregister element that was not registered: %s",
-                                pElement->GetTypeName());
+                Canvas::LogError(GetLogger(), "Attempted to unregister object that was not registered: %s",
+                                pObject->GetTypeName());
             }
         }
         return Gem::Result::NotFound;
@@ -138,48 +138,48 @@ GEMMETHODIMP CCanvas::UnregisterElement(XCanvasElement *pElement)
     {
         if (pszName)
         {
-            Canvas::LogInfo(GetLogger(), "Unregistering element: %s (Name: %s)",
-                           pElement->GetTypeName(), pszName);
+            Canvas::LogInfo(GetLogger(), "Unregistering object: %s (Name: %s)",
+                           pObject->GetTypeName(), pszName);
         }
         else
         {
-            Canvas::LogInfo(GetLogger(), "Unregistering element type: %s", pElement->GetTypeName());
+            Canvas::LogInfo(GetLogger(), "Unregistering object type: %s", pObject->GetTypeName());
         }
     }
 
-    m_ActiveCanvasElements.erase(it);
+    m_ActiveEngineObjects.erase(it);
     
     return Gem::Result::Success;
 }
 
 //------------------------------------------------------------------------------------------------
-GEMMETHODIMP CCanvas::CreateWorld(XGfxDevice *pDevice, XWorld **ppWorld, const char * name)
+GEMMETHODIMP CEngine::CreateWorld(XGfxDevice *pDevice, XWorld **ppWorld, const char * name)
 {
-    CFunctionSentinel sentinel("XCanvas::CreateWorld", m_pLogger);
+    CFunctionSentinel sentinel("XEngine::CreateWorld", m_pLogger);
 
-    return CreateElement<CWorld>(ppWorld, name, pDevice);
+    return CreateObject<CWorld>(ppWorld, name, pDevice);
 }
 
 //------------------------------------------------------------------------------------------------
-GEMMETHODIMP CCanvas::CreateSceneNode(XSceneNode **ppNode, const char * name)
+GEMMETHODIMP CEngine::CreateSceneNode(XSceneNode **ppNode, const char * name)
 {
-    CFunctionSentinel sentinel("XCanvas::CreateSceneNode", m_pLogger);
+    CFunctionSentinel sentinel("XEngine::CreateSceneNode", m_pLogger);
 
-    return CreateElement<CSceneNode>(ppNode, name);
+    return CreateObject<CSceneNode>(ppNode, name);
 }
 
 //------------------------------------------------------------------------------------------------
-GEMMETHODIMP CCanvas::CreateWorldObject(XModel *pModel, XWorldObject **ppObject, const char * name)
+GEMMETHODIMP CEngine::CreateWorldObject(XModel *pModel, XWorldObject **ppObject, const char * name)
 {
-    CFunctionSentinel sentinel("XCanvas::CreateWorldObject", m_pLogger);
+    CFunctionSentinel sentinel("XEngine::CreateWorldObject", m_pLogger);
 
     if (!ppObject)
         return Gem::Result::BadPointer;
     *ppObject = nullptr;
 
-    if (pModel && pModel->GetCanvas() != this)
+    if (pModel && pModel->GetEngine() != this)
     {
-        Canvas::LogError(m_pLogger, "XCanvas::CreateWorldObject: the model was created by another canvas");
+        Canvas::LogError(m_pLogger, "XEngine::CreateWorldObject: the model was created by another engine");
         return Gem::Result::InvalidArg;
     }
 
@@ -188,7 +188,7 @@ GEMMETHODIMP CCanvas::CreateWorldObject(XModel *pModel, XWorldObject **ppObject,
         name = pModel->GetName();
 
     Gem::TGemPtr<CWorldObject> pObject;
-    Gem::Result result = TCanvasElement<XWorldObject>::CreateAndRegister(&pObject, this, name);
+    Gem::Result result = TObject<XWorldObject>::CreateAndRegister(&pObject, this, name);
     if (Gem::Failed(result))
         return result;
 
@@ -206,47 +206,47 @@ GEMMETHODIMP CCanvas::CreateWorldObject(XModel *pModel, XWorldObject **ppObject,
 }
 
 //------------------------------------------------------------------------------------------------
-GEMMETHODIMP CCanvas::CreateCamera(XCamera **ppCamera, const char * name)
+GEMMETHODIMP CEngine::CreateCamera(XCamera **ppCamera, const char * name)
 {
-    CFunctionSentinel sentinel("XCanvas::CreateCamera", m_pLogger);
+    CFunctionSentinel sentinel("XEngine::CreateCamera", m_pLogger);
 
-    return CreateElement<CCamera>(ppCamera, name);
+    return CreateObject<CCamera>(ppCamera, name);
 }
 
 //------------------------------------------------------------------------------------------------
-GEMMETHODIMP CCanvas::CreateLight(LightType type, XLight **ppLight, const char * name)
+GEMMETHODIMP CEngine::CreateLight(LightType type, XLight **ppLight, const char * name)
 {
-    CFunctionSentinel sentinel("XCanvas::CreateLight", m_pLogger);
+    CFunctionSentinel sentinel("XEngine::CreateLight", m_pLogger);
 
-    // Create using the standard CreateElement pattern to ensure proper registration
-    Gem::Result result = CreateElement<CLight>(ppLight, name, type);
+    // Create using the standard CreateObject pattern to ensure proper registration
+    Gem::Result result = CreateObject<CLight>(ppLight, name, type);
     
     return result;
 }
 
 //------------------------------------------------------------------------------------------------
-GEMMETHODIMP CCanvas::CreateMeshInstance(XMeshInstance **ppMeshInstance, const char * name)
+GEMMETHODIMP CEngine::CreateMeshInstance(XMeshInstance **ppMeshInstance, const char * name)
 {
-    CFunctionSentinel sentinel("XCanvas::CreateMeshInstance", m_pLogger);
+    CFunctionSentinel sentinel("XEngine::CreateMeshInstance", m_pLogger);
 
-    return CreateElement<CMeshInstance>(ppMeshInstance, name);
+    return CreateObject<CMeshInstance>(ppMeshInstance, name);
 }
 
 //------------------------------------------------------------------------------------------------
-GEMMETHODIMP CCanvas::CreateModelBuilder(XGfxDevice *pDevice, XModelBuilder **ppBuilder, const char * name)
+GEMMETHODIMP CEngine::CreateModelBuilder(XGfxDevice *pDevice, XModelBuilder **ppBuilder, const char * name)
 {
-    CFunctionSentinel sentinel("XCanvas::CreateModelBuilder", m_pLogger);
+    CFunctionSentinel sentinel("XEngine::CreateModelBuilder", m_pLogger);
 
     if (!pDevice)
         return Gem::Result::BadPointer;
 
-    return CreateElement<CModelBuilder>(ppBuilder, name, pDevice);
+    return CreateObject<CModelBuilder>(ppBuilder, name, pDevice);
 }
 
 //------------------------------------------------------------------------------------------------
-GEMMETHODIMP CCanvas::CreateFont(const uint8_t* pTTFData, size_t dataSize, const char * name, XFont** ppFont)
+GEMMETHODIMP CEngine::CreateFont(const uint8_t* pTTFData, size_t dataSize, const char * name, XFont** ppFont)
 {
-    CFunctionSentinel sentinel("XCanvas::CreateFont", m_pLogger);
+    CFunctionSentinel sentinel("XEngine::CreateFont", m_pLogger);
 
     if (!pTTFData || !ppFont)
         return Gem::Result::BadPointer;
@@ -265,55 +265,55 @@ GEMMETHODIMP CCanvas::CreateFont(const uint8_t* pTTFData, size_t dataSize, const
 }
 
 //------------------------------------------------------------------------------------------------
-GEMMETHODIMP CCanvas::CreateUIGraph(XGfxDevice* pDevice, XUIGraph** ppGraph)
+GEMMETHODIMP CEngine::CreateUIGraph(XGfxDevice* pDevice, XUIGraph** ppGraph)
 {
-    CFunctionSentinel sentinel("XCanvas::CreateUIGraph", m_pLogger);
+    CFunctionSentinel sentinel("XEngine::CreateUIGraph", m_pLogger);
 
     if (!pDevice || !ppGraph)
         return Gem::Result::BadPointer;
 
-    return CreateElement<CUIGraph>(ppGraph, "UIGraph", pDevice);
+    return CreateObject<CUIGraph>(ppGraph, "UIGraph", pDevice);
 }
 
 //------------------------------------------------------------------------------------------------
-GEMMETHODIMP CCanvas::RegisterEventType(const EventTypeDesc &desc, EventTypeId *pId)
+GEMMETHODIMP CEngine::RegisterEventType(const EventTypeDesc &desc, EventTypeId *pId)
 {
     return m_EventTypes.Register(desc, pId, m_pLogger);
 }
 
 //------------------------------------------------------------------------------------------------
-GEMMETHODIMP CCanvas::FindEventType(const char *name, EventTypeId *pId)
+GEMMETHODIMP CEngine::FindEventType(const char *name, EventTypeId *pId)
 {
     return m_EventTypes.Find(name, pId);
 }
 
 //------------------------------------------------------------------------------------------------
-Gem::Result CANVAS_API CreateCanvas(XLogger *pLogger, XCanvas **ppCanvas)
+Gem::Result CANVAS_API CreateEngine(XLogger *pLogger, XEngine **ppEngine)
 {
-    CFunctionSentinel sentinel("CreateCanvas", pLogger);
+    CFunctionSentinel sentinel("CreateEngine", pLogger);
     
-    *ppCanvas = nullptr;
+    *ppEngine = nullptr;
 
     try
     {
-        Canvas::LogInfo(pLogger, "CANVAS: CreateCanvas: Creating canvas object...");
+        Canvas::LogInfo(pLogger, "CANVAS: CreateEngine: Creating engine object...");
         
-        Gem::TGemPtr<CCanvas> pCanvas;
-        Gem::ThrowGemError(Gem::TGenericImpl<CCanvas>::Create(&pCanvas, pLogger)); // throw(Gem::GemError)
-        *ppCanvas = pCanvas.Detach();
+        Gem::TGemPtr<CEngine> pEngine;
+        Gem::ThrowGemError(Gem::TGenericImpl<CEngine>::Create(&pEngine, pLogger)); // throw(Gem::GemError)
+        *ppEngine = pEngine.Detach();
 
         return Gem::Result::Success;
     }
     catch (const Gem::GemError &e)
     {
-        Canvas::LogError(pLogger, "CANVAS: FAILURE in CreateCanvas");
+        Canvas::LogError(pLogger, "CANVAS: FAILURE in CreateEngine");
         return e.Result();
     }
 }
 
-GEMMETHODIMP CCanvas::LoadPlugin(const char * path, XCanvasPlugin **ppPlugin)
+GEMMETHODIMP CEngine::LoadPlugin(const char * path, XCanvasPlugin **ppPlugin)
 {
-    CFunctionSentinel sentinel("XCanvas::LoadPlugin", m_pLogger);
+    CFunctionSentinel sentinel("XEngine::LoadPlugin", m_pLogger);
 
     try
     {

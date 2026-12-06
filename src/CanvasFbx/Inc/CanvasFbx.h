@@ -330,7 +330,7 @@ CANVASFBX_API Gem::Result ImportScene(
 //     built into the model.
 //
 // Returns Gem::Result::Success on success.  The returned XModel is not yet instantiated;
-// call XCanvas::CreateWorldObject() to create an instance of it.
+// call XEngine::CreateWorldObject() to create an instance of it.
 //================================================================================================
 
 //------------------------------------------------------------------------------------------------
@@ -356,7 +356,7 @@ struct BuildModelOptions
 };
 
 CANVASFBX_API Gem::Result BuildModel(
-    _In_    Canvas::XCanvas        *pCanvas,
+    _In_    Canvas::XEngine        *pEngine,
     _In_    Canvas::XGfxDevice     *pDevice,
     _In_    const ImportedScene    &scene,
     _In_    const BuildModelOptions &options,

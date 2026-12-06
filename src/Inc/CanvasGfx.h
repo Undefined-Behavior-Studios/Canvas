@@ -27,7 +27,7 @@ namespace Canvas
 
     //------------------------------------------------------------------------------------------------
     // Buffer resource
-    struct XGfxSurface : public XCanvasElement
+    struct XGfxSurface : public XObject
     {
         GEM_INTERFACE_DECLARE(XGfxSurface, 0x2F05FEAC7133843B);
     };
@@ -172,7 +172,7 @@ namespace Canvas
 
     //------------------------------------------------------------------------------------------------
     struct
-    XGfxMaterial : public XCanvasElement
+    XGfxMaterial : public XObject
     {
         GEM_INTERFACE_DECLARE(XGfxMaterial, 0xD6E17B2CB8454154);
 
@@ -252,7 +252,7 @@ namespace Canvas
 
     //------------------------------------------------------------------------------------------------
     struct
-    XGfxMeshData : public XCanvasElement
+    XGfxMeshData : public XObject
     {
         GEM_INTERFACE_DECLARE(XGfxMeshData, 0x7EBC2A5A40CC96D3);
 
@@ -333,7 +333,7 @@ namespace Canvas
 
     //------------------------------------------------------------------------------------------------
     // Buffer resource
-    struct XGfxBuffer : public XCanvasElement
+    struct XGfxBuffer : public XObject
     {
         GEM_INTERFACE_DECLARE(XGfxBuffer, 0xA1DF297C8FA4CF13);
     };
@@ -361,7 +361,7 @@ namespace Canvas
     };
 
     //------------------------------------------------------------------------------------------------
-    struct XGfxSwapChain : public XCanvasElement
+    struct XGfxSwapChain : public XObject
     {
         GEM_INTERFACE_DECLARE(XGfxSwapChain, 0x1DEDFC0646129850);
 
@@ -376,7 +376,7 @@ namespace Canvas
 
     //------------------------------------------------------------------------------------------------
     // Render queue - submits and executes rendering work.
-    struct XGfxRenderQueue : public XCanvasElement
+    struct XGfxRenderQueue : public XObject
     {
         GEM_INTERFACE_DECLARE(XGfxRenderQueue, 0x728AF985153F712D);
 
@@ -556,7 +556,7 @@ namespace Canvas
 
     //------------------------------------------------------------------------------------------------
     // Interface to a graphics device
-    struct XGfxDevice : public XCanvasElement
+    struct XGfxDevice : public XObject
     {
         GEM_INTERFACE_DECLARE(XGfxDevice, 0x86D4ABCCCD5FB6EE);
 

@@ -54,7 +54,7 @@ struct Value
         const char         *Text;       // String, AssetPath, and Enum, by value name
         XSceneNode         *pNode;      // NodeReference
         XBehaviorBinding   *pBinding;   // BindingReference
-        XCanvasElement     *pObject;    // ObjectReference
+        XObject      *pObject;    // ObjectReference
     };
 };
 ```
@@ -82,15 +82,15 @@ struct EventTypeDesc
     const EventArgDesc  *pArgs;
 };
 
-Gem::Result XCanvas::RegisterEventType(const EventTypeDesc &desc, EventTypeId *pId);
-Gem::Result XCanvas::FindEventType(const char *name, EventTypeId *pId);
+Gem::Result XEngine::RegisterEventType(const EventTypeDesc &desc, EventTypeId *pId);
+Gem::Result XEngine::FindEventType(const char *name, EventTypeId *pId);
 ```
 
-Canvas's event types and the game's share the names of one canvas, such as `Clicked` and `Opened`.
+Canvas's event types and the game's share the names of one engine, such as `Clicked` and `Opened`.
 
 `RegisterEventType` copies `desc`. Registering a name again with the same desc returns the same id, and a desc that differs fails with `Gem::Result::InvalidArg`, so the game, a script runtime, and content may each register the types they use. `FindEventType` returns `Gem::Result::NotFound` for a name no one has registered.
 
-Canvas registers its own event types when the canvas is created: the control and input events of UI graph nodes, which the CanvasUI spec defines, and the events of worlds and games, which the CanvasCore spec defines in [World Events](../src/CanvasCore/README.md#world-events) and [Game Events](../src/CanvasCore/README.md#game-events). The game registers its own, such as a door's `Opened`.
+Canvas registers its own event types when the engine is created: the control and input events of UI graph nodes, which the CanvasUI spec defines, and the events of worlds and games, which the CanvasCore spec defines in [World Events](../src/CanvasCore/README.md#world-events) and [Game Events](../src/CanvasCore/README.md#game-events). The game registers its own, such as a door's `Opened`.
 
 **In C++.** A struct declares an event type with a static `Describe` function, which names the type and declares each argument with the member that holds its value, as a behavior class [declares its parameters](Behaviors.md#writing-behaviors):
 
@@ -106,7 +106,7 @@ struct DoorOpenedEvent
     }
 };
 
-Canvas::RegisterEventType<DoorOpenedEvent>(pCanvas);     // at startup
+Canvas::RegisterEventType<DoorOpenedEvent>(pEngine);     // at startup
 ```
 
 Canvas's own event types are declared this way in its headers, such as `Canvas::ClickedEvent`.
@@ -118,7 +118,7 @@ UI graph nodes, world objects, behavior bindings, worlds, and games are event so
 ```cpp
 struct XEventSource : public Gem::XGeneric
 {
-    GEMMETHOD_(XCanvas *, GetCanvas)() = 0;
+    GEMMETHOD_(XEngine *, GetEngine)() = 0;
 
     GEMMETHOD(AddHandler)(EventTypeId type, XEventHandler *pHandler, EventPhase phase = EventPhase::Bubble) = 0;
     GEMMETHOD(RemoveHandler)(EventTypeId type, XEventHandler *pHandler, EventPhase phase = EventPhase::Bubble) = 0;
@@ -179,7 +179,7 @@ Gem::Result Canvas::AddHandler(Gem::XGeneric *pSource, F &&handler,
     XEventHandler **ppHandler = nullptr, EventPhase phase = EventPhase::Bubble);
 ```
 
-`AddHandler` takes any Canvas object, such as a UI graph node or a binding, and queries it for `XEventSource`, returning `Gem::Result::NoInterface` for an object that is not an event source. It builds the handler object in the caller's module, so the function is created, called, and destroyed there, and only `XEventHandler` crosses the library boundary. It returns `Gem::Result::NotFound` when the struct's event type is not registered with the source's canvas. `ppHandler` receives the handler, for a caller that removes it later; a handler that lives as long as its source needs no removal. A handler `AddHandler` builds never expires.
+`AddHandler` takes any Canvas object, such as a UI graph node or a binding, and queries it for `XEventSource`, returning `Gem::Result::NoInterface` for an object that is not an event source. It builds the handler object in the caller's module, so the function is created, called, and destroyed there, and only `XEventHandler` crosses the library boundary. It returns `Gem::Result::NotFound` when the struct's event type is not registered with the source's engine. `ppHandler` receives the handler, for a caller that removes it later; a handler that lives as long as its source needs no removal. A handler `AddHandler` builds never expires.
 
 `Canvas::RaiseEvent(Gem::XGeneric *pSource, const TEvent &args)` raises the event a struct declares from any event source, with its members as the arguments.
 
@@ -201,7 +201,7 @@ A panel therefore handles the clicks of every button beneath it with one handler
 |---|---|---|
 | Source | Each handler added to it | Strong, until it is removed, the source releases it once it expires, or the source is released |
 | Event and event state | The event's source and reference arguments, and the state's current source | Weak, valid for the duration of the `Invoke` that receives them |
-| Canvas | Each registered event type | Until the canvas is released |
+| Engine | Each registered event type | Until the engine is released |
 
 A handler that holds a strong pointer to its own source, or to an ancestor of it, keeps the source alive, since the source holds the handler. A handler holds weak pointers to the nodes, world objects, and bindings it uses, and finds them again when it runs.
 
@@ -226,7 +226,7 @@ A [behavior binding](Behaviors.md#behavior-bindings) is an event source: a behav
 | Spec | Specifies |
 |---|---|
 | This document | Values, event types, sources, delivery, handlers, routing, lifetime, and threads |
-| CanvasCore | `XEventSource`, `XEventHandler`, `XCanvas::RegisterEventType`, and the events worlds and games raise |
+| CanvasCore | `XEventSource`, `XEventHandler`, `XEngine::RegisterEventType`, and the events worlds and games raise |
 | CanvasUI | The input and control event types, which bubble, and how controls handle input with the handlers of their node |
 | Behaviors | Bindings as sources, and `BehaviorBase::Listen` |
 

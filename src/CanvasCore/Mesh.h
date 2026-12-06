@@ -22,14 +22,13 @@ class CMeshInstance :
 
 public:
     BEGIN_GEM_INTERFACE_MAP()
-        GEM_INTERFACE_ENTRY(XNamedElement)
-        GEM_INTERFACE_ENTRY(XCanvasElement)
+        GEM_INTERFACE_ENTRY(XObject)
         GEM_INTERFACE_ENTRY(XSceneElement)
         GEM_INTERFACE_ENTRY(XMeshInstance)
     END_GEM_INTERFACE_MAP()
 
-    CMeshInstance(XCanvas *pCanvas) :
-        TSceneElement<XMeshInstance>(pCanvas)
+    CMeshInstance(XEngine *pEngine) :
+        TSceneElement<XMeshInstance>(pEngine)
     {}
 
     void Initialize() {}

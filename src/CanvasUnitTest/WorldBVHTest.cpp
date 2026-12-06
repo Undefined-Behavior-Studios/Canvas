@@ -37,23 +37,23 @@ Gem::TGemPtr<XGfxMeshData> MakeTriangle(XGfxDevice* device, const FloatVector4& 
 }
 
 // A mesh instance using `meshData`, which may be null.
-Gem::TGemPtr<XMeshInstance> MakeMesh(XCanvas* canvas, XGfxMeshData* meshData)
+Gem::TGemPtr<XMeshInstance> MakeMesh(XEngine* engine, XGfxMeshData* meshData)
 {
     Gem::TGemPtr<XMeshInstance> pMesh;
-    EXPECT_TRUE(Succeeded(canvas->CreateMeshInstance(&pMesh)));
+    EXPECT_TRUE(Succeeded(engine->CreateMeshInstance(&pMesh)));
     if (meshData)
         pMesh->SetMeshData(meshData);
     return pMesh;
 }
 
 // A node at `position` under `parent`, with `element` bound to it.
-Gem::TGemPtr<XSceneNode> MakeNode(XCanvas* canvas,
+Gem::TGemPtr<XSceneNode> MakeNode(XEngine* engine,
                                   XSceneNode* parent,
                                   const FloatVector4& position,
                                   XSceneElement* element)
 {
     Gem::TGemPtr<XSceneNode> pNode;
-    EXPECT_TRUE(Succeeded(canvas->CreateSceneNode(&pNode)));
+    EXPECT_TRUE(Succeeded(engine->CreateSceneNode(&pNode)));
     pNode->SetLocalTranslation(position);
     if (element)
         EXPECT_TRUE(Succeeded(pNode->BindElement(element)));
@@ -90,15 +90,15 @@ const FloatVector4 kOrigin(0.0f, 0.0f, 0.0f, 1.0f);
 // A node that moves after Build, by its own transform or its parent's, is culled where it is now.
 TEST(WorldBVHTest, RefitFollowsMovedNodes)
 {
-    Gem::TGemPtr<XCanvas> pCanvas;
+    Gem::TGemPtr<XEngine> pEngine;
     Gem::TGemPtr<XGfxDevice> pDevice;
-    CreateTestCanvasAndDevice(pCanvas, pDevice);
+    CreateTestEngineAndDevice(pEngine, pDevice);
     Gem::TGemPtr<XWorld> pWorld;
-    EXPECT_TRUE(Succeeded(pCanvas->CreateWorld(pDevice, &pWorld)));
+    EXPECT_TRUE(Succeeded(pEngine->CreateWorld(pDevice, &pWorld)));
 
     auto pTriangle = MakeTriangle(pDevice, kOrigin);
-    auto pParent = MakeNode(pCanvas, pWorld->GetRootNode(), kOrigin, nullptr);
-    auto pNode = MakeNode(pCanvas, pParent, kBehind, MakeMesh(pCanvas, pTriangle));
+    auto pParent = MakeNode(pEngine, pWorld->GetRootNode(), kOrigin, nullptr);
+    auto pNode = MakeNode(pEngine, pParent, kBehind, MakeMesh(pEngine, pTriangle));
 
     SceneChangeTracker tracker;
     WorldBVH bvh(tracker);
@@ -121,16 +121,16 @@ TEST(WorldBVHTest, RefitFollowsMovedNodes)
 // own bounds once it gets data.
 TEST(WorldBVHTest, RefitPicksUpBoundsThatBecomeNonEmpty)
 {
-    Gem::TGemPtr<XCanvas> pCanvas;
+    Gem::TGemPtr<XEngine> pEngine;
     Gem::TGemPtr<XGfxDevice> pDevice;
-    CreateTestCanvasAndDevice(pCanvas, pDevice);
+    CreateTestEngineAndDevice(pEngine, pDevice);
     Gem::TGemPtr<XWorld> pWorld;
-    EXPECT_TRUE(Succeeded(pCanvas->CreateWorld(pDevice, &pWorld)));
+    EXPECT_TRUE(Succeeded(pEngine->CreateWorld(pDevice, &pWorld)));
 
     // The node sits behind the camera; the late mesh's data reaches in front of it.
-    auto pNode = MakeNode(pCanvas, pWorld->GetRootNode(), kBehind,
-                          MakeMesh(pCanvas, MakeTriangle(pDevice, kOrigin)));
-    auto pLateMesh = MakeMesh(pCanvas, nullptr);
+    auto pNode = MakeNode(pEngine, pWorld->GetRootNode(), kBehind,
+                          MakeMesh(pEngine, MakeTriangle(pDevice, kOrigin)));
+    auto pLateMesh = MakeMesh(pEngine, nullptr);
     EXPECT_TRUE(Succeeded(pNode->BindElement(pLateMesh)));
 
     SceneChangeTracker tracker;
@@ -149,14 +149,14 @@ TEST(WorldBVHTest, RefitPicksUpBoundsThatBecomeNonEmpty)
 // renderable and is no longer culled.  Other mesh data changes only refit.
 TEST(WorldBVHTest, MeshGainingOrLosingBoundsRebuilds)
 {
-    Gem::TGemPtr<XCanvas> pCanvas;
+    Gem::TGemPtr<XEngine> pEngine;
     Gem::TGemPtr<XGfxDevice> pDevice;
-    CreateTestCanvasAndDevice(pCanvas, pDevice);
+    CreateTestEngineAndDevice(pEngine, pDevice);
 
     Gem::TGemPtr<XSceneNode> pRoot;
-    EXPECT_TRUE(Succeeded(pCanvas->CreateSceneNode(&pRoot)));
-    auto pMesh = MakeMesh(pCanvas, nullptr);
-    auto pNode = MakeNode(pCanvas, pRoot, kBehind, pMesh);
+    EXPECT_TRUE(Succeeded(pEngine->CreateSceneNode(&pRoot)));
+    auto pMesh = MakeMesh(pEngine, nullptr);
+    auto pNode = MakeNode(pEngine, pRoot, kBehind, pMesh);
 
     SceneChangeTracker tracker;
     tracker.WatchStructure(pRoot);
@@ -195,14 +195,14 @@ TEST(WorldBVHTest, MeshGainingOrLosingBoundsRebuilds)
 // Refit: the BVH holds it until the next Build.
 TEST(WorldBVHTest, RefitAfterNodeRemoved)
 {
-    Gem::TGemPtr<XCanvas> pCanvas;
+    Gem::TGemPtr<XEngine> pEngine;
     Gem::TGemPtr<XGfxDevice> pDevice;
-    CreateTestCanvasAndDevice(pCanvas, pDevice);
+    CreateTestEngineAndDevice(pEngine, pDevice);
     Gem::TGemPtr<XWorld> pWorld;
-    EXPECT_TRUE(Succeeded(pCanvas->CreateWorld(pDevice, &pWorld)));
+    EXPECT_TRUE(Succeeded(pEngine->CreateWorld(pDevice, &pWorld)));
 
-    auto pNode = MakeNode(pCanvas, pWorld->GetRootNode(), kInView,
-                          MakeMesh(pCanvas, MakeTriangle(pDevice, kOrigin)));
+    auto pNode = MakeNode(pEngine, pWorld->GetRootNode(), kInView,
+                          MakeMesh(pEngine, MakeTriangle(pDevice, kOrigin)));
 
     SceneChangeTracker tracker;
     WorldBVH bvh(tracker);
@@ -222,11 +222,11 @@ TEST(WorldBVHTest, RefitAfterNodeRemoved)
 // InvalidateAllBounds culls the meshes by their inflated bounds.
 TEST(WorldBVHTest, RefitAfterInvalidateAllBoundsPicksUpDisplacement)
 {
-    Gem::TGemPtr<XCanvas> pCanvas;
+    Gem::TGemPtr<XEngine> pEngine;
     Gem::TGemPtr<XGfxDevice> pDevice;
-    CreateTestCanvasAndDevice(pCanvas, pDevice);
+    CreateTestEngineAndDevice(pEngine, pDevice);
     Gem::TGemPtr<XWorld> pWorld;
-    EXPECT_TRUE(Succeeded(pCanvas->CreateWorld(pDevice, &pWorld)));
+    EXPECT_TRUE(Succeeded(pEngine->CreateWorld(pDevice, &pWorld)));
 
     Gem::TGemPtr<XGfxMaterial> pMaterial;
     EXPECT_TRUE(Succeeded(pDevice->CreateMaterial(&pMaterial)));
@@ -253,8 +253,8 @@ TEST(WorldBVHTest, RefitAfterInvalidateAllBoundsPicksUpDisplacement)
     EXPECT_TRUE(Succeeded(pDevice->CreateMeshData(desc, &pMeshData)));
 
     // Just behind the camera: x spans [-2, -1] until displacement grows it past the near plane.
-    auto pNode = MakeNode(pCanvas, pWorld->GetRootNode(), FloatVector4(-2.0f, 0.0f, 0.0f, 1.0f),
-                          MakeMesh(pCanvas, pMeshData));
+    auto pNode = MakeNode(pEngine, pWorld->GetRootNode(), FloatVector4(-2.0f, 0.0f, 0.0f, 1.0f),
+                          MakeMesh(pEngine, pMeshData));
 
     SceneChangeTracker tracker;
     WorldBVH bvh(tracker);

@@ -4,7 +4,7 @@
 
 #include "pch.h"
 
-#include "Canvas.h"
+#include "Engine.h"
 #include "CanvasGfx12.h"
 
 #if defined(_WIN32)
@@ -107,11 +107,11 @@ CCanvasPlugin::CCanvasPlugin()
 #endif
 }
 
-GEMMETHODIMP CCanvasPlugin::CreateCanvasElement(Canvas::XCanvas *pCanvas, Canvas::TypeId typeId, const char *name, Gem::InterfaceId iid, void **ppElement)
+GEMMETHODIMP CCanvasPlugin::CreateObject(Canvas::XEngine *pEngine, Canvas::TypeId typeId, const char *name, Gem::InterfaceId iid, void **ppObject)
 {
-    if (!ppElement)
+    if (!ppObject)
         return Gem::Result::BadPointer;
-    *ppElement = nullptr;
+    *ppObject = nullptr;
 
     try
     {
@@ -120,8 +120,8 @@ GEMMETHODIMP CCanvasPlugin::CreateCanvasElement(Canvas::XCanvas *pCanvas, Canvas
         case Canvas::TypeId::GfxDevice:
             {
                 Gem::TGemPtr<CDevice12> pDevice;
-                Gem::ThrowGemError(TGfxElement<CDevice12>::CreateAndRegister(&pDevice, pCanvas, name)); // throw(Gem::GemError)
-                return pDevice->QueryInterface(iid, ppElement);
+                Gem::ThrowGemError(TGfxObject<CDevice12>::CreateAndRegister(&pDevice, pEngine, name)); // throw(Gem::GemError)
+                return pDevice->QueryInterface(iid, ppObject);
             }
         default:
             return Gem::Result::NotFound;

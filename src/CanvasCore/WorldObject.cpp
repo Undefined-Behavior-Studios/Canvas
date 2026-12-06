@@ -11,9 +11,9 @@ namespace Canvas
 {
 
 //------------------------------------------------------------------------------------------------
-CWorldObject::CWorldObject(XCanvas *pCanvas) :
-    TCanvasElement(pCanvas),
-    m_EventSource(this, this, pCanvas)
+CWorldObject::CWorldObject(XEngine *pEngine) :
+    TObject(pEngine),
+    m_EventSource(this, this, pEngine)
 {
 }
 
@@ -63,8 +63,8 @@ GEMMETHODIMP CWorldObject::SetRootNode(XSceneNode *pNode)
     if (pNew)
     {
         const char *problem = nullptr;
-        if (pNew->GetCanvas() != m_pCanvas)
-            problem = "was created by another canvas";
+        if (pNew->GetEngine() != m_pEngine)
+            problem = "was created by another engine";
         else if (pNew->GetParent())
             problem = "has a parent";
         else if (pNew->GetRootedObject())
@@ -74,7 +74,7 @@ GEMMETHODIMP CWorldObject::SetRootNode(XSceneNode *pNode)
 
         if (problem)
         {
-            Canvas::LogError(m_pCanvas->GetLogger(), "XWorldObject::SetRootNode: the node %s", problem);
+            Canvas::LogError(m_pEngine->GetLogger(), "XWorldObject::SetRootNode: the node %s", problem);
             return Gem::Result::InvalidArg;
         }
     }
@@ -102,7 +102,7 @@ GEMMETHODIMP CWorldObject::SetRootNode(XSceneNode *pNode)
     if (pOld)
     {
         pOld->SetRootedObject(nullptr);
-        Canvas::LogInfo(m_pCanvas->GetLogger(), "XWorldObject::SetRootNode: world object '%s' %s its root node",
+        Canvas::LogInfo(m_pEngine->GetLogger(), "XWorldObject::SetRootNode: world object '%s' %s its root node",
             GetName() ? GetName() : "", pNew ? "replaced" : "cleared");
     }
 

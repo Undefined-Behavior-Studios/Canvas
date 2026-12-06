@@ -85,7 +85,7 @@ inline void SetD3D12DebugName(ID3D12Object* pObject, const char* prefix, const c
 }
 
 //================================================================================================
-// GfxElement - Template helper for graphics Canvas elements
+// GfxObject - Template helper for graphics engine objects
 //================================================================================================
 
 #pragma once
@@ -95,82 +95,82 @@ inline void SetD3D12DebugName(ID3D12Object* pObject, const char* prefix, const c
 #include "CanvasGfx.h"
 
 //------------------------------------------------------------------------------------------------
-// Template helper for graphics objects that need Canvas element functionality
-// Usage: class CMyGfxObject : public TGfxElement<XMyGfxInterface>
-// This allows external plugins to implement Canvas element functionality
+// Template helper for graphics objects that need engine object functionality
+// Usage: class CMyGfxObject : public TGfxObject<XMyGfxInterface>
+// This allows external plugins to implement engine object functionality
 template<class _Base>
-class TGfxElement :
+class TGfxObject :
     public Gem::TGeneric<_Base>
 {
 protected:
-    // Canvas element tracking for external plugins
-    Canvas::XCanvas* m_pCanvas = nullptr;
+    // Engine object tracking for external plugins
+    Canvas::XEngine* m_pEngine = nullptr;
     std::string m_Name;
 
 public:
     using BaseType = _Base;
 
 public:
-    TGfxElement() = default;
-    TGfxElement(Canvas::XCanvas* pCanvas) : m_pCanvas(pCanvas) {}
-    ~TGfxElement() { Unregister(); }
+    TGfxObject() = default;
+    TGfxObject(Canvas::XEngine* pEngine) : m_pEngine(pEngine) {}
+    ~TGfxObject() { Unregister(); }
 
-    // XCanvasElement interface implementation for external plugins
-    GEMMETHOD_(Canvas::XCanvas *, GetCanvas)() { return m_pCanvas; }
+    // XObject interface implementation for external plugins
+    GEMMETHOD_(Canvas::XEngine *, GetEngine)() { return m_pEngine; }
     GEMMETHOD_(const char *, GetTypeName)() { return _Base::XFaceName; }
     GEMMETHOD_(const char *, GetName)() { return m_Name.empty() ? nullptr : m_Name.c_str(); }
     GEMMETHOD_(void, SetName)(const char * szName) { m_Name = szName ? szName : ""; }
     
-    GEMMETHOD(Register)(Canvas::XCanvas* pCanvas)
+    GEMMETHOD(Register)(Canvas::XEngine* pEngine)
     {
-        if (!pCanvas) return Gem::Result::BadPointer;
+        if (!pEngine) return Gem::Result::BadPointer;
         
-        // Only unregister if switching to a different canvas
-        if (m_pCanvas && m_pCanvas != pCanvas)
+        // Only unregister if switching to a different engine
+        if (m_pEngine && m_pEngine != pEngine)
         {
             Unregister();
         }
         
-        m_pCanvas = pCanvas;
+        m_pEngine = pEngine;
         
-        // External plugin: call canvas->RegisterElement
-        auto result = m_pCanvas->RegisterElement(this);
+        // External plugin: call engine->RegisterObject
+        auto result = m_pEngine->RegisterObject(this);
         if (result != Gem::Result::Success)
         {
-            m_pCanvas = nullptr;  // Clear m_pCanvas if registration failed
+            m_pEngine = nullptr;  // Clear m_pEngine if registration failed
         }
         return result;
     }
 
     GEMMETHOD(Unregister)()
     {
-        if (m_pCanvas)
+        if (m_pEngine)
         {
-            auto result = m_pCanvas->UnregisterElement(this);
-            m_pCanvas = nullptr;
+            auto result = m_pEngine->UnregisterObject(this);
+            m_pEngine = nullptr;
             return result;
         }
         return Gem::Result::Success;
     }
 
-    // Static helper for creating and auto-registering Canvas elements
+    // Static helper for creating and auto-registering engine objects
     template<typename _Impl, typename... _Args>
-    static Gem::Result CreateAndRegister(_Impl **ppElement, Canvas::XCanvas* pCanvas, _Args&&... args)
+    static Gem::Result CreateAndRegister(_Impl **ppObject, Canvas::XEngine* pEngine, _Args&&... args)
     {
-        if (!ppElement || !pCanvas) 
+        if (!ppObject || !pEngine) 
             return Gem::Result::BadPointer;
 
-        *ppElement = nullptr;
+        *ppObject = nullptr;
         
         try
         {
-            // Create the object using TGenericImpl pattern, passing pCanvas as first argument
-            Gem::TGemPtr<_Impl> pElement = new Gem::TGenericImpl<_Impl>(pCanvas, std::forward<_Args>(args)...);
+            // Create the object using TGenericImpl pattern, passing pEngine as first argument
+            Gem::TGemPtr<_Impl> pObject = new Gem::TGenericImpl<_Impl>(pEngine, std::forward<_Args>(args)...);
             
-            // Auto-register with Canvas
-            Gem::ThrowGemError(pElement->Register(pCanvas));
+            // Auto-register with the engine
+            Gem::ThrowGemError(pObject->Register(pEngine));
             
-            *ppElement = pElement.Detach();
+            *ppObject = pObject.Detach();
             return Gem::Result::Success;
         }
         catch (const std::bad_alloc &)
@@ -196,5 +196,5 @@ public:
     void Initialize() {}
     void Uninitialize() {}
 
-    GEMMETHOD(CreateCanvasElement)(Canvas::XCanvas *pCanvas, Canvas::TypeId typeId, const char *name, Gem::InterfaceId iid, void **ppElement) final;
+    GEMMETHOD(CreateObject)(Canvas::XEngine *pEngine, Canvas::TypeId typeId, const char *name, Gem::InterfaceId iid, void **ppObject) final;
 };

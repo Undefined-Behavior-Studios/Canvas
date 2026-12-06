@@ -8,8 +8,8 @@
 #include "Surface12.h"
 
 //------------------------------------------------------------------------------------------------
-CMaterial12::CMaterial12(Canvas::XCanvas *pCanvas, CDevice12 *pDevice, const char * name) :
-    TGfxElement(pCanvas),
+CMaterial12::CMaterial12(Canvas::XEngine *pEngine, CDevice12 *pDevice, const char * name) :
+    TGfxObject(pEngine),
     m_pDevice(pDevice)
 {
     if (name != nullptr)

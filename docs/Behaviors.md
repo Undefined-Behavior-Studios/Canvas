@@ -6,7 +6,7 @@ Behaviors are the game's own logic on things in worlds and UI. Canvas's elements
 
 | Concept | What it is |
 |---|---|
-| **Behavior type** | A name, such as `Door`, and a schema, registered with a canvas |
+| **Behavior type** | A name, such as `Door`, and a schema, registered with an engine |
 | **Schema** | A behavior type's parameters, each with a name, a parameter type, and a default |
 | **Behavior binding** | One use of a behavior type by a behavior host, with a value for each parameter (`XBehaviorBinding`) |
 | **Behavior host** | What behavior bindings are bound to: a world object or a UI graph node (`XBehaviorHost`) |
@@ -60,7 +60,7 @@ Canvas::GetEnumParam(pBinding, "Flavor", 0, &flavor);    // the schema lists Gra
 
 ## Behavior Types and Factories
 
-A behavior type is registered with a canvas, with the factory that creates its behaviors when the type has one:
+A behavior type is registered with an engine, with the factory that creates its behaviors when the type has one:
 
 ```cpp
 struct BehaviorParamDesc
@@ -80,7 +80,7 @@ struct BehaviorTypeDesc
     const BehaviorParamDesc  *pParams;
 };
 
-Gem::Result XCanvas::RegisterBehaviorType(const BehaviorTypeDesc &desc, XBehaviorFactory *pFactory = nullptr);
+Gem::Result XEngine::RegisterBehaviorType(const BehaviorTypeDesc &desc, XBehaviorFactory *pFactory = nullptr);
 ```
 
 `BehaviorTypeDesc` and `BehaviorParamDesc` hold the schema as plain data, which `RegisterBehaviorType` copies. A parameter's default and its values are each a [`Value`](Events.md#values).
@@ -92,7 +92,7 @@ A `NodeReference` value the app passes names a node of the binding's world objec
 - **With `pFactory`**, it also registers the factory, which creates the behavior for each binding of the type.
 - **With no `pFactory`**, it registers the type alone. A binding of the type takes a behavior the app passes to `AddBinding`, or has none.
 
-A **behavior factory** is a GEM interface that the game or a script runtime implements, and that the canvas holds:
+A **behavior factory** is a GEM interface that the game or a script runtime implements, and that the engine holds:
 
 ```cpp
 struct XBehaviorFactory : public Gem::XGeneric
@@ -121,7 +121,7 @@ A type has at most one factory, and one factory may serve several types: a facto
 `XBehaviorBinding` gives access to a binding's type, host, behavior, parameter values, and enabled state:
 
 ```cpp
-struct XBehaviorBinding : public XCanvasElement
+struct XBehaviorBinding : public XObject
 {
     GEMMETHOD_(const char *, GetBehaviorTypeName)() = 0;
     GEMMETHOD_(XBehaviorHost *, GetHost)() = 0;          // weak pointer
@@ -258,7 +258,7 @@ A binding on a UI graph node follows the rules this spec gives for a binding on 
 | For a binding on a world object | For a binding on a UI graph node |
 |---|---|
 | Its world object | Its UI graph node |
-| Its world, and `XWorld::Update` | The world that holds its UI graph, and `XWorld::Update`; for a UI graph created with `XCanvas::CreateUIGraph`, the UI graph, and `XUIGraph::Update` |
+| Its world, and `XWorld::Update` | The world that holds its UI graph, and `XWorld::Update`; for a UI graph created with `XEngine::CreateUIGraph`, the UI graph, and `XUIGraph::Update` |
 | The world's callback thread | The world's callback thread; for a UI graph created on its own, the UI graph's callback thread |
 | The elapsed time | The `dtime` of `XWorld::Update`; for a UI graph created on its own, the `dtime` of `XUIGraph::Update(float dtime)` |
 | Active | In its UI graph's tree, under the root node, while the UI graph is in a world or created on its own |
@@ -274,7 +274,7 @@ A binding on a UI graph node follows the rules this spec gives for a binding on 
 - **One thread per world.** Every call Canvas makes to game or script code for a world, `XBehaviorFactory::CreateBehavior` and each `XBehavior` callback, is made on the world's callback thread, from inside `XWorld::Update`, and each event handler from inside `RaiseEvent` on that thread. Canvas worker threads, such as those that load content, create bindings and make no such calls.
 - **No concurrency within a world.** Every call for a world is made on one thread, so calls for a world never overlap except by nesting: a handler runs inside the callback or handler that raised its event.
 - **Destructors.** A behavior's destructor runs on the thread that releases its last reference, which may be any thread. A destructor frees the behavior's own resources, and calls neither Canvas nor other behaviors.
-- **Registration.** `XCanvas::RegisterBehaviorType` may be called from any thread, and the canvas carries out registrations one at a time. A world uses a registration from its next `XWorld::Update` on.
+- **Registration.** `XEngine::RegisterBehaviorType` may be called from any thread, and the engine carries out registrations one at a time. A world uses a registration from its next `XWorld::Update` on.
 - **Several worlds.** Worlds with different callback threads make their calls on their own threads, so a factory that serves bindings in several such worlds may be called on more than one thread at once.
 
 ## Communication
@@ -292,7 +292,7 @@ A binding on a UI graph node follows the rules this spec gives for a binding on 
 | Binding | Its behavior | Strong |
 | Binding | Its host | Weak |
 | Behavior | Its binding | Weak, valid from OnCreate until OnDestroy returns |
-| Canvas | Each registered factory | Strong, until the canvas is released |
+| Engine | Each registered factory | Strong, until the engine is released |
 
 A behavior keeps no pointer to another binding, node, or behavior beyond the callback that found it. A binding, node, or behavior that a lookup or a reference parameter returns is a weak pointer, valid until the behavior removes that binding, releases the world object or UI graph node that holds it, removes that UI graph node, or an ancestor, from its tree, or removes its UI graph from its world; a behavior finds them again, with `XBehaviorHost::FindBinding` or `XBehaviorBinding::GetNodeParam` and `GetBindingParam`, in each callback that uses them. Its own binding stays valid from OnCreate until OnDestroy returns.
 
@@ -302,8 +302,8 @@ A behavior keeps no pointer to another binding, node, or behavior beyond the cal
 
 1. **The class** derives from `Canvas::BehaviorBase<T>`, where `T` is the class itself. `BehaviorBase` implements `XBehavior`, with reference counting, an interface map, and an empty default for each lifecycle callback, and the class overrides the callbacks it needs. `BehaviorBase` implements `XBehavior::OnCreate` itself, as `final`: it copies the binding's parameter values into the class's members, then calls `OnStart`, which the class overrides to do its own creation, and returns the `Gem::Result` that `OnStart` returns, so a failing `OnStart` fails OnCreate. `BehaviorBase` lists further interfaces the class offers after `T`, such as `BehaviorBase<DoorBehavior, XDoor>`. A static `Describe` function names the type and declares each parameter with the member that holds its value and the parameter's default. A `std::vector` member, such as a `std::vector<float>`, declares an array parameter of its element's type, with no default, and receives each of the binding's values in order.
 2. **The registration** registers the type `Describe` declares:
-   - `Canvas::RegisterBehavior<T>(pCanvas)` registers it with a factory that creates a `T` for each binding of the type. `T` has a default constructor.
-   - `Canvas::RegisterBehaviorType<T>(pCanvas)` registers it with no factory, for a type whose behaviors the app creates and passes to `AddBinding`.
+   - `Canvas::RegisterBehavior<T>(pEngine)` registers it with a factory that creates a `T` for each binding of the type. `T` has a default constructor.
+   - `Canvas::RegisterBehaviorType<T>(pEngine)` registers it with no factory, for a type whose behaviors the app creates and passes to `AddBinding`.
 
 ```cpp
 class DoorBehavior : public Canvas::BehaviorBase<DoorBehavior, XDoor>
@@ -334,7 +334,7 @@ public:
 };
 
 // At startup, once per behavior type
-Canvas::RegisterBehavior<DoorBehavior>(pCanvas);
+Canvas::RegisterBehavior<DoorBehavior>(pEngine);
 ```
 
 `Describe` gives each enum parameter's value names in the order of its member's enum type, so the schema and the type list them alike. In its OnCreate, `BehaviorBase` copies each of the binding's parameter values into the member `Describe` names for it, for a behavior a factory creates and for one the app passes alike, so the behavior's code reads its parameters as members. A node or binding reference parameter, declared with `NodeParam` or `BindingParam`, has no member: the behavior reads it with `GetNodeParam` or `GetBindingParam` in each callback that uses it.
@@ -367,7 +367,7 @@ pDoorHost->AddBinding(door, nullptr, nullptr);
 A behavior the app passes to `AddBinding` derives from `BehaviorBase` the same way, and its class may take constructor arguments. `Canvas::CreateBehavior` creates one:
 
 ```cpp
-Canvas::RegisterBehaviorType<PlayerControllerBehavior>(pCanvas);     // at startup
+Canvas::RegisterBehaviorType<PlayerControllerBehavior>(pEngine);     // at startup
 
 Gem::TGemPtr<PlayerControllerBehavior> pController;
 Canvas::CreateBehavior(&pController, input, saveData);
@@ -417,4 +417,4 @@ Behaviors are independent of the language that implements them:
 11. **Reloading code.** Replacing a type's factory, and recreating the behaviors of its bindings from their parameter values.
 12. **World objects that change worlds.** A world object released from one world and added to another: whether its bindings receive new behaviors from their factories, and what becomes of behaviors the app passed.
 13. **Bindings in model templates.** How a model template carries the bindings of the world objects created from it, and the binding row of CanvasCore's instantiation table.
-14. **Lasting references.** A reference a behavior may keep across callbacks: a **weak handle**, a 64-bit value holding a slot index and a generation in a canvas-wide table grown from the canvas's element registry, which resolves to its object, or to null once the object is released (a world object after its pending release, a UI graph node after `XUIGraph::ReleaseNode`, a binding once it is removed) or freed. Resolving is bound to the object's callback thread. Open: whether a detached world object's handle resolves, such as a pooled projectile's. Observers that hold handles check them when they run, so world objects and UI graph nodes raise no lifecycle events for their release.
+14. **Lasting references.** A reference a behavior may keep across callbacks: a **weak handle**, a 64-bit value holding a slot index and a generation in an engine-wide table grown from the engine's object registry, which resolves to its object, or to null once the object is released (a world object after its pending release, a UI graph node after `XUIGraph::ReleaseNode`, a binding once it is removed) or freed. Resolving is bound to the object's callback thread. Open: whether a detached world object's handle resolves, such as a pooled projectile's. Observers that hold handles check them when they run, so world objects and UI graph nodes raise no lifecycle events for their release.

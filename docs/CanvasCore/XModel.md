@@ -1,8 +1,8 @@
 # XModel
 
-An immutable template that [`XCanvas::CreateWorldObject`](XCanvas.md#createworldobject) instantiates. A model holds tables, each indexed from 0: model nodes, listed parents first, and the meshes, cameras, and lights attached to them, skeletons with their sockets, animation targets, and animation clips. It also holds the GPU resources its meshes draw with, its mesh data, materials, and textures, which every instance shares.
+An immutable template that [`XEngine::CreateWorldObject`](XEngine.md#createworldobject) instantiates. A model holds tables, each indexed from 0: model nodes, listed parents first, and the meshes, cameras, and lights attached to them, skeletons with their sockets, animation targets, and animation clips. It also holds the GPU resources its meshes draw with, its mesh data, materials, and textures, which every instance shares.
 
-Inherits `XCanvasElement`. Created by `XModelBuilder::Build`. The model holds its GPU resources.
+Inherits `XObject`. Created by `XModelBuilder::Build`. The model holds its GPU resources.
 
 ## Instances
 

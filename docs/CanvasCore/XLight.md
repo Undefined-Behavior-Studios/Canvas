@@ -2,7 +2,7 @@
 
 A light, a [scene element](XSceneElement.md) whose node gives its position and direction. A directional or spot light shines along its node's forward axis, the first row of the node's global matrix, in the [local basis](../../README.md#coordinate-system-and-local-basis) every node follows.
 
-Inherits [`XSceneElement`](XSceneElement.md). Created by [`XCanvas::CreateLight`](XCanvas.md#createcamera-createlight-createmeshinstance), and by instantiating a [model](XModel.md) that has lights.
+Inherits [`XSceneElement`](XSceneElement.md). Created by [`XEngine::CreateLight`](XEngine.md#createcamera-createlight-createmeshinstance), and by instantiating a [model](XModel.md) that has lights.
 
 ## Type
 

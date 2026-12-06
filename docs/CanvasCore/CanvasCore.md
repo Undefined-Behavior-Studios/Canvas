@@ -10,9 +10,8 @@ Every interface follows the CanvasCore [thread rules](../../src/CanvasCore/READM
 |---------------------------------------------------|--------------------------------------------|
 | [`XAnimationController`](XAnimationController.md) | The playback of a model instance's clips   |
 | [`XCamera`](XCamera.md)                           | A perspective camera                       |
-| [`XCanvas`](XCanvas.md)                           | The object that creates every other object |
-| [`XCanvasElement`](XCanvasElement.md)             | An object registered with a canvas         |
 | [`XCanvasPlugin`](XCanvasPlugin.md)               | The entry point of a plugin module         |
+| [`XEngine`](XEngine.md)                           | The object that creates every other object |
 | [`XEventHandler`](XEventHandler.md)               | Code that runs when an event is raised     |
 | [`XEventSource`](XEventSource.md)                 | An object that raises events               |
 | [`XFont`](XFont.md)                               | A TrueType font                            |
@@ -21,7 +20,7 @@ Every interface follows the CanvasCore [thread rules](../../src/CanvasCore/READM
 | [`XMeshInstance`](XMeshInstance.md)               | A mesh placed in a world                   |
 | [`XModel`](XModel.md)                             | A template for world objects               |
 | [`XModelBuilder`](XModelBuilder.md)               | Builds models                              |
-| [`XNamedElement`](XNamedElement.md)               | An object with a name                      |
+| [`XObject`](XObject.md)                           | An object registered with an engine        |
 | [`XSceneElement`](XSceneElement.md)               | Something a scene node places in a world   |
 | [`XSceneNode`](XSceneNode.md)                     | A node in a scene graph                    |
 | [`XSkeletonInstance`](XSkeletonInstance.md)       | The pose of a skeleton in a model instance |
@@ -35,13 +34,13 @@ Every interface follows the CanvasCore [thread rules](../../src/CanvasCore/READM
 
 ## Functions
 
-### CreateCanvas
+### CreateEngine
 
 ```cpp
-Gem::Result CreateCanvas(XLogger *pLogger, XCanvas **ppCanvas);
+Gem::Result CreateEngine(XLogger *pLogger, XEngine **ppEngine);
 ```
 
-Creates a [canvas](XCanvas.md), the object that creates every other CanvasCore object and loads graphics plugins. The canvas holds `pLogger`, which may be `nullptr`, and logs to it from any thread, as the [thread rules](../../src/CanvasCore/README.md#threads) describe. `*ppCanvas` receives the canvas.
+Creates an [engine](XEngine.md), the object that creates every other CanvasCore object and loads graphics plugins. The engine holds `pLogger`, which may be `nullptr`, and logs to it from any thread, as the [thread rules](../../src/CanvasCore/README.md#threads) describe. `*ppEngine` receives the engine.
 
 ### Log Functions
 
@@ -73,7 +72,7 @@ struct Value
         const char         *Text;       // String, AssetPath, and Enum, by value name
         XSceneNode         *pNode;      // NodeReference
         XBehaviorBinding   *pBinding;   // BindingReference
-        XCanvasElement     *pObject;    // ObjectReference
+        XObject            *pObject;   // ObjectReference
     };
 };
 ```
@@ -87,7 +86,7 @@ The functions below handle and raise the events of a type that a struct declares
 | `float[4]` | `Vector4`, or the `Color` that `Arg` names |
 | `const char *` | `String`, or the `AssetPath` that `Arg` names; text a handler receives is valid during the handler's call |
 | An enum type | `Enum`, with the value names `Arg` lists in the order of the enum's values |
-| `XSceneNode *`, `XBehaviorBinding *`, `XCanvasElement *` | `NodeReference`, `BindingReference`, `ObjectReference` |
+| `XSceneNode *`, `XBehaviorBinding *`, `XObject *` | `NodeReference`, `BindingReference`, `ObjectReference` |
 
 ```cpp
 struct DoorOpenedEvent
@@ -108,10 +107,10 @@ Canvas declares its own event types this way, such as the [world events](XWorld.
 
 ```cpp
 template <class TEvent>
-Gem::Result RegisterEventType(XCanvas *pCanvas, EventTypeId *pId = nullptr);
+Gem::Result RegisterEventType(XEngine *pEngine, EventTypeId *pId = nullptr);
 ```
 
-Registers the event type `TEvent::Describe` declares with `pCanvas`, as [`XCanvas::RegisterEventType`](XCanvas.md#registereventtype-findeventtype) does, and returns its results. Returns `BadPointer` when `pCanvas` is `nullptr`.
+Registers the event type `TEvent::Describe` declares with `pEngine`, as [`XEngine::RegisterEventType`](XEngine.md#registereventtype-findeventtype) does, and returns its results. Returns `BadPointer` when `pEngine` is `nullptr`.
 
 ### AddHandler
 
@@ -127,7 +126,7 @@ Adds a handler for `TEvent`'s event type to `pSource`, any Canvas object that is
 |---------------|---------------------------------------------------------------------|
 | `BadPointer`  | `pSource` is `nullptr`                                              |
 | `NoInterface` | `pSource` is not an event source                                    |
-| `NotFound`    | `TEvent`'s type is not registered with the source's canvas          |
+| `NotFound`    | `TEvent`'s type is not registered with the source's engine          |
 | `OutOfMemory` | The handler cannot be built                                         |
 
 It also returns the results of `XEventSource::AddHandler`.

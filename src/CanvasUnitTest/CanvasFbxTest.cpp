@@ -104,7 +104,7 @@ struct ImportedFixture
 {
     Fbx::ImportedScene                             Scene;
     ufbx_scene                                    *pRef = nullptr;
-    Gem::TGemPtr<XCanvas>                          pCanvas;
+    Gem::TGemPtr<XEngine>                          pEngine;
     std::vector<Gem::TGemPtr<XSceneNode>>     Nodes;
 
     ~ImportedFixture() { if (pRef) ufbx_free_scene(pRef); }
@@ -123,15 +123,15 @@ struct ImportedFixture
         EXPECT_TRUE(Succeeded(Fbx::ImportScene(path.wstring().c_str(), Fbx::ImportOptions{}, &Scene)));
         pRef = LoadReference(path);
         EXPECT_NE(nullptr, pRef);
-        EXPECT_TRUE(Succeeded(CreateCanvas(nullptr, &pCanvas)));
-        if (!pRef || !pCanvas)
+        EXPECT_TRUE(Succeeded(CreateEngine(nullptr, &pEngine)));
+        if (!pRef || !pEngine)
             return false;
 
         Nodes.resize(Scene.Nodes.size());
         for (size_t i = 0; i < Scene.Nodes.size(); ++i)
         {
             const Fbx::ImportedNode &src = Scene.Nodes[i];
-            EXPECT_TRUE(Succeeded(pCanvas->CreateSceneNode(&Nodes[i], src.Name.c_str())));
+            EXPECT_TRUE(Succeeded(pEngine->CreateSceneNode(&Nodes[i], src.Name.c_str())));
             Nodes[i]->SetLocalTransform(src.LocalTransform);
         }
         for (size_t i = 0; i < Scene.Nodes.size(); ++i)
@@ -375,17 +375,17 @@ struct ImportedFixture
         Gem::TGemPtr<XGfxDevice> pDevice;
         {
             Gem::TGemPtr<XCanvasPlugin> pPlugin;
-            ASSERT_TRUE(Succeeded(pCanvas->LoadPlugin("CanvasGfx12.dll", &pPlugin)));
-            ASSERT_TRUE(Succeeded(pPlugin->CreateCanvasElement(pCanvas, TypeId::GfxDevice, "TestDevice",
+            ASSERT_TRUE(Succeeded(pEngine->LoadPlugin("CanvasGfx12.dll", &pPlugin)));
+            ASSERT_TRUE(Succeeded(pPlugin->CreateObject(pEngine, TypeId::GfxDevice, "TestDevice",
                 XGfxDevice::IId, reinterpret_cast<void **>(&pDevice))));
         }
 
         Gem::TGemPtr<XModel> pModel;
-        ASSERT_TRUE(Succeeded(Fbx::BuildModel(pCanvas, pDevice, Scene, Fbx::BuildModelOptions{}, &pModel)));
+        ASSERT_TRUE(Succeeded(Fbx::BuildModel(pEngine, pDevice, Scene, Fbx::BuildModelOptions{}, &pModel)));
         Gem::TGemPtr<XWorld> pWorld;
-        ASSERT_TRUE(Succeeded(pCanvas->CreateWorld(pDevice, &pWorld, "BuiltModelWorld")));
+        ASSERT_TRUE(Succeeded(pEngine->CreateWorld(pDevice, &pWorld, "BuiltModelWorld")));
         Gem::TGemPtr<XWorldObject> pInstance;
-        ASSERT_TRUE(Succeeded(pCanvas->CreateWorldObject(pModel, &pInstance)));
+        ASSERT_TRUE(Succeeded(pEngine->CreateWorldObject(pModel, &pInstance)));
         ASSERT_TRUE(Succeeded(pWorld->AddWorldObject(pInstance)));
         ASSERT_TRUE(Succeeded(pWorld->PlaceObject(pInstance, pWorld->GetRootNode(), false)));
 

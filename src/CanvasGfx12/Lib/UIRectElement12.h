@@ -13,7 +13,7 @@
 #pragma warning(disable : 4324) // structure padded due to alignment specifier
 #endif
 
-class CUIRectElement12 : public TGfxElement<Canvas::XUIRectElement>
+class CUIRectElement12 : public TGfxObject<Canvas::XUIRectElement>
 {
     Canvas::Math::FloatVector4 m_FillColor = { 1.0f, 1.0f, 1.0f, 1.0f };
     Canvas::Math::FloatVector2 m_Size = {};
@@ -26,13 +26,12 @@ public:
     BEGIN_GEM_INTERFACE_MAP()
         GEM_INTERFACE_ENTRY(Canvas::XUIElement)
         GEM_INTERFACE_ENTRY(Canvas::XUIRectElement)
-        GEM_INTERFACE_ENTRY(Canvas::XCanvasElement)
-        GEM_INTERFACE_ENTRY(Canvas::XNamedElement)
+        GEM_INTERFACE_ENTRY(Canvas::XObject)
     END_GEM_INTERFACE_MAP()
 
     CUIRectElement12() = default;
-    CUIRectElement12(Canvas::XCanvas* pCanvas, const char * name = nullptr)
-        : TGfxElement(pCanvas)
+    CUIRectElement12(Canvas::XEngine* pEngine, const char * name = nullptr)
+        : TGfxObject(pEngine)
     {
         if (name) SetName(name);
     }

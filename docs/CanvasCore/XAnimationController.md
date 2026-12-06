@@ -2,7 +2,7 @@
 
 The playback of a model's animation clips in one instance of the model. A controller animates its instance's nodes and skeleton instances, its **targets**, and holds its own playback state: the active clip, the time in it, and any cross-fade. The clips' keyframes are shared by every instance of the model, so instances of one model animate independently, each at its own point in its own clip. A controller is not a scene element: it has no bounds and is bound to no node.
 
-Inherits `XCanvasElement`. Created by [`XCanvas::CreateWorldObject`](XCanvas.md#createworldobject) for an instance of a model that has animation clips, and held by the instance root, whose [`XSceneNode::GetAnimationController`](XSceneNode.md#getanimationcontroller) returns it. The controller animates the nodes of that instance, wherever the instance root is.
+Inherits `XObject`. Created by [`XEngine::CreateWorldObject`](XEngine.md#createworldobject) for an instance of a model that has animation clips, and held by the instance root, whose [`XSceneNode::GetAnimationController`](XSceneNode.md#getanimationcontroller) returns it. The controller animates the nodes of that instance, wherever the instance root is.
 
 ## Clips
 

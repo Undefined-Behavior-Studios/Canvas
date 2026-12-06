@@ -2,7 +2,7 @@
 
 A mesh placed in a world: a [scene element](XSceneElement.md) that draws mesh data at its node. Mesh data, an `XGfxMeshData` the graphics device creates, holds the geometry and materials, and many mesh instances may draw the same mesh data. A skinned mesh instance also has a **skin binding**, which deforms its geometry with the bones of a [skeleton instance](XSkeletonInstance.md).
 
-Inherits [`XSceneElement`](XSceneElement.md). Created by [`XCanvas::CreateMeshInstance`](XCanvas.md#createcamera-createlight-createmeshinstance), and by instantiating a [model](XModel.md) that has meshes, which gives each skinned mesh its skin binding.
+Inherits [`XSceneElement`](XSceneElement.md). Created by [`XEngine::CreateMeshInstance`](XEngine.md#createcamera-createlight-createmeshinstance), and by instantiating a [model](XModel.md) that has meshes, which gives each skinned mesh its skin binding.
 
 ## Mesh Data
 

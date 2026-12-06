@@ -4,7 +4,7 @@
 
 #pragma once
 
-#include "Canvas.h"
+#include "Engine.h"
 #include "EventSource.h"
 #include "SceneGraph.h"
 #include "WorldBVH.h"
@@ -16,7 +16,7 @@ namespace Canvas
 
 //------------------------------------------------------------------------------------------------
 class CWorld :
-    public TCanvasElement<XWorld>
+    public TObject<XWorld>
 {
 private:
     Gem::TGemPtr<XGfxDevice> m_pDevice;
@@ -121,13 +121,12 @@ private:
 
 public:
     BEGIN_GEM_INTERFACE_MAP()
-        GEM_INTERFACE_ENTRY(XNamedElement)
-        GEM_INTERFACE_ENTRY(XCanvasElement)
+        GEM_INTERFACE_ENTRY(XObject)
         GEM_INTERFACE_ENTRY(XWorld)
         GEM_INTERFACE_ENTRY_AGGREGATE(XEventSource, &m_EventSource)
     END_GEM_INTERFACE_MAP()
 
-    CWorld(XCanvas *pCanvas, XGfxDevice *pDevice);
+    CWorld(XEngine *pEngine, XGfxDevice *pDevice);
 
     void Initialize();
     void Uninitialize();

@@ -19,8 +19,8 @@
 #pragma once
 
 #include "pch.h"
-#include "Canvas.h"
-#include "CanvasElement.h"
+#include "Engine.h"
+#include "Object.h"
 #include "SceneGraph.h"
 
 namespace Canvas
@@ -97,14 +97,13 @@ class CSkeletonInstance :
 
 public:
     BEGIN_GEM_INTERFACE_MAP()
-        GEM_INTERFACE_ENTRY(XNamedElement)
-        GEM_INTERFACE_ENTRY(XCanvasElement)
+        GEM_INTERFACE_ENTRY(XObject)
         GEM_INTERFACE_ENTRY(XSceneElement)
         GEM_INTERFACE_ENTRY(XSkeletonInstance)
     END_GEM_INTERFACE_MAP()
 
-    explicit CSkeletonInstance(XCanvas *pCanvas) :
-        TSceneElement<XSkeletonInstance>(pCanvas)
+    explicit CSkeletonInstance(XEngine *pEngine) :
+        TSceneElement<XSkeletonInstance>(pEngine)
     {}
 
     void Initialize() {}

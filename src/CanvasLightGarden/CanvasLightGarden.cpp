@@ -228,7 +228,7 @@ struct GardenConfig
 
 class GardenBuilder
 {
-    Canvas::XCanvas*     m_pCanvas    = nullptr;
+    Canvas::XEngine*     m_pEngine    = nullptr;
     Canvas::XGfxDevice*  m_pDevice    = nullptr;
     Canvas::XWorld*      m_pWorld     = nullptr;
     Canvas::XLogger*     m_pLogger    = nullptr;
@@ -244,11 +244,11 @@ class GardenBuilder
 public:
     GardenStats Stats;
 
-    GardenBuilder(Canvas::XCanvas* pCanvas,
+    GardenBuilder(Canvas::XEngine* pEngine,
                   Canvas::XGfxDevice* pDevice,
                   Canvas::XWorld* pWorld,
                   Canvas::XLogger* pLogger)
-        : m_pCanvas(pCanvas), m_pDevice(pDevice), m_pWorld(pWorld), m_pLogger(pLogger)
+        : m_pEngine(pEngine), m_pDevice(pDevice), m_pWorld(pWorld), m_pLogger(pLogger)
     {}
 
     void Build(const GardenConfig& cfg)
@@ -396,11 +396,11 @@ private:
                      const char* nameHint)
     {
         Gem::TGemPtr<Canvas::XMeshInstance> pInst;
-        Gem::ThrowGemError(m_pCanvas->CreateMeshInstance(&pInst, nameHint));
+        Gem::ThrowGemError(m_pEngine->CreateMeshInstance(&pInst, nameHint));
         pInst->SetMeshData(pMesh);
 
         Gem::TGemPtr<Canvas::XSceneNode> pNode;
-        Gem::ThrowGemError(m_pCanvas->CreateSceneNode(&pNode, nameHint));
+        Gem::ThrowGemError(m_pEngine->CreateSceneNode(&pNode, nameHint));
         pNode->SetLocalTranslation(translation);
         pNode->SetLocalScale(scale);
         pNode->SetLocalRotation(rotation);
@@ -415,7 +415,7 @@ private:
     void AddAmbient(const FloatVector4& color, float intensity)
     {
         Gem::TGemPtr<Canvas::XLight> pLight;
-        Gem::ThrowGemError(m_pCanvas->CreateLight(Canvas::LightType::Ambient, &pLight, "Ambient"));
+        Gem::ThrowGemError(m_pEngine->CreateLight(Canvas::LightType::Ambient, &pLight, "Ambient"));
         pLight->SetColor(color);
         pLight->SetIntensity(intensity);
         pLight->SetFlags(Canvas::LightFlags::Enabled);
@@ -427,7 +427,7 @@ private:
                            const FloatVector4& color, float intensity)
     {
         Gem::TGemPtr<Canvas::XLight> pLight;
-        Gem::ThrowGemError(m_pCanvas->CreateLight(Canvas::LightType::Directional, &pLight, "Sun"));
+        Gem::ThrowGemError(m_pEngine->CreateLight(Canvas::LightType::Directional, &pLight, "Sun"));
         pLight->SetColor(color);
         pLight->SetIntensity(intensity);
         pLight->SetFlags(Canvas::LightFlags::Enabled | Canvas::LightFlags::CastsShadows);
@@ -443,7 +443,7 @@ private:
                        bool wantShadows)
     {
         Gem::TGemPtr<Canvas::XLight> pLight;
-        Gem::ThrowGemError(m_pCanvas->CreateLight(Canvas::LightType::Point, &pLight, "PointLight"));
+        Gem::ThrowGemError(m_pEngine->CreateLight(Canvas::LightType::Point, &pLight, "PointLight"));
         pLight->SetColor(color);
         pLight->SetIntensity(intensity);
         pLight->SetRange(range);
@@ -464,7 +464,7 @@ private:
                       bool wantShadows)
     {
         Gem::TGemPtr<Canvas::XLight> pLight;
-        Gem::ThrowGemError(m_pCanvas->CreateLight(Canvas::LightType::Spot, &pLight, "SpotLight"));
+        Gem::ThrowGemError(m_pEngine->CreateLight(Canvas::LightType::Spot, &pLight, "SpotLight"));
         pLight->SetColor(color);
         pLight->SetIntensity(intensity);
         pLight->SetRange(range);
@@ -485,7 +485,7 @@ private:
                      const char* nodeName)
     {
         Gem::TGemPtr<Canvas::XSceneNode> pNode;
-        Gem::ThrowGemError(m_pCanvas->CreateSceneNode(&pNode, nodeName));
+        Gem::ThrowGemError(m_pEngine->CreateSceneNode(&pNode, nodeName));
         pNode->SetLocalTranslation(position);
         pNode->SetLocalRotation(rotation);
         pNode->BindElement(pLight);
@@ -506,7 +506,7 @@ class CApp
     Gem::TGemPtr<Canvas::XLogger> m_pLogger;
     Gem::TGemPtr<Canvas::Platform::XAppWindow> m_pWindow;
     Gem::TGemPtr<Canvas::Platform::XRawInput>  m_pInput;
-    Gem::TGemPtr<Canvas::XCanvas>           m_pCanvas;
+    Gem::TGemPtr<Canvas::XEngine>           m_pEngine;
     Gem::TGemPtr<Canvas::XCanvasPlugin>     m_pGfxPlugin;
     Gem::TGemPtr<Canvas::XGfxDevice>        m_pDevice;
     Gem::TGemPtr<Canvas::XGfxRenderQueue>   m_pRenderQueue;
@@ -564,14 +564,14 @@ public:
                 m_pWindow->SetFullscreen(true);
 
             step = "create_canvas";
-            Gem::ThrowGemError(Canvas::CreateCanvas(m_pLogger.Get(), &m_pCanvas));
+            Gem::ThrowGemError(Canvas::CreateEngine(m_pLogger.Get(), &m_pEngine));
 
             step = "load_gfx_plugin";
-            Gem::ThrowGemError(m_pCanvas->LoadPlugin("CanvasGfx12.dll", &m_pGfxPlugin));
+            Gem::ThrowGemError(m_pEngine->LoadPlugin("CanvasGfx12.dll", &m_pGfxPlugin));
 
             step = "create_device";
-            Gem::ThrowGemError(m_pGfxPlugin->CreateCanvasElement(
-                m_pCanvas, Canvas::TypeId::GfxDevice,
+            Gem::ThrowGemError(m_pGfxPlugin->CreateObject(
+                m_pEngine, Canvas::TypeId::GfxDevice,
                 "MainDevice", Canvas::XGfxDevice::IId,
                 reinterpret_cast<void**>(&m_pDevice)));
 
@@ -580,7 +580,7 @@ public:
             m_pDevice->SetDebugMessageSeverity(m_gfxDebugSeverity);
 
             step = "create_world";
-            Gem::ThrowGemError(m_pCanvas->CreateWorld(m_pDevice, &m_pWorld, "LightGarden"));
+            Gem::ThrowGemError(m_pEngine->CreateWorld(m_pDevice, &m_pWorld, "LightGarden"));
 
             step = "create_render_queue";
             Gem::ThrowGemError(m_pDevice->CreateRenderQueue(&m_pRenderQueue));
@@ -595,7 +595,7 @@ public:
 
             step = "build_world";
             m_pGarden = std::make_unique<GardenBuilder>(
-                m_pCanvas.Get(), m_pDevice.Get(), m_pWorld.Get(), m_pLogger.Get());
+                m_pEngine.Get(), m_pDevice.Get(), m_pWorld.Get(), m_pLogger.Get());
             m_pGarden->Build(m_GardenConfig);
 
             step = "load_fonts";
@@ -678,12 +678,12 @@ public:
 private:
     void CreateCamera()
     {
-        Gem::ThrowGemError(m_pCanvas->CreateCamera(&m_pCamera, "MainCamera"));
+        Gem::ThrowGemError(m_pEngine->CreateCamera(&m_pCamera, "MainCamera"));
         m_pCamera->SetNearClip(0.2f);
         m_pCamera->SetFarClip(500.0f);
         m_pCamera->SetFovAngle(static_cast<float>(Canvas::Math::Pi / 4.0));
 
-        Gem::ThrowGemError(m_pCanvas->CreateSceneNode(&m_pCameraNode, "MainCameraNode"));
+        Gem::ThrowGemError(m_pEngine->CreateSceneNode(&m_pCameraNode, "MainCameraNode"));
         m_pCameraNode->BindElement(m_pCamera);
 
         // Spawn well outside the grid for a wide opening view.
@@ -720,7 +720,7 @@ private:
             std::vector<uint8_t> data(size);
             f.read(reinterpret_cast<char*>(data.data()), size);
             Gem::TGemPtr<Canvas::XFont> pF;
-            Gem::ThrowGemError(m_pCanvas->CreateFont(data.data(), data.size(), name, &pF));
+            Gem::ThrowGemError(m_pEngine->CreateFont(data.data(), data.size(), name, &pF));
             return pF;
         };
 

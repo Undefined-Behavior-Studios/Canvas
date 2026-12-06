@@ -96,12 +96,12 @@ public:
     static constexpr float kMoonPeakIntensity   = kSunPeakIntensity / 40.0f;
 
     void Initialize(
-        Canvas::XCanvas*           pCanvas,
+        Canvas::XEngine*           pEngine,
         Canvas::XWorld*       pWorld)
     {
-        Gem::ThrowGemError(pCanvas->CreateLight(Canvas::LightType::Directional, &m_pSun, "Sun"));
-        Gem::ThrowGemError(pCanvas->CreateLight(Canvas::LightType::Directional, &m_pMoon, "Moon"));
-        Gem::ThrowGemError(pCanvas->CreateLight(Canvas::LightType::Ambient,     &m_pAmbient, "Ambient"));
+        Gem::ThrowGemError(pEngine->CreateLight(Canvas::LightType::Directional, &m_pSun, "Sun"));
+        Gem::ThrowGemError(pEngine->CreateLight(Canvas::LightType::Directional, &m_pMoon, "Moon"));
+        Gem::ThrowGemError(pEngine->CreateLight(Canvas::LightType::Ambient,     &m_pAmbient, "Ambient"));
 
         m_pSun->SetFlags(Canvas::LightFlags::Enabled | Canvas::LightFlags::CastsShadows);
         m_pMoon->SetFlags(Canvas::LightFlags::Enabled | Canvas::LightFlags::CastsShadows);
@@ -118,9 +118,9 @@ public:
             pDirLight->SetShadowDepthBias(1e-4f, 2.0f, 0.5f);
         }
 
-        Gem::ThrowGemError(pCanvas->CreateSceneNode(&m_pSunNode,  "SunNode"));
-        Gem::ThrowGemError(pCanvas->CreateSceneNode(&m_pMoonNode, "MoonNode"));
-        Gem::ThrowGemError(pCanvas->CreateSceneNode(&m_pAmbientNode, "AmbientNode"));
+        Gem::ThrowGemError(pEngine->CreateSceneNode(&m_pSunNode,  "SunNode"));
+        Gem::ThrowGemError(pEngine->CreateSceneNode(&m_pMoonNode, "MoonNode"));
+        Gem::ThrowGemError(pEngine->CreateSceneNode(&m_pAmbientNode, "AmbientNode"));
 
         m_pSunNode->BindElement(m_pSun);
         m_pMoonNode->BindElement(m_pMoon);
@@ -345,7 +345,7 @@ class CTerrainApp
     Gem::TGemPtr<Canvas::XLogger>           m_pLogger;
     Gem::TGemPtr<Canvas::Platform::XAppWindow> m_pWindow;
     Gem::TGemPtr<Canvas::Platform::XRawInput>  m_pInput;
-    Gem::TGemPtr<Canvas::XCanvas>           m_pCanvas;
+    Gem::TGemPtr<Canvas::XEngine>           m_pEngine;
     Gem::TGemPtr<Canvas::XWorld>       m_pWorld;
     Gem::TGemPtr<Canvas::XCamera>           m_pCamera;
     Gem::TGemPtr<Canvas::XCanvasPlugin>     m_pGfxPlugin;
@@ -558,7 +558,7 @@ class CTerrainApp
             { 0.0f, 1.0f },
         };
 
-        Gem::ThrowGemError(m_pCanvas->CreateSceneNode(&m_pTerrainRootNode, "TerrainRoot"));
+        Gem::ThrowGemError(m_pEngine->CreateSceneNode(&m_pTerrainRootNode, "TerrainRoot"));
         m_pTerrainRootNode->SetLocalTranslation(
             Canvas::Math::FloatVector4{ matOpts.OriginX, matOpts.OriginY, 0.0f, 1.0f });
         m_pWorld->GetRootNode()->AddChild(m_pTerrainRootNode);
@@ -632,11 +632,11 @@ class CTerrainApp
                 Gem::ThrowGemError(m_pGfxDevice->CreateMeshData(meshDesc, &pMesh));
 
                 Gem::TGemPtr<Canvas::XMeshInstance> pInstance;
-                Gem::ThrowGemError(m_pCanvas->CreateMeshInstance(&pInstance, meshName));
+                Gem::ThrowGemError(m_pEngine->CreateMeshInstance(&pInstance, meshName));
                 pInstance->SetMeshData(pMesh);
 
                 Gem::TGemPtr<Canvas::XSceneNode> pNode;
-                Gem::ThrowGemError(m_pCanvas->CreateSceneNode(&pNode, meshName));
+                Gem::ThrowGemError(m_pEngine->CreateSceneNode(&pNode, meshName));
                 // Subtile placement is relative to the terrain root, which
                 // carries the heightfield's world origin.
                 pNode->SetLocalTranslation(Canvas::Math::FloatVector4{
@@ -889,17 +889,17 @@ public:
                 m_pWindow->SetFullscreen(true);
 
             initStep = "create_canvas";
-            Gem::TGemPtr<Canvas::XCanvas> pCanvas;
-            Gem::ThrowGemError(Canvas::CreateCanvas(m_pLogger.Get(), &pCanvas));
+            Gem::TGemPtr<Canvas::XEngine> pEngine;
+            Gem::ThrowGemError(Canvas::CreateEngine(m_pLogger.Get(), &pEngine));
 
             initStep = "load_graphics_plugin";
             Gem::TGemPtr<Canvas::XCanvasPlugin> pGfxPlugin;
-            Gem::ThrowGemError(pCanvas->LoadPlugin("CanvasGfx12.dll", &pGfxPlugin));
+            Gem::ThrowGemError(pEngine->LoadPlugin("CanvasGfx12.dll", &pGfxPlugin));
 
             initStep = "create_device";
             Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
-            Gem::ThrowGemError(pGfxPlugin->CreateCanvasElement(
-                pCanvas, Canvas::TypeId::GfxDevice,
+            Gem::ThrowGemError(pGfxPlugin->CreateObject(
+                pEngine, Canvas::TypeId::GfxDevice,
                 "TerrainDevice", Canvas::XGfxDevice::IId,
                 reinterpret_cast<void**>(&pDevice)));
 
@@ -909,7 +909,7 @@ public:
 
             initStep = "create_world";
             Gem::TGemPtr<Canvas::XWorld> pWorld;
-            Gem::ThrowGemError(pCanvas->CreateWorld(pDevice, &pWorld, "TerrainWorld"));
+            Gem::ThrowGemError(pEngine->CreateWorld(pDevice, &pWorld, "TerrainWorld"));
 
             initStep = "create_render_queue";
             Gem::TGemPtr<Canvas::XGfxRenderQueue> pRq;
@@ -923,19 +923,19 @@ public:
 
             initStep = "create_camera";
             Gem::TGemPtr<Canvas::XCamera> pCamera;
-            Gem::ThrowGemError(pCanvas->CreateCamera(&pCamera, "MainCamera"));
+            Gem::ThrowGemError(pEngine->CreateCamera(&pCamera, "MainCamera"));
             pCamera->SetNearClip(0.5f);
             pCamera->SetFarClip(4000.0f);
             pCamera->SetFovAngle(static_cast<float>(Canvas::Math::Pi / 3.0));
 
             Gem::TGemPtr<Canvas::XSceneNode> pCameraNode;
-            Gem::ThrowGemError(pCanvas->CreateSceneNode(&pCameraNode, "MainCameraNode"));
+            Gem::ThrowGemError(pEngine->CreateSceneNode(&pCameraNode, "MainCameraNode"));
             pCameraNode->BindElement(pCamera);
             pWorld->GetRootNode()->AddChild(pCameraNode);
             pWorld->SetActiveCamera(pCamera);
 
             // Stash early so LoadTerrain can use them.
-            m_pCanvas = pCanvas;
+            m_pEngine = pEngine;
             m_pWorld  = pWorld;
             m_pGfxPlugin = pGfxPlugin;
             m_pGfxDevice = pDevice;
@@ -945,7 +945,7 @@ public:
 
             initStep = "init_day_night";
             m_DayNight.SetCycleSeconds(m_CycleSeconds);
-            m_DayNight.Initialize(pCanvas, pWorld);
+            m_DayNight.Initialize(pEngine, pWorld);
 
             initStep = "load_terrain";
             if (!LoadTerrain())
@@ -974,7 +974,7 @@ public:
                 std::vector<uint8_t> data(size);
                 f.read(reinterpret_cast<char*>(data.data()), size);
                 Gem::TGemPtr<Canvas::XFont> pF;
-                Gem::ThrowGemError(pCanvas->CreateFont(data.data(), data.size(), name, &pF));
+                Gem::ThrowGemError(pEngine->CreateFont(data.data(), data.size(), name, &pF));
                 return pF;
             };
             m_pFont     = LoadFont(fontsDir / "Inter-Regular.ttf",         "Inter");

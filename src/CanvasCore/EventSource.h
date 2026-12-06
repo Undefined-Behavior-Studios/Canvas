@@ -4,7 +4,7 @@
 
 #pragma once
 
-#include "Canvas.h"
+#include "Engine.h"
 
 namespace Canvas
 {
@@ -22,10 +22,10 @@ template<class TOwner>
 class TEventSource : public XEventSource
 {
     TOwner *m_pOwner;
-    XCanvas *m_pCanvas;
+    XEngine *m_pEngine;
     CEventHandlerList m_Handlers;
 
-    CEventTypeRegistry &GetEventTypes() { return static_cast<CCanvas *>(m_pCanvas)->GetEventTypes(); }
+    CEventTypeRegistry &GetEventTypes() { return static_cast<CEngine *>(m_pEngine)->GetEventTypes(); }
 
     // Calls the handlers of pSource for phase, as the source whose handlers are being called.
     static void InvokeAt(TEventSource *pSource, const Event &event, EventState &state, EventPhase phase,
@@ -37,9 +37,9 @@ class TEventSource : public XEventSource
     }
 
 public:
-    TEventSource(TOwner *pOwner, XCanvas *pCanvas) :
+    TEventSource(TOwner *pOwner, XEngine *pEngine) :
         m_pOwner(pOwner),
-        m_pCanvas(pCanvas)
+        m_pEngine(pEngine)
     {
     }
 
@@ -96,7 +96,7 @@ public:
     }
 
 public: // XEventSource methods
-    GEMMETHOD_(XCanvas *, GetCanvas)() final { return m_pCanvas; }
+    GEMMETHOD_(XEngine *, GetEngine)() final { return m_pEngine; }
 
     GEMMETHOD(AddHandler)(EventTypeId type, XEventHandler *pHandler, EventPhase phase) final
     {
@@ -118,23 +118,23 @@ public: // XEventSource methods
     {
         if (!m_pOwner->HasCallbackThread())
         {
-            Canvas::LogError(m_pCanvas->GetLogger(), "XEventSource::RaiseEvent: the source has no callback thread, such as a world object in no world");
+            Canvas::LogError(m_pEngine->GetLogger(), "XEventSource::RaiseEvent: the source has no callback thread, such as a world object in no world");
             return Gem::Result::Unavailable;
         }
         if (!m_pOwner->IsOnCallbackThread())
         {
-            Canvas::LogError(m_pCanvas->GetLogger(), "XEventSource::RaiseEvent: called from a thread other than the source's callback thread");
+            Canvas::LogError(m_pEngine->GetLogger(), "XEventSource::RaiseEvent: called from a thread other than the source's callback thread");
             return Gem::Result::WrongThread;
         }
         if (!m_pOwner->CanRaiseEvents())
         {
-            Canvas::LogError(m_pCanvas->GetLogger(), "XEventSource::RaiseEvent: the source raises no events now, such as an inactive world object");
+            Canvas::LogError(m_pEngine->GetLogger(), "XEventSource::RaiseEvent: the source raises no events now, such as an inactive world object");
             return Gem::Result::Unavailable;
         }
 
         Gem::Result result = Raise(type, argCount, pArgs);
         if (result == Gem::Result::InvalidArg)
-            Canvas::LogError(m_pCanvas->GetLogger(), "XEventSource::RaiseEvent: the arguments do not match the event type");
+            Canvas::LogError(m_pEngine->GetLogger(), "XEventSource::RaiseEvent: the arguments do not match the event type");
         return result;
     }
 };

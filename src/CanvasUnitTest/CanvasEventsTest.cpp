@@ -25,7 +25,7 @@ struct DoorOpenedEvent
     const char *Sound = nullptr;
     Swing Direction = Swing::Inward;
     Canvas::XSceneNode *Hinge = nullptr;
-    Canvas::XCanvasElement *Opener = nullptr;
+    Canvas::XObject *Opener = nullptr;
     float Offset[2] = {};
 
     static void Describe(Canvas::EventTypeBuilder<DoorOpenedEvent> &type)
@@ -121,34 +121,34 @@ Canvas::Value IntValue(int32_t value)
 
 TEST(CanvasEventsTest, EventTypeRegistration)
 {
-    Gem::TGemPtr<Canvas::XCanvas> pCanvas;
-    ASSERT_TRUE(Succeeded(Canvas::CreateCanvas(nullptr, &pCanvas)));
+    Gem::TGemPtr<Canvas::XEngine> pEngine;
+    ASSERT_TRUE(Succeeded(Canvas::CreateEngine(nullptr, &pEngine)));
 
     // Canvas registers the world events
     Canvas::EventTypeId id = 0;
-    EXPECT_TRUE(Succeeded(pCanvas->FindEventType("ParentReleased", &id)));
+    EXPECT_TRUE(Succeeded(pEngine->FindEventType("ParentReleased", &id)));
     EXPECT_NE(0u, id);
-    EXPECT_TRUE(Succeeded(pCanvas->FindEventType("ActiveCameraLost", &id)));
-    EXPECT_EQ(Gem::Result::NotFound, pCanvas->FindEventType("Opened", &id));
+    EXPECT_TRUE(Succeeded(pEngine->FindEventType("ActiveCameraLost", &id)));
+    EXPECT_EQ(Gem::Result::NotFound, pEngine->FindEventType("Opened", &id));
     EXPECT_EQ(0u, id);
 
     // Registering a type again with the same desc returns the same id
     Canvas::EventTypeId opened = 0, again = 0;
-    ASSERT_TRUE(Succeeded(Canvas::RegisterEventType<DoorOpenedEvent>(pCanvas, &opened)));
-    ASSERT_TRUE(Succeeded(Canvas::RegisterEventType<DoorOpenedEvent>(pCanvas, &again)));
+    ASSERT_TRUE(Succeeded(Canvas::RegisterEventType<DoorOpenedEvent>(pEngine, &opened)));
+    ASSERT_TRUE(Succeeded(Canvas::RegisterEventType<DoorOpenedEvent>(pEngine, &again)));
     EXPECT_NE(0u, opened);
     EXPECT_EQ(opened, again);
-    ASSERT_TRUE(Succeeded(pCanvas->FindEventType("Opened", &id)));
+    ASSERT_TRUE(Succeeded(pEngine->FindEventType("Opened", &id)));
     EXPECT_EQ(opened, id);
 
     // A desc that differs from the registered one fails
     Canvas::EventArgDesc speed = { "Speed", Canvas::ValueType::Float, 0, nullptr };
     Canvas::EventTypeDesc other = { "Opened", false, 1, &speed };
-    EXPECT_EQ(Gem::Result::InvalidArg, pCanvas->RegisterEventType(other, &id));
+    EXPECT_EQ(Gem::Result::InvalidArg, pEngine->RegisterEventType(other, &id));
     other.Name = "Closed";
-    ASSERT_TRUE(Succeeded(pCanvas->RegisterEventType(other, nullptr)));
+    ASSERT_TRUE(Succeeded(pEngine->RegisterEventType(other, nullptr)));
     other.Bubbles = true;
-    EXPECT_EQ(Gem::Result::InvalidArg, pCanvas->RegisterEventType(other, &id));
+    EXPECT_EQ(Gem::Result::InvalidArg, pEngine->RegisterEventType(other, &id));
 
     // Malformed descs fail
     const char *const swings[] = { "Inward", "Outward" };
@@ -156,42 +156,42 @@ TEST(CanvasEventsTest, EventTypeRegistration)
     Canvas::EventArgDesc floatWithNames = { "Speed", Canvas::ValueType::Float, 2, swings };
     Canvas::EventArgDesc twice[] = { speed, speed };
     Canvas::EventTypeDesc bad = { "", false, 0, nullptr };
-    EXPECT_EQ(Gem::Result::InvalidArg, pCanvas->RegisterEventType(bad, &id));
+    EXPECT_EQ(Gem::Result::InvalidArg, pEngine->RegisterEventType(bad, &id));
     bad = { "Bad", false, 1, &enumArg };
-    EXPECT_EQ(Gem::Result::InvalidArg, pCanvas->RegisterEventType(bad, &id));
+    EXPECT_EQ(Gem::Result::InvalidArg, pEngine->RegisterEventType(bad, &id));
     bad = { "Bad", false, 1, &floatWithNames };
-    EXPECT_EQ(Gem::Result::InvalidArg, pCanvas->RegisterEventType(bad, &id));
+    EXPECT_EQ(Gem::Result::InvalidArg, pEngine->RegisterEventType(bad, &id));
     bad = { "Bad", false, 2, twice };
-    EXPECT_EQ(Gem::Result::InvalidArg, pCanvas->RegisterEventType(bad, &id));
+    EXPECT_EQ(Gem::Result::InvalidArg, pEngine->RegisterEventType(bad, &id));
     bad = { "Bad", false, 1, nullptr };
-    EXPECT_EQ(Gem::Result::InvalidArg, pCanvas->RegisterEventType(bad, &id));
-    EXPECT_EQ(Gem::Result::NotFound, pCanvas->FindEventType("Bad", &id));
+    EXPECT_EQ(Gem::Result::InvalidArg, pEngine->RegisterEventType(bad, &id));
+    EXPECT_EQ(Gem::Result::NotFound, pEngine->FindEventType("Bad", &id));
 }
 
 TEST(CanvasEventsTest, HandlerRules)
 {
-    Gem::TGemPtr<Canvas::XCanvas> pCanvas;
+    Gem::TGemPtr<Canvas::XEngine> pEngine;
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
-    CreateTestCanvasAndDevice(pCanvas, pDevice);
+    CreateTestEngineAndDevice(pEngine, pDevice);
     Gem::TGemPtr<Canvas::XWorld> pWorld;
-    ASSERT_TRUE(Succeeded(pCanvas->CreateWorld(pDevice, &pWorld, "World")));
+    ASSERT_TRUE(Succeeded(pEngine->CreateWorld(pDevice, &pWorld, "World")));
     Gem::TGemPtr<Canvas::XWorldObject> pDoor;
-    ASSERT_TRUE(Succeeded(pCanvas->CreateWorldObject(nullptr, &pDoor, "Door")));
+    ASSERT_TRUE(Succeeded(pEngine->CreateWorldObject(nullptr, &pDoor, "Door")));
     ASSERT_TRUE(Succeeded(pWorld->AddWorldObject(pDoor)));
     Gem::TGemPtr<Canvas::XEventSource> pSource = GetSource(pDoor);
-    EXPECT_EQ(pCanvas.Get(), pSource->GetCanvas());
+    EXPECT_EQ(pEngine.Get(), pSource->GetEngine());
 
     auto handler = [](const Canvas::Event &, Canvas::EventState &, const PingEvent &) {};
 
-    // A type that is not registered with the source's canvas
+    // A type that is not registered with the source's engine
     EXPECT_EQ(Gem::Result::NotFound, Canvas::AddHandler<PingEvent>(pDoor, handler));
     EXPECT_EQ(Gem::Result::NotFound, Canvas::RaiseEvent(pDoor.Get(), PingEvent{}));
     Canvas::EventTypeId ping = 0;
-    ASSERT_TRUE(Succeeded(Canvas::RegisterEventType<PingEvent>(pCanvas, &ping)));
+    ASSERT_TRUE(Succeeded(Canvas::RegisterEventType<PingEvent>(pEngine, &ping)));
 
     // An object that is not an event source
     Gem::TGemPtr<Canvas::XCamera> pCamera;
-    ASSERT_TRUE(Succeeded(pCanvas->CreateCamera(&pCamera, "Camera")));
+    ASSERT_TRUE(Succeeded(pEngine->CreateCamera(&pCamera, "Camera")));
     EXPECT_EQ(Gem::Result::NoInterface, Canvas::AddHandler<PingEvent>(pCamera, handler));
 
     // Adding and removing
@@ -240,18 +240,18 @@ TEST(CanvasEventsTest, HandlerRules)
 
 TEST(CanvasEventsTest, Arguments)
 {
-    Gem::TGemPtr<Canvas::XCanvas> pCanvas;
+    Gem::TGemPtr<Canvas::XEngine> pEngine;
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
-    CreateTestCanvasAndDevice(pCanvas, pDevice);
+    CreateTestEngineAndDevice(pEngine, pDevice);
     Gem::TGemPtr<Canvas::XWorld> pWorld;
-    ASSERT_TRUE(Succeeded(pCanvas->CreateWorld(pDevice, &pWorld, "World")));
+    ASSERT_TRUE(Succeeded(pEngine->CreateWorld(pDevice, &pWorld, "World")));
     Canvas::EventTypeId opened = 0;
-    ASSERT_TRUE(Succeeded(Canvas::RegisterEventType<DoorOpenedEvent>(pCanvas, &opened)));
+    ASSERT_TRUE(Succeeded(Canvas::RegisterEventType<DoorOpenedEvent>(pEngine, &opened)));
     Gem::TGemPtr<Canvas::XWorldObject> pDoor;
-    ASSERT_TRUE(Succeeded(pCanvas->CreateWorldObject(nullptr, &pDoor, "Door")));
+    ASSERT_TRUE(Succeeded(pEngine->CreateWorldObject(nullptr, &pDoor, "Door")));
     ASSERT_TRUE(Succeeded(pWorld->AddWorldObject(pDoor)));
     Gem::TGemPtr<Canvas::XSceneNode> pHinge;
-    ASSERT_TRUE(Succeeded(pCanvas->CreateSceneNode(&pHinge, "Hinge")));
+    ASSERT_TRUE(Succeeded(pEngine->CreateSceneNode(&pHinge, "Hinge")));
     Gem::TGemPtr<Canvas::XEventSource> pSource = GetSource(pDoor);
 
     // A handler receives the struct's members, the event, and its state
@@ -294,7 +294,7 @@ TEST(CanvasEventsTest, Arguments)
             EXPECT_STREQ("Doors/creak.wav", args.Sound);
             EXPECT_EQ(Swing::Outward, args.Direction);
             EXPECT_EQ(pHinge.Get(), args.Hinge);
-            EXPECT_EQ(static_cast<Canvas::XCanvasElement *>(pDoor.Get()), args.Opener);
+            EXPECT_EQ(static_cast<Canvas::XObject *>(pDoor.Get()), args.Opener);
         })));
     ASSERT_TRUE(Succeeded(Canvas::RaiseEvent(pDoor.Get(), sent)));
     EXPECT_EQ(1, calls);
@@ -322,15 +322,15 @@ TEST(CanvasEventsTest, Arguments)
 
 TEST(CanvasEventsTest, Delivery)
 {
-    Gem::TGemPtr<Canvas::XCanvas> pCanvas;
+    Gem::TGemPtr<Canvas::XEngine> pEngine;
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
-    CreateTestCanvasAndDevice(pCanvas, pDevice);
+    CreateTestEngineAndDevice(pEngine, pDevice);
     Gem::TGemPtr<Canvas::XWorld> pWorld;
-    ASSERT_TRUE(Succeeded(pCanvas->CreateWorld(pDevice, &pWorld, "World")));
+    ASSERT_TRUE(Succeeded(pEngine->CreateWorld(pDevice, &pWorld, "World")));
     Canvas::EventTypeId ping = 0;
-    ASSERT_TRUE(Succeeded(Canvas::RegisterEventType<PingEvent>(pCanvas, &ping)));
+    ASSERT_TRUE(Succeeded(Canvas::RegisterEventType<PingEvent>(pEngine, &ping)));
     Gem::TGemPtr<Canvas::XWorldObject> pLever;
-    ASSERT_TRUE(Succeeded(pCanvas->CreateWorldObject(nullptr, &pLever, "Lever")));
+    ASSERT_TRUE(Succeeded(pEngine->CreateWorldObject(nullptr, &pLever, "Lever")));
     ASSERT_TRUE(Succeeded(pWorld->AddWorldObject(pLever)));
     Gem::TGemPtr<Canvas::XEventSource> pSource = GetSource(pLever);
 
@@ -384,13 +384,13 @@ TEST(CanvasEventsTest, Delivery)
 
 TEST(CanvasEventsTest, ExpiredHandlers)
 {
-    Gem::TGemPtr<Canvas::XCanvas> pCanvas;
+    Gem::TGemPtr<Canvas::XEngine> pEngine;
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
-    CreateTestCanvasAndDevice(pCanvas, pDevice);
+    CreateTestEngineAndDevice(pEngine, pDevice);
     Canvas::EventTypeId ping = 0;
-    ASSERT_TRUE(Succeeded(Canvas::RegisterEventType<PingEvent>(pCanvas, &ping)));
+    ASSERT_TRUE(Succeeded(Canvas::RegisterEventType<PingEvent>(pEngine, &ping)));
     Gem::TGemPtr<Canvas::XWorld> pWorld;
-    ASSERT_TRUE(Succeeded(pCanvas->CreateWorld(pDevice, &pWorld, "World")));
+    ASSERT_TRUE(Succeeded(pEngine->CreateWorld(pDevice, &pWorld, "World")));
     Gem::TGemPtr<Canvas::XEventSource> pSource = GetSource(pWorld);
     Canvas::Value arg = IntValue(1);
 
@@ -435,7 +435,7 @@ TEST(CanvasEventsTest, ExpiredHandlers)
 
     // An IsExpired that removes a handler added before it, while the Update releases expired handlers
     Gem::TGemPtr<Canvas::XWorld> pOtherWorld;
-    ASSERT_TRUE(Succeeded(pCanvas->CreateWorld(pDevice, &pOtherWorld, "Other")));
+    ASSERT_TRUE(Succeeded(pEngine->CreateWorld(pDevice, &pOtherWorld, "Other")));
     Gem::TGemPtr<Canvas::XEventSource> pOther = GetSource(pOtherWorld);
     bool removedDestroyed = false, expiringDestroyed = false, keptDestroyed = false;
     Gem::TGemPtr<TestHandler> pRemoved = MakeTestHandler(&removedDestroyed);
@@ -459,13 +459,13 @@ TEST(CanvasEventsTest, ExpiredHandlers)
 
 TEST(CanvasEventsTest, ReleasingExpiredHandlersMayChangeWhatUpdateWalks)
 {
-    Gem::TGemPtr<Canvas::XCanvas> pCanvas;
+    Gem::TGemPtr<Canvas::XEngine> pEngine;
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
-    CreateTestCanvasAndDevice(pCanvas, pDevice);
+    CreateTestEngineAndDevice(pEngine, pDevice);
     Canvas::EventTypeId ping = 0;
-    ASSERT_TRUE(Succeeded(Canvas::RegisterEventType<PingEvent>(pCanvas, &ping)));
+    ASSERT_TRUE(Succeeded(Canvas::RegisterEventType<PingEvent>(pEngine, &ping)));
     Gem::TGemPtr<Canvas::XWorld> pWorld;
-    ASSERT_TRUE(Succeeded(pCanvas->CreateWorld(pDevice, &pWorld, "World")));
+    ASSERT_TRUE(Succeeded(pEngine->CreateWorld(pDevice, &pWorld, "World")));
 
     // Adds an expired handler to pObject whose IsExpired runs onIsExpired, and reports when the
     // handler is destroyed
@@ -480,7 +480,7 @@ TEST(CanvasEventsTest, ReleasingExpiredHandlersMayChangeWhatUpdateWalks)
     // A node of a UI graph that an expired handler of the node removes from the graph
     {
         Gem::TGemPtr<Canvas::XUIGraph> pGraph;
-        ASSERT_TRUE(Succeeded(pCanvas->CreateUIGraph(pDevice, &pGraph)));
+        ASSERT_TRUE(Succeeded(pEngine->CreateUIGraph(pDevice, &pGraph)));
         Gem::TGemPtr<Canvas::XUIGraphNode> pNode, pChild;
         ASSERT_TRUE(Succeeded(pGraph->CreateNode(nullptr, &pNode)));
         ASSERT_TRUE(Succeeded(pGraph->CreateNode(pNode, &pChild)));
@@ -498,7 +498,7 @@ TEST(CanvasEventsTest, ReleasingExpiredHandlersMayChangeWhatUpdateWalks)
     // A world object that an expired handler of the object releases from its world
     {
         Gem::TGemPtr<Canvas::XWorldObject> pDoor;
-        ASSERT_TRUE(Succeeded(pCanvas->CreateWorldObject(nullptr, &pDoor, "Door")));
+        ASSERT_TRUE(Succeeded(pEngine->CreateWorldObject(nullptr, &pDoor, "Door")));
         ASSERT_TRUE(Succeeded(pWorld->AddWorldObject(pDoor)));
         bool destroyed = false;
         Canvas::XWorldObject *pReleased = pDoor;
@@ -528,15 +528,15 @@ TEST(CanvasEventsTest, ReleasingExpiredHandlersMayChangeWhatUpdateWalks)
 
 TEST(CanvasEventsTest, ReleasingHandlersMayChangeTheList)
 {
-    Gem::TGemPtr<Canvas::XCanvas> pCanvas;
+    Gem::TGemPtr<Canvas::XEngine> pEngine;
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
-    CreateTestCanvasAndDevice(pCanvas, pDevice);
+    CreateTestEngineAndDevice(pEngine, pDevice);
     Gem::TGemPtr<Canvas::XWorld> pWorld;
-    ASSERT_TRUE(Succeeded(pCanvas->CreateWorld(pDevice, &pWorld, "World")));
+    ASSERT_TRUE(Succeeded(pEngine->CreateWorld(pDevice, &pWorld, "World")));
     Canvas::EventTypeId ping = 0;
-    ASSERT_TRUE(Succeeded(Canvas::RegisterEventType<PingEvent>(pCanvas, &ping)));
+    ASSERT_TRUE(Succeeded(Canvas::RegisterEventType<PingEvent>(pEngine, &ping)));
     Gem::TGemPtr<Canvas::XWorldObject> pLever;
-    ASSERT_TRUE(Succeeded(pCanvas->CreateWorldObject(nullptr, &pLever, "Lever")));
+    ASSERT_TRUE(Succeeded(pEngine->CreateWorldObject(nullptr, &pLever, "Lever")));
     ASSERT_TRUE(Succeeded(pWorld->AddWorldObject(pLever)));
     Gem::TGemPtr<Canvas::XEventSource> pSource = GetSource(pLever);
 
@@ -582,15 +582,15 @@ TEST(CanvasEventsTest, ReleasingHandlersMayChangeTheList)
 
 TEST(CanvasEventsTest, Threads)
 {
-    Gem::TGemPtr<Canvas::XCanvas> pCanvas;
+    Gem::TGemPtr<Canvas::XEngine> pEngine;
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
-    CreateTestCanvasAndDevice(pCanvas, pDevice);
+    CreateTestEngineAndDevice(pEngine, pDevice);
     Canvas::EventTypeId ping = 0;
-    ASSERT_TRUE(Succeeded(Canvas::RegisterEventType<PingEvent>(pCanvas, &ping)));
+    ASSERT_TRUE(Succeeded(Canvas::RegisterEventType<PingEvent>(pEngine, &ping)));
     Gem::TGemPtr<Canvas::XWorld> pWorld;
-    ASSERT_TRUE(Succeeded(pCanvas->CreateWorld(pDevice, &pWorld, "World")));
+    ASSERT_TRUE(Succeeded(pEngine->CreateWorld(pDevice, &pWorld, "World")));
     Gem::TGemPtr<Canvas::XWorldObject> pLever;
-    ASSERT_TRUE(Succeeded(pCanvas->CreateWorldObject(nullptr, &pLever, "Lever")));
+    ASSERT_TRUE(Succeeded(pEngine->CreateWorldObject(nullptr, &pLever, "Lever")));
     Gem::TGemPtr<Canvas::XUIGraph> pHud;
     ASSERT_TRUE(Succeeded(pWorld->CreateUIGraph(&pHud)));
     Gem::TGemPtr<Canvas::XUIGraphNode> pButton;
@@ -643,7 +643,7 @@ TEST(CanvasEventsTest, Threads)
     Gem::TGemPtr<Canvas::XUIGraphNode> pLine;
     std::thread([&]
     {
-        ASSERT_TRUE(Succeeded(pCanvas->CreateUIGraph(pDevice, &pConsole)));
+        ASSERT_TRUE(Succeeded(pEngine->CreateUIGraph(pDevice, &pConsole)));
         ASSERT_TRUE(Succeeded(pConsole->CreateNode(nullptr, &pLine)));
         ASSERT_TRUE(Succeeded(GetSource(pLine)->AddHandler(ping, pHandler)));
         EXPECT_TRUE(Succeeded(Canvas::RaiseEvent(pLine.Get(), PingEvent{})));
@@ -655,13 +655,13 @@ TEST(CanvasEventsTest, Threads)
 
 TEST(CanvasEventsTest, Routing)
 {
-    Gem::TGemPtr<Canvas::XCanvas> pCanvas;
+    Gem::TGemPtr<Canvas::XEngine> pEngine;
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
-    CreateTestCanvasAndDevice(pCanvas, pDevice);
-    ASSERT_TRUE(Succeeded(Canvas::RegisterEventType<PressedEvent>(pCanvas)));
-    ASSERT_TRUE(Succeeded(Canvas::RegisterEventType<PingEvent>(pCanvas)));
+    CreateTestEngineAndDevice(pEngine, pDevice);
+    ASSERT_TRUE(Succeeded(Canvas::RegisterEventType<PressedEvent>(pEngine)));
+    ASSERT_TRUE(Succeeded(Canvas::RegisterEventType<PingEvent>(pEngine)));
     Gem::TGemPtr<Canvas::XUIGraph> pGraph;
-    ASSERT_TRUE(Succeeded(pCanvas->CreateUIGraph(pDevice, &pGraph)));
+    ASSERT_TRUE(Succeeded(pEngine->CreateUIGraph(pDevice, &pGraph)));
     Canvas::XUIGraphNode *pRoot = pGraph->GetRootNode();
     Gem::TGemPtr<Canvas::XUIGraphNode> pPanel, pButton;
     ASSERT_TRUE(Succeeded(pGraph->CreateNode(nullptr, &pPanel)));

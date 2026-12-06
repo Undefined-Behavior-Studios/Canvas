@@ -1,12 +1,12 @@
 # XCanvasPlugin
 
-The entry point of a plugin module, such as the graphics backend `CanvasGfx12.dll`. The plugin creates the objects its module implements, each identified by a type ID. A module exports a factory named `CreateCanvasPlugin`, of type `FnCreateCanvasPlugin`, which [`XCanvas::LoadPlugin`](XCanvas.md#loadplugin) calls, as the [plugin architecture](../../src/CanvasCore/README.md#plugin-architecture) describes.
+The entry point of a plugin module, such as the graphics backend `CanvasGfx12.dll`. The plugin creates the objects its module implements, each identified by a type ID. A module exports a factory named `CreateCanvasPlugin`, of type `FnCreateCanvasPlugin`, which [`XEngine::LoadPlugin`](XEngine.md#loadplugin) calls, as the [plugin architecture](../../src/CanvasCore/README.md#plugin-architecture) describes.
 
 ```cpp
 using FnCreateCanvasPlugin = Gem::Result (*)(Canvas::XCanvasPlugin **ppPlugin);
 ```
 
-Inherits `Gem::XGeneric`. Implemented by a plugin module, and returned by `XCanvas::LoadPlugin`.
+Inherits `Gem::XGeneric`. Implemented by a plugin module, and returned by `XEngine::LoadPlugin`.
 
 ## Type IDs
 
@@ -24,17 +24,17 @@ A type ID names the kind of object, and an interface ID names which of the objec
 
 ## Methods
 
-### CreateCanvasElement
+### CreateObject
 
 ```cpp
-Gem::Result CreateCanvasElement(XCanvas *pCanvas, TypeId typeId, const char *name, Gem::InterfaceId iid, void **ppElement);
+Gem::Result CreateObject(XEngine *pEngine, TypeId typeId, const char *name, Gem::InterfaceId iid, void **ppObject);
 ```
 
-Creates an object of the kind `typeId` names, registered with `pCanvas` and named `name`. `*ppElement` receives the object's interface `iid`, such as `XGfxDevice::IId`.
+Creates an object of the kind `typeId` names, registered with `pEngine` and named `name`. `*ppObject` receives the object's interface `iid`, such as `XGfxDevice::IId`.
 
 | Result        | When                                               |
 |---------------|----------------------------------------------------|
-| `BadPointer`  | `ppElement` is `nullptr`                           |
+| `BadPointer`  | `ppObject` is `nullptr`                            |
 | `NotFound`    | The plugin creates no object of the kind `typeId` names |
 | `NoInterface` | The object has no interface `iid`                  |
 | `OutOfMemory` | The object cannot be created                       |
