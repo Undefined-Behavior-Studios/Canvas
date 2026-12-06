@@ -57,7 +57,7 @@ public:
             }
             
             // Auto-register with the engine
-            Gem::ThrowGemError(pEngine->RegisterObject(pObject.Get()));
+            Gem::ThrowGemError(pObject->RegisterWithEngine());
             
             *ppObject = pObject.Detach();
             return Gem::Result::Success;
@@ -74,7 +74,14 @@ public:
     
     // XObject methods
     GEMMETHOD_(const char *, GetName)() { return m_Name.has_value() ? m_Name->c_str() : nullptr; }
-    GEMMETHOD_(void, SetName)(const char * szName) { m_Name = szName; }
+    GEMMETHOD_(void, SetName)(const char * szName)
+    {
+        if (szName)
+            m_Name = szName;
+        else
+            m_Name.reset();
+    }
+
     GEMMETHOD_(XEngine *, GetEngine)() { return m_pEngine; }
     GEMMETHOD_(const char *, GetTypeName)() { return _Base::XFaceName; }
     GEMMETHOD(Register)(XEngine *pEngine)
@@ -87,7 +94,7 @@ public:
         
         // Set the engine and register
         m_pEngine = pEngine;
-        return m_pEngine->RegisterObject(this);
+        return RegisterWithEngine();
     }
 
     GEMMETHOD(Unregister)()
@@ -99,6 +106,15 @@ public:
             return result;
         }
         return Gem::Result::Success;
+    }
+
+    // Registers the object with the engine it holds; on failure the object holds no engine.
+    Gem::Result RegisterWithEngine()
+    {
+        Gem::Result result = m_pEngine->RegisterObject(this);
+        if (Gem::Failed(result))
+            m_pEngine = nullptr;
+        return result;
     }
 };
 

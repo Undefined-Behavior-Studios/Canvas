@@ -697,7 +697,7 @@ GEMMETHODIMP CModelBuilder::Build(_Out_ XModel **ppModel)
     if (!m_ModelName.empty())
         pModel->SetName(m_ModelName.c_str());
 
-    result = m_pEngine->RegisterObject(pModel.Get());
+    result = pModel->RegisterWithEngine();
     if (Gem::Failed(result))
     {
         m_Content = pModel->TakeContent();

@@ -116,6 +116,10 @@ TEST(CanvasInterfacesTest, SimpleInterfaces)
 
     // Validate the name
     EXPECT_TRUE(0 == strncmp(pSceneNode->GetName(), szNodeName, _countof(szNodeName)));
+
+    // A null name removes the name
+    pSceneNode->SetName(nullptr);
+    EXPECT_EQ(nullptr, pSceneNode->GetName());
 }
 
 TEST(CanvasInterfacesTest, PluginCreationErrors)
