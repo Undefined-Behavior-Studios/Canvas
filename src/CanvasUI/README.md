@@ -14,10 +14,11 @@ CanvasUI is part of the Canvas engine core. [CanvasCore](../CanvasCore/README.md
 | **Font** | `XFont` | A font face, read from font data |
 | **Style sheet** | `XUIStyleSheet` | Rules that set node properties by class and state |
 | **Control** | `XUIButton`, `XUISlider`, ... | An element that gives its node interaction, such as a button or a list, and raises control events |
-| **Event listener** | `UIEventListener` | A struct of virtual methods the app implements to receive a node's events |
-| **Item source** | `UIItemSource` | A struct of virtual methods the app implements to supply the items of a list or tree |
+| **Item source** | `XUIItemSource` | An interface the app implements to supply the items of a list or tree |
 
 A UI graph has a **root node**, which fills the surface, and a **popup root**, whose subtree draws over the root node's subtree and receives input first (see [Popups](#popups)). The graph holds both roots, and each node holds its children and its bound elements.
+
+A node is an [event source](../../docs/Events.md#event-sources), which raises the [input and control events](#events) of its subtree, and a [behavior host](../../docs/Behaviors.md#ui-graph-nodes), which holds the game's behavior bindings for it. Elements, controls included, do their own work: a button raises `Clicked` with no handler or behavior on its node. Handlers and behaviors add what the game does with it.
 
 ## Hosting
 
@@ -38,7 +39,7 @@ A node's **border box** is the rectangle layout gives it. Its **padding box** li
 
 A node has:
 
-- **Children**, in order. `XUINode::AddChild` and `InsertChild` move a node, with its subtree, from any parent. `RemoveChild` takes a node, with its subtree, out of the graph, so that the app may add it back, and `XUIGraph::ReleaseNode` takes it out and releases the graph's reference to it. A node is never added to its own subtree.
+- **Children**, in order. `XUINode::AddChild` and `InsertChild` move a node, with its subtree, from any parent. `RemoveChild` takes a node, with its subtree, out of the graph, so that the app may add it back, and `XUIGraph::ReleaseNode` takes it out and releases the graph's reference to it. Adding a node to its own subtree, or removing a node that is not a child, fails with `Gem::Result::InvalidArg` and changes nothing.
 - **Layout properties**, which [layout](#layout) uses to size and place it and its children.
 - **Box properties**: background color, border width and color per edge, corner radius per corner, and opacity, which multiplies the opacity of the node's subtree.
 - **Text properties**, which its text elements use and which its descendants inherit (see [Text](#text)).
@@ -131,39 +132,59 @@ A **theme** is a style sheet a tool or game uses for its whole UI, so a creator 
 
 ## Input
 
-The app passes input to a UI graph as **input events**, with `XUIGraph::SendInput`: pointer moves, button presses and releases, wheel scrolls, key presses and releases, text input, and text composition. A pointer position is in the graph's UI units. The graph delivers the events, and the events they cause, during `XUIGraph::Update`.
+The app passes input to a UI graph as **input messages**, with `XUIGraph::SendInput`: pointer moves, button presses and releases, wheel scrolls, key presses and releases, text input, and text composition. A pointer position is in the graph's UI units. The graph queues the messages and processes them in order during `XUIGraph::Update`, raising the [input events](#events) each one causes from the node it targets.
 
-**Hit testing.** A pointer event targets the topmost node under the pointer: the last in draw order among the visible, hit-testable nodes whose border box holds the point and whose clipping ancestors' padding boxes hold it too. The popup root's subtree is tested before the root node's.
+**Hit testing.** A pointer message targets the topmost node under the pointer: the last in draw order among the visible, hit-testable nodes whose border box holds the point and whose clipping ancestors' padding boxes hold it too. The popup root's subtree is tested before the root node's.
 
-**Routing.** An event is delivered to its target's ancestors from the root down, the **preview** phase, then to the target, then to the target's ancestors from the target up, the **bubble** phase. A listener that marks the event handled stops its routing.
+**Routing.** Input and control events route as the [event system](../../docs/Events.md#routing) routes every event that bubbles: through the target's ancestors from the root down in the `Preview` phase, to the target, and through its ancestors from the target up in the `Bubble` phase. A handler that sets `Handled` stops the route. The [Events](#events) table gives which event types bubble.
 
-**Pointer capture.** A node that captures the pointer, with `XUINode::CapturePointer`, is the target of every pointer event until it releases capture or the button that began the capture is released, such as a slider thumb that follows a drag beyond its track.
+**Default actions.** CanvasUI and controls act on an input event after its route is complete, as the event's **default action**: a button clicks on `PointerUp`, a focusable node gains focus on `PointerDown`, and `Tab` moves focus on `KeyDown`. A handler that sets `Handled` anywhere on the route cancels the default action, so a game overrides a control by handling the input events it acts on, such as a scroll view's `Preview` handler that takes a drag starting on a button. Hover and pointer capture change before the event that causes the change is raised.
 
-**Hover.** The hovered nodes are the target of the last pointer move and its ancestors. A node receives pointer enter and pointer leave events when it gains and loses the hovered state.
+**Pointer capture.** A node that captures the pointer, with `XUINode::CapturePointer`, is the target of every pointer message until it releases capture or the button that began the capture is released, such as a slider thumb that follows a drag beyond its track.
 
-**Focus.** One node of a graph at most has **keyboard focus**. A focusable node gains focus when it is clicked, when the app calls `XUINode::Focus`, or by navigation. Key events and text input target the focused node, or the root node when no node has focus.
+**Hover.** The hovered nodes are the target of the last pointer move and its ancestors. A node raises `PointerEnter` and `PointerLeave` when it gains and loses the hovered state.
+
+**Focus.** One node of a graph at most has **keyboard focus**. A focusable node gains focus when it is clicked, when the app calls `XUINode::Focus`, or by navigation. Key and text messages target the focused node, or the root node when no node has focus.
 
 - **Tab navigation** moves focus to the next focusable node in tree order, or the previous with Shift. A node's **tab index** places it before the nodes of a higher index; nodes of equal index keep tree order.
 - **Directional navigation**, by arrow keys or gamepad, moves focus to the nearest focusable node in that direction, measured between border box centers.
 
-**Text composition.** An input method that composes text, such as one that builds a character from several keystrokes, sends composition events with the text being composed. The focused text box shows that text at its caret, and the app places the input method's candidate window at the rectangle `XUIGraph::GetCompositionRect` returns.
+**Text composition.** An input method that composes text, such as one that builds a character from several keystrokes, sends composition messages with the text being composed. The focused text box shows that text at its caret, and the app places the input method's candidate window at the rectangle `XUIGraph::GetCompositionRect` returns.
 
-**Events and listeners.** A `UIEventListener` registered on a node with `XUINode::RegisterListener` receives the node's events:
+## Events
 
-| Event | Delivered when |
-|---|---|
-| Pointer move, down, up, wheel | A pointer event routes through the node |
-| Pointer enter, leave | The node gains or loses the hovered state |
-| Key down, key up | A key event routes through the node |
-| Text input | Text input routes through the node |
-| Focus gained, focus lost | The node gains or loses keyboard focus |
-| Control events | A control bound to the node raises an event, such as a click (see [Controls](#controls)) |
+Canvas registers CanvasUI's event types when the canvas is created, and nodes raise them as [events](../../docs/Events.md). Each is declared in `CanvasUI.h` as a struct, such as `Canvas::PointerDownEvent`, for `Canvas::AddHandler`.
 
-Each event carries its target, its phase, and its data, such as the pointer position and buttons, or the key and the modifier keys held.
+**Input events.** A node raises these as it processes the [input messages](#input) that target it:
+
+| Event type | Bubbles | Arguments | Raised when |
+|---|---|---|---|
+| `PointerMove` | Yes | `Position`, modifiers | The pointer moves over the node |
+| `PointerDown`, `PointerUp` | Yes | `Position`, `Button`, modifiers | A pointer button is pressed or released over the node |
+| `PointerWheel` | Yes | `Position`, `Delta`, modifiers | The wheel turns over the node |
+| `PointerEnter`, `PointerLeave` | No | `Position` | The node gains or loses the hovered state |
+| `KeyDown` | Yes | `Key`, `Repeat`, modifiers | A key is pressed, or repeats, while the node has focus |
+| `KeyUp` | Yes | `Key`, modifiers | A key is released while the node has focus |
+| `TextInput` | Yes | `Text` | Text is typed while the node has focus |
+| `Composition` | Yes | `Text`, `Caret` | An input method changes the text it composes while the node has focus; `Text` is empty when composition ends |
+| `FocusGained`, `FocusLost` | No | | The node gains or loses keyboard focus |
+
+| Argument | Value type | Value |
+|---|---|---|
+| `Position` | `Vector2` | The pointer, in the graph's UI units |
+| `Button` | `Enum` | `Left`, `Right`, `Middle`, `X1`, or `X2`, as CanvasPlatform's `MouseButton` names them |
+| `Delta` | `Vector2` | Wheel notches, x to the right and y away from the user |
+| `Key` | `Enum` | A physical key, as CanvasPlatform's `Key` names it, such as `A`, `Enter`, or `LeftShift` |
+| `Repeat` | `Bool` | Whether the key is repeating while held |
+| `Text` | `String` | UTF-8 text |
+| `Caret` | `Int` | The caret's byte offset in the composed text |
+| Modifiers: `Shift`, `Ctrl`, `Alt` | `Bool` | Whether either key of the modifier is held |
+
+**Control events.** A control raises its events from the node it is bound to, and they bubble. The [Controls](#controls) table lists each control's events.
 
 ## Controls
 
-A **control** is an element that gives its node interaction. Canvas carries out the interaction: a control sets its node's states from input and raises **control events**. A control is bound to a node with `XUINode::BindElement`, like any element, and a style sheet selects the node by the control's type name, such as `Button`.
+A **control** is an element that gives its node interaction. Canvas carries out the interaction: as the [default actions](#input) of the input events that reach its node, a control sets its node's states and raises **control events**. A control is bound to a node with `XUINode::BindElement`, like any element, and a style sheet selects the node by the control's type name, such as `Button`.
 
 A control's content is its node's other elements and box. A button's label is a text element, an image element, or both, bound to the button's node, and its background is the node's box, which a style sheet changes with the node's hovered and pressed states:
 
@@ -174,23 +195,25 @@ Button:pressed { background-color: #1E1E1E; }
 
 A control that draws more than its node's box and elements draws its **parts** itself, such as a slider's track and thumb. A part has the box properties of a node, and a style sheet sets them by the control's type name and the part's name, such as `Slider::thumb`, with the node's states, such as `Slider:hovered::thumb`.
 
-| Control | Interface | What it does | Parts | Control events |
+| Control | Interface | What it does | Parts | Control events (arguments) |
 |---|---|---|---|---|
-| `Button` | `XUIButton` | Clicks when the pointer is pressed and released over its node, or when its node has focus and Enter or Space is pressed | | Clicked |
-| `CheckBox` | `XUICheckBox` | Toggles its node's checked state when clicked, and draws its box before its node's other elements | `box`, `check` | Toggled |
-| `Slider` | `XUISlider` | Holds a value between a minimum and a maximum, set by dragging its thumb along its track, by clicking the track, or by arrow keys | `track`, `fill`, `thumb` | ValueChanged |
-| `ScrollView` | `XUIScrollView` | Scrolls its node's children within its node's padding box, which clips them, by the wheel, by dragging its scroll bars, and by keyboard navigation | `scrollbar`, `scrollthumb` | Scrolled |
-| `TextBox` | `XUITextBox` | Edits the text of the text element bound to its node, on one line or many, with a caret, selection, clipboard copy, cut, and paste, and undo of its edits | `caret`, `selection` | TextChanged, Submitted |
-| `List` | `XUIList` | Shows the items of an [item source](#item-sources) as a scrolled column of row nodes, its node's children, with single or multiple selection | | SelectionChanged, ItemInvoked |
-| `Tree` | `XUITree` | A list whose items have children, shown when their item is expanded | `expander` | SelectionChanged, ItemInvoked, Expanded, Collapsed |
+| `Button` | `XUIButton` | Clicks when the pointer is pressed and released over its node, or when its node has focus and Enter or Space is pressed | | `Clicked` |
+| `CheckBox` | `XUICheckBox` | Toggles its node's checked state when clicked, and draws its box before its node's other elements | `box`, `check` | `Toggled` (`Checked`: `Bool`) |
+| `Slider` | `XUISlider` | Holds a value between a minimum and a maximum, set by dragging its thumb along its track, by clicking the track, or by arrow keys | `track`, `fill`, `thumb` | `ValueChanged` (`Value`: `Float`) |
+| `ScrollView` | `XUIScrollView` | Scrolls its node's children within its node's padding box, which clips them, by the wheel, by dragging its scroll bars, and by keyboard navigation | `scrollbar`, `scrollthumb` | `Scrolled` (`Offset`: `Vector2`, in UI units) |
+| `TextBox` | `XUITextBox` | Edits the text of the text element bound to its node, on one line or many, with a caret, selection, clipboard copy, cut, and paste, and undo of its edits | `caret`, `selection` | `TextChanged`, `Submitted` |
+| `List` | `XUIList` | Shows the items of an [item source](#item-sources) as a scrolled column of row nodes, its node's children, with single or multiple selection | | `SelectionChanged`, `ItemInvoked` (`Item`: `Int64`) |
+| `Tree` | `XUITree` | A list whose items have children, shown when their item is expanded | `expander` | `SelectionChanged`, `ItemInvoked`, `Expanded`, `Collapsed` (each `Item`: `Int64`) |
 
-A control event bubbles from the control's node like any other event, so a listener on an ancestor receives the events of every control beneath it, such as a panel handling the clicks of all its buttons. [Behaviors](../../docs/Behaviors.md) bound to a node are another way to answer its controls' events.
+`TextChanged` and `Submitted` carry no arguments: a handler reads the text from the text box's text element. `SelectionChanged` carries none either: a handler reads the selection from the list or tree.
 
-The app makes its own controls by attaching its own `UIEventListener` to a node it builds, such as a color picker built from image elements. A node with the class of the app's control type is styled like any other.
+A control event bubbles from the control's node, so a handler on an ancestor receives the events of every control beneath it, such as a panel handling the clicks of all its buttons. A [behavior](../../docs/Behaviors.md) bound to a node is another way to answer its controls' events, such as a `VolumeSlider` binding that sets the game's volume from a slider's `ValueChanged`.
+
+The app makes its own controls from nodes it builds, by adding handlers for the input events they act on, such as a color picker built from image elements, or as a behavior type, which content may then bind to nodes. A node with the class of the app's control type is styled like any other.
 
 ## Item Sources
 
-A list or tree shows the items of a `UIItemSource`, which the app implements. An item is identified by a 64-bit **item id** the source chooses.
+A list or tree shows the items of an `XUIItemSource`, a GEM interface the app implements and the control holds by reference count. An item is identified by a 64-bit **item id** the source chooses.
 
 | Method | Returns |
 |---|---|
@@ -225,11 +248,23 @@ Glyph atlas pages are surfaces of the graph's graphics device. A glyph is added 
 
 ## Threads
 
-A UI graph follows CanvasCore's [thread rules](../CanvasCore/README.md#threads). Its **callback thread** is the callback thread of its world, or, for an independent UI graph, the thread that created it. `XUIGraph::Update(float dtime)`, which an independent UI graph's app calls with the time elapsed since its previous call, is bound to the callback thread, and every `UIEventListener` and `UIItemSource` call is made on it, from inside `XUIGraph::Update`. A listener may change any node of the graph, and the changes apply in the same update.
+A UI graph follows CanvasCore's [thread rules](../CanvasCore/README.md#threads). A world's UI graphs, their nodes, and their elements are in the world's [exclusion group](../CanvasCore/README.md#exclusion-groups), and an independent UI graph and its contents are an exclusion group of their own. A UI graph calls app code, its nodes' event handlers and its lists' and trees' `XUIItemSource` methods, on its [callback thread](../CanvasCore/README.md#callback-threads): the world's callback thread from inside `XWorld::Update`, and an independent UI graph's callback thread from inside `XUIGraph::Update(float dtime)`, which the app calls with the time elapsed since its previous call. A handler may change any node of the graph, and the changes apply in the same update.
+
+## Future Directions
+
+Directions the current design leaves room for. None are committed plans:
+
+- **UI content in packages.** A bundle will describe UI graph nodes, with their elements, properties, classes, and [behavior bindings](../../docs/Behaviors.md#behaviors-in-content), and instantiating it will add them under a node of a UI graph, as instantiating a bundle adds world objects to a world.
+- **Overlays.** A world will declare the UI graphs it shows, and an app will push an overlay over the active world (see CanvasCore's [Future Directions](../CanvasCore/README.md#future-directions)).
+- **Game input.** A game's input pipeline will pass each input message to the active world's UI graphs before gameplay, through the same processing as `XUIGraph::SendInput` (see CanvasCore's [Future Directions](../CanvasCore/README.md#future-directions)).
+
+## Open Issues
+
+1. **Disabled nodes.** How a disabled node takes part in events and input: whether it raises events, whether hit testing stops at it so that it blocks input to what lies beneath it, whether events route through it, and whether a descendant can be enabled under a disabled ancestor.
 
 ## API Reference
 
-The [API reference](../../docs/CanvasUI/CanvasUI.md) describes each public interface and function: what each method does and the results it returns.
+The [API reference](../../docs/CanvasReference.md) describes each public interface and function: what each method does and the results it returns.
 
 ## Source Layout
 
