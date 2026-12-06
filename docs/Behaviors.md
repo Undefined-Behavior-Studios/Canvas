@@ -39,7 +39,7 @@ The `Door` behavior turns the `Hinge` node, which its `Hinge` parameter names, a
 
 ## Parameters
 
-A schema's parameters each have one of the [value types](Events.md#values) events use, except `ObjectReference`, and two reference types are scoped to the binding's world object:
+A schema's parameters each have one of the [value types](Events.md#values) events use, except `Int64` and `ObjectReference`, and two reference types are scoped to the binding's world object:
 
 | Value type | In a parameter | Examples |
 |---|---|---|

@@ -33,6 +33,7 @@ A value has one of these value types:
 | Value type | Value | Examples |
 |---|---|---|
 | `Bool`, `Int`, `Float` | A `bool`, an `int32_t`, a `float` | `Locked`, `Health`, `OpenAngle` |
+| `Int64` | An `int64_t` | The id of a list's item |
 | `Vector2`, `Vector3`, `Vector4`, `Color` | Four floats; a `Vector2` or `Vector3` has 0 in its unused components, and a `Color` is linear RGBA | `Offset`, `Tint` |
 | `String` | UTF-8 text | `DisplayName` |
 | `Enum` | One of the value names its declaration lists, in order | `Inward` or `Outward` |
@@ -49,6 +50,7 @@ struct Value
     {
         bool                Bool;
         int32_t             Int;
+        int64_t             Int64;
         float               Float;
         float               Vector[4];  // Vector2, Vector3, Vector4, Color
         const char         *Text;       // String, AssetPath, and Enum, by value name
