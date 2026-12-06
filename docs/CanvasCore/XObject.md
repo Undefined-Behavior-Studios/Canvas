@@ -15,7 +15,7 @@ const char *GetName();
 void SetName(const char *szName);
 ```
 
-`GetName` returns the object's name, or `nullptr` when it has none. The string is valid until the name changes or the object is destroyed. `SetName` copies `szName` as the object's name. An object created with no name has none.
+`GetName` returns the object's name, or `nullptr` when it has none. The string is valid until the name changes or the object is destroyed. `SetName` copies `szName` as the object's name, or removes the name when `szName` is `nullptr`. An object created with no name has none.
 
 ### GetEngine
 
