@@ -1,5 +1,5 @@
 //================================================================================================
-// Events - the canvas's event type registry, and the handlers an event source holds
+// Events - the engine's event type registry, and the handlers an event source holds
 //================================================================================================
 
 #pragma once
@@ -11,7 +11,7 @@ namespace Canvas
 {
 
 //------------------------------------------------------------------------------------------------
-// The event types registered with one canvas.  Registration and lookup may be called from any
+// The event types registered with one engine.  Registration and lookup may be called from any
 // thread.  A registered type is never removed or changed, so a type FindType returns may be read
 // without the lock for as long as the registry exists.
 class CEventTypeRegistry

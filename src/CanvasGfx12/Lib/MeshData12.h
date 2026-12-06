@@ -11,13 +11,12 @@
 class CDevice12;
 
 //------------------------------------------------------------------------------------------------
-class CMeshData12 : public TGfxElement<Canvas::XGfxMeshData>
+class CMeshData12 : public TGfxObject<Canvas::XGfxMeshData>
 {
 public:
     BEGIN_GEM_INTERFACE_MAP()
         GEM_INTERFACE_ENTRY(Canvas::XGfxMeshData)
-        GEM_INTERFACE_ENTRY(Canvas::XCanvasElement)
-        GEM_INTERFACE_ENTRY(Canvas::XNamedElement)
+        GEM_INTERFACE_ENTRY(Canvas::XObject)
     END_GEM_INTERFACE_MAP()
 
     // Per-material-group GPU resources. Empty pBuffer entries mean the stream
@@ -41,7 +40,7 @@ public:
     // pDevice (the owning device, which holds the shared descriptor heap) is required and never
     // changes; the mesh frees its per-group persistent descriptor blocks back to it on
     // destruction.
-    CMeshData12(Canvas::XCanvas* pCanvas, CDevice12* pDevice, const char * name = nullptr);
+    CMeshData12(Canvas::XEngine* pEngine, CDevice12* pDevice, const char * name = nullptr);
     ~CMeshData12();
 
     void Initialize() {}

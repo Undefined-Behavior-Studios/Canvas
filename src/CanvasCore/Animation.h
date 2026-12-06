@@ -20,8 +20,8 @@
 #pragma once
 
 #include "pch.h"
-#include "Canvas.h"
-#include "CanvasElement.h"
+#include "Engine.h"
+#include "Object.h"
 #include "SceneGraph.h"
 #include "Skeleton.h"
 
@@ -96,7 +96,7 @@ struct CAnimationClip
 //================================================================================================
 
 class CAnimationController :
-    public TCanvasElement<XAnimationController>
+    public TObject<XAnimationController>
 {
     //--------------------------------------------------------------------------------------------
     // A transform that targets write to: a scene node, or one bone of a skeleton instance.
@@ -174,13 +174,12 @@ class CAnimationController :
 
 public:
     BEGIN_GEM_INTERFACE_MAP()
-        GEM_INTERFACE_ENTRY(XNamedElement)
-        GEM_INTERFACE_ENTRY(XCanvasElement)
+        GEM_INTERFACE_ENTRY(XObject)
         GEM_INTERFACE_ENTRY(XAnimationController)
     END_GEM_INTERFACE_MAP()
 
-    explicit CAnimationController(XCanvas* pCanvas)
-        : TCanvasElement<XAnimationController>(pCanvas)
+    explicit CAnimationController(XEngine* pEngine)
+        : TObject<XAnimationController>(pEngine)
     {}
 
     void Initialize() {}

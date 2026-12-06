@@ -6,13 +6,13 @@ Inherits `Gem::XGeneric`. Most code adds handlers and raises events with the [`A
 
 ## Methods
 
-### GetCanvas
+### GetEngine
 
 ```cpp
-XCanvas *GetCanvas();
+XEngine *GetEngine();
 ```
 
-Returns a weak pointer to the canvas whose event types the source raises.
+Returns a weak pointer to the engine whose event types the source raises.
 
 ### AddHandler, RemoveHandler
 
@@ -27,7 +27,7 @@ Gem::Result RemoveHandler(EventTypeId type, XEventHandler *pHandler, EventPhase 
 |-----------------|-------------------------------------------------------------------|
 | `BadPointer`    | `AddHandler`: `pHandler` is `nullptr`                             |
 | `InvalidArg`    | `AddHandler`: `phase` is `EventPhase::Target`                     |
-| `NotFound`      | `AddHandler`: the canvas did not assign `type`                    |
+| `NotFound`      | `AddHandler`: the engine did not assign `type`                    |
 | `AlreadyExists` | `AddHandler`: `pHandler` is added for `type` and `phase` already  |
 | `OutOfMemory`   | `AddHandler`: the handler cannot be added                         |
 | `NotFound`      | `RemoveHandler`: `pHandler` is not added for `type` and `phase`   |
@@ -40,11 +40,11 @@ Gem::Result RaiseEvent(EventTypeId type, uint32_t argCount, const Value *pArgs);
 
 Raises an event of `type` from this source, with the `argCount` values at `pArgs` as its arguments, in the order the type declares them, and delivers it before it returns, as [Delivery](../Events.md#delivery) and [Routing](../Events.md#routing) describe. A handler may raise events, which are delivered inside the delivery of the event that raised them.
 
-`RaiseEvent` is bound to the source's [callback thread](../../src/CanvasCore/README.md#callback-threads): its world's for a world, a world object in a world, or a node of a world's UI graph, and its UI graph's for a node of a UI graph created with `XCanvas::CreateUIGraph`. A world object raises events only while it is active in a world.
+`RaiseEvent` is bound to the source's [callback thread](../../src/CanvasCore/README.md#callback-threads): its world's for a world, a world object in a world, or a node of a world's UI graph, and its UI graph's for a node of a UI graph created with `XEngine::CreateUIGraph`. A world object raises events only while it is active in a world.
 
 | Result        | When                                                                                   |
 |---------------|----------------------------------------------------------------------------------------|
-| `NotFound`    | The canvas did not assign `type`                                                       |
+| `NotFound`    | The engine did not assign `type`                                                       |
 | `InvalidArg`  | The arguments do not match the type: their count, a value type, an `Enum` value name that the type does not list, or a `String`, `AssetPath`, or `Enum` value with no text |
 | `WrongThread` | `RaiseEvent` is called from a thread other than the source's callback thread; it changes nothing |
 | `Unavailable` | The source is a world object in no world, or an inactive world object; it changes nothing |

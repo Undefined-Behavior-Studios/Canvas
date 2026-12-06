@@ -1,8 +1,8 @@
-# XCanvas
+# XEngine
 
-The object that creates every other CanvasCore object, loads graphics plugins, and logs. Each object it creates is registered with it, and holds a weak pointer to it, which `XCanvasElement::GetCanvas` returns.
+The object that creates every other CanvasCore object, loads graphics plugins, and logs. Each object it creates is registered with it, and holds a weak pointer to it, which `XObject::GetEngine` returns.
 
-Inherits `Gem::XGeneric`. Created by [`CreateCanvas`](CanvasCore.md#createcanvas).
+Inherits `Gem::XGeneric`. Created by [`CreateEngine`](CanvasCore.md#createengine).
 
 ## Plugins
 
@@ -12,11 +12,11 @@ Inherits `Gem::XGeneric`. Created by [`CreateCanvas`](CanvasCore.md#createcanvas
 Gem::Result LoadPlugin(const char *path, XCanvasPlugin **ppPlugin);
 ```
 
-Loads the plugin module at `path`, such as `CanvasGfx12.dll`, and keeps it loaded while the canvas exists. `*ppPlugin` receives the module's plugin, which creates the objects the module implements, such as a graphics device. Returns the failure from loading the module or getting its plugin, or `OutOfMemory`.
+Loads the plugin module at `path`, such as `CanvasGfx12.dll`, and keeps it loaded while the engine exists. `*ppPlugin` receives the module's plugin, which creates the objects the module implements, such as a graphics device. Returns the failure from loading the module or getting its plugin, or `OutOfMemory`.
 
 ## Creating Objects
 
-Each method below creates an object, registers it with the canvas, and gives it the name `name`, for logs and debugging. `*ppObject`, or the method's other `X**` parameter, receives the object. Each returns `BadPointer` when that parameter is `nullptr`, and `OutOfMemory` when the object cannot be created.
+Each method below creates an object, registers it with the engine, and gives it the name `name`, for logs and debugging. `*ppObject`, or the method's other `X**` parameter, receives the object. Each returns `BadPointer` when that parameter is `nullptr`, and `OutOfMemory` when the object cannot be created.
 
 ### CreateWorld
 
@@ -44,7 +44,7 @@ Creates a [world object](XWorldObject.md) in no world, which [`XWorld::AddWorldO
 
 | Result       | When                                                        |
 |--------------|-------------------------------------------------------------|
-| `InvalidArg` | `pModel` was created by another canvas                      |
+| `InvalidArg` | `pModel` was created by another engine                      |
 
 ### CreateCamera, CreateLight, CreateMeshInstance
 
@@ -70,7 +70,7 @@ Creates a builder that produces [models](XModel.md) whose GPU resources are on `
 Gem::Result CreateFont(const uint8_t *pTTFData, size_t dataSize, const char *name, XFont **ppFont);
 ```
 
-Creates a [font](XFont.md) from the `dataSize` bytes of TrueType data at `pTTFData`, named `name`. Unlike the other objects, a font is registered with no canvas. Returns `BadPointer` when `pTTFData` is `nullptr`, and the failure from reading the font data.
+Creates a [font](XFont.md) from the `dataSize` bytes of TrueType data at `pTTFData`, named `name`. Unlike the other objects, a font is registered with no engine. Returns `BadPointer` when `pTTFData` is `nullptr`, and the failure from reading the font data.
 
 ### CreateUIGraph
 
@@ -89,7 +89,7 @@ Gem::Result RegisterEventType(const EventTypeDesc &desc, EventTypeId *pId);
 Gem::Result FindEventType(const char *name, EventTypeId *pId);
 ```
 
-`RegisterEventType` registers the [event type](../Events.md#event-types) `desc` describes, copying it, and `*pId` receives its id, when `pId` is not `nullptr`. Registering a name again with the same desc returns the same id, so the game, a script runtime, and content may each register the types they use. `FindEventType` returns the id of a registered type in `*pId`. Both may be called from any thread. The canvas registers the [world events](XWorld.md#events) when it is created. [`Canvas::RegisterEventType`](CanvasCore.md#registereventtype) registers a type declared as a struct.
+`RegisterEventType` registers the [event type](../Events.md#event-types) `desc` describes, copying it, and `*pId` receives its id, when `pId` is not `nullptr`. Registering a name again with the same desc returns the same id, so the game, a script runtime, and content may each register the types they use. `FindEventType` returns the id of a registered type in `*pId`. Both may be called from any thread. The engine registers the [world events](XWorld.md#events) when it is created. [`Canvas::RegisterEventType`](CanvasCore.md#registereventtype) registers a type declared as a struct.
 
 ```cpp
 struct EventArgDesc
@@ -118,14 +118,14 @@ struct EventTypeDesc
 
 ## Registration and Logging
 
-### RegisterElement, UnregisterElement
+### RegisterObject, UnregisterObject
 
 ```cpp
-Gem::Result RegisterElement(XCanvasElement *pElement);
-Gem::Result UnregisterElement(XCanvasElement *pElement);
+Gem::Result RegisterObject(XObject *pObject);
+Gem::Result UnregisterObject(XObject *pObject);
 ```
 
-Add an element to the canvas's registry and take it out. `XCanvasElement::Register` and `Unregister` call them; the app calls those instead.
+Add an object to the engine's registry and take it out. `XObject::Register` and `Unregister` call them; the app calls those instead.
 
 ### GetLogger
 
@@ -133,4 +133,4 @@ Add an element to the canvas's registry and take it out. `XCanvasElement::Regist
 XLogger *GetLogger();
 ```
 
-Returns a weak pointer to the logger passed to `CreateCanvas`, or `nullptr` when there is none.
+Returns a weak pointer to the logger passed to `CreateEngine`, or `nullptr` when there is none.

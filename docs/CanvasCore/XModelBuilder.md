@@ -2,7 +2,7 @@
 
 Builds [models](XModel.md), one at a time. The app starts a model with `Begin`, adds its content, entry by entry, with the `Add` methods, and makes the model with `Build`. Each entry refers to earlier entries by their indices, which the `Add` methods return, so a model's tables are filled in order: GPU resources and model nodes before the meshes, cameras, lights, and skeletons on them, skeletons before their sockets, and animation targets before the clips that drive them.
 
-Inherits [`XCanvasElement`](XCanvasElement.md). Created by [`XCanvas::CreateModelBuilder`](XCanvas.md#createmodelbuilder).
+Inherits [`XObject`](XObject.md). Created by [`XEngine::CreateModelBuilder`](XEngine.md#createmodelbuilder).
 
 ## States
 
@@ -322,7 +322,7 @@ A `Cubic` track's `pCoefficients` holds C1, C2, and C3, each a value, for each o
 Gem::Result Build(XModel **ppModel);
 ```
 
-Makes a model from the builder's content, registered with the builder's canvas, and makes the builder Uninitialized. The model's [bounds](XModel.md#getbounds) are computed from its meshes at rest. `*ppModel` receives the model.
+Makes a model from the builder's content, registered with the builder's engine, and makes the builder Uninitialized. The model's [bounds](XModel.md#getbounds) are computed from its meshes at rest. `*ppModel` receives the model.
 
 | Result          | When                                                                                       |
 |-----------------|--------------------------------------------------------------------------------------------|

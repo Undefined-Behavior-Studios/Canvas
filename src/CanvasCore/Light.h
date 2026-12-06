@@ -47,13 +47,12 @@ class CLight :
 
 public:
     BEGIN_GEM_INTERFACE_MAP()
-        GEM_INTERFACE_ENTRY(XNamedElement)
-        GEM_INTERFACE_ENTRY(XCanvasElement)
+        GEM_INTERFACE_ENTRY(XObject)
         GEM_INTERFACE_ENTRY(XLight)
     END_GEM_INTERFACE_MAP()
 
-    CLight(XCanvas *pCanvas, LightType type = LightType::Point) :
-        TSceneElement(pCanvas),
+    CLight(XEngine *pEngine, LightType type = LightType::Point) :
+        TSceneElement(pEngine),
         m_Type(type),
         m_Color(1.0f, 1.0f, 1.0f, 1.0f),
         m_Intensity(1.0f),

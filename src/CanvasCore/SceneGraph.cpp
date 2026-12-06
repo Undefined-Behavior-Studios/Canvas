@@ -12,8 +12,8 @@ namespace Canvas
 {
 
 //------------------------------------------------------------------------------------------------
-CSceneNode::CSceneNode(XCanvas *pCanvas) :
-    TCanvasElement(pCanvas)
+CSceneNode::CSceneNode(XEngine *pEngine) :
+    TObject(pEngine)
 {
     // Initialize cached matrices/quaternions
     m_LocalMatrix = Canvas::Math::IdentityMatrix<float, 4, 4>();
@@ -130,7 +130,7 @@ Gem::Result CSceneNode::MoveChild(XSceneNode *pChild, ChildNode *pBefore)
     {
         if (pNode == pChildNode)
         {
-            Canvas::LogError(m_pCanvas->GetLogger(),
+            Canvas::LogError(m_pEngine->GetLogger(),
                 "XSceneNode: a node cannot be added to its own subtree");
             return Gem::Result::InvalidArg;
         }

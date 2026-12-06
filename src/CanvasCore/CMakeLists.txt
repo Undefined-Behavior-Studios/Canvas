@@ -31,7 +31,7 @@ add_library(CanvasCore SHARED
     ../Inc/CanvasMath.hpp
     Animation.h
     Camera.h
-    Canvas.h
+    Engine.h
     Events.h
     EventSource.h
     UIElement.h

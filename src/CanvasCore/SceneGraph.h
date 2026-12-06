@@ -7,8 +7,8 @@
 #pragma once
 
 #include "pch.h"
-#include "Canvas.h"
-#include "CanvasElement.h"
+#include "Engine.h"
+#include "Object.h"
 #include "SceneChangeTracker.h"
 
 namespace Canvas
@@ -19,13 +19,13 @@ class CWorldObject;
 //------------------------------------------------------------------------------------------------
 template<class _Base>
 class TSceneElement :
-    public TCanvasElement<_Base>
+    public TObject<_Base>
 {
     XSceneNode *m_pNode = nullptr;
 
 public:
-    TSceneElement(XCanvas *pCanvas) :
-        TCanvasElement<_Base>(pCanvas) {}
+    TSceneElement(XEngine *pEngine) :
+        TObject<_Base>(pEngine) {}
 
 public:
     GEMMETHOD(Detach)() final;
@@ -83,7 +83,7 @@ CANVAS_ENUM_FLAG_OPERATORS(TransformDirtyFlags)
 //------------------------------------------------------------------------------------------------
 class 
 CSceneNode :
-    public TCanvasElement<XSceneNode>
+    public TObject<XSceneNode>
 {
     // Internal wrapper node for intrusive doubly-linked list of children
     struct ChildNode
@@ -111,12 +111,11 @@ protected:
 
 public:
     BEGIN_GEM_INTERFACE_MAP()
-        GEM_INTERFACE_ENTRY(XNamedElement)
-        GEM_INTERFACE_ENTRY(XCanvasElement)
+        GEM_INTERFACE_ENTRY(XObject)
         GEM_INTERFACE_ENTRY(XSceneNode)
     END_GEM_INTERFACE_MAP()
 
-    CSceneNode(XCanvas *pCanvas);
+    CSceneNode(XEngine *pEngine);
     
     void Initialize();
     void Uninitialize();    

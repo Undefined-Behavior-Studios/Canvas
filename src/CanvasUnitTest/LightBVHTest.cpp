@@ -1,7 +1,7 @@
 //================================================================================================
 // LightBVHTest -- correctness tests for per-light influence culling.
 //
-// Tests run against the real CanvasCore factory (XCanvas, XLight,
+// Tests run against the real CanvasCore factory (XEngine, XLight,
 // XSceneNode) and the engine-loaded CanvasGfx12 plugin (only
 // because XWorld construction needs an XGfxDevice).  No GPU work is
 // dispatched; we just exercise the LightBVH classification and
@@ -25,17 +25,17 @@ namespace
 // Create a point light at `position` with `range`, attach it under
 // the given parent, and return both the light and its node.  Light
 // is left in the default-enabled state.
-void MakePointLight(XCanvas* canvas,
+void MakePointLight(XEngine* engine,
                     XSceneNode* parent,
                     const FloatVector4& position,
                     float range,
                     Gem::TGemPtr<XLight>& outLight,
                     Gem::TGemPtr<XSceneNode>& outNode)
 {
-    EXPECT_TRUE(Succeeded(canvas->CreateLight(LightType::Point, &outLight)));
+    EXPECT_TRUE(Succeeded(engine->CreateLight(LightType::Point, &outLight)));
     outLight->SetRange(range);
 
-    EXPECT_TRUE(Succeeded(canvas->CreateSceneNode(&outNode)));
+    EXPECT_TRUE(Succeeded(engine->CreateSceneNode(&outNode)));
     outNode->SetLocalTranslation(position);
     EXPECT_TRUE(Succeeded(outNode->BindElement(outLight)));
     EXPECT_TRUE(Succeeded(parent->AddChild(outNode)));
@@ -43,7 +43,7 @@ void MakePointLight(XCanvas* canvas,
 
 // Forward = +X by convention (Canvas row-vector basis: row 0).  Spot
 // light starts aimed along world +X from its position.
-void MakeSpotLight(XCanvas* canvas,
+void MakeSpotLight(XEngine* engine,
                    XSceneNode* parent,
                    const FloatVector4& position,
                    float range,
@@ -51,36 +51,36 @@ void MakeSpotLight(XCanvas* canvas,
                    Gem::TGemPtr<XLight>& outLight,
                    Gem::TGemPtr<XSceneNode>& outNode)
 {
-    EXPECT_TRUE(Succeeded(canvas->CreateLight(LightType::Spot, &outLight)));
+    EXPECT_TRUE(Succeeded(engine->CreateLight(LightType::Spot, &outLight)));
     outLight->SetRange(range);
     const float kDegToRad = 3.14159265f / 180.0f;
     outLight->SetSpotAngles(outerAngleDeg * 0.5f * kDegToRad, outerAngleDeg * kDegToRad);
 
-    EXPECT_TRUE(Succeeded(canvas->CreateSceneNode(&outNode)));
+    EXPECT_TRUE(Succeeded(engine->CreateSceneNode(&outNode)));
     outNode->SetLocalTranslation(position);
     // Identity rotation -- spot aims along the node's +X basis row.
     EXPECT_TRUE(Succeeded(outNode->BindElement(outLight)));
     EXPECT_TRUE(Succeeded(parent->AddChild(outNode)));
 }
 
-void MakeDirectionalLight(XCanvas* canvas,
+void MakeDirectionalLight(XEngine* engine,
                           XSceneNode* parent,
                           Gem::TGemPtr<XLight>& outLight,
                           Gem::TGemPtr<XSceneNode>& outNode)
 {
-    EXPECT_TRUE(Succeeded(canvas->CreateLight(LightType::Directional, &outLight)));
-    EXPECT_TRUE(Succeeded(canvas->CreateSceneNode(&outNode)));
+    EXPECT_TRUE(Succeeded(engine->CreateLight(LightType::Directional, &outLight)));
+    EXPECT_TRUE(Succeeded(engine->CreateSceneNode(&outNode)));
     EXPECT_TRUE(Succeeded(outNode->BindElement(outLight)));
     EXPECT_TRUE(Succeeded(parent->AddChild(outNode)));
 }
 
-void MakeAmbientLight(XCanvas* canvas,
+void MakeAmbientLight(XEngine* engine,
                       XSceneNode* parent,
                       Gem::TGemPtr<XLight>& outLight,
                       Gem::TGemPtr<XSceneNode>& outNode)
 {
-    EXPECT_TRUE(Succeeded(canvas->CreateLight(LightType::Ambient, &outLight)));
-    EXPECT_TRUE(Succeeded(canvas->CreateSceneNode(&outNode)));
+    EXPECT_TRUE(Succeeded(engine->CreateLight(LightType::Ambient, &outLight)));
+    EXPECT_TRUE(Succeeded(engine->CreateSceneNode(&outNode)));
     EXPECT_TRUE(Succeeded(outNode->BindElement(outLight)));
     EXPECT_TRUE(Succeeded(parent->AddChild(outNode)));
 }
@@ -115,12 +115,12 @@ bool ListContains(const std::vector<XLight*>& v, XLight* p)
 
 TEST(LightBVHTest, EmptyWorldBuildsCleanly)
 {
-    Gem::TGemPtr<XCanvas> pCanvas;
+    Gem::TGemPtr<XEngine> pEngine;
     Gem::TGemPtr<XGfxDevice> pDevice;
-    CreateTestCanvasAndDevice(pCanvas, pDevice);
+    CreateTestEngineAndDevice(pEngine, pDevice);
 
     Gem::TGemPtr<XWorld> pWorld;
-    EXPECT_TRUE(Succeeded(pCanvas->CreateWorld(pDevice, &pWorld)));
+    EXPECT_TRUE(Succeeded(pEngine->CreateWorld(pDevice, &pWorld)));
 
     SceneChangeTracker tracker;
     LightBVH bvh(tracker);
@@ -142,16 +142,16 @@ TEST(LightBVHTest, EmptyWorldBuildsCleanly)
 // as always-visible without inflating the BVH.
 TEST(LightBVHTest, NonSpatialLightsAreUntracked)
 {
-    Gem::TGemPtr<XCanvas> pCanvas;
+    Gem::TGemPtr<XEngine> pEngine;
     Gem::TGemPtr<XGfxDevice> pDevice;
-    CreateTestCanvasAndDevice(pCanvas, pDevice);
+    CreateTestEngineAndDevice(pEngine, pDevice);
     Gem::TGemPtr<XWorld> pWorld;
-    EXPECT_TRUE(Succeeded(pCanvas->CreateWorld(pDevice, &pWorld)));
+    EXPECT_TRUE(Succeeded(pEngine->CreateWorld(pDevice, &pWorld)));
 
     Gem::TGemPtr<XLight> pDir, pAmb;
     Gem::TGemPtr<XSceneNode> pDirNode, pAmbNode;
-    MakeDirectionalLight(pCanvas, pWorld->GetRootNode(), pDir, pDirNode);
-    MakeAmbientLight   (pCanvas, pWorld->GetRootNode(), pAmb, pAmbNode);
+    MakeDirectionalLight(pEngine, pWorld->GetRootNode(), pDir, pDirNode);
+    MakeAmbientLight   (pEngine, pWorld->GetRootNode(), pAmb, pAmbNode);
 
     EXPECT_TRUE(Succeeded(pWorld->Update(0.0f)));
 
@@ -176,11 +176,11 @@ TEST(LightBVHTest, NonSpatialLightsAreUntracked)
 
 TEST(LightBVHTest, PointLightsAreTrackedAndCulled)
 {
-    Gem::TGemPtr<XCanvas> pCanvas;
+    Gem::TGemPtr<XEngine> pEngine;
     Gem::TGemPtr<XGfxDevice> pDevice;
-    CreateTestCanvasAndDevice(pCanvas, pDevice);
+    CreateTestEngineAndDevice(pEngine, pDevice);
     Gem::TGemPtr<XWorld> pWorld;
-    EXPECT_TRUE(Succeeded(pCanvas->CreateWorld(pDevice, &pWorld)));
+    EXPECT_TRUE(Succeeded(pEngine->CreateWorld(pDevice, &pWorld)));
 
     // Three point lights:
     //   pInFront -- inside the camera frustum
@@ -188,11 +188,11 @@ TEST(LightBVHTest, PointLightsAreTrackedAndCulled)
     //   pBehind  -- behind the camera
     Gem::TGemPtr<XLight> pInFront, pSide, pBehind;
     Gem::TGemPtr<XSceneNode> pInFrontNode, pSideNode, pBehindNode;
-    MakePointLight(pCanvas, pWorld->GetRootNode(),
+    MakePointLight(pEngine, pWorld->GetRootNode(),
                    FloatVector4(10.0f, 0.0f, 0.0f, 1.0f), 1.0f, pInFront, pInFrontNode);
-    MakePointLight(pCanvas, pWorld->GetRootNode(),
+    MakePointLight(pEngine, pWorld->GetRootNode(),
                    FloatVector4(10.0f, 50.0f, 0.0f, 1.0f), 1.0f, pSide,    pSideNode);
-    MakePointLight(pCanvas, pWorld->GetRootNode(),
+    MakePointLight(pEngine, pWorld->GetRootNode(),
                    FloatVector4(-10.0f, 0.0f, 0.0f, 1.0f), 1.0f, pBehind,  pBehindNode);
 
     EXPECT_TRUE(Succeeded(pWorld->Update(0.0f)));
@@ -222,15 +222,15 @@ TEST(LightBVHTest, PointLightsAreTrackedAndCulled)
 
 TEST(LightBVHTest, SpotLightsAreTracked)
 {
-    Gem::TGemPtr<XCanvas> pCanvas;
+    Gem::TGemPtr<XEngine> pEngine;
     Gem::TGemPtr<XGfxDevice> pDevice;
-    CreateTestCanvasAndDevice(pCanvas, pDevice);
+    CreateTestEngineAndDevice(pEngine, pDevice);
     Gem::TGemPtr<XWorld> pWorld;
-    EXPECT_TRUE(Succeeded(pCanvas->CreateWorld(pDevice, &pWorld)));
+    EXPECT_TRUE(Succeeded(pEngine->CreateWorld(pDevice, &pWorld)));
 
     Gem::TGemPtr<XLight> pSpot;
     Gem::TGemPtr<XSceneNode> pSpotNode;
-    MakeSpotLight(pCanvas, pWorld->GetRootNode(),
+    MakeSpotLight(pEngine, pWorld->GetRootNode(),
                   FloatVector4(5.0f, 0.0f, 0.0f, 1.0f),
                   10.0f, /*outerDeg*/ 30.0f,
                   pSpot, pSpotNode);
@@ -262,15 +262,15 @@ TEST(LightBVHTest, SpotLightsAreTracked)
 // reach much past it.
 TEST(LightBVHTest, TiltedSpotBoundCoversLitRegion)
 {
-    Gem::TGemPtr<XCanvas> pCanvas;
+    Gem::TGemPtr<XEngine> pEngine;
     Gem::TGemPtr<XGfxDevice> pDevice;
-    CreateTestCanvasAndDevice(pCanvas, pDevice);
+    CreateTestEngineAndDevice(pEngine, pDevice);
     Gem::TGemPtr<XWorld> pWorld;
-    EXPECT_TRUE(Succeeded(pCanvas->CreateWorld(pDevice, &pWorld)));
+    EXPECT_TRUE(Succeeded(pEngine->CreateWorld(pDevice, &pWorld)));
 
     Gem::TGemPtr<XLight> pSpot;
     Gem::TGemPtr<XSceneNode> pSpotNode;
-    MakeSpotLight(pCanvas, pWorld->GetRootNode(),
+    MakeSpotLight(pEngine, pWorld->GetRootNode(),
                   FloatVector4(0.0f, 0.0f, 0.0f, 1.0f),
                   10.0f, /*outerDeg*/ 80.0f,
                   pSpot, pSpotNode);
@@ -325,15 +325,15 @@ TEST(LightBVHTest, TiltedSpotBoundCoversLitRegion)
 // only y = 10 * sin(10) ~= 1.74.
 TEST(LightBVHTest, SwappedSpotAnglesBoundTheWiderCone)
 {
-    Gem::TGemPtr<XCanvas> pCanvas;
+    Gem::TGemPtr<XEngine> pEngine;
     Gem::TGemPtr<XGfxDevice> pDevice;
-    CreateTestCanvasAndDevice(pCanvas, pDevice);
+    CreateTestEngineAndDevice(pEngine, pDevice);
     Gem::TGemPtr<XWorld> pWorld;
-    EXPECT_TRUE(Succeeded(pCanvas->CreateWorld(pDevice, &pWorld)));
+    EXPECT_TRUE(Succeeded(pEngine->CreateWorld(pDevice, &pWorld)));
 
     Gem::TGemPtr<XLight> pSpot;
     Gem::TGemPtr<XSceneNode> pSpotNode;
-    MakeSpotLight(pCanvas, pWorld->GetRootNode(),
+    MakeSpotLight(pEngine, pWorld->GetRootNode(),
                   FloatVector4(0.0f, 0.0f, 0.0f, 1.0f),
                   10.0f, /*outerDeg*/ 20.0f,
                   pSpot, pSpotNode);
@@ -362,15 +362,15 @@ TEST(LightBVHTest, SwappedSpotAnglesBoundTheWiderCone)
 // accumulation when scene topology changes between Build calls.
 TEST(LightBVHTest, RebuildClearsPriorState)
 {
-    Gem::TGemPtr<XCanvas> pCanvas;
+    Gem::TGemPtr<XEngine> pEngine;
     Gem::TGemPtr<XGfxDevice> pDevice;
-    CreateTestCanvasAndDevice(pCanvas, pDevice);
+    CreateTestEngineAndDevice(pEngine, pDevice);
     Gem::TGemPtr<XWorld> pWorld;
-    EXPECT_TRUE(Succeeded(pCanvas->CreateWorld(pDevice, &pWorld)));
+    EXPECT_TRUE(Succeeded(pEngine->CreateWorld(pDevice, &pWorld)));
 
     Gem::TGemPtr<XLight> pPt;
     Gem::TGemPtr<XSceneNode> pPtNode;
-    MakePointLight(pCanvas, pWorld->GetRootNode(),
+    MakePointLight(pEngine, pWorld->GetRootNode(),
                    FloatVector4(1.0f, 0.0f, 0.0f, 1.0f), 1.0f, pPt, pPtNode);
 
     EXPECT_TRUE(Succeeded(pWorld->Update(0.0f)));
@@ -384,7 +384,7 @@ TEST(LightBVHTest, RebuildClearsPriorState)
 
     // Rebuild against an empty root.
     Gem::TGemPtr<XSceneNode> pEmpty;
-    EXPECT_TRUE(Succeeded(pCanvas->CreateSceneNode(&pEmpty)));
+    EXPECT_TRUE(Succeeded(pEngine->CreateSceneNode(&pEmpty)));
     bvh.Build(pEmpty);
     EXPECT_EQ(size_t(0), bvh.TrackedLightCount());
     EXPECT_EQ(size_t(0), bvh.UntrackedLightCount());
@@ -396,17 +396,17 @@ TEST(LightBVHTest, RebuildClearsPriorState)
 // it.
 TEST(LightBVHTest, RefitFollowsMovedLights)
 {
-    Gem::TGemPtr<XCanvas> pCanvas;
+    Gem::TGemPtr<XEngine> pEngine;
     Gem::TGemPtr<XGfxDevice> pDevice;
-    CreateTestCanvasAndDevice(pCanvas, pDevice);
+    CreateTestEngineAndDevice(pEngine, pDevice);
     Gem::TGemPtr<XWorld> pWorld;
-    EXPECT_TRUE(Succeeded(pCanvas->CreateWorld(pDevice, &pWorld)));
+    EXPECT_TRUE(Succeeded(pEngine->CreateWorld(pDevice, &pWorld)));
 
     Gem::TGemPtr<XLight> pPoint, pSpot;
     Gem::TGemPtr<XSceneNode> pPointNode, pSpotNode;
-    MakePointLight(pCanvas, pWorld->GetRootNode(),
+    MakePointLight(pEngine, pWorld->GetRootNode(),
                    FloatVector4(10.0f, 0.0f, 0.0f, 1.0f), 1.0f, pPoint, pPointNode);
-    MakeSpotLight(pCanvas, pWorld->GetRootNode(),
+    MakeSpotLight(pEngine, pWorld->GetRootNode(),
                   FloatVector4(-20.0f, 0.0f, 0.0f, 1.0f), 5.0f, /*outerDeg*/ 30.0f,
                   pSpot, pSpotNode);
 
@@ -447,15 +447,15 @@ TEST(LightBVHTest, RefitFollowsMovedLights)
 // untracked lists.
 TEST(LightBVHTest, RefitReclassifiesZeroRangeLights)
 {
-    Gem::TGemPtr<XCanvas> pCanvas;
+    Gem::TGemPtr<XEngine> pEngine;
     Gem::TGemPtr<XGfxDevice> pDevice;
-    CreateTestCanvasAndDevice(pCanvas, pDevice);
+    CreateTestEngineAndDevice(pEngine, pDevice);
     Gem::TGemPtr<XWorld> pWorld;
-    EXPECT_TRUE(Succeeded(pCanvas->CreateWorld(pDevice, &pWorld)));
+    EXPECT_TRUE(Succeeded(pEngine->CreateWorld(pDevice, &pWorld)));
 
     Gem::TGemPtr<XLight> pPoint;
     Gem::TGemPtr<XSceneNode> pPointNode;
-    MakePointLight(pCanvas, pWorld->GetRootNode(),
+    MakePointLight(pEngine, pWorld->GetRootNode(),
                    FloatVector4(10.0f, 0.0f, 0.0f, 1.0f), 0.0f, pPoint, pPointNode);
 
     SceneChangeTracker tracker;

@@ -11,10 +11,10 @@ namespace Canvas
 {
 
 //------------------------------------------------------------------------------------------------
-CWorld::CWorld(XCanvas *pCanvas, XGfxDevice *pDevice) :
-    TCanvasElement(pCanvas),
+CWorld::CWorld(XEngine *pEngine, XGfxDevice *pDevice) :
+    TObject(pEngine),
     m_pDevice(pDevice),
-    m_EventSource(this, this, pCanvas)
+    m_EventSource(this, this, pEngine)
 {
 }
 
@@ -22,7 +22,7 @@ CWorld::CWorld(XCanvas *pCanvas, XGfxDevice *pDevice) :
 void CWorld::Initialize()
 {
     Gem::TGemPtr<XSceneNode> pRoot;
-    Gem::ThrowGemError(m_pCanvas->CreateSceneNode(&pRoot, "SceneRoot")); // throw(Gem::GemError)
+    Gem::ThrowGemError(m_pEngine->CreateSceneNode(&pRoot, "SceneRoot")); // throw(Gem::GemError)
     m_pRoot = pRoot;
     static_cast<CSceneNode *>(pRoot.Get())->SetWorldRoot();
     m_ChangeTracker.WatchStructure(pRoot);
@@ -58,8 +58,8 @@ GEMMETHODIMP CWorld::AddWorldObject(XWorldObject *pObject)
     CWorldObject *pImpl = static_cast<CWorldObject *>(pObject);
     const char *problem = nullptr;
     Gem::Result failure = Gem::Result::InvalidArg;
-    if (pImpl->GetCanvas() != m_pCanvas)
-        problem = "was created by another canvas";
+    if (pImpl->GetEngine() != m_pEngine)
+        problem = "was created by another engine";
     else if (pImpl->GetWorld())
     {
         problem = "is already in a world";
@@ -70,7 +70,7 @@ GEMMETHODIMP CWorld::AddWorldObject(XWorldObject *pObject)
 
     if (problem)
     {
-        Canvas::LogError(m_pCanvas->GetLogger(), "XWorld::AddWorldObject: the world object %s", problem);
+        Canvas::LogError(m_pEngine->GetLogger(), "XWorld::AddWorldObject: the world object %s", problem);
         return failure;
     }
 
@@ -177,7 +177,7 @@ Gem::Result CWorld::CheckActiveCamera()
     {
         const char *cameraName = m_pActiveCamera->GetName();
         const char *worldName = GetName();
-        Canvas::LogWarn(m_pCanvas->GetLogger(),
+        Canvas::LogWarn(m_pEngine->GetLogger(),
             "XWorld '%s': active camera '%s' is not in the scene graph; the world has no active camera "
             "and renders only its background until one is set",
             worldName ? worldName : "", cameraName ? cameraName : "");
@@ -256,9 +256,9 @@ GEMMETHODIMP CWorld::PlaceObject(XWorldObject *pObject, XSceneNode *pParent, boo
     if (!pObjectRoot || !pParent)
         return Gem::Result::InvalidArg;
 
-    if (pParent->GetCanvas() != m_pCanvas)
+    if (pParent->GetEngine() != m_pEngine)
     {
-        Canvas::LogError(m_pCanvas->GetLogger(), "XWorld::PlaceObject: the parent node was created by another canvas");
+        Canvas::LogError(m_pEngine->GetLogger(), "XWorld::PlaceObject: the parent node was created by another engine");
         return Gem::Result::InvalidArg;
     }
 
@@ -267,7 +267,7 @@ GEMMETHODIMP CWorld::PlaceObject(XWorldObject *pObject, XSceneNode *pParent, boo
     {
         if (pNode == pObjectRoot)
         {
-            Canvas::LogError(m_pCanvas->GetLogger(),
+            Canvas::LogError(m_pEngine->GetLogger(),
                 "XWorld::PlaceObject: the parent node is in the world object's root node's subtree");
             return Gem::Result::InvalidArg;
         }
@@ -378,7 +378,7 @@ void CWorld::ReleaseUniqueName(CWorldObject *pObject)
 {
     if (!FindObject(pObject))
     {
-        Canvas::LogError(m_pCanvas->GetLogger(),
+        Canvas::LogError(m_pEngine->GetLogger(),
             "CWorld::ReleaseUniqueName: the world object is not one of this world's world objects");
         return;
     }
@@ -390,7 +390,7 @@ void CWorld::ReleaseUniqueName(CWorldObject *pObject)
     auto it = m_UniqueNames.find(std::string_view(*pName));
     if (it == m_UniqueNames.end() || it->second != pObject)
     {
-        Canvas::LogError(m_pCanvas->GetLogger(),
+        Canvas::LogError(m_pEngine->GetLogger(),
             "CWorld::ReleaseUniqueName: unique name '%s' is not this world object's entry", pName->c_str());
         return;
     }
@@ -420,7 +420,7 @@ GEMMETHODIMP CWorld::SetUniqueName(XWorldObject *pObject, const char *uniqueName
         if (m_UniqueNames.find(std::string_view(uniqueName)) != m_UniqueNames.end())
         {
             const char *name = pObject->GetName();
-            Canvas::LogError(m_pCanvas->GetLogger(),
+            Canvas::LogError(m_pEngine->GetLogger(),
                 "XWorld::SetUniqueName: '%s' is already the unique name of another world object; "
                 "world object '%s' keeps its unique name", uniqueName, name ? name : "");
             return Gem::Result::AlreadyExists;
@@ -461,7 +461,7 @@ GEMMETHODIMP CWorld::CreateUIGraph(XUIGraph **ppGraph)
     try
     {
         Gem::TGemPtr<XUIGraph> pGraph;
-        Gem::ThrowGemError(m_pCanvas->CreateUIGraph(m_pDevice, &pGraph));
+        Gem::ThrowGemError(m_pEngine->CreateUIGraph(m_pDevice, &pGraph));
         static_cast<CUIGraph *>(pGraph.Get())->SetCallbackThread(m_CallbackThread);
         m_UIGraphs.push_back(pGraph);
         *ppGraph = pGraph.Detach();
@@ -497,7 +497,7 @@ GEMMETHODIMP CWorld::RemoveUIGraph(XUIGraph *pGraph)
 // camera is checked first and after each event's handlers.
 Gem::Result CWorld::RaiseEvents()
 {
-    const CCanvas::EventTypeIds &ids = static_cast<CCanvas *>(m_pCanvas)->GetEventTypeIds();
+    const CEngine::EventTypeIds &ids = static_cast<CEngine *>(m_pEngine)->GetEventTypeIds();
     Gem::Result result = CheckActiveCamera();
     for (size_t e = 0; Gem::Succeeded(result) && e < m_PendingEvents.size(); ++e)
     {
@@ -543,13 +543,13 @@ GEMMETHODIMP CWorld::Update(float dtime)
 {
     if (std::this_thread::get_id() != m_CallbackThread)
     {
-        Canvas::LogError(m_pCanvas->GetLogger(), "XWorld::Update: called from a thread other than the world's callback thread");
+        Canvas::LogError(m_pEngine->GetLogger(), "XWorld::Update: called from a thread other than the world's callback thread");
         return Gem::Result::WrongThread;
     }
 
     if (m_Updating)
     {
-        Canvas::LogError(m_pCanvas->GetLogger(), "XWorld::Update: called from inside XWorld::Update");
+        Canvas::LogError(m_pEngine->GetLogger(), "XWorld::Update: called from inside XWorld::Update");
         return Gem::Result::Unavailable;
     }
 

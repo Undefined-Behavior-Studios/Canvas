@@ -1,6 +1,6 @@
 # XLogger
 
-The log sink an app passes to [`CreateCanvas`](CanvasCore.md#createcanvas). The app implements `XLogger`; the canvas holds it and logs to it, as do the objects the canvas creates and the graphics plugins it loads. Canvas calls `Log` from any thread, concurrently, as the [thread rules](../../src/CanvasCore/README.md#threads) describe, so an implementation is safe to call that way.
+The log sink an app passes to [`CreateEngine`](CanvasCore.md#createengine). The app implements `XLogger`; the engine holds it and logs to it, as do the objects the engine creates and the graphics plugins it loads. Canvas calls `Log` from any thread, concurrently, as the [thread rules](../../src/CanvasCore/README.md#threads) describe, so an implementation is safe to call that way.
 
 Inherits `Gem::XGeneric`. Implemented by the app. The [log functions](CanvasCore.md#log-functions) call `Log` with a level.
 

@@ -2,7 +2,7 @@
 
 Something a [scene node](XSceneNode.md) places in a world, such as a mesh, a light, or a camera. An element bound to a node takes its position and orientation from the node's global matrix. A node holds the elements bound to it, and an element refers to its node weakly.
 
-Inherits [`XCanvasElement`](XCanvasElement.md). The scene elements are [`XCamera`](XCamera.md), [`XLight`](XLight.md), [`XMeshInstance`](XMeshInstance.md), and [`XSkeletonInstance`](XSkeletonInstance.md). [`XSceneNode::BindElement`](XSceneNode.md#bindelement) binds an element to a node.
+Inherits [`XObject`](XObject.md). The scene elements are [`XCamera`](XCamera.md), [`XLight`](XLight.md), [`XMeshInstance`](XMeshInstance.md), and [`XSkeletonInstance`](XSkeletonInstance.md). [`XSceneNode::BindElement`](XSceneNode.md#bindelement) binds an element to a node.
 
 ## Node
 

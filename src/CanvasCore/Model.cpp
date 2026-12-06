@@ -85,7 +85,7 @@ Gem::Result CModel::CreateInstance(XSceneNode **ppInstanceRoot)
         Gem::TGemPtr<XSceneNode> pInstanceRoot;
         {
             std::string instanceName = std::string(GetName() ? GetName() : "Model") + "_Instance";
-            Gem::ThrowGemError(m_pCanvas->CreateSceneNode(&pInstanceRoot, instanceName.c_str()));
+            Gem::ThrowGemError(m_pEngine->CreateSceneNode(&pInstanceRoot, instanceName.c_str()));
         }
 
         // One scene node per model node.  Nodes are listed parents first, and are added to
@@ -96,7 +96,7 @@ Gem::Result CModel::CreateInstance(XSceneNode **ppInstanceRoot)
         {
             const ModelNodeData &src = m_Content.Nodes[i];
             Gem::TGemPtr<XSceneNode> pNode;
-            Gem::ThrowGemError(m_pCanvas->CreateSceneNode(&pNode, src.Name.c_str()));
+            Gem::ThrowGemError(m_pEngine->CreateSceneNode(&pNode, src.Name.c_str()));
             pNode->SetLocalTransform(src.LocalTransform);
 
             XSceneNode *pParent = src.ParentIndex == InvalidIndex ? pInstanceRoot.Get() : nodes[src.ParentIndex];
@@ -111,8 +111,8 @@ Gem::Result CModel::CreateInstance(XSceneNode **ppInstanceRoot)
             const ModelSkeletonData &src = m_Content.Skeletons[s];
             CSkeletonInstance *pRaw = nullptr;
             Gem::ThrowGemError(
-                TCanvasElement<XSkeletonInstance>::CreateAndRegister<CSkeletonInstance>(
-                    &pRaw, m_pCanvas, src.Name.c_str()));
+                TObject<XSkeletonInstance>::CreateAndRegister<CSkeletonInstance>(
+                    &pRaw, m_pEngine, src.Name.c_str()));
             Gem::TGemPtr<CSkeletonInstance> pSkeleton;
             pSkeleton.Attach(pRaw);
             pSkeleton->Bind(this, &src);
@@ -128,7 +128,7 @@ Gem::Result CModel::CreateInstance(XSceneNode **ppInstanceRoot)
         for (const ModelMeshData &src : m_Content.Meshes)
         {
             Gem::TGemPtr<XMeshInstance> pMesh;
-            Gem::ThrowGemError(m_pCanvas->CreateMeshInstance(&pMesh, src.Name.c_str()));
+            Gem::ThrowGemError(m_pEngine->CreateMeshInstance(&pMesh, src.Name.c_str()));
             pMesh->SetMeshData(m_Content.MeshData[src.MeshDataIndex]);
             if (src.SkeletonIndex != InvalidIndex)
             {
@@ -145,7 +145,7 @@ Gem::Result CModel::CreateInstance(XSceneNode **ppInstanceRoot)
         for (const ModelCameraData &src : m_Content.Cameras)
         {
             Gem::TGemPtr<XCamera> pCamera;
-            Gem::ThrowGemError(m_pCanvas->CreateCamera(&pCamera, src.Name.c_str()));
+            Gem::ThrowGemError(m_pEngine->CreateCamera(&pCamera, src.Name.c_str()));
             pCamera->SetNearClip(src.Params.NearClip);
             pCamera->SetFarClip(src.Params.FarClip);
             pCamera->SetFovAngle(src.Params.FovAngle);
@@ -157,7 +157,7 @@ Gem::Result CModel::CreateInstance(XSceneNode **ppInstanceRoot)
         for (const ModelLightData &src : m_Content.Lights)
         {
             Gem::TGemPtr<XLight> pLight;
-            Gem::ThrowGemError(m_pCanvas->CreateLight(src.Type, &pLight, src.Name.c_str()));
+            Gem::ThrowGemError(m_pEngine->CreateLight(src.Type, &pLight, src.Name.c_str()));
             pLight->SetColor(src.Params.Color);
             pLight->SetIntensity(src.Params.Intensity);
             pLight->SetFlags(src.Params.Flags);
@@ -172,8 +172,8 @@ Gem::Result CModel::CreateInstance(XSceneNode **ppInstanceRoot)
         {
             CAnimationController* pRaw = nullptr;
             Gem::ThrowGemError(
-                TCanvasElement<XAnimationController>::CreateAndRegister<CAnimationController>(
-                    &pRaw, m_pCanvas, "AnimationController"));
+                TObject<XAnimationController>::CreateAndRegister<CAnimationController>(
+                    &pRaw, m_pEngine, "AnimationController"));
             Gem::TGemPtr<CAnimationController> pCtrl;
             pCtrl.Attach(pRaw);
 
@@ -189,8 +189,8 @@ Gem::Result CModel::CreateInstance(XSceneNode **ppInstanceRoot)
     }
     catch (const Gem::GemError &e)
     {
-        Canvas::LogError(m_pCanvas->GetLogger(),
-            "XCanvas::CreateWorldObject: instantiating the model failed: %s", GemResultString(e.Result()));
+        Canvas::LogError(m_pEngine->GetLogger(),
+            "XEngine::CreateWorldObject: instantiating the model failed: %s", GemResultString(e.Result()));
         return e.Result();
     }
     catch (const std::bad_alloc &)
@@ -654,7 +654,7 @@ Gem::Result CModelBuilder::ValidateAnimationTargets() const
             valid = target.Index < m_Content.Nodes.size();
         if (!valid)
         {
-            Canvas::LogError(m_pCanvas->GetLogger(),
+            Canvas::LogError(m_pEngine->GetLogger(),
                 "XModelBuilder::Build: model '%s' has an animation target (%zu) whose transform does not exist",
                 m_ModelName.c_str(), i);
             return Gem::Result::OutOfRange;
@@ -673,7 +673,7 @@ GEMMETHODIMP CModelBuilder::Build(_Out_ XModel **ppModel)
     CANVAS_REQUIRE_BUILDING();
     if (m_Content.Nodes.empty())
     {
-        Canvas::LogError(m_pCanvas->GetLogger(), "XModelBuilder::Build: model '%s' has no model nodes", m_ModelName.c_str());
+        Canvas::LogError(m_pEngine->GetLogger(), "XModelBuilder::Build: model '%s' has no model nodes", m_ModelName.c_str());
         return Gem::Result::InvalidArg;
     }
 
@@ -687,7 +687,7 @@ GEMMETHODIMP CModelBuilder::Build(_Out_ XModel **ppModel)
         m_Content.Bounds = ComputeBounds(m_Content, m_RestPoses);
 
         // The model moves the content out of the builder; a failed allocation leaves it here.
-        pModel = new Gem::TGenericImpl<CModel>(m_pCanvas, m_pDevice.Get(), m_Content);
+        pModel = new Gem::TGenericImpl<CModel>(m_pEngine, m_pDevice.Get(), m_Content);
     }
     catch (const std::bad_alloc &)
     {
@@ -697,7 +697,7 @@ GEMMETHODIMP CModelBuilder::Build(_Out_ XModel **ppModel)
     if (!m_ModelName.empty())
         pModel->SetName(m_ModelName.c_str());
 
-    result = m_pCanvas->RegisterElement(pModel.Get());
+    result = m_pEngine->RegisterObject(pModel.Get());
     if (Gem::Failed(result))
     {
         m_Content = pModel->TakeContent();

@@ -5,8 +5,8 @@
 //================================================================================================
 
 #pragma once
-#include "Canvas.h"
-#include "CanvasElement.h"
+#include "Engine.h"
+#include "Object.h"
 #include "EventSource.h"
 
 namespace Canvas
@@ -16,7 +16,7 @@ namespace Canvas
 // CUIGraphNodeImpl - XUIGraphNode implementation
 //================================================================================================
 
-class CUIGraphNodeImpl : public TCanvasElement<XUIGraphNode>
+class CUIGraphNodeImpl : public TObject<XUIGraphNode>
 {
 public:
     struct ChildNode
@@ -44,12 +44,11 @@ protected:
 public:
     BEGIN_GEM_INTERFACE_MAP()
         GEM_INTERFACE_ENTRY(XUIGraphNode)
-        GEM_INTERFACE_ENTRY(XCanvasElement)
-        GEM_INTERFACE_ENTRY(XNamedElement)
+        GEM_INTERFACE_ENTRY(XObject)
         GEM_INTERFACE_ENTRY_AGGREGATE(XEventSource, &m_EventSource)
     END_GEM_INTERFACE_MAP()
 
-    CUIGraphNodeImpl(XCanvas* pCanvas) : TCanvasElement(pCanvas), m_EventSource(this, this, pCanvas) {}
+    CUIGraphNodeImpl(XEngine* pEngine) : TObject(pEngine), m_EventSource(this, this, pEngine) {}
     ~CUIGraphNodeImpl();
 
     void Initialize() {}

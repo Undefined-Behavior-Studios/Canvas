@@ -8,7 +8,7 @@
 namespace Canvas
 {
 
-class CUIGraph : public TCanvasElement<XUIGraph>
+class CUIGraph : public TObject<XUIGraph>
 {
     Gem::TGemPtr<CUIGraphNodeImpl> m_pRootNode;
     Gem::TGemPtr<XGfxDevice> m_pDevice;
@@ -20,12 +20,11 @@ class CUIGraph : public TCanvasElement<XUIGraph>
 public:
     BEGIN_GEM_INTERFACE_MAP()
         GEM_INTERFACE_ENTRY(XUIGraph)
-        GEM_INTERFACE_ENTRY(XCanvasElement)
-        GEM_INTERFACE_ENTRY(XNamedElement)
+        GEM_INTERFACE_ENTRY(XObject)
     END_GEM_INTERFACE_MAP()
 
     CUIGraph() = default;
-    CUIGraph(XCanvas* pCanvas, XGfxDevice* pDevice) : TCanvasElement(pCanvas), m_pDevice(pDevice) {}
+    CUIGraph(XEngine* pEngine, XGfxDevice* pDevice) : TObject(pEngine), m_pDevice(pDevice) {}
 
     void Initialize();
     void Uninitialize() {}

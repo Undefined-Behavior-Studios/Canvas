@@ -1846,13 +1846,13 @@ SkeletonLayout ComputeSkeletonLayout(
 } // anonymous namespace
 
 Gem::Result BuildModel(
-    _In_    Canvas::XCanvas        *pCanvas,
+    _In_    Canvas::XEngine        *pEngine,
     _In_    Canvas::XGfxDevice     *pDevice,
     _In_    const ImportedScene    &scene,
     _In_    const BuildModelOptions &options,
     _Out_   Canvas::XModel        **ppModel)
 {
-    if (!pCanvas || !pDevice || !ppModel)
+    if (!pEngine || !pDevice || !ppModel)
         return Gem::Result::InvalidArg;
 
     *ppModel = nullptr;
@@ -1863,7 +1863,7 @@ Gem::Result BuildModel(
         : "ImportedModel";
 
     Gem::TGemPtr<Canvas::XModelBuilder> pBuilder;
-    Gem::Result gr = pCanvas->CreateModelBuilder(pDevice, &pBuilder, "CanvasFbx.BuildModel");
+    Gem::Result gr = pEngine->CreateModelBuilder(pDevice, &pBuilder, "CanvasFbx.BuildModel");
     if (Gem::Failed(gr))
         return gr;
     gr = pBuilder->Begin(modelName);

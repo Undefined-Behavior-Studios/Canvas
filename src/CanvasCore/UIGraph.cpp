@@ -11,7 +11,7 @@ namespace Canvas
 //------------------------------------------------------------------------------------------------
 void CUIGraph::Initialize()
 {
-    Gem::ThrowGemError(CreateAndRegister(&m_pRootNode, m_pCanvas, "UIRoot")); // throw(Gem::GemError)
+    Gem::ThrowGemError(CreateAndRegister(&m_pRootNode, m_pEngine, "UIRoot")); // throw(Gem::GemError)
 }
 
 //------------------------------------------------------------------------------------------------
@@ -25,7 +25,7 @@ Gem::Result CUIGraph::CreateNode(XUIGraphNode* pParent, XUIGraphNode** ppNode)
     XUIGraphNode* pParentNode = pParent ? pParent : m_pRootNode.Get();
 
     Gem::TGemPtr<CUIGraphNodeImpl> pNode;
-    Gem::Result result = CreateAndRegister(&pNode, m_pCanvas, "UINode");
+    Gem::Result result = CreateAndRegister(&pNode, m_pEngine, "UINode");
     if (Gem::Failed(result))
         return result;
     pNode->SetCallbackThread(m_CallbackThread);
@@ -52,7 +52,7 @@ Gem::Result CUIGraph::Update()
 {
     if (std::this_thread::get_id() != m_CallbackThread)
     {
-        Canvas::LogError(m_pCanvas->GetLogger(), "XUIGraph::Update: called from a thread other than the UI graph's callback thread");
+        Canvas::LogError(m_pEngine->GetLogger(), "XUIGraph::Update: called from a thread other than the UI graph's callback thread");
         return Gem::Result::WrongThread;
     }
 

@@ -2,7 +2,7 @@
 
 A world: a scene graph, the [world objects](../../src/CanvasCore/README.md#worlds-and-world-objects) in it, and the world-wide state they share: the active camera, the background, and the world's UI graphs. A world holds its root node, its world objects, its UI graphs, its active camera, and the handlers added to it.
 
-Inherits `XCanvasElement`. Created by `XCanvas::CreateWorld`, which binds the world to a graphics device. A world is an [event source](XEventSource.md), which `QueryInterface` returns.
+Inherits `XObject`. Created by `XEngine::CreateWorld`, which binds the world to a graphics device. A world is an [event source](XEventSource.md), which `QueryInterface` returns.
 
 ## Scene Graph
 
@@ -30,13 +30,13 @@ Returns a weak pointer to the graphics device the world was created with.
 Gem::Result AddWorldObject(XWorldObject *pObject);
 ```
 
-Adds `pObject`, which [`XCanvas::CreateWorldObject`](XCanvas.md#createworldobject) created or a world released, to this world, and holds it. The world object starts active. Its place in the scene graph is unchanged: a world object that has no root node, or whose root node is not in this world's scene graph, is not [placed](../../src/CanvasCore/README.md#worlds-and-world-objects).
+Adds `pObject`, which [`XEngine::CreateWorldObject`](XEngine.md#createworldobject) created or a world released, to this world, and holds it. The world object starts active. Its place in the scene graph is unchanged: a world object that has no root node, or whose root node is not in this world's scene graph, is not [placed](../../src/CanvasCore/README.md#worlds-and-world-objects).
 
 | Result          | When                                                                                                   |
 |-----------------|--------------------------------------------------------------------------------------------------------|
 | `BadPointer`    | `pObject` is `nullptr`                                                                                 |
 | `AlreadyExists` | `pObject` is in a world, this one or another                                                           |
-| `InvalidArg`    | `pObject` was created by another canvas, is an instance of a model whose GPU resources are on another device than this world's, or has this world's root node as its root node |
+| `InvalidArg`    | `pObject` was created by another engine, is an instance of a model whose GPU resources are on another device than this world's, or has this world's root node as its root node |
 | `OutOfMemory`   | The world object cannot be added                                                                       |
 
 ### ActivateObject, DeactivateObject
@@ -150,7 +150,7 @@ Gem::Result CreateUIGraph(XUIGraph **ppGraph);
 Gem::Result RemoveUIGraph(XUIGraph *pGraph);
 ```
 
-`CreateUIGraph` creates a UI graph for the world's screen-space UI, such as its HUD and menus, and holds it until `RemoveUIGraph` or the world's release. `*ppGraph` receives the UI graph. The world updates and submits its UI graphs after its scene content, in the order they were created, so each draws over the world and over the UI graphs created before it. A UI graph shown independently of every world is created with `XCanvas::CreateUIGraph`.
+`CreateUIGraph` creates a UI graph for the world's screen-space UI, such as its HUD and menus, and holds it until `RemoveUIGraph` or the world's release. `*ppGraph` receives the UI graph. The world updates and submits its UI graphs after its scene content, in the order they were created, so each draws over the world and over the UI graphs created before it. A UI graph shown independently of every world is created with `XEngine::CreateUIGraph`.
 
 | Result        | When                                                     |
 |---------------|----------------------------------------------------------|

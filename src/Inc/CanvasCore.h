@@ -203,8 +203,8 @@ inline void LogCritical(XLogger* logger, const char * format, ...)
 // Events - see docs/Events.md
 //================================================================================================
 
-struct XCanvas;
-struct XCanvasElement;
+struct XEngine;
+struct XObject;
 struct XBehaviorBinding;
 struct XEventSource;
 struct XEventHandler;
@@ -242,12 +242,12 @@ struct Value
         const char         *Text;       // String, AssetPath, and Enum, by value name
         XSceneNode         *pNode;      // NodeReference
         XBehaviorBinding   *pBinding;   // BindingReference
-        XCanvasElement     *pObject;    // ObjectReference
+        XObject            *pObject;   // ObjectReference
     };
 };
 
 //------------------------------------------------------------------------------------------------
-// The id XCanvas::RegisterEventType assigns to an event type.  No event type has id 0.
+// The id XEngine::RegisterEventType assigns to an event type.  No event type has id 0.
 using EventTypeId = uint32_t;
 
 struct EventArgDesc
@@ -295,9 +295,9 @@ struct EventState
 
 //------------------------------------------------------------------------------------------------
 struct
-XCanvas : public Gem::XGeneric
+XEngine : public Gem::XGeneric
 {
-    GEM_INTERFACE_DECLARE(XCanvas, 0xB2A16CA84556C422);
+    GEM_INTERFACE_DECLARE(XEngine, 0xB2A16CA84556C422);
 
     GEMMETHOD(LoadPlugin)(const char * path, struct XCanvasPlugin **ppPlugin) = 0;
 
@@ -318,40 +318,33 @@ XCanvas : public Gem::XGeneric
 
     // Registers an event type and returns its id in pId, which may be nullptr.  Registering a
     // name again with the same desc returns the same id, and a desc that differs fails with
-    // Gem::Result::InvalidArg.  The canvas copies desc.
+    // Gem::Result::InvalidArg.  The engine copies desc.
     GEMMETHOD(RegisterEventType)(const EventTypeDesc &desc, _Out_opt_ EventTypeId *pId) = 0;
     // Returns Gem::Result::NotFound for a name no one has registered.
     GEMMETHOD(FindEventType)(_In_z_ const char *name, _Out_ EventTypeId *pId) = 0;
 
-    // Element registration methods - ONLY call from XCanvasElement::Register/Unregister implementations
-    // External code should call element->Register(canvas), NOT canvas->RegisterElement(element)
-    GEMMETHOD(RegisterElement)(struct XCanvasElement *) = 0;
-    GEMMETHOD(UnregisterElement)(struct XCanvasElement *) = 0;
+    // Object registration methods - ONLY call from XObject::Register/Unregister implementations
+    // External code should call object->Register(engine), NOT engine->RegisterObject(object)
+    GEMMETHOD(RegisterObject)(struct XObject *) = 0;
+    GEMMETHOD(UnregisterObject)(struct XObject *) = 0;
 
     GEMMETHOD_(XLogger *, GetLogger)() = 0;
 };
 
 //------------------------------------------------------------------------------------------------
 struct
-XNamedElement : public Gem::XGeneric
+XObject : public Gem::XGeneric
 {
-    GEM_INTERFACE_DECLARE(XNamedElement, 0x314EEA856A888F9D);
+    GEM_INTERFACE_DECLARE(XObject, 0x0F591A906486AE5A);
 
     GEMMETHOD_(const char *, GetName)() = 0;
     GEMMETHOD_(void, SetName)(const char * szName) = 0;
-};
 
-//------------------------------------------------------------------------------------------------
-struct
-XCanvasElement : public XNamedElement
-{
-    GEM_INTERFACE_DECLARE(XCanvasElement, 0x5604F8425EBF3A75);
-
-    GEMMETHOD_(XCanvas *, GetCanvas)() = 0;
+    GEMMETHOD_(XEngine *, GetEngine)() = 0;
     GEMMETHOD_(const char *, GetTypeName)() = 0;
 
-    // Public API for element registration - external code should call these methods
-    GEMMETHOD(Register)(XCanvas *pCanvas) = 0;
+    // Public API for object registration - external code should call these methods
+    GEMMETHOD(Register)(XEngine *pEngine) = 0;
     GEMMETHOD(Unregister)() = 0;
 };
 
@@ -379,11 +372,11 @@ XEventSource : public Gem::XGeneric
 {
     GEM_INTERFACE_DECLARE(XEventSource, 0x574E946489C8AAF2);
 
-    GEMMETHOD_(XCanvas *, GetCanvas)() = 0;
+    GEMMETHOD_(XEngine *, GetEngine)() = 0;
 
     // Adds pHandler for one event type and phase, which is Preview or Bubble.  Returns
     // Gem::Result::AlreadyExists when it is already added for them, Gem::Result::NotFound for an
-    // id the canvas did not assign, and Gem::Result::InvalidArg for EventPhase::Target.
+    // id the engine did not assign, and Gem::Result::InvalidArg for EventPhase::Target.
     GEMMETHOD(AddHandler)(EventTypeId type, _In_ XEventHandler *pHandler, EventPhase phase = EventPhase::Bubble) = 0;
 
     // Returns Gem::Result::NotFound when pHandler is not added for the type and phase.
@@ -472,7 +465,7 @@ constexpr uint32_t AnimationValueComponents(AnimationValueType type) noexcept
 }
 
 // What an animation target is, and the value type of every type but Value.  A scene node
-// target is the scene node that XCanvas::CreateWorldObject creates for model node Index; a
+// target is the scene node that XEngine::CreateWorldObject creates for model node Index; a
 // bone target is bone Index of the skeleton instance for skeleton SkeletonIndex.
 enum class AnimationTargetType : uint32_t
 {
@@ -555,7 +548,7 @@ static constexpr uint32_t InvalidClipIndex = UINT32_MAX;
 // debugging).
 //------------------------------------------------------------------------------------------------
 struct
-XAnimationController : public XCanvasElement
+XAnimationController : public XObject
 {
     GEM_INTERFACE_DECLARE(XAnimationController, 0xA7C3F2B841DE9506);
 
@@ -643,7 +636,7 @@ XAnimation : public Gem::XGeneric
 
 //------------------------------------------------------------------------------------------------
 struct
-XSceneNode : public XCanvasElement
+XSceneNode : public XObject
 {
     GEM_INTERFACE_DECLARE(XSceneNode, 0x86E8F764FE09E772);
 
@@ -686,7 +679,7 @@ XSceneNode : public XCanvasElement
 
 //------------------------------------------------------------------------------------------------
 struct
-XSceneElement : public XCanvasElement
+XSceneElement : public XObject
 {
     GEM_INTERFACE_DECLARE(XSceneElement, 0xD9F48C0E3F0775F0);
 
@@ -744,7 +737,7 @@ XSceneElement : public XCanvasElement
 
 //------------------------------------------------------------------------------------------------
 // Exports
-extern Gem::Result CANVAS_API CreateCanvas(XLogger* pLogger, XCanvas **ppCanvas);
+extern Gem::Result CANVAS_API CreateEngine(XLogger* pLogger, XEngine **ppEngine);
 
 //------------------------------------------------------------------------------------------------
 struct
@@ -840,7 +833,7 @@ XLight : public XSceneElement
 // source, which QueryInterface reaches as XEventSource, and raises ParentReleasedEvent and
 // ActiveCameraLostEvent from inside Update.
 struct
-XWorld : public XCanvasElement
+XWorld : public XObject
 {
     GEM_INTERFACE_DECLARE(XWorld, 0xD29869DF1545FA56);
 
@@ -860,7 +853,7 @@ XWorld : public XCanvasElement
     // becomes the last child of pParent, keeping either its local transform or its world
     // transform.  A world object in the scene graph moves in one step.  Returns
     // Gem::Result::InvalidArg when pObject has no root node, pParent is nullptr, pParent was
-    // created by another canvas, or pParent is in the root node's subtree, and Gem::Result::NotFound when pObject is not one of this world's
+    // created by another engine, or pParent is in the root node's subtree, and Gem::Result::NotFound when pObject is not one of this world's
     // world objects.
     GEMMETHOD(PlaceObject)(_In_ XWorldObject *pObject, _In_ XSceneNode *pParent, bool keepWorldTransform) = 0;
 
@@ -900,7 +893,7 @@ XWorld : public XCanvasElement
     // SubmitRenderables submits them after the world's scene content, in
     // the order they were created, so each draws over the world and over
     // the UI graphs created before it.  A UI graph shown independently of
-    // every world is created with XCanvas::CreateUIGraph.
+    // every world is created with XEngine::CreateUIGraph.
     GEMMETHOD(CreateUIGraph)(XUIGraph **ppGraph) = 0;
     // Returns Gem::Result::NotFound when pGraph is not one of this world's
     // UI graphs.
@@ -924,11 +917,11 @@ XWorld : public XCanvasElement
 // its world objects while it is active, placed or not, and draws no nodes of one that is not
 // placed.  A world holds each of its world objects strongly, and a
 // world object holds its root node strongly; the root node refers back to its world object
-// weakly.  Created by XCanvas::CreateWorldObject in no world, and added to one by
+// weakly.  Created by XEngine::CreateWorldObject in no world, and added to one by
 // XWorld::AddWorldObject.  A world object is an event source, which QueryInterface reaches as
 // XEventSource.
 struct
-XWorldObject : public XCanvasElement
+XWorldObject : public XObject
 {
     GEM_INTERFACE_DECLARE(XWorldObject, 0xD0695B47395323A7);
 
@@ -1024,13 +1017,13 @@ XMeshInstance : public XSceneElement
 //
 // A model holds tables, indexed from 0: model nodes, the meshes, cameras, and lights
 // attached to them, skeletons, sockets, animation targets, and animation clips.  Model nodes
-// are listed parents first.  XCanvas::CreateWorldObject instantiates a model: it creates one
+// are listed parents first.  XEngine::CreateWorldObject instantiates a model: it creates one
 // scene node per model node, under an instance root, with its elements; one skeleton instance
 // per skeleton; and, when the model has clips, one animation controller.  GPU resources (mesh
 // data, materials, textures) are shared by every instance.
 //------------------------------------------------------------------------------------------------
 struct
-XModel : public XCanvasElement
+XModel : public XObject
 {
     GEM_INTERFACE_DECLARE(XModel, 0x428769D2B64F8D29);
 
@@ -1091,7 +1084,7 @@ struct ModelMeshDesc
     const Math::FloatMatrix4x4*     pInvBindPoses        = nullptr;
 };
 
-// The settable properties of an XCamera.  Defaults match XCanvas::CreateCamera.
+// The settable properties of an XCamera.  Defaults match XEngine::CreateCamera.
 struct CameraParams
 {
     float           NearClip      = 0.1f;
@@ -1114,7 +1107,7 @@ struct ModelCameraDesc
 #pragma warning(disable: 4324) // structure padded due to alignment specifier (FloatVector4 is alignas(16))
 #endif // _MSC_VER
 
-// The settable properties of an XLight.  Defaults match XCanvas::CreateLight.
+// The settable properties of an XLight.  Defaults match XEngine::CreateLight.
 struct LightParams
 {
     Math::FloatVector4  Color                = { 1.0f, 1.0f, 1.0f, 1.0f };
@@ -1189,7 +1182,7 @@ struct ModelSocketDesc
 // *pIndex when pIndex is non-null.  A rejected call adds nothing.
 //------------------------------------------------------------------------------------------------
 struct
-XModelBuilder : public XCanvasElement
+XModelBuilder : public XObject
 {
     GEM_INTERFACE_DECLARE(XModelBuilder, 0x6B1E93D4A27C58F1);
 
@@ -1240,7 +1233,7 @@ XModelBuilder : public XCanvasElement
 // XFont - Font resource interface
 //------------------------------------------------------------------------------------------------
 
-struct XFont : public XCanvasElement
+struct XFont : public XObject
 {
     GEM_INTERFACE_DECLARE(XFont, 0x7C3F5B8A2E1D9F06);
 
@@ -1279,7 +1272,7 @@ enum class UIElementType : uint32_t
 //================================================================================================
 
 //------------------------------------------------------------------------------------------------
-struct XUIElement : public XCanvasElement
+struct XUIElement : public XObject
 {
     GEM_INTERFACE_DECLARE(XUIElement, 0xA1B2C3D4E5F60718);
 
@@ -1325,7 +1318,7 @@ struct XUIRectElement : public XUIElement
 };
 
 //------------------------------------------------------------------------------------------------
-struct XUIGraphNode : public XCanvasElement
+struct XUIGraphNode : public XObject
 {
     GEM_INTERFACE_DECLARE(XUIGraphNode, 0xE5F6071829304152);
 
@@ -1346,7 +1339,7 @@ struct XUIGraphNode : public XCanvasElement
 };
 
 //------------------------------------------------------------------------------------------------
-struct XUIGraph : public XCanvasElement
+struct XUIGraph : public XObject
 {
     GEM_INTERFACE_DECLARE(XUIGraph, 0xD4E5F60718293041);
 
@@ -1375,7 +1368,7 @@ struct XCanvasPlugin : public Gem::XGeneric
 {
     GEM_INTERFACE_DECLARE(XCanvasPlugin, 0x71974029D6E48055);
 
-    GEMMETHOD(CreateCanvasElement)(XCanvas *pCanvas, TypeId typeId, const char *name, Gem::InterfaceId iid, void **ppElement) = 0;
+    GEMMETHOD(CreateObject)(XEngine *pEngine, TypeId typeId, const char *name, Gem::InterfaceId iid, void **ppObject) = 0;
 };
 
 //================================================================================================
@@ -1471,7 +1464,7 @@ public:
 
     EventTypeBuilder &Arg(const char *name, XSceneNode *TEvent::*member) { return AddArg(name, ValueType::NodeReference, member, &Value::pNode); }
     EventTypeBuilder &Arg(const char *name, XBehaviorBinding *TEvent::*member) { return AddArg(name, ValueType::BindingReference, member, &Value::pBinding); }
-    EventTypeBuilder &Arg(const char *name, XCanvasElement *TEvent::*member) { return AddArg(name, ValueType::ObjectReference, member, &Value::pObject); }
+    EventTypeBuilder &Arg(const char *name, XObject *TEvent::*member) { return AddArg(name, ValueType::ObjectReference, member, &Value::pObject); }
 
     // An Enum argument held in a member of an enum type whose values are in the order of
     // valueNames, which are string literals.
@@ -1561,7 +1554,7 @@ namespace Detail
         return type;
     }
 
-    // Finds the id of TEvent's event type in the canvas of pSource, and pSource's XEventSource.
+    // Finds the id of TEvent's event type in the engine of pSource, and pSource's XEventSource.
     template<class TEvent>
     Gem::Result FindEventSource(Gem::XGeneric *pSource, XEventSource **ppSource, EventTypeId *pId)
     {
@@ -1570,7 +1563,7 @@ namespace Detail
         Gem::Result result = pSource->QueryInterface(ppSource);
         if (Gem::Failed(result))
             return result;
-        result = (*ppSource)->GetCanvas()->FindEventType(GetEventType<TEvent>().GetName(), pId);
+        result = (*ppSource)->GetEngine()->FindEventType(GetEventType<TEvent>().GetName(), pId);
         if (Gem::Failed(result))
         {
             (*ppSource)->Release();
@@ -1607,15 +1600,15 @@ namespace Detail
 }
 
 //------------------------------------------------------------------------------------------------
-// Registers the event type TEvent::Describe declares with pCanvas.  pId receives its id.
+// Registers the event type TEvent::Describe declares with pEngine.  pId receives its id.
 template<class TEvent>
-Gem::Result RegisterEventType(XCanvas *pCanvas, EventTypeId *pId = nullptr)
+Gem::Result RegisterEventType(XEngine *pEngine, EventTypeId *pId = nullptr)
 {
-    if (!pCanvas)
+    if (!pEngine)
         return Gem::Result::BadPointer;
     try
     {
-        return pCanvas->RegisterEventType(Detail::GetEventType<TEvent>().GetDesc(), pId);
+        return pEngine->RegisterEventType(Detail::GetEventType<TEvent>().GetDesc(), pId);
     }
     catch (const std::bad_alloc &)
     {
@@ -1627,7 +1620,7 @@ Gem::Result RegisterEventType(XCanvas *pCanvas, EventTypeId *pId = nullptr)
 // Adds handler, a function called as handler(const Event &, EventState &, const TEvent &), to
 // pSource, which is any Canvas object that is an event source, for TEvent's event type.  Returns
 // Gem::Result::NoInterface when pSource is not an event source, and Gem::Result::NotFound when
-// TEvent's type is not registered with pSource's canvas.  ppHandler receives the handler, for a
+// TEvent's type is not registered with pSource's engine.  ppHandler receives the handler, for a
 // caller that removes it later.  The handler never expires.
 template<class TEvent, class TFunction>
 Gem::Result AddHandler(Gem::XGeneric *pSource, TFunction &&handler,
@@ -1686,7 +1679,7 @@ Gem::Result RaiseEvent(Gem::XGeneric *pSource, const TEvent &args)
 // A world object is due for release.  Object is the world object.
 struct ParentReleasedEvent
 {
-    XCanvasElement *Object = nullptr;
+    XObject *Object = nullptr;
 
     static void Describe(EventTypeBuilder<ParentReleasedEvent> &type)
     {

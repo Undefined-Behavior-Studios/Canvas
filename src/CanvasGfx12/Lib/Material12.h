@@ -18,20 +18,19 @@ class CDevice12;
 #pragma warning(disable: 4324) // structure was padded due to alignment specifier
 #endif
 
-class CMaterial12 : public TGfxElement<Canvas::XGfxMaterial>
+class CMaterial12 : public TGfxObject<Canvas::XGfxMaterial>
 {
 public:
     BEGIN_GEM_INTERFACE_MAP()
         GEM_INTERFACE_ENTRY(Canvas::XGfxMaterial)
-        GEM_INTERFACE_ENTRY(Canvas::XCanvasElement)
-        GEM_INTERFACE_ENTRY(Canvas::XNamedElement)
+        GEM_INTERFACE_ENTRY(Canvas::XObject)
     END_GEM_INTERFACE_MAP()
 
     // pDevice (the owning device, which holds the shared descriptor heap) is required and never
     // changes.  The ctor allocates + populates this material's persistent texture descriptor
     // block (kMaterialDescriptorCount SRVs, one per SupportedRole) and throws
     // Gem::Result::OutOfMemory if the persistent region is exhausted.
-    CMaterial12(Canvas::XCanvas *pCanvas, CDevice12 *pDevice, const char * name = nullptr);
+    CMaterial12(Canvas::XEngine *pEngine, CDevice12 *pDevice, const char * name = nullptr);
     ~CMaterial12();
 
     void Initialize() {}

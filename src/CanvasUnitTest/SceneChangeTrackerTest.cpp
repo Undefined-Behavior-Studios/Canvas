@@ -17,10 +17,10 @@ namespace CanvasUnitTest
 namespace
 {
 
-Gem::TGemPtr<XSceneNode> MakeChild(XCanvas* canvas, XSceneNode* parent)
+Gem::TGemPtr<XSceneNode> MakeChild(XEngine* engine, XSceneNode* parent)
 {
     Gem::TGemPtr<XSceneNode> pNode;
-    EXPECT_TRUE(Succeeded(canvas->CreateSceneNode(&pNode)));
+    EXPECT_TRUE(Succeeded(engine->CreateSceneNode(&pNode)));
     if (parent)
         EXPECT_TRUE(Succeeded(parent->AddChild(pNode)));
     return pNode;
@@ -41,12 +41,12 @@ const FloatVector4 kOffset(1.0f, 2.0f, 3.0f, 1.0f);
 // node is never reported.
 TEST(SceneChangeTrackerTest, ReportsTrackedNodesOnce)
 {
-    Gem::TGemPtr<XCanvas> pCanvas;
+    Gem::TGemPtr<XEngine> pEngine;
     Gem::TGemPtr<XGfxDevice> pDevice;
-    CreateTestCanvasAndDevice(pCanvas, pDevice);
+    CreateTestEngineAndDevice(pEngine, pDevice);
 
-    auto pTracked = MakeChild(pCanvas, nullptr);
-    auto pUntracked = MakeChild(pCanvas, nullptr);
+    auto pTracked = MakeChild(pEngine, nullptr);
+    auto pUntracked = MakeChild(pEngine, nullptr);
 
     SceneChangeTracker tracker;
     tracker.Track(pTracked);
@@ -72,13 +72,13 @@ TEST(SceneChangeTrackerTest, ReportsTrackedNodesOnce)
 // an earlier ancestor move nobody read the descendants' matrices for.
 TEST(SceneChangeTrackerTest, ReportsDescendantsOfMovedAncestors)
 {
-    Gem::TGemPtr<XCanvas> pCanvas;
+    Gem::TGemPtr<XEngine> pEngine;
     Gem::TGemPtr<XGfxDevice> pDevice;
-    CreateTestCanvasAndDevice(pCanvas, pDevice);
+    CreateTestEngineAndDevice(pEngine, pDevice);
 
-    auto pGrandparent = MakeChild(pCanvas, nullptr);
-    auto pParent = MakeChild(pCanvas, pGrandparent);
-    auto pChild = MakeChild(pCanvas, pParent);
+    auto pGrandparent = MakeChild(pEngine, nullptr);
+    auto pParent = MakeChild(pEngine, pGrandparent);
+    auto pChild = MakeChild(pEngine, pParent);
 
     SceneChangeTracker tracker;
     pChild->GetGlobalMatrix();
@@ -102,15 +102,15 @@ TEST(SceneChangeTrackerTest, ReportsDescendantsOfMovedAncestors)
 // Binding an element to a tracked node, and changing an element's bounds, report the node.
 TEST(SceneChangeTrackerTest, ReportsElementChanges)
 {
-    Gem::TGemPtr<XCanvas> pCanvas;
+    Gem::TGemPtr<XEngine> pEngine;
     Gem::TGemPtr<XGfxDevice> pDevice;
-    CreateTestCanvasAndDevice(pCanvas, pDevice);
+    CreateTestEngineAndDevice(pEngine, pDevice);
 
-    auto pNode = MakeChild(pCanvas, nullptr);
+    auto pNode = MakeChild(pEngine, nullptr);
     Gem::TGemPtr<XLight> pLight;
-    EXPECT_TRUE(Succeeded(pCanvas->CreateLight(LightType::Spot, &pLight)));
+    EXPECT_TRUE(Succeeded(pEngine->CreateLight(LightType::Spot, &pLight)));
     Gem::TGemPtr<XMeshInstance> pMesh;
-    EXPECT_TRUE(Succeeded(pCanvas->CreateMeshInstance(&pMesh)));
+    EXPECT_TRUE(Succeeded(pEngine->CreateMeshInstance(&pMesh)));
 
     SceneChangeTracker tracker;
     pNode->GetGlobalMatrix();
@@ -142,11 +142,11 @@ TEST(SceneChangeTrackerTest, ReportsElementChanges)
 // Track and Untrack nest: a node stays tracked until every Track is matched.
 TEST(SceneChangeTrackerTest, TrackNests)
 {
-    Gem::TGemPtr<XCanvas> pCanvas;
+    Gem::TGemPtr<XEngine> pEngine;
     Gem::TGemPtr<XGfxDevice> pDevice;
-    CreateTestCanvasAndDevice(pCanvas, pDevice);
+    CreateTestEngineAndDevice(pEngine, pDevice);
 
-    auto pNode = MakeChild(pCanvas, nullptr);
+    auto pNode = MakeChild(pEngine, nullptr);
 
     SceneChangeTracker tracker;
     pNode->GetGlobalMatrix();
@@ -168,25 +168,25 @@ TEST(SceneChangeTrackerTest, TrackNests)
 // root does not contain do not.
 TEST(SceneChangeTrackerTest, ReportsStructureChanges)
 {
-    Gem::TGemPtr<XCanvas> pCanvas;
+    Gem::TGemPtr<XEngine> pEngine;
     Gem::TGemPtr<XGfxDevice> pDevice;
-    CreateTestCanvasAndDevice(pCanvas, pDevice);
+    CreateTestEngineAndDevice(pEngine, pDevice);
 
-    auto pRoot = MakeChild(pCanvas, nullptr);
-    auto pBranch = MakeChild(pCanvas, pRoot);
-    auto pLeafA = MakeChild(pCanvas, pBranch);
-    auto pLeafB = MakeChild(pCanvas, pBranch);
+    auto pRoot = MakeChild(pEngine, nullptr);
+    auto pBranch = MakeChild(pEngine, pRoot);
+    auto pLeafA = MakeChild(pEngine, pBranch);
+    auto pLeafB = MakeChild(pEngine, pBranch);
 
     // A separate graph, built up before it joins the watched one.
-    auto pSubtree = MakeChild(pCanvas, nullptr);
-    auto pSubtreeChild = MakeChild(pCanvas, pSubtree);
+    auto pSubtree = MakeChild(pEngine, nullptr);
+    auto pSubtreeChild = MakeChild(pEngine, pSubtree);
 
     SceneChangeTracker tracker;
     tracker.WatchStructure(pRoot);
     EXPECT_FALSE(tracker.HasStructureChanged());
 
     Gem::TGemPtr<XLight> pLight;
-    EXPECT_TRUE(Succeeded(pCanvas->CreateLight(LightType::Point, &pLight)));
+    EXPECT_TRUE(Succeeded(pEngine->CreateLight(LightType::Point, &pLight)));
     EXPECT_TRUE(Succeeded(pSubtreeChild->BindElement(pLight)));
     pLeafA->SetLocalTranslation(kOffset);
     EXPECT_TRUE(Succeeded(pBranch->InsertChildBefore(pLeafB, pLeafA)));
@@ -198,7 +198,7 @@ TEST(SceneChangeTrackerTest, ReportsStructureChanges)
     EXPECT_FALSE(tracker.HasStructureChanged());
 
     Gem::TGemPtr<XMeshInstance> pMesh;
-    EXPECT_TRUE(Succeeded(pCanvas->CreateMeshInstance(&pMesh)));
+    EXPECT_TRUE(Succeeded(pEngine->CreateMeshInstance(&pMesh)));
     EXPECT_TRUE(Succeeded(pSubtreeChild->BindElement(pMesh)));
     EXPECT_TRUE(tracker.HasStructureChanged()) << "BindElement deep under the root";
     tracker.ClearChanges();
@@ -215,7 +215,7 @@ TEST(SceneChangeTrackerTest, ReportsStructureChanges)
     EXPECT_TRUE(tracker.HasStructureChanged()) << "RemoveChild";
     tracker.ClearChanges();
 
-    EXPECT_TRUE(Succeeded(pLeafA->AddChild(MakeChild(pCanvas, nullptr))));
+    EXPECT_TRUE(Succeeded(pLeafA->AddChild(MakeChild(pEngine, nullptr))));
     EXPECT_FALSE(tracker.HasStructureChanged()) << "Under a node removed from the graph";
 }
 

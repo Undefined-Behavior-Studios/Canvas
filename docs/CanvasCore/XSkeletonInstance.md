@@ -2,7 +2,7 @@
 
 The pose of one skeleton in one instance of a [model](XModel.md). A skeleton instance is a [scene element](XSceneElement.md) bound to the node whose space the skeleton is in, and its bones are not scene nodes. Each bone has a local transform relative to its parent bone, or, for a root bone, to the node: the position and rotation of its **joint**, the point it pivots about, and its scale. A skinned [mesh instance](XMeshInstance.md) deforms with the bones, and the bones' names and parents are shared by every instance of the model.
 
-Inherits [`XSceneElement`](XSceneElement.md). Created by [`XCanvas::CreateWorldObject`](XCanvas.md#createworldobject), one for each skeleton of the model it instantiates, bound to the scene node of the skeleton's model node, or to the instance root. The skeleton instance takes the skeleton's name, and holds the model.
+Inherits [`XSceneElement`](XSceneElement.md). Created by [`XEngine::CreateWorldObject`](XEngine.md#createworldobject), one for each skeleton of the model it instantiates, bound to the scene node of the skeleton's model node, or to the instance root. The skeleton instance takes the skeleton's name, and holds the model.
 
 ## Bones
 

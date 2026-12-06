@@ -2,7 +2,7 @@
 
 A tree of [UI graph nodes](XUIGraphNode.md) and the [UI elements](XUIElement.md) bound to them, drawn in screen space over a [world](XWorld.md), such as a HUD or a menu, or on its own, such as a console. The graph holds its root node, and each node holds its children.
 
-Inherits [`XCanvasElement`](XCanvasElement.md). A world's UI graphs are created by [`XWorld::CreateUIGraph`](XWorld.md#createuigraph-removeuigraph), which the world updates and draws; a UI graph shown on its own is created by [`XCanvas::CreateUIGraph`](XCanvas.md#createuigraph), which the app updates and draws.
+Inherits [`XObject`](XObject.md). A world's UI graphs are created by [`XWorld::CreateUIGraph`](XWorld.md#createuigraph-removeuigraph), which the world updates and draws; a UI graph shown on its own is created by [`XEngine::CreateUIGraph`](XEngine.md#createuigraph), which the app updates and draws.
 
 ## Nodes
 

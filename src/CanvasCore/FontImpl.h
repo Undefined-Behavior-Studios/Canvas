@@ -21,8 +21,7 @@ private:
 
 public:
     BEGIN_GEM_INTERFACE_MAP()
-        GEM_INTERFACE_ENTRY(XNamedElement)
-        GEM_INTERFACE_ENTRY(XCanvasElement)
+        GEM_INTERFACE_ENTRY(XObject)
         GEM_INTERFACE_ENTRY(XFont)
     END_GEM_INTERFACE_MAP()
 
@@ -46,13 +45,13 @@ public:
         return Gem::Result::Success;
     }
 
-    // XCanvasElement methods
-    GEMMETHOD_(XCanvas*, GetCanvas)() override { return nullptr; }
+    // XObject methods
+    GEMMETHOD_(XEngine*, GetEngine)() override { return nullptr; }
     GEMMETHOD_(const char *, GetTypeName)() override { return "XFont"; }
-    GEMMETHOD(Register)(XCanvas *pCanvas) override { UNREFERENCED_PARAMETER(pCanvas); return Gem::Result::Success; }
+    GEMMETHOD(Register)(XEngine *pEngine) override { UNREFERENCED_PARAMETER(pEngine); return Gem::Result::Success; }
     GEMMETHOD(Unregister)() override { return Gem::Result::Success; }
     
-    // XNamedElement methods
+    // XObject name methods
     GEMMETHOD_(const char *, GetName)() override { return m_FontName.c_str(); }
     GEMMETHOD_(void, SetName)(const char * szName) override { m_FontName = szName ? szName : ""; }
 

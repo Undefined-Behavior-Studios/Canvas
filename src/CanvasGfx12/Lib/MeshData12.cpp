@@ -8,8 +8,8 @@
 #include <algorithm>
 
 //------------------------------------------------------------------------------------------------
-CMeshData12::CMeshData12(Canvas::XCanvas* pCanvas, CDevice12* pDevice, const char * name) :
-    TGfxElement(pCanvas),
+CMeshData12::CMeshData12(Canvas::XEngine* pEngine, CDevice12* pDevice, const char * name) :
+    TGfxObject(pEngine),
     m_pDevice(pDevice)
 {
     if (name != nullptr)

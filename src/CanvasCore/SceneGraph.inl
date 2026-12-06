@@ -10,7 +10,7 @@ namespace Canvas
 {
 
 //------------------------------------------------------------------------------------------------
-inline CSceneNode::CSceneNode(XCanvas *pCanvas) : TCanvasElement<XSceneNode>(pCanvas)
+inline CSceneNode::CSceneNode(XEngine *pEngine) : TObject<XSceneNode>(pEngine)
 {
 }
 

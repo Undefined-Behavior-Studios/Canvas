@@ -4,7 +4,7 @@
 
 #pragma once
 
-#include "Canvas.h"
+#include "Engine.h"
 #include "EventSource.h"
 #include "SceneGraph.h"
 
@@ -15,7 +15,7 @@ class CWorld;
 
 //------------------------------------------------------------------------------------------------
 class CWorldObject :
-    public TCanvasElement<XWorldObject>
+    public TObject<XWorldObject>
 {
     CWorld *m_pWorld = nullptr;                     // Weak pointer; set and cleared by the world
     Gem::TGemPtr<CSceneNode> m_pRootNode;           // The root node refers back to this object weakly
@@ -27,13 +27,12 @@ class CWorldObject :
 
 public:
     BEGIN_GEM_INTERFACE_MAP()
-        GEM_INTERFACE_ENTRY(XNamedElement)
-        GEM_INTERFACE_ENTRY(XCanvasElement)
+        GEM_INTERFACE_ENTRY(XObject)
         GEM_INTERFACE_ENTRY(XWorldObject)
         GEM_INTERFACE_ENTRY_AGGREGATE(XEventSource, &m_EventSource)
     END_GEM_INTERFACE_MAP()
 
-    explicit CWorldObject(XCanvas *pCanvas);
+    explicit CWorldObject(XEngine *pEngine);
 
     void Initialize() {}
     void Uninitialize();

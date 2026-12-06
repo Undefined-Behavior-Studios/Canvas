@@ -212,7 +212,7 @@ class CApp
     Gem::TGemPtr<Canvas::XLogger> m_pLogger;
     Gem::TGemPtr<Canvas::Platform::XAppWindow> m_pWindow;
     Gem::TGemPtr<Canvas::Platform::XRawInput>  m_pInput;
-    Gem::TGemPtr<Canvas::XCanvas> m_pCanvas;
+    Gem::TGemPtr<Canvas::XEngine> m_pEngine;
     Gem::TGemPtr<Canvas::XWorld> m_pWorld;
     Gem::TGemPtr<Canvas::XCamera> m_pCamera;
     Gem::TGemPtr<Canvas::XCanvasPlugin> m_pGfxPlugin;
@@ -424,26 +424,26 @@ class CApp
 
     // Ambient fill plus a sun from above the default camera's side, so models without
     // lights are visible.
-    void AddDefaultLights(Canvas::XCanvas *pCanvas, Canvas::XWorld *pWorld)
+    void AddDefaultLights(Canvas::XEngine *pEngine, Canvas::XWorld *pWorld)
     {
         Gem::TGemPtr<Canvas::XLight> pAmbientLight;
-        Gem::ThrowGemError(pCanvas->CreateLight(Canvas::LightType::Ambient, &pAmbientLight, "DefaultAmbientLight"));
+        Gem::ThrowGemError(pEngine->CreateLight(Canvas::LightType::Ambient, &pAmbientLight, "DefaultAmbientLight"));
         pAmbientLight->SetColor(Canvas::Math::FloatVector4(0.15f, 0.15f, 0.2f, 0.0f));
         pAmbientLight->SetIntensity(1.0f);
 
         Gem::TGemPtr<Canvas::XSceneNode> pAmbientNode;
-        Gem::ThrowGemError(pCanvas->CreateSceneNode(&pAmbientNode, "DefaultAmbientLightNode"));
+        Gem::ThrowGemError(pEngine->CreateSceneNode(&pAmbientNode, "DefaultAmbientLightNode"));
         Gem::ThrowGemError(pAmbientNode->BindElement(pAmbientLight));
         Gem::ThrowGemError(pWorld->GetRootNode()->AddChild(pAmbientNode));
 
         Gem::TGemPtr<Canvas::XLight> pSunLight;
-        Gem::ThrowGemError(pCanvas->CreateLight(Canvas::LightType::Directional, &pSunLight, "DefaultSunLight"));
+        Gem::ThrowGemError(pEngine->CreateLight(Canvas::LightType::Directional, &pSunLight, "DefaultSunLight"));
         pSunLight->SetColor(Canvas::Math::FloatVector4(1.0f, 0.95f, 0.85f, 0.0f));
         pSunLight->SetIntensity(1.0f);
 
         // A directional light emits along its node's +X (forward) row.
         Gem::TGemPtr<Canvas::XSceneNode> pSunNode;
-        Gem::ThrowGemError(pCanvas->CreateSceneNode(&pSunNode, "DefaultSunLightNode"));
+        Gem::ThrowGemError(pEngine->CreateSceneNode(&pSunNode, "DefaultSunLightNode"));
         Gem::ThrowGemError(pSunNode->BindElement(pSunLight));
         {
             const Canvas::Math::FloatVector4 up(0.0f, 0.0f, 1.0f, 0.0f);
@@ -459,7 +459,7 @@ class CApp
     }
 
     bool TryLoadImportedScene(
-        Canvas::XCanvas *pCanvas,
+        Canvas::XEngine *pEngine,
         Canvas::XWorld *pWorld,
         Canvas::XCamera *pDefaultCamera,
         Canvas::XSceneNode *pDefaultCameraNode)
@@ -551,13 +551,13 @@ class CApp
         };
 
         Gem::TGemPtr<Canvas::XModel> pModel;
-        Gem::ThrowGemError(Canvas::Fbx::BuildModel(pCanvas, pDevice, imported, buildOpts, &pModel));
+        Gem::ThrowGemError(Canvas::Fbx::BuildModel(pEngine, pDevice, imported, buildOpts, &pModel));
 
         // -----------------------------------------------------------------
         // Instantiate model into the world
         // -----------------------------------------------------------------
         Gem::TGemPtr<Canvas::XWorldObject> pInstance;
-        Gem::ThrowGemError(pCanvas->CreateWorldObject(pModel, &pInstance));
+        Gem::ThrowGemError(pEngine->CreateWorldObject(pModel, &pInstance));
         Gem::ThrowGemError(pWorld->AddWorldObject(pInstance));
         Gem::ThrowGemError(pWorld->PlaceObject(pInstance, pWorld->GetRootNode(), false));
 
@@ -586,7 +586,7 @@ class CApp
         if (imported.Lights.empty())
         {
             Canvas::LogInfo(m_pLogger.Get(), "Imported scene has no lights; adding default ambient and sun lights");
-            AddDefaultLights(pCanvas, pWorld);
+            AddDefaultLights(pEngine, pWorld);
         }
         for (const Canvas::Fbx::ImportedLight &light : imported.Lights)
         {
@@ -737,19 +737,19 @@ public:
                 m_pWindow->SetFullscreen(true);
 
             initStep = "create_canvas";
-            Gem::TGemPtr<Canvas::XCanvas> pCanvas;
-            Gem::ThrowGemError(Canvas::CreateCanvas(m_pLogger.Get(), &pCanvas));
+            Gem::TGemPtr<Canvas::XEngine> pEngine;
+            Gem::ThrowGemError(Canvas::CreateEngine(m_pLogger.Get(), &pEngine));
 
             initStep = "load_graphics_plugin";
             // Load the graphics plugin
             Gem::TGemPtr<Canvas::XCanvasPlugin> pGfxPlugin;
-            Gem::ThrowGemError(pCanvas->LoadPlugin("CanvasGfx12.dll", &pGfxPlugin));
+            Gem::ThrowGemError(pEngine->LoadPlugin("CanvasGfx12.dll", &pGfxPlugin));
 
             initStep = "create_device";
             // Create the graphics device
             Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
-            Gem::ThrowGemError(pGfxPlugin->CreateCanvasElement(
-                pCanvas,
+            Gem::ThrowGemError(pGfxPlugin->CreateObject(
+                pEngine,
                 Canvas::TypeId::GfxDevice,
                 "MainDevice",
                 Canvas::XGfxDevice::IId,
@@ -761,7 +761,7 @@ public:
 
             initStep = "create_world";
             Gem::TGemPtr<Canvas::XWorld> pWorld;
-            Gem::ThrowGemError(pCanvas->CreateWorld(pDevice, &pWorld, "MainWorld"));
+            Gem::ThrowGemError(pEngine->CreateWorld(pDevice, &pWorld, "MainWorld"));
 
             initStep = "create_render_queue";
             // Create the render queue
@@ -775,13 +775,13 @@ public:
 
             initStep = "create_camera";
             Gem::TGemPtr<Canvas::XCamera> pCamera;
-            Gem::ThrowGemError(pCanvas->CreateCamera(&pCamera, "MainCamera"));
+            Gem::ThrowGemError(pEngine->CreateCamera(&pCamera, "MainCamera"));
             pCamera->SetName("MainCamera");
             pCamera->SetNearClip(0.1f);
             pCamera->SetFarClip(1000.f);
             pCamera->SetFovAngle(float(Canvas::Math::Pi / 4));
             Gem::TGemPtr<Canvas::XSceneNode> pCameraNode;
-            Gem::ThrowGemError(pCanvas->CreateSceneNode(&pCameraNode, "MainCameraNode"));
+            Gem::ThrowGemError(pEngine->CreateSceneNode(&pCameraNode, "MainCameraNode"));
             pCameraNode->SetName("MainCameraNode");
             Gem::ThrowGemError(pCameraNode->BindElement(pCamera));
             
@@ -815,7 +815,7 @@ public:
             pWorld->SetActiveCamera(pCamera);
 
             initStep = "load_or_build_world";
-            if (!TryLoadImportedScene(pCanvas, pWorld, pCamera, pCameraNode))
+            if (!TryLoadImportedScene(pEngine, pWorld, pCamera, pCameraNode))
             {
                 Canvas::LogError(m_pLogger.Get(), "Failed to load model scene; initialization aborted");
                 return false;
@@ -846,7 +846,7 @@ public:
                 f.read(reinterpret_cast<char*>(data.data()), size);
 
                 Gem::TGemPtr<Canvas::XFont> pF;
-                Gem::ThrowGemError(pCanvas->CreateFont(data.data(), data.size(), name, &pF));
+                Gem::ThrowGemError(pEngine->CreateFont(data.data(), data.size(), name, &pF));
                 Canvas::LogInfo(m_pLogger.Get(), "Loaded font: %s", name);
                 return pF;
             };
@@ -934,7 +934,7 @@ public:
             m_pGfxSwapChain.Attach(pSwapChain.Detach());
             if (!m_pCamera.Get())
                 m_pCamera.Attach(pCamera.Detach());
-            m_pCanvas.Attach(pCanvas.Detach());
+            m_pEngine.Attach(pEngine.Detach());
             m_pWorld.Attach(pWorld.Detach());
             m_pFont.Attach(pFont.Detach());
             m_pFontMono.Attach(pFontMono.Detach());

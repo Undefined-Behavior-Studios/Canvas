@@ -30,7 +30,7 @@ Key concepts:
 
 | Concept                             | Description                                                                                                                                                        |
 |-------------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| **XCanvas**                         | Root object and factory.  Creates worlds, cameras, lights, meshes, fonts, and UI graphs.                                                                           |
+| **XEngine**                         | Root object and factory.  Creates worlds, cameras, lights, meshes, fonts, and UI graphs.                                                                           |
 | **XWorld / XSceneNode**             | A world and its scene graph, a hierarchical transform graph.  Nodes carry local rotation (quaternion), translation, and scale; global transforms are lazily computed with dirty-flag propagation. |
 | **XWorldObject**                    | The identity and state of something in a world, such as a model instance.  Made of the scene nodes under its root node.                                            |
 | **XCamera**                         | Perspective camera (FOV, near/far clip, aspect ratio, exposure compensation).  Attaches to a scene node for positioning.                                           |
@@ -44,7 +44,7 @@ All interfaces use the **GEM** object model, a lightweight COM-style system with
 
 ### CanvasGfx12 graphics backend
 
-The only backend that currently exists. It is loaded as a DLL plugin via `XCanvas::LoadPlugin` and exposes `XGfxDevice`, from which all GPU objects are created. Notable subsystems:
+The only backend that currently exists. It is loaded as a DLL plugin via `XEngine::LoadPlugin` and exposes `XGfxDevice`, from which all GPU objects are created. Notable subsystems:
 
 | Subsystem             | Purpose                                                                                                                                                 |
 |-----------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------|
@@ -87,17 +87,17 @@ The snippet below shows the minimal sequence to bootstrap a Canvas scene with a 
 #include "CanvasGfx.h"
 
 // 1. Create the Canvas root object
-Gem::TGemPtr<Canvas::XCanvas> pCanvas;
-Canvas::CreateCanvas(pLogger, &pCanvas);
+Gem::TGemPtr<Canvas::XEngine> pEngine;
+Canvas::CreateEngine(pLogger, &pEngine);
 
 // 2. Load a graphics backend plugin
 Gem::TGemPtr<Canvas::XCanvasPlugin> pPlugin;
-pCanvas->LoadPlugin("CanvasGfx12.dll", &pPlugin);
+pEngine->LoadPlugin("CanvasGfx12.dll", &pPlugin);
 
 // 3. Create a graphics device
 Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
-pPlugin->CreateCanvasElement(
-    pCanvas, Canvas::TypeId::GfxDevice,
+pPlugin->CreateObject(
+    pEngine, Canvas::TypeId::GfxDevice,
     "MyDevice", Canvas::XGfxDevice::IId,
     reinterpret_cast<void**>(&pDevice));
 
@@ -116,17 +116,17 @@ pRenderQueue->CreateSwapChain(
 
 // 5. Build a scene graph
 Gem::TGemPtr<Canvas::XWorld> pWorld;
-pCanvas->CreateWorld(pDevice, &pWorld, "MyWorld");
+pEngine->CreateWorld(pDevice, &pWorld, "MyWorld");
 
 // 6. Add a camera
 Gem::TGemPtr<Canvas::XCamera> pCamera;
-pCanvas->CreateCamera(&pCamera, "MainCamera");
+pEngine->CreateCamera(&pCamera, "MainCamera");
 pCamera->SetFovAngle(static_cast<float>(Canvas::Math::Pi / 4));
 pCamera->SetNearClip(0.1f);
 pCamera->SetFarClip(1000.f);
 
 Gem::TGemPtr<Canvas::XSceneNode> pCameraNode;
-pCanvas->CreateSceneNode(&pCameraNode, "CameraNode");
+pEngine->CreateSceneNode(&pCameraNode, "CameraNode");
 pCameraNode->BindElement(pCamera);
 pCameraNode->SetLocalTranslation({0.f, -5.f, 2.f, 0.f});
 pWorld->GetRootNode()->AddChild(pCameraNode);
@@ -137,11 +137,11 @@ Gem::TGemPtr<Canvas::XGfxMeshData> pMeshData;
 pDevice->CreateMeshData(vertexCount, positions, normals, &pMeshData, "Cube");
 
 Gem::TGemPtr<Canvas::XMeshInstance> pMeshInstance;
-pCanvas->CreateMeshInstance(&pMeshInstance, "CubeInstance");
+pEngine->CreateMeshInstance(&pMeshInstance, "CubeInstance");
 pMeshInstance->SetMeshData(pMeshData);
 
 Gem::TGemPtr<Canvas::XSceneNode> pMeshNode;
-pCanvas->CreateSceneNode(&pMeshNode, "CubeNode");
+pEngine->CreateSceneNode(&pMeshNode, "CubeNode");
 pMeshNode->BindElement(pMeshInstance);
 pWorld->GetRootNode()->AddChild(pMeshNode);
 

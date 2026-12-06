@@ -466,7 +466,7 @@ struct GpuSyncPoint
 // - The mutex member is reserved for potential future use but is currently unused
 //------------------------------------------------------------------------------------------------
 class CRenderQueue12 :
-    public TGfxElement<Canvas::XGfxRenderQueue>
+    public TGfxObject<Canvas::XGfxRenderQueue>
 {
     std::mutex m_mutex;  // Reserved for future use; currently unused (single-threaded model)
 
@@ -711,11 +711,10 @@ public:
 
     BEGIN_GEM_INTERFACE_MAP()
         GEM_INTERFACE_ENTRY(Canvas::XGfxRenderQueue)
-        GEM_INTERFACE_ENTRY(Canvas::XCanvasElement)
-        GEM_INTERFACE_ENTRY(Canvas::XNamedElement)
+        GEM_INTERFACE_ENTRY(Canvas::XObject)
     END_GEM_INTERFACE_MAP()
 
-    CRenderQueue12(Canvas::XCanvas* pCanvas, CDevice12 *pDevice, const char * name = nullptr);
+    CRenderQueue12(Canvas::XEngine* pEngine, CDevice12 *pDevice, const char * name = nullptr);
 
     // XGeneric methods
     void Initialize() {}

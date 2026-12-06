@@ -10,18 +10,17 @@
 
 //------------------------------------------------------------------------------------------------
 class CSurface12 :
-    public TGfxElement<Canvas::XGfxSurface>,
+    public TGfxObject<Canvas::XGfxSurface>,
     public CTextureResource
 {
 public:
     BEGIN_GEM_INTERFACE_MAP()
         GEM_INTERFACE_ENTRY(Canvas::XGfxSurface)
-        GEM_INTERFACE_ENTRY(Canvas::XCanvasElement)
-        GEM_INTERFACE_ENTRY(Canvas::XNamedElement)
+        GEM_INTERFACE_ENTRY(Canvas::XObject)
     END_GEM_INTERFACE_MAP()
 
-    CSurface12(Canvas::XCanvas* pCanvas, ID3D12Resource *pResource, D3D12_BARRIER_LAYOUT InitLayout, const char * name = nullptr) :
-        TGfxElement(pCanvas),
+    CSurface12(Canvas::XEngine* pEngine, ID3D12Resource *pResource, D3D12_BARRIER_LAYOUT InitLayout, const char * name = nullptr) :
+        TGfxObject(pEngine),
         CTextureResource(pResource, InitLayout),
         m_pOwnerSwapChain(nullptr)
     {

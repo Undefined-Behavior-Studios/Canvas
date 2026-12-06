@@ -4,8 +4,8 @@
 
 #include "pch.h"
 
-CSwapChain12::CSwapChain12(Canvas::XCanvas* pCanvas, HWND hWnd, bool Windowed, class CRenderQueue12 *pRenderQueue, DXGI_FORMAT Format, UINT NumBuffers, const char * name) :
-    TGfxElement(pCanvas),
+CSwapChain12::CSwapChain12(Canvas::XEngine* pEngine, HWND hWnd, bool Windowed, class CRenderQueue12 *pRenderQueue, DXGI_FORMAT Format, UINT NumBuffers, const char * name) :
+    TGfxObject(pEngine),
     m_pRenderQueue(pRenderQueue)
 {
     if (name != nullptr)
@@ -59,9 +59,9 @@ CSwapChain12::CSwapChain12(Canvas::XCanvas* pCanvas, HWND hWnd, bool Windowed, c
     UINT bbindex = pSwapChain4->GetCurrentBackBufferIndex();
     ThrowFailedHResult(pSwapChain4->GetBuffer(bbindex, IID_PPV_ARGS(&pBackBuffer)));
 
-    // Create and register the surface with the canvas
+    // Create and register the surface with the engine
     Gem::TGemPtr<CSurface12> pSurface;
-    Gem::ThrowGemError(TGfxElement<CSurface12>::CreateAndRegister(&pSurface, m_pCanvas, pBackBuffer, D3D12_BARRIER_LAYOUT_COMMON, "SwapChainSurface"));
+    Gem::ThrowGemError(TGfxObject<CSurface12>::CreateAndRegister(&pSurface, m_pEngine, pBackBuffer, D3D12_BARRIER_LAYOUT_COMMON, "SwapChainSurface"));
     
     // Set the back pointer so the surface knows it belongs to this swap chain
     pSurface->m_pOwnerSwapChain = this;

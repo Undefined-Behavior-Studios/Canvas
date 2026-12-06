@@ -55,7 +55,7 @@ namespace
         }
 
         if (problem)
-            Canvas::LogError(pLogger, "XCanvas::RegisterEventType: %s (%s)", problem, desc.Name ? desc.Name : "");
+            Canvas::LogError(pLogger, "XEngine::RegisterEventType: %s (%s)", problem, desc.Name ? desc.Name : "");
         return !problem;
     }
 
@@ -96,7 +96,7 @@ Gem::Result CEventTypeRegistry::Register(const EventTypeDesc &desc, EventTypeId 
         {
             if (!SameType(*m_Types[it->second - 1], desc))
             {
-                Canvas::LogError(pLogger, "XCanvas::RegisterEventType: %s is registered with another desc", desc.Name);
+                Canvas::LogError(pLogger, "XEngine::RegisterEventType: %s is registered with another desc", desc.Name);
                 return Gem::Result::InvalidArg;
             }
             if (pId)
