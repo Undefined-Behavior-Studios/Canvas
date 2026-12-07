@@ -1,8 +1,8 @@
 # CanvasPlatform
 
-The platform layer for Canvas. CanvasPlatform is a static library that wraps windows, the message pump, input, and WIC-based image decoding, so the rest of the Canvas codebase works without `<windows.h>`, `HWND`s, or `IWICImagingFactory`s.
+The platform layer for Canvas. CanvasPlatform is a static library that gives the rest of Canvas windows, the message pump, input, and image decoding, through interfaces that are the same on every platform.
 
-CanvasPlatform builds for Windows. Its interfaces carry no platform types: windows and input are built on Casement, and `NativeWindow` names the window by its platform's kind. Image decoding uses WIC, the one part of the implementation that is Windows-only.
+CanvasPlatform builds for Windows. Its windows and input are built on Casement, `NativeWindow` names a window by its platform's kind, and image decoding uses the platform's own codecs: the Windows Imaging Component (WIC) on Windows.
 
 ## Overview
 
@@ -15,11 +15,11 @@ A window offers its input two ways. **Input messages** keep every input in the o
 
 It also exposes a free-function image-loading API in the same namespace:
 
-- **`LoadImageData`** - decodes an image from a file path or in-memory buffer into a tightly-packed `XImage` of a caller-chosen `Canvas::GfxFormat`. Implemented on top of the Windows Imaging Component (WIC).
+- **`LoadImageData`** - decodes an image from a file path or in-memory buffer into a tightly-packed `XImage` of a caller-chosen `Canvas::GfxFormat`, with the platform's image codecs.
 
 The GEM interfaces derive from `Gem::XGeneric`. GEM is the lightweight COM-style object model used throughout Canvas; it provides reference counting (`AddRef`/`Release`), interface discovery (`QueryInterface`), and 64-bit interface IDs. Smart pointers (`Gem::TGemPtr<T>`) automate lifetime management. See the [GEM repository](../../deps/GEM) for details.
 
-The window implementation is built on top of [Casement](../../deps/Casement), a cross-platform window library. The image-loading implementation uses WIC (`windowscodecs.dll`) and ATL `CComPtr` for COM lifetime management.
+The window implementation is built on top of [Casement](../../deps/Casement), a cross-platform window library.
 
 ## Windows
 
@@ -215,39 +215,44 @@ bool LoadTexture(const char* pathUtf8, Canvas::XLogger* pLogger, Gem::TGemPtr<XI
 }
 ```
 
-The path overload opens the file directly via `IWICImagingFactory::CreateDecoderFromFilename`; the memory overload copies the bytes into an `HGLOBAL`-backed `IStream` and decodes via `CreateDecoderFromStream`. Both paths funnel through the same WIC `IWICFormatConverter` step, so the output is always tightly packed in the requested `GfxFormat` regardless of the source pixel layout.
+Each platform decodes with its own image codecs, behind one internal decoder that the build selects (`Win32/ImageDecoderWic.cpp` on Windows, using WIC). Every platform decodes these source formats; a platform's codecs may open others, which are not part of the contract:
 
-Supported target formats:
+| Source format | Decoded                                          |
+|---------------|--------------------------------------------------|
+| PNG           | 8 and 16 bits per channel, with or without alpha |
+| JPEG          | Baseline and progressive                         |
+| BMP           | Uncompressed                                     |
+| TIFF          | Uncompressed and LZW                             |
+| DDS           | BC1-BC3, decompressed to pixels                  |
 
-| `GfxFormat`            | WIC pixel format                    | Bytes / pixel |
-|------------------------|-------------------------------------|---------------|
-| `R8G8B8A8_UNorm`       | `GUID_WICPixelFormat32bppRGBA`      | 4             |
-| `R16G16B16A16_Float`   | `GUID_WICPixelFormat64bppRGBAHalf`  | 8             |
-| `R8_UNorm`             | `GUID_WICPixelFormat8bppGray`       | 1             |
-| `R16_UNorm`            | `GUID_WICPixelFormat16bppGray`      | 2             |
+`LoadImageData` decodes the first frame of the image and converts it to the requested target format, tightly packed whatever the source's pixel layout:
 
-Any other `GfxFormat` value is rejected with an `XLogger` error and a failing `Gem::Result`; if you need a new format, extend the switch in `ImageLoader.cpp`.
+| `GfxFormat`            | Bytes / pixel |
+|------------------------|---------------|
+| `R8G8B8A8_UNorm`       | 4             |
+| `R16G16B16A16_Float`   | 8             |
+| `R8_UNorm`             | 1             |
+| `R16_UNorm`            | 2             |
 
-Both overloads return a failing `Gem::Result` on any failure (null/empty input, unsupported format, file-open error, decoder error, format-converter error, `CopyPixels` error) and leave `*ppImage` null. On failure they log an error through the supplied `XLogger`; on success they log an info line with the decoded dimensions and source. A null `XLogger` is allowed - log calls are routed through the standard `LogError` / `LogInfo` helpers, which no-op when the logger is null.
+Any other `GfxFormat` is rejected with `InvalidArg` and an `XLogger` error.
 
-**COM apartment.** WIC requires COM to be initialized on the calling thread. CanvasPlatform does **not** call `CoInitializeEx` for you; consumers that decode images off the main thread are responsible for initializing COM on those threads themselves.
+Both overloads return a failing `Gem::Result` on any failure (null/empty input, a path that is not valid UTF-8, an unsupported target format, a file that can't be opened, bytes in no format the platform decodes) and leave `*ppImage` null. On failure they log an error through the supplied `XLogger`; on success they log an info line with the decoded dimensions and source. A null `XLogger` is allowed - log calls are routed through the standard `LogError` / `LogInfo` helpers, which no-op when the logger is null.
 
 ## Build
 
 CanvasPlatform is a CMake static library target built as part of the top-level Canvas build:
 
-- Sources: `Window.{h,cpp}`, `RawInput.{h,cpp}`, `ImageLoader.cpp`, `pch.h`, plus the public header `../Inc/CanvasPlatform.h`.
+- Sources: `Window.{h,cpp}`, `RawInput.{h,cpp}`, `ImageLoader.cpp`, `ImageDecoder.h`, `pch.h`, plus the public header `../Inc/CanvasPlatform.h`, and the platform's image decoder: `Win32/ImageDecoderWic.cpp` on Windows. The build stops with an error on a platform with no decoder.
 - C++ standard: C++20.
-- Compile definitions: `NOMINMAX`, `_WINDOWS`.
-- Public dependencies: `GEM`, `windowscodecs` (the WIC import library - public so consumers that statically link this target also get WIC).
-- Private dependencies: `Casement`, `kernel32`.
-- Uses `pch.h` as a precompiled header (pulls in `<windows.h>`, `<wincodec.h>`, `<atlbase.h>`, and the public header).
+- Public dependencies: `GEM`.
+- Private dependencies: `Casement`, and the platform's codec library: `windowscodecs` on Windows.
+- Uses `pch.h` as a precompiled header (the public header and standard headers; no platform headers, which only the platform's decoder includes).
 
 The static library is installed to `${CANVAS_INSTALL_DEST}/lib` and the public header to `include/`.
 
 ## Threads
 
-Every window of an app is created on one thread, the app's **window thread**, which calls the windows' `XWindow` methods, `PumpMessages` among them. The raw-input queries and `GetInputMessages` read state the window latched in `PumpMessages`, so the app calls them from any thread, serialized with that window's `PumpMessages`, as the [exclusion group](../CanvasCore/README.md#threads) rules describe. `LoadImageData` runs on any thread that has initialized COM.
+Every window of an app is created on one thread, the app's **window thread**, which calls the windows' `XWindow` methods, `PumpMessages` among them. The raw-input queries and `GetInputMessages` read state the window latched in `PumpMessages`, so the app calls them from any thread, serialized with that window's `PumpMessages`, as the [exclusion group](../CanvasCore/README.md#threads) rules describe. `LoadImageData` runs on any thread.
 
 ## Open Issues
 

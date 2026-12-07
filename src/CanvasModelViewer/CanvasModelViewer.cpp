@@ -1212,7 +1212,8 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance,
     UNREFERENCED_PARAMETER(hPrevInstance);
     UNREFERENCED_PARAMETER(nCmdShow);
 
-    // COM initialization for WIC (texture decode) and other shell APIs.
+    // COM initialization for shell APIs. LoadImageData reuses this apartment rather than
+    // setting COM up for each texture it decodes on this thread.
     // STA on the UI thread is the conventional choice for Win32 GUI apps.
     // Tolerate a pre-existing apartment selection to stay friendly to anything
     // that might have CoInitialize'd ahead of us.
