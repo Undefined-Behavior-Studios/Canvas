@@ -3202,6 +3202,34 @@ TEST(CanvasInterfacesTest, UIElementBindAndDetach)
     EXPECT_EQ(0u, pA->GetBoundElementCount());
 }
 
+TEST(CanvasInterfacesTest, UIGraphNodeRemoveChild)
+{
+    Gem::TGemPtr<XEngine> pEngine;
+    Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
+    CreateTestEngineAndDevice(pEngine, pDevice);
+
+    Gem::TGemPtr<Canvas::XUIGraph> pGraph;
+    ASSERT_TRUE(Succeeded(pEngine->CreateUIGraph(pDevice, &pGraph)));
+    Gem::TGemPtr<Canvas::XUIGraphNode> pA;
+    Gem::TGemPtr<Canvas::XUIGraphNode> pB;
+    Gem::TGemPtr<Canvas::XUIGraphNode> pChild;
+    ASSERT_TRUE(Succeeded(pGraph->CreateNode(nullptr, &pA)));
+    ASSERT_TRUE(Succeeded(pGraph->CreateNode(nullptr, &pB)));
+    ASSERT_TRUE(Succeeded(pGraph->CreateNode(pA, &pChild)));
+
+    // Removing a node from a node that is not its parent fails and leaves it where it is
+    EXPECT_EQ(Gem::Result::InvalidArg, pB->RemoveChild(pChild));
+    EXPECT_EQ(pA.Get(), pChild->GetParent());
+    EXPECT_EQ(pChild.Get(), pA->GetFirstChild());
+
+    EXPECT_EQ(Gem::Result::BadPointer, pA->RemoveChild(nullptr));
+
+    ASSERT_TRUE(Succeeded(pA->RemoveChild(pChild)));
+    EXPECT_EQ(nullptr, pChild->GetParent());
+    EXPECT_EQ(nullptr, pA->GetFirstChild());
+    EXPECT_EQ(Gem::Result::InvalidArg, pA->RemoveChild(pChild));
+}
+
 TEST(CanvasInterfacesTest, SceneNodeOperationsOnWorldObjects)
 {
     using namespace Canvas::Math;

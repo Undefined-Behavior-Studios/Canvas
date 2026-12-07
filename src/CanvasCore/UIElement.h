@@ -83,7 +83,8 @@ public:
 
 private:
     static CUIGraphNodeImpl* GetImpl(XUIGraphNode* pNode);
-    ChildNode* FindChildNode(XUIGraphNode* pChild);
+    // Takes the child that pEntry holds out of this node's children and deletes pEntry.
+    void UnlinkChild(ChildNode* pEntry);
 };
 
 } // namespace Canvas
