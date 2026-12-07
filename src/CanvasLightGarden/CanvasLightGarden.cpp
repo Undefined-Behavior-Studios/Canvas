@@ -504,7 +504,7 @@ class CApp
 {
     std::string m_Title;
     Gem::TGemPtr<Canvas::XLogger> m_pLogger;
-    Gem::TGemPtr<Canvas::Platform::XAppWindow> m_pWindow;
+    Gem::TGemPtr<Canvas::Platform::XWindow> m_pWindow;
     Gem::TGemPtr<Canvas::Platform::XRawInput>  m_pInput;
     Gem::TGemPtr<Canvas::XEngine>           m_pEngine;
     Gem::TGemPtr<Canvas::XCanvasPlugin>     m_pGfxPlugin;
@@ -554,7 +554,7 @@ public:
         try
         {
             step = "create_window";
-            Canvas::Platform::AppWindowDesc wdesc;
+            Canvas::Platform::WindowDesc wdesc;
             wdesc.Title     = m_Title.c_str();
             wdesc.Width     = 1280;
             wdesc.Height    = 768;
@@ -620,7 +620,7 @@ public:
         using clock = std::chrono::high_resolution_clock;
 
         struct CursorGuard {
-            Canvas::Platform::XAppWindow* pWindow;
+            Canvas::Platform::XWindow* pWindow;
             ~CursorGuard() { pWindow->SetMouseCaptured(false); }
         } cursorGuard{ m_pWindow.Get() };
 

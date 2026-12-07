@@ -172,7 +172,7 @@ Keys are identified by `Key`, a physical key position named for a US layout: `Ke
 | `GetMouseDelta(dx, dy)`     | Accumulated mouse motion in pixels since the previous `Update`.  |
 | `ConsumeScrollDelta()`      | Whole wheel notches since the last call; fractions carry over.   |
 
-`Update` is called for you by `XWindow::PumpMessages` when the raw-input object was created with the window. Call it yourself only when driving a custom message loop. `ClearState` exists for callers that need to drop all held-key / held-button state explicitly - for example, after a modal dialog or some other focus excursion.
+`Update` is called for you by the bound window's `XWindow::PumpMessages`. `ClearState` exists for callers that need to drop all held-key / held-button state explicitly - for example, after a modal dialog or some other focus excursion.
 
 ## Image Loading
 

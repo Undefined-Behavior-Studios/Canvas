@@ -1,5 +1,5 @@
 //================================================================================================
-// CanvasPlatformTest - Tests for CanvasPlatform's image loading
+// CanvasPlatformTest - Tests for CanvasPlatform's windows and image loading
 //================================================================================================
 
 #include "pch.h"
@@ -310,4 +310,32 @@ TEST_F(CanvasPlatformTest, LoadImageDataDecodesSourceFormats)
         std::string(reinterpret_cast<const char *>(bc2Alpha), 8) + colorBlock), 4, 4, red, 0, "DDS BC2");
     ExpectDecodes(ImageFiles::Dds(4, 4, "DXT5",
         std::string(reinterpret_cast<const char *>(bc3Alpha), 8) + colorBlock), 4, 4, red, 0, "DDS BC3");
+}
+
+TEST_F(CanvasPlatformTest, CreatePlatformWindow)
+{
+    Canvas::Platform::WindowDesc desc;
+    desc.Title = "CanvasPlatformTest";
+    desc.Width = 320;
+    desc.Height = 200;
+
+    // Windows open hidden, so these never appear on screen.
+    Gem::TGemPtr<Canvas::Platform::XWindow> pWindow;
+    Gem::TGemPtr<Canvas::Platform::XRawInput> pInput;
+    ASSERT_EQ(Gem::Result::Success, Canvas::Platform::CreatePlatformWindow(desc, &pWindow, &pInput));
+    ASSERT_NE(nullptr, pWindow.Get());
+    ASSERT_NE(nullptr, pInput.Get());
+    int width = 0, height = 0;
+    pWindow->GetClientSize(width, height);
+    EXPECT_EQ(320, width);
+    EXPECT_EQ(200, height);
+    EXPECT_TRUE(pWindow->PumpMessages());
+
+    // Without ppInput, a window with no raw input
+    Gem::TGemPtr<Canvas::Platform::XWindow> pUIWindow;
+    ASSERT_EQ(Gem::Result::Success, Canvas::Platform::CreatePlatformWindow(desc, &pUIWindow));
+    ASSERT_NE(nullptr, pUIWindow.Get());
+    EXPECT_TRUE(pUIWindow->PumpMessages());
+
+    EXPECT_EQ(Gem::Result::BadPointer, Canvas::Platform::CreatePlatformWindow(desc, nullptr));
 }

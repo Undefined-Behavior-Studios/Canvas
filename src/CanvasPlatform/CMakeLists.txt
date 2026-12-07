@@ -1,6 +1,6 @@
 add_library(CanvasPlatform STATIC
-    AppWindow.cpp
-    AppWindow.h
+    Window.cpp
+    Window.h
     ImageDecoder.h
     ImageLoader.cpp
     RawInput.cpp
