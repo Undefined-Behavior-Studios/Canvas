@@ -2,7 +2,7 @@
 
 The platform layer for Canvas. CanvasPlatform is a static library that wraps windows, the message pump, input, and WIC-based image decoding, so the rest of the Canvas codebase works without `<windows.h>`, `HWND`s, or `IWICImagingFactory`s.
 
-CanvasPlatform builds for Windows. Its window and input interfaces carry no platform types: windows and input are built on Casement, and `NativeWindow` names the window by its platform's kind. Image decoding uses WIC, the one part of the implementation that is Windows-only.
+CanvasPlatform builds for Windows. Its interfaces carry no platform types: windows and input are built on Casement, and `NativeWindow` names the window by its platform's kind. Image decoding uses WIC, the one part of the implementation that is Windows-only.
 
 ## Overview
 
@@ -190,7 +190,7 @@ struct XImage : public Gem::XGeneric
     GEMMETHOD_(bool, IsEmpty)() = 0;
 };
 
-Gem::Result LoadImageData(const wchar_t*    path,
+Gem::Result LoadImageData(const char*       path,     // UTF-8
                           Canvas::GfxFormat format,
                           XImage**          ppImage,
                           Canvas::XLogger*  pLogger);
@@ -200,6 +200,19 @@ Gem::Result LoadImageData(const uint8_t*    data,
                           Canvas::GfxFormat format,
                           XImage**          ppImage,
                           Canvas::XLogger*  pLogger);
+```
+
+An app decodes a texture it names, such as one a material refers to, and uploads the pixels:
+
+```cpp
+bool LoadTexture(const char* pathUtf8, Canvas::XLogger* pLogger, Gem::TGemPtr<XImage>& img)
+{
+    if (Gem::Failed(LoadImageData(pathUtf8, Canvas::GfxFormat::R8G8B8A8_UNorm, &img, pLogger)))
+        return false;
+
+    // img->GetWidth(), GetHeight(), and GetPixels() are ready for XGfxDevice::UploadTextureRegion.
+    return true;
+}
 ```
 
 The path overload opens the file directly via `IWICImagingFactory::CreateDecoderFromFilename`; the memory overload copies the bytes into an `HGLOBAL`-backed `IStream` and decodes via `CreateDecoderFromStream`. Both paths funnel through the same WIC `IWICFormatConverter` step, so the output is always tightly packed in the requested `GfxFormat` regardless of the source pixel layout.
@@ -276,15 +289,6 @@ while (pWindow->PumpMessages())
     pInput->GetMouseDelta(dx, dy);
 
     // ... simulate, render, present ...
-}
-
-// Decode a texture from disk into a tightly-packed RGBA8 pixel block.
-Gem::TGemPtr<XImage> img;
-if (Gem::Succeeded(LoadImageData(L"assets/diffuse.png",
-                  Canvas::GfxFormat::R8G8B8A8_UNorm, &img, pLogger)))
-{
-    // img->GetWidth() / img->GetHeight() / img->GetPixels() ready to hand to
-    // XGfxDevice::UploadTextureRegion.
 }
 ```
 

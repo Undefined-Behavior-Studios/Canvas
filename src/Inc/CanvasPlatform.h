@@ -33,15 +33,15 @@ struct XImage : public Gem::XGeneric
 };
 
 //------------------------------------------------------------------------------------------------
-// Image loading - WIC-backed loader. Accepts any Canvas::GfxFormat that has a direct WIC
-// IWICFormatConverter mapping; unsupported formats fail.
-// Currently supported: R8G8B8A8_UNorm, R16G16B16A16_Float, R8_UNorm, R16_UNorm.
+// Image loading - decodes the first frame of an encoded image into tightly packed pixels of
+// the requested format: R8G8B8A8_UNorm, R16G16B16A16_Float, R8_UNorm, or R16_UNorm. Other
+// formats fail.
 //
 // On success *ppImage receives a new XImage (the caller owns the reference); on failure
 // *ppImage is set to null and an error is logged via pLogger (if non-null).
 //------------------------------------------------------------------------------------------------
 Gem::Result LoadImageData(
-    const wchar_t*     path,
+    const char*        path,        // UTF-8
     Canvas::GfxFormat  format,
     XImage**           ppImage,
     Canvas::XLogger*   pLogger = nullptr);

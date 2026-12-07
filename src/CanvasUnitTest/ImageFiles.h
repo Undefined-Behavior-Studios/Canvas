@@ -1,8 +1,9 @@
 //================================================================================================
-// ImageFiles - the bytes of small image files for tests of cpkg's image handling
+// ImageFiles - the bytes of small image files for tests of image handling
 //
-// Each file holds the signature and header of its encoding, giving a width and height, and no
-// pixel data a decoder could read: cpkg reads only headers and stores the bytes unchanged.
+// Png, Jpeg, and Tiff hold the signature and header of their encoding, giving a width and
+// height, and no pixel data a decoder could read: cpkg reads only headers and stores the bytes
+// unchanged. Bmp holds pixels, for tests that decode.
 //================================================================================================
 
 #pragma once
@@ -83,6 +84,41 @@ namespace ImageFiles
         append(&bytes, height, 2);
         append(&bytes, 0, 2);
         append(&bytes, 0, 4);
+        return bytes;
+    }
+
+    // A decodable 24-bit uncompressed BMP file. pRgb holds width * height RGB triples, top row
+    // first.
+    inline std::string Bmp(uint32_t width, uint32_t height, const uint8_t *pRgb)
+    {
+        const uint32_t rowBytes = (width * 3 + 3) & ~3u;
+        const uint32_t pixelBytes = rowBytes * height;
+        std::string bytes("BM", 2);
+        AppendLittleEndian(&bytes, 54 + pixelBytes, 4);    // File size
+        AppendLittleEndian(&bytes, 0, 4);                   // Reserved
+        AppendLittleEndian(&bytes, 54, 4);                  // Pixel data offset
+        AppendLittleEndian(&bytes, 40, 4);                  // BITMAPINFOHEADER size
+        AppendLittleEndian(&bytes, width, 4);
+        AppendLittleEndian(&bytes, height, 4);              // Positive: bottom row first
+        AppendLittleEndian(&bytes, 1, 2);                   // Planes
+        AppendLittleEndian(&bytes, 24, 2);                  // Bits per pixel
+        AppendLittleEndian(&bytes, 0, 4);                   // BI_RGB
+        AppendLittleEndian(&bytes, pixelBytes, 4);
+        AppendLittleEndian(&bytes, 2835, 4);                // 72 DPI
+        AppendLittleEndian(&bytes, 2835, 4);
+        AppendLittleEndian(&bytes, 0, 4);                   // Palette colors
+        AppendLittleEndian(&bytes, 0, 4);
+        for (uint32_t y = height; y-- > 0;)
+        {
+            const uint8_t *pRow = pRgb + size_t(y) * width * 3;
+            for (uint32_t x = 0; x < width; ++x)
+            {
+                bytes += char(pRow[x * 3 + 2]);
+                bytes += char(pRow[x * 3 + 1]);
+                bytes += char(pRow[x * 3 + 0]);
+            }
+            bytes.append(rowBytes - width * 3, char(0));
+        }
         return bytes;
     }
 }

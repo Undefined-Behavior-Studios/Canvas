@@ -51,8 +51,7 @@ bool LoadFbxTexture(
     }
     else
     {
-        std::wstring widePath(ref.AbsoluteFilePath.begin(), ref.AbsoluteFilePath.end());
-        if (Gem::Failed(LoadImageData(widePath.c_str(), Canvas::GfxFormat::R8G8B8A8_UNorm, &img, pLogger)))
+        if (Gem::Failed(LoadImageData(ref.AbsoluteFilePath.c_str(), Canvas::GfxFormat::R8G8B8A8_UNorm, &img, pLogger)))
         {
             Canvas::LogWarn(pLogger, "LoadFbxTexture: file decode failed for '%s'",
                 ref.AbsoluteFilePath.c_str());

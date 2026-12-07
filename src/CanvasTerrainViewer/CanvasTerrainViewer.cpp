@@ -432,14 +432,14 @@ class CTerrainApp
         }
 
         Gem::TGemPtr<Canvas::Platform::XImage> albedoAtlas, ormAtlas;
-        if (Gem::Failed(Canvas::Platform::LoadImageData(mat.AtlasAlbedo.wstring().c_str(),
+        if (Gem::Failed(Canvas::Platform::LoadImageData(reinterpret_cast<const char*>(mat.AtlasAlbedo.u8string().c_str()),
                 Canvas::GfxFormat::R8G8B8A8_UNorm, &albedoAtlas, m_pLogger.Get())))
         {
             Canvas::LogError(m_pLogger.Get(), "Failed to load atlas albedo '%s'",
                 mat.AtlasAlbedo.string().c_str());
             return false;
         }
-        if (Gem::Failed(Canvas::Platform::LoadImageData(mat.AtlasORM.wstring().c_str(),
+        if (Gem::Failed(Canvas::Platform::LoadImageData(reinterpret_cast<const char*>(mat.AtlasORM.u8string().c_str()),
                 Canvas::GfxFormat::R8G8B8A8_UNorm, &ormAtlas, m_pLogger.Get())))
         {
             Canvas::LogError(m_pLogger.Get(), "Failed to load atlas ORM '%s'",
@@ -757,7 +757,7 @@ class CTerrainApp
         const std::filesystem::path moonPath = skyDir / "moon.png";
         Gem::TGemPtr<Canvas::Platform::XImage> moonImg;
         if (Gem::Failed(Canvas::Platform::LoadImageData(
-                moonPath.wstring().c_str(),
+                reinterpret_cast<const char*>(moonPath.u8string().c_str()),
                 Canvas::GfxFormat::R8G8B8A8_UNorm, &moonImg, m_pLogger.Get())))
         {
             Canvas::LogError(m_pLogger.Get(), "LoadSky: failed to load '%s'",

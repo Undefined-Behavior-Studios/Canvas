@@ -22,6 +22,7 @@ add_executable(CanvasUnitTest
     CanvasMathTest.cpp
     CanvasPkgTest.cpp
     CanvasPkgFileTest.cpp
+    CanvasPlatformTest.cpp
     CanvasProjectTest.cpp
     CanvasTextTest.cpp
     CanvasUtf8Test.cpp
@@ -101,6 +102,7 @@ target_link_libraries(CanvasUnitTest PRIVATE
     CanvasPkg
     CanvasProject
     CanvasJsonText
+    CanvasPlatform
     CpkgTool
     CanvasText
     RectanglePacker
