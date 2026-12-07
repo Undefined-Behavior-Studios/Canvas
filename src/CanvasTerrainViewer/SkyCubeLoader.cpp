@@ -41,7 +41,7 @@ bool LoadSkyCube(
         snprintf(filename, sizeof(filename), "sky_%s_%s.png", presetName, kFaceSuffix[i]);
         const std::filesystem::path facePath = assetsDir / filename;
 
-        if (Gem::Failed(Canvas::Platform::LoadImageData(facePath.wstring().c_str(),
+        if (Gem::Failed(Canvas::Platform::LoadImageData(reinterpret_cast<const char*>(facePath.u8string().c_str()),
                 Canvas::GfxFormat::R8G8B8A8_UNorm, &faces[i], pLogger)))
         {
             LogError(pLogger, "LoadSkyCube: failed to load face '%s'",

@@ -1,5 +1,6 @@
 #include "pch.h"
 #include "CanvasCore.h"
+#include <string>
 #include <vector>
 
 namespace Canvas::Platform {
@@ -176,7 +177,7 @@ bool DecodeIntoImage(
 } // anonymous namespace
 
 Gem::Result LoadImageData(
-    const wchar_t* path, Canvas::GfxFormat format, XImage** ppImage, Canvas::XLogger* pLogger)
+    const char* path, Canvas::GfxFormat format, XImage** ppImage, Canvas::XLogger* pLogger)
 {
     if (!ppImage)
         return Gem::Result::BadPointer;
@@ -188,16 +189,25 @@ Gem::Result LoadImageData(
         return Gem::Result::InvalidArg;
     }
 
+    const int wideLength = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path, -1, nullptr, 0);
+    if (wideLength <= 0)
+    {
+        LogError(pLogger, "LoadImageData: path is not valid UTF-8");
+        return Gem::Result::InvalidArg;
+    }
+    std::wstring widePath(static_cast<size_t>(wideLength - 1), wchar_t());
+    MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path, -1, widePath.data(), wideLength);
+
     CComPtr<IWICImagingFactory> pFactory;
     if (!MakeFactory(&pFactory, pLogger))
         return Gem::Result::Fail;
 
     CComPtr<IWICBitmapDecoder> pDecoder;
     HRESULT hr = pFactory->CreateDecoderFromFilename(
-        path, nullptr, GENERIC_READ, WICDecodeMetadataCacheOnDemand, &pDecoder);
+        widePath.c_str(), nullptr, GENERIC_READ, WICDecodeMetadataCacheOnDemand, &pDecoder);
     if (FAILED(hr))
     {
-        LogError(pLogger, "LoadImageData: failed to open '%ls' hr=0x%08X",
+        LogError(pLogger, "LoadImageData: failed to open '%s' hr=0x%08X",
             path, static_cast<unsigned>(hr));
         return Gem::Result::Fail;
     }
@@ -205,7 +215,7 @@ Gem::Result LoadImageData(
     if (!DecodeIntoImage(pFactory, pDecoder, format, ppImage, pLogger))
         return Gem::Result::Fail;
 
-    LogInfo(pLogger, "LoadImageData: loaded %ux%u from '%ls'",
+    LogInfo(pLogger, "LoadImageData: loaded %ux%u from '%s'",
         (*ppImage)->GetWidth(), (*ppImage)->GetHeight(), path);
     return Gem::Result::Success;
 }
