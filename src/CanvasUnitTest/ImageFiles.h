@@ -3,7 +3,7 @@
 //
 // Png, Jpeg, and Tiff hold the signature and header of their encoding, giving a width and
 // height, and no pixel data a decoder could read: cpkg reads only headers and stores the bytes
-// unchanged. Bmp holds pixels, for tests that decode.
+// unchanged. Bmp and Dds hold pixels, for tests that decode.
 //================================================================================================
 
 #pragma once
@@ -120,5 +120,27 @@ namespace ImageFiles
             bytes.append(rowBytes - width * 3, char(0));
         }
         return bytes;
+    }
+
+    // A DDS file of one 2D image in block-compressed fourCC, such as "DXT1", whose blocks are
+    // payload.
+    inline std::string Dds(uint32_t width, uint32_t height, const char *pFourCC, const std::string &payload)
+    {
+        std::string bytes("DDS ", 4);
+        AppendLittleEndian(&bytes, 124, 4);                 // dwSize
+        AppendLittleEndian(&bytes, 0x81007, 4);             // CAPS, HEIGHT, WIDTH, PIXELFORMAT, LINEARSIZE
+        AppendLittleEndian(&bytes, height, 4);
+        AppendLittleEndian(&bytes, width, 4);
+        AppendLittleEndian(&bytes, uint32_t(payload.size()), 4);
+        AppendLittleEndian(&bytes, 0, 4);                   // dwDepth
+        AppendLittleEndian(&bytes, 0, 4);                   // dwMipMapCount
+        bytes.append(11 * 4, char(0));                      // dwReserved1
+        AppendLittleEndian(&bytes, 32, 4);                  // ddspf.dwSize
+        AppendLittleEndian(&bytes, 0x4, 4);                 // DDPF_FOURCC
+        bytes.append(pFourCC, 4);
+        bytes.append(5 * 4, char(0));                       // Bit count and masks
+        AppendLittleEndian(&bytes, 0x1000, 4);              // DDSCAPS_TEXTURE
+        bytes.append(4 * 4, char(0));                       // dwCaps2-4, dwReserved2
+        return bytes + payload;
     }
 }

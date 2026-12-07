@@ -1,6 +1,7 @@
 add_library(CanvasPlatform STATIC
     AppWindow.cpp
     AppWindow.h
+    ImageDecoder.h
     ImageLoader.cpp
     RawInput.cpp
     RawInput.h
@@ -18,13 +19,19 @@ target_include_directories(CanvasPlatform
 
 target_compile_definitions(CanvasPlatform PRIVATE
     $<$<CONFIG:Debug>:_DEBUG>
-    $<$<CONFIG:Release>:NDEBUG>
-    NOMINMAX
-    _WINDOWS)
+    $<$<CONFIG:Release>:NDEBUG>)
 
 target_link_libraries(CanvasPlatform
-    PUBLIC  GEM windowscodecs
-    PRIVATE Casement::Casement kernel32)
+    PUBLIC  GEM
+    PRIVATE Casement::Casement)
+
+# The image decoder for the platform.
+if(WIN32)
+    target_sources(CanvasPlatform PRIVATE Win32/ImageDecoderWic.cpp)
+    target_link_libraries(CanvasPlatform PRIVATE windowscodecs ole32)
+else()
+    message(FATAL_ERROR "CanvasPlatform has no image decoder for this platform")
+endif()
 
 target_precompile_headers(CanvasPlatform PRIVATE pch.h)
 
