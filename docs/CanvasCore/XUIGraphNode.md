@@ -46,11 +46,12 @@ Makes `pChild` this node's last child. A child that has another parent moves, wi
 Gem::Result RemoveChild(XUIGraphNode *pChild);
 ```
 
-Takes `pChild`, with its subtree, out of this node's children. `pChild` then has no parent. This node releases `pChild`, which is destroyed when nothing else holds it. Removing a node that is not one of this node's children changes nothing.
+Takes `pChild`, with its subtree, out of this node's children. `pChild` then has no parent. This node releases `pChild`, which is destroyed when nothing else holds it.
 
-| Result       | When                  |
-|--------------|-----------------------|
-| `BadPointer` | `pChild` is `nullptr` |
+| Result       | When                                        |
+|--------------|---------------------------------------------|
+| `BadPointer` | `pChild` is `nullptr`                       |
+| `InvalidArg` | `pChild` is not one of this node's children |
 
 ### GetParent
 

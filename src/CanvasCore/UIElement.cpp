@@ -50,14 +50,23 @@ void CUIGraphNodeImpl::SetCallbackThread(std::thread::id callbackThread)
         GetImpl(pChild->pNode)->SetCallbackThread(callbackThread);
 }
 
-CUIGraphNodeImpl::ChildNode* CUIGraphNodeImpl::FindChildNode(XUIGraphNode* pChild)
+void CUIGraphNodeImpl::UnlinkChild(ChildNode* pEntry)
 {
-    for (ChildNode* pNode = m_pFirstChild; pNode; pNode = pNode->pNext)
-    {
-        if (pNode->pNode.Get() == pChild)
-            return pNode;
-    }
-    return nullptr;
+    CUIGraphNodeImpl* pImpl = GetImpl(pEntry->pNode);
+    pImpl->m_pParent = nullptr;
+    pImpl->m_pMyEntry = nullptr;
+
+    if (pEntry->pPrev)
+        pEntry->pPrev->pNext = pEntry->pNext;
+    else
+        m_pFirstChild = pEntry->pNext;
+
+    if (pEntry->pNext)
+        pEntry->pNext->pPrev = pEntry->pPrev;
+    else
+        m_pLastChild = pEntry->pPrev;
+
+    delete pEntry;
 }
 
 GEMMETHODIMP CUIGraphNodeImpl::AddChild(_In_ XUIGraphNode* pChild)
@@ -66,7 +75,7 @@ GEMMETHODIMP CUIGraphNodeImpl::AddChild(_In_ XUIGraphNode* pChild)
         return Gem::Result::BadPointer;
 
     CUIGraphNodeImpl* pImpl = GetImpl(pChild);
-    if (!pImpl || pImpl->m_pParent == this)
+    if (pImpl->m_pParent == this)
         return Gem::Result::Success;
 
     // A node is never added to its own subtree
@@ -82,7 +91,7 @@ GEMMETHODIMP CUIGraphNodeImpl::AddChild(_In_ XUIGraphNode* pChild)
     pEntry->pNode = pChild;
 
     if (pImpl->m_pParent)
-        pImpl->m_pParent->RemoveChild(pChild);
+        pImpl->m_pParent->UnlinkChild(pImpl->m_pMyEntry);
 
     pImpl->m_pParent = this;
     pImpl->m_pMyEntry = pEntry;
@@ -108,28 +117,11 @@ GEMMETHODIMP CUIGraphNodeImpl::RemoveChild(_In_ XUIGraphNode* pChild)
     if (!pChild)
         return Gem::Result::BadPointer;
 
-    ChildNode* pEntry = FindChildNode(pChild);
-    if (!pEntry)
-        return Gem::Result::Success;
-
     CUIGraphNodeImpl* pImpl = GetImpl(pChild);
-    if (pImpl)
-    {
-        pImpl->m_pParent = nullptr;
-        pImpl->m_pMyEntry = nullptr;
-    }
+    if (pImpl->m_pParent != this)
+        return Gem::Result::InvalidArg;
 
-    if (pEntry->pPrev)
-        pEntry->pPrev->pNext = pEntry->pNext;
-    else
-        m_pFirstChild = pEntry->pNext;
-
-    if (pEntry->pNext)
-        pEntry->pNext->pPrev = pEntry->pPrev;
-    else
-        m_pLastChild = pEntry->pPrev;
-
-    delete pEntry;
+    UnlinkChild(pImpl->m_pMyEntry);
     return Gem::Result::Success;
 }
 
