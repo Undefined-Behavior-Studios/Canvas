@@ -339,3 +339,50 @@ TEST_F(CanvasPlatformTest, CreatePlatformWindow)
 
     EXPECT_EQ(Gem::Result::BadPointer, Canvas::Platform::CreatePlatformWindow(desc, nullptr));
 }
+
+// Posts a key message, as the keyboard would send it, for the window's next pump to dispatch.
+static void PostKey(Canvas::Platform::XWindow* pWindow, UINT scanCode, bool pressed)
+{
+    const HWND hWnd = static_cast<HWND>(pWindow->GetNativeWindow().Win32.hWnd);
+    const LPARAM lParam = LPARAM(1) | (LPARAM(scanCode) << 16) | (pressed ? 0 : (LPARAM(3) << 30));
+    ASSERT_TRUE(PostMessageW(hWnd, pressed ? WM_KEYDOWN : WM_KEYUP, 0, lParam));
+}
+
+TEST_F(CanvasPlatformTest, RawInputLatchesPerWindow)
+{
+    using Canvas::Platform::Key;
+    constexpr UINT ScanW = 0x11;
+    constexpr UINT ScanS = 0x1F;
+
+    Canvas::Platform::WindowDesc desc;
+    desc.Title = "CanvasPlatformTest";
+    desc.Width = 320;
+    desc.Height = 200;
+    Gem::TGemPtr<Canvas::Platform::XWindow> pWindowA, pWindowB;
+    Gem::TGemPtr<Canvas::Platform::XRawInput> pInputA, pInputB;
+    ASSERT_EQ(Gem::Result::Success, Canvas::Platform::CreatePlatformWindow(desc, &pWindowA, &pInputA));
+    ASSERT_EQ(Gem::Result::Success, Canvas::Platform::CreatePlatformWindow(desc, &pWindowB, &pInputB));
+    pWindowA->PumpMessages();
+    pWindowB->PumpMessages();
+
+    // A pumps first, dispatching both windows' messages, but latches only its own.
+    PostKey(pWindowA, ScanW, true);
+    PostKey(pWindowB, ScanS, true);
+    pWindowA->PumpMessages();
+    EXPECT_TRUE(pInputA->IsKeyPressed(Key::W));
+    EXPECT_FALSE(pInputA->IsKeyDown(Key::S));
+    EXPECT_FALSE(pInputB->IsKeyDown(Key::S));
+    pWindowB->PumpMessages();
+    EXPECT_TRUE(pInputB->IsKeyPressed(Key::S));
+    EXPECT_FALSE(pInputB->IsKeyDown(Key::W));
+
+    // B pumps first.
+    PostKey(pWindowA, ScanW, false);
+    PostKey(pWindowB, ScanS, false);
+    pWindowB->PumpMessages();
+    EXPECT_TRUE(pInputB->IsKeyReleased(Key::S));
+    EXPECT_TRUE(pInputA->IsKeyDown(Key::W));
+    pWindowA->PumpMessages();
+    EXPECT_TRUE(pInputA->IsKeyReleased(Key::W));
+    EXPECT_FALSE(pInputB->IsKeyReleased(Key::W));
+}
