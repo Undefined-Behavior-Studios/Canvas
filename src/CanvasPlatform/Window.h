@@ -6,16 +6,16 @@
 
 namespace Canvas::Platform {
 
-class CAppWindow : public XAppWindow, private Casement::IWindowEvents
+class CWindow : public XWindow, private Casement::IWindowEvents
 {
 public:
-    explicit CAppWindow(const AppWindowDesc& desc, CRawInput* pRawInput = nullptr);
+    explicit CWindow(const WindowDesc& desc, CRawInput* pRawInput = nullptr);
 
     void Initialize();
     void Uninitialize() {}
 
     BEGIN_GEM_INTERFACE_MAP()
-        GEM_INTERFACE_ENTRY(XAppWindow)
+        GEM_INTERFACE_ENTRY(XWindow)
     END_GEM_INTERFACE_MAP()
 
     GEMMETHOD_(void, Show)() final;
@@ -38,7 +38,7 @@ private:
     void OnMouseButton(Casement::CWindow&, Casement::MouseButton button, bool pressed) override;
     void OnMouseWheel(Casement::CWindow&, double dx, double dy) override;
 
-    AppWindowDesc                       m_Desc;
+    WindowDesc                          m_Desc;
     Gem::TGemPtr<CRawInput>             m_pRawInput;
     std::shared_ptr<Casement::CDisplay> m_pDisplay;     // Shared by every window in the process
     std::unique_ptr<Casement::CWindow>  m_pWindow;      // Declared after m_pDisplay, which must outlive it

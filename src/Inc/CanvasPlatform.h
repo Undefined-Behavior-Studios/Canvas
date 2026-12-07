@@ -54,7 +54,7 @@ Gem::Result LoadImageData(
     XImage**           ppImage,
     Canvas::XLogger*   pLogger = nullptr);
 
-struct AppWindowDesc
+struct WindowDesc
 {
     const char *       Title     = "Canvas";
     int                Width     = 1280;        // Initial client area size, in pixels
@@ -104,17 +104,16 @@ enum class MouseButton : uint8_t
 
 //------------------------------------------------------------------------------------------------
 // Raw input interface - keyboard, mouse delta, buttons, and scroll.
-// Neither interface holds a public reference to the other; the impl-level wiring
-// is established atomically by CreatePlatformWindow.
+// CreatePlatformWindow creates it bound to a window. Neither interface holds a public
+// reference to the other.
 //------------------------------------------------------------------------------------------------
 struct XRawInput : public Gem::XGeneric
 {
     GEM_INTERFACE_DECLARE(XRawInput, 0x229889BC75D1B115);
 
     // Latches the input received since the previous Update into the state the queries read:
-    // key and button levels and edges, and the mouse delta. Called automatically by
-    // XAppWindow::PumpMessages after it dispatches events; only needed directly when driving
-    // a custom message loop without XAppWindow.
+    // key and button levels and edges, and the mouse delta. The bound window's
+    // XWindow::PumpMessages calls it after it dispatches events.
     GEMMETHOD_(void, Update)() = 0;
 
     // Clears all key and button state (e.g. after an unexpected focus loss).
@@ -140,9 +139,9 @@ struct XRawInput : public Gem::XGeneric
 //------------------------------------------------------------------------------------------------
 // Platform window - window lifecycle and exclusive (relative) mouse capture.
 //------------------------------------------------------------------------------------------------
-struct XAppWindow : public Gem::XGeneric
+struct XWindow : public Gem::XGeneric
 {
-    GEM_INTERFACE_DECLARE(XAppWindow, 0x95970909B7A9DA43);
+    GEM_INTERFACE_DECLARE(XWindow, 0x95970909B7A9DA43);
 
     // Windows are created hidden. Show displays the window.
     GEMMETHOD_(void, Show)() = 0;
@@ -181,14 +180,12 @@ struct XAppWindow : public Gem::XGeneric
 };
 
 //------------------------------------------------------------------------------------------------
-// CreatePlatformWindow - atomically creates a window and a bound raw-input object.
-// The impl classes are privately wired; neither public interface exposes the other.
-// Both objects must remain alive simultaneously.
-//
-// CreateAppWindow - creates a window with no raw-input binding (e.g. UI-only tools).
+// CreatePlatformWindow - creates a window, and with ppInput a raw-input object bound to it.
+// The two are wired privately; neither public interface exposes the other, and both must
+// remain alive together. Without ppInput the window has no raw input, as suits a window whose
+// input is all UI.
 //------------------------------------------------------------------------------------------------
-Gem::Result CreatePlatformWindow(const AppWindowDesc& desc, XAppWindow** ppWindow, XRawInput** ppInput);
-Gem::Result CreateAppWindow(const AppWindowDesc& desc, XAppWindow** ppWindow);
+Gem::Result CreatePlatformWindow(const WindowDesc& desc, XWindow** ppWindow, XRawInput** ppInput = nullptr);
 
 } // namespace Canvas::Platform
 

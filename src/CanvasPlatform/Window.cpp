@@ -1,6 +1,6 @@
 #include "pch.h"
 #include "CanvasGfx.h"
-#include "AppWindow.h"
+#include "Window.h"
 #include "RawInput.h"
 
 namespace Canvas::Platform {
@@ -24,14 +24,14 @@ std::shared_ptr<Casement::CDisplay> AcquireDisplay()
 } // namespace
 
 //---------------------------------------------------------------------------------------------
-// CAppWindow
+// CWindow
 //---------------------------------------------------------------------------------------------
 
-CAppWindow::CAppWindow(const AppWindowDesc& desc, CRawInput* pRawInput)
+CWindow::CWindow(const WindowDesc& desc, CRawInput* pRawInput)
     : m_Desc(desc), m_pRawInput(pRawInput)
 {}
 
-void CAppWindow::Initialize()
+void CWindow::Initialize()
 {
     Casement::WindowDesc desc;
     desc.title  = m_Desc.Title ? m_Desc.Title : "";
@@ -50,12 +50,12 @@ void CAppWindow::Initialize()
     }
 }
 
-GEMMETHODIMP_(void) CAppWindow::Show()
+GEMMETHODIMP_(void) CWindow::Show()
 {
     m_pWindow->Show();
 }
 
-GEMMETHODIMP_(Canvas::NativeWindow) CAppWindow::GetNativeWindow()
+GEMMETHODIMP_(Canvas::NativeWindow) CWindow::GetNativeWindow()
 {
     Canvas::NativeWindow window{};
     window.Kind = Canvas::NativeWindowKind::Win32;
@@ -63,12 +63,12 @@ GEMMETHODIMP_(Canvas::NativeWindow) CAppWindow::GetNativeWindow()
     return window;
 }
 
-GEMMETHODIMP_(bool) CAppWindow::HasFocus()
+GEMMETHODIMP_(bool) CWindow::HasFocus()
 {
     return m_pWindow && m_pWindow->HasFocus();
 }
 
-GEMMETHODIMP_(bool) CAppWindow::PumpMessages()
+GEMMETHODIMP_(bool) CWindow::PumpMessages()
 {
     if (!m_pWindow)
         return false;
@@ -81,24 +81,24 @@ GEMMETHODIMP_(bool) CAppWindow::PumpMessages()
     return !m_CloseRequested;
 }
 
-GEMMETHODIMP_(void) CAppWindow::SetMouseCaptured(bool captured)
+GEMMETHODIMP_(void) CWindow::SetMouseCaptured(bool captured)
 {
     if (m_pWindow)
         m_pWindow->SetMouseCaptured(captured);
 }
 
-GEMMETHODIMP_(bool) CAppWindow::IsMouseCaptured()
+GEMMETHODIMP_(bool) CWindow::IsMouseCaptured()
 {
     return m_pWindow && m_pWindow->IsMouseCaptured();
 }
 
-GEMMETHODIMP_(void) CAppWindow::SetWindowSize(int width, int height)
+GEMMETHODIMP_(void) CWindow::SetWindowSize(int width, int height)
 {
     if (m_pWindow && width > 0 && height > 0)
         m_pWindow->SetClientSize(width, height);
 }
 
-GEMMETHODIMP_(void) CAppWindow::GetClientSize(int& width, int& height)
+GEMMETHODIMP_(void) CWindow::GetClientSize(int& width, int& height)
 {
     width = 0;
     height = 0;
@@ -106,13 +106,13 @@ GEMMETHODIMP_(void) CAppWindow::GetClientSize(int& width, int& height)
         m_pWindow->GetClientSize(width, height);
 }
 
-GEMMETHODIMP_(void) CAppWindow::SetFullscreen(bool fullscreen)
+GEMMETHODIMP_(void) CWindow::SetFullscreen(bool fullscreen)
 {
     if (m_pWindow)
         m_pWindow->SetFullscreen(fullscreen);
 }
 
-GEMMETHODIMP_(bool) CAppWindow::IsFullscreen()
+GEMMETHODIMP_(bool) CWindow::IsFullscreen()
 {
     return m_pWindow && m_pWindow->IsFullscreen();
 }
@@ -121,12 +121,12 @@ GEMMETHODIMP_(bool) CAppWindow::IsFullscreen()
 // Casement::IWindowEvents
 //---------------------------------------------------------------------------------------------
 
-void CAppWindow::OnCloseRequested(Casement::CWindow&)
+void CWindow::OnCloseRequested(Casement::CWindow&)
 {
     m_CloseRequested = true;
 }
 
-void CAppWindow::OnFocusChanged(Casement::CWindow& window, bool focused)
+void CWindow::OnFocusChanged(Casement::CWindow& window, bool focused)
 {
     // Casement pauses capture while the window lacks focus. Canvas releases it instead, so the
     // application decides when to capture again and the click that returns focus is an ordinary
@@ -139,25 +139,25 @@ void CAppWindow::OnFocusChanged(Casement::CWindow& window, bool focused)
     }
 }
 
-void CAppWindow::OnKey(Casement::CWindow&, Casement::Key key, bool pressed, bool /*repeat*/)
+void CWindow::OnKey(Casement::CWindow&, Casement::Key key, bool pressed, bool /*repeat*/)
 {
     if (m_pRawInput)
         m_pRawInput->OnKey(key, pressed);
 }
 
-void CAppWindow::OnMouseDelta(Casement::CWindow&, double dx, double dy)
+void CWindow::OnMouseDelta(Casement::CWindow&, double dx, double dy)
 {
     if (m_pRawInput)
         m_pRawInput->OnMouseDelta(dx, dy);
 }
 
-void CAppWindow::OnMouseButton(Casement::CWindow&, Casement::MouseButton button, bool pressed)
+void CWindow::OnMouseButton(Casement::CWindow&, Casement::MouseButton button, bool pressed)
 {
     if (m_pRawInput)
         m_pRawInput->OnMouseButton(button, pressed);
 }
 
-void CAppWindow::OnMouseWheel(Casement::CWindow&, double /*dx*/, double dy)
+void CWindow::OnMouseWheel(Casement::CWindow&, double /*dx*/, double dy)
 {
     if (m_pRawInput)
         m_pRawInput->OnMouseWheel(dy);
@@ -167,31 +167,31 @@ void CAppWindow::OnMouseWheel(Casement::CWindow&, double /*dx*/, double dy)
 // Factories
 //---------------------------------------------------------------------------------------------
 
-Gem::Result CreatePlatformWindow(const AppWindowDesc& desc, XAppWindow** ppWindow, XRawInput** ppInput)
+Gem::Result CreatePlatformWindow(const WindowDesc& desc, XWindow** ppWindow, XRawInput** ppInput)
 {
-    if (!ppWindow || !ppInput) return Gem::Result::BadPointer;
+    if (ppInput)
+        *ppInput = nullptr;
+    if (!ppWindow)
+        return Gem::Result::BadPointer;
+    *ppWindow = nullptr;
 
     Gem::TGemPtr<CRawInput> pRawInput;
-    Gem::Result hr = Gem::TGenericImpl<CRawInput>::Create(&pRawInput);
-    if (Gem::Failed(hr)) return hr;
+    if (ppInput)
+    {
+        Gem::Result result = Gem::TGenericImpl<CRawInput>::Create(&pRawInput);
+        if (Gem::Failed(result))
+            return result;
+    }
 
-    Gem::TGemPtr<CAppWindow> pWindow;
-    hr = Gem::TGenericImpl<CAppWindow>::Create(&pWindow, desc, pRawInput.Get());
-    if (Gem::Failed(hr)) return hr;
+    Gem::TGemPtr<CWindow> pWindow;
+    Gem::Result result = Gem::TGenericImpl<CWindow>::Create(&pWindow, desc, pRawInput.Get());
+    if (Gem::Failed(result))
+        return result;
 
-    hr = pWindow->QueryInterface(ppWindow);
-    if (Gem::Failed(hr)) return hr;
-
-    return pRawInput->QueryInterface(ppInput);
-}
-
-Gem::Result CreateAppWindow(const AppWindowDesc& desc, XAppWindow** ppWindow)
-{
-    if (!ppWindow) return Gem::Result::BadPointer;
-    Gem::TGemPtr<CAppWindow> pImpl;
-    Gem::Result hr = Gem::TGenericImpl<CAppWindow>::Create(&pImpl, desc);
-    if (Gem::Failed(hr)) return hr;
-    return pImpl->QueryInterface(ppWindow);
+    *ppWindow = pWindow.Detach();
+    if (ppInput)
+        *ppInput = pRawInput.Detach();
+    return Gem::Result::Success;
 }
 
 } // namespace Canvas::Platform
