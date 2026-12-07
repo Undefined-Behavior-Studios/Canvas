@@ -340,30 +340,59 @@ TEST_F(CanvasPlatformTest, CreatePlatformWindow)
     EXPECT_EQ(Gem::Result::BadPointer, Canvas::Platform::CreatePlatformWindow(desc, nullptr));
 }
 
-// Posts a key message, as the keyboard would send it, for the window's next pump to dispatch.
-static void PostKey(Canvas::Platform::XWindow* pWindow, UINT scanCode, bool pressed)
+// Posts a window message, for the window's next pump to dispatch.
+static void PostToWindow(Canvas::Platform::XWindow* pWindow, UINT message, WPARAM wParam, LPARAM lParam)
 {
     const HWND hWnd = static_cast<HWND>(pWindow->GetNativeWindow().Win32.hWnd);
-    const LPARAM lParam = LPARAM(1) | (LPARAM(scanCode) << 16) | (pressed ? 0 : (LPARAM(3) << 30));
-    ASSERT_TRUE(PostMessageW(hWnd, pressed ? WM_KEYDOWN : WM_KEYUP, 0, lParam));
+    ASSERT_TRUE(PostMessageW(hWnd, message, wParam, lParam));
 }
 
-TEST_F(CanvasPlatformTest, RawInputLatchesPerWindow)
+// Posts a key message, as the keyboard would send it.
+static void PostKey(Canvas::Platform::XWindow* pWindow, UINT scanCode, bool pressed, bool repeat = false)
 {
-    using Canvas::Platform::Key;
-    constexpr UINT ScanW = 0x11;
-    constexpr UINT ScanS = 0x1F;
+    LPARAM lParam = LPARAM(1) | (LPARAM(scanCode) << 16);
+    if (!pressed)
+        lParam |= LPARAM(3) << 30;      // Previously down, and released
+    else if (repeat)
+        lParam |= LPARAM(1) << 30;      // Previously down
+    PostToWindow(pWindow, pressed ? WM_KEYDOWN : WM_KEYUP, 0, lParam);
+}
 
+static std::vector<Canvas::Platform::InputMessage> InputMessages(Canvas::Platform::XWindow* pWindow)
+{
+    const Canvas::Platform::InputMessage* pMessages = nullptr;
+    uint32_t count = 0;
+    pWindow->GetInputMessages(&pMessages, &count);
+    return std::vector<Canvas::Platform::InputMessage>(pMessages, pMessages + count);
+}
+
+static Gem::TGemPtr<Canvas::Platform::XWindow> CreateTestWindow(
+    Canvas::Platform::XRawInput** ppInput = nullptr)
+{
     Canvas::Platform::WindowDesc desc;
     desc.Title = "CanvasPlatformTest";
     desc.Width = 320;
     desc.Height = 200;
-    Gem::TGemPtr<Canvas::Platform::XWindow> pWindowA, pWindowB;
+    Gem::TGemPtr<Canvas::Platform::XWindow> pWindow;
+    EXPECT_EQ(Gem::Result::Success,
+        Canvas::Platform::CreatePlatformWindow(desc, &pWindow, ppInput));
+    if (pWindow)
+        pWindow->PumpMessages();    // Dispatches the messages of creation
+    return pWindow;
+}
+
+constexpr UINT ScanW = 0x11;
+constexpr UINT ScanS = 0x1F;
+constexpr UINT ScanLeftShift = 0x2A;
+
+TEST_F(CanvasPlatformTest, InputLatchesPerWindow)
+{
+    using Canvas::Platform::Key;
+
     Gem::TGemPtr<Canvas::Platform::XRawInput> pInputA, pInputB;
-    ASSERT_EQ(Gem::Result::Success, Canvas::Platform::CreatePlatformWindow(desc, &pWindowA, &pInputA));
-    ASSERT_EQ(Gem::Result::Success, Canvas::Platform::CreatePlatformWindow(desc, &pWindowB, &pInputB));
-    pWindowA->PumpMessages();
-    pWindowB->PumpMessages();
+    Gem::TGemPtr<Canvas::Platform::XWindow> pWindowA = CreateTestWindow(&pInputA);
+    Gem::TGemPtr<Canvas::Platform::XWindow> pWindowB = CreateTestWindow(&pInputB);
+    ASSERT_TRUE(pWindowA && pWindowB);
 
     // A pumps first, dispatching both windows' messages, but latches only its own.
     PostKey(pWindowA, ScanW, true);
@@ -372,9 +401,14 @@ TEST_F(CanvasPlatformTest, RawInputLatchesPerWindow)
     EXPECT_TRUE(pInputA->IsKeyPressed(Key::W));
     EXPECT_FALSE(pInputA->IsKeyDown(Key::S));
     EXPECT_FALSE(pInputB->IsKeyDown(Key::S));
+    ASSERT_EQ(1u, InputMessages(pWindowA).size());
+    EXPECT_EQ(Key::W, InputMessages(pWindowA)[0].Key);
+    EXPECT_TRUE(InputMessages(pWindowB).empty());
     pWindowB->PumpMessages();
     EXPECT_TRUE(pInputB->IsKeyPressed(Key::S));
     EXPECT_FALSE(pInputB->IsKeyDown(Key::W));
+    ASSERT_EQ(1u, InputMessages(pWindowB).size());
+    EXPECT_EQ(Key::S, InputMessages(pWindowB)[0].Key);
 
     // B pumps first.
     PostKey(pWindowA, ScanW, false);
@@ -385,4 +419,135 @@ TEST_F(CanvasPlatformTest, RawInputLatchesPerWindow)
     pWindowA->PumpMessages();
     EXPECT_TRUE(pInputA->IsKeyReleased(Key::W));
     EXPECT_FALSE(pInputB->IsKeyReleased(Key::W));
+    ASSERT_EQ(1u, InputMessages(pWindowA).size());
+    EXPECT_EQ(Canvas::Platform::InputMessageType::KeyUp, InputMessages(pWindowA)[0].Type);
+    ASSERT_EQ(1u, InputMessages(pWindowB).size());
+    EXPECT_EQ(Canvas::Platform::InputMessageType::KeyUp, InputMessages(pWindowB)[0].Type);
+}
+
+TEST_F(CanvasPlatformTest, InputMessagesInOrder)
+{
+    using namespace Canvas::Platform;
+    Gem::TGemPtr<XWindow> pWindow = CreateTestWindow();
+    ASSERT_TRUE(pWindow);
+
+    PostToWindow(pWindow, WM_MOUSEMOVE, 0, MAKELPARAM(10, 20));
+    PostKey(pWindow, ScanLeftShift, true);
+    PostKey(pWindow, ScanW, true);
+    PostKey(pWindow, ScanW, true, true);
+    PostKey(pWindow, ScanW, false);
+    PostKey(pWindow, ScanLeftShift, false);
+    PostToWindow(pWindow, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(10, 20));
+    PostToWindow(pWindow, WM_LBUTTONUP, 0, MAKELPARAM(10, 20));
+    PostToWindow(pWindow, WM_MOUSEWHEEL, MAKEWPARAM(0, WHEEL_DELTA), 0);
+    PostToWindow(pWindow, WM_MOUSEHWHEEL, MAKEWPARAM(0, -WHEEL_DELTA), 0);
+
+    // Nothing is latched until the window pumps.
+    EXPECT_TRUE(InputMessages(pWindow).empty());
+    EXPECT_TRUE(pWindow->PumpMessages());
+    const std::vector<InputMessage> messages = InputMessages(pWindow);
+    ASSERT_EQ(10u, messages.size());
+
+    EXPECT_EQ(InputMessageType::PointerMove, messages[0].Type);
+    EXPECT_EQ(10.0f, messages[0].X);
+    EXPECT_EQ(20.0f, messages[0].Y);
+    EXPECT_EQ(ModifierKeys::None, messages[0].Modifiers);
+
+    // A modifier's own KeyDown has it held, and its KeyUp has it released.
+    EXPECT_EQ(InputMessageType::KeyDown, messages[1].Type);
+    EXPECT_EQ(Key::LeftShift, messages[1].Key);
+    EXPECT_EQ(ModifierKeys::Shift, messages[1].Modifiers);
+    EXPECT_EQ(InputMessageType::KeyDown, messages[2].Type);
+    EXPECT_EQ(Key::W, messages[2].Key);
+    EXPECT_FALSE(messages[2].Repeat);
+    EXPECT_EQ(ModifierKeys::Shift, messages[2].Modifiers);
+    EXPECT_EQ(InputMessageType::KeyDown, messages[3].Type);
+    EXPECT_TRUE(messages[3].Repeat);
+    EXPECT_EQ(InputMessageType::KeyUp, messages[4].Type);
+    EXPECT_EQ(Key::W, messages[4].Key);
+    EXPECT_EQ(ModifierKeys::Shift, messages[4].Modifiers);
+    EXPECT_EQ(InputMessageType::KeyUp, messages[5].Type);
+    EXPECT_EQ(Key::LeftShift, messages[5].Key);
+    EXPECT_EQ(ModifierKeys::None, messages[5].Modifiers);
+
+    EXPECT_EQ(InputMessageType::ButtonDown, messages[6].Type);
+    EXPECT_EQ(MouseButton::Left, messages[6].Button);
+    EXPECT_EQ(10.0f, messages[6].X);
+    EXPECT_EQ(20.0f, messages[6].Y);
+    EXPECT_EQ(InputMessageType::ButtonUp, messages[7].Type);
+    EXPECT_EQ(MouseButton::Left, messages[7].Button);
+
+    EXPECT_EQ(InputMessageType::Wheel, messages[8].Type);
+    EXPECT_EQ(0.0f, messages[8].DeltaX);
+    EXPECT_EQ(1.0f, messages[8].DeltaY);
+    EXPECT_EQ(10.0f, messages[8].X);
+    EXPECT_EQ(InputMessageType::Wheel, messages[9].Type);
+    EXPECT_EQ(-1.0f, messages[9].DeltaX);
+    EXPECT_EQ(0.0f, messages[9].DeltaY);
+
+    for (size_t i = 1; i < messages.size(); ++i)
+        EXPECT_LE(messages[i - 1].Time, messages[i].Time);
+
+    // Reading consumes nothing; the next pump replaces the messages.
+    EXPECT_EQ(10u, InputMessages(pWindow).size());
+    EXPECT_TRUE(pWindow->PumpMessages());
+    EXPECT_TRUE(InputMessages(pWindow).empty());
+}
+
+TEST_F(CanvasPlatformTest, InputMessagesWhileCaptured)
+{
+    using namespace Canvas::Platform;
+    Gem::TGemPtr<XRawInput> pInput;
+    Gem::TGemPtr<XWindow> pWindow = CreateTestWindow(&pInput);
+    ASSERT_TRUE(pWindow);
+
+    PostToWindow(pWindow, WM_MOUSEMOVE, 0, MAKELPARAM(10, 20));
+    pWindow->PumpMessages();
+
+    // Capture sends PointerLeave, records no motion, and buttons keep the position from before.
+    pWindow->SetMouseCaptured(true);
+    ASSERT_TRUE(pWindow->IsMouseCaptured());
+    PostToWindow(pWindow, WM_MOUSEMOVE, 0, MAKELPARAM(30, 40));
+    PostToWindow(pWindow, WM_RBUTTONDOWN, MK_RBUTTON, MAKELPARAM(30, 40));
+    PostToWindow(pWindow, WM_RBUTTONUP, 0, MAKELPARAM(30, 40));
+    pWindow->PumpMessages();
+    pWindow->SetMouseCaptured(false);
+
+    const std::vector<InputMessage> messages = InputMessages(pWindow);
+    ASSERT_EQ(3u, messages.size());
+    EXPECT_EQ(InputMessageType::PointerLeave, messages[0].Type);
+    EXPECT_EQ(InputMessageType::ButtonDown, messages[1].Type);
+    EXPECT_EQ(MouseButton::Right, messages[1].Button);
+    EXPECT_EQ(10.0f, messages[1].X);
+    EXPECT_EQ(20.0f, messages[1].Y);
+    EXPECT_EQ(InputMessageType::ButtonUp, messages[2].Type);
+
+    // Capturing again while captured sends nothing.
+    pWindow->SetMouseCaptured(true);
+    pWindow->SetMouseCaptured(true);
+    pWindow->SetMouseCaptured(false);
+    pWindow->PumpMessages();
+    EXPECT_EQ(1u, InputMessages(pWindow).size());
+}
+
+TEST_F(CanvasPlatformTest, InputMessagesFocus)
+{
+    using namespace Canvas::Platform;
+    Gem::TGemPtr<XWindow> pWindow = CreateTestWindow();
+    ASSERT_TRUE(pWindow);
+
+    // Losing focus releases the modifiers, whose KeyUp goes to another window.
+    PostToWindow(pWindow, WM_SETFOCUS, 0, 0);
+    PostKey(pWindow, ScanLeftShift, true);
+    PostToWindow(pWindow, WM_KILLFOCUS, 0, 0);
+    PostKey(pWindow, ScanW, true);
+    pWindow->PumpMessages();
+
+    const std::vector<InputMessage> messages = InputMessages(pWindow);
+    ASSERT_EQ(4u, messages.size());
+    EXPECT_EQ(InputMessageType::FocusGained, messages[0].Type);
+    EXPECT_EQ(InputMessageType::KeyDown, messages[1].Type);
+    EXPECT_EQ(InputMessageType::FocusLost, messages[2].Type);
+    EXPECT_EQ(InputMessageType::KeyDown, messages[3].Type);
+    EXPECT_EQ(ModifierKeys::None, messages[3].Modifiers);
 }

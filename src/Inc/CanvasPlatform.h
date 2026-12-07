@@ -1,6 +1,7 @@
 #pragma once
 #include <Gem.hpp>
 #include "CanvasFormat.h"
+#include "CanvasEnumFlags.h"
 #include <cstdint>
 
 namespace Canvas { struct XLogger; struct NativeWindow; }
@@ -103,6 +104,49 @@ enum class MouseButton : uint8_t
 };
 
 //------------------------------------------------------------------------------------------------
+// Input messages - what a window received, in order, for UI and text input. Each message sets
+// the fields its type lists, and Type, Modifiers, and Time on every message.
+//------------------------------------------------------------------------------------------------
+enum class InputMessageType : uint8_t
+{
+    PointerMove,        // Position
+    PointerLeave,       // The pointer left the client area
+    ButtonDown,         // Position, Button
+    ButtonUp,           // Position, Button
+    Wheel,              // Position, DeltaX, DeltaY
+    KeyDown,            // Key, Repeat
+    KeyUp,              // Key
+    Text,               // Text
+    Composition,        // Text, Caret
+    FocusGained,
+    FocusLost,
+};
+
+enum class ModifierKeys : uint8_t
+{
+    None  = 0,
+    Shift = 1,
+    Ctrl  = 2,
+    Alt   = 4,
+};
+CANVAS_ENUM_FLAG_OPERATORS(ModifierKeys)
+
+struct InputMessage
+{
+    InputMessageType Type;
+    ModifierKeys     Modifiers;  // Modifier keys held when the message arrived
+    uint64_t         Time;       // Milliseconds on a steady clock
+    float            X, Y;       // Pointer position, in client-area pixels
+    float            DeltaX;     // Wheel notches, positive to the right
+    float            DeltaY;     // Wheel notches, positive away from the user
+    MouseButton      Button;
+    Platform::Key    Key;
+    bool             Repeat;     // The key is repeating while held
+    const char*      Text;       // UTF-8, null-terminated
+    uint32_t         Caret;      // Byte offset of the caret in Text
+};
+
+//------------------------------------------------------------------------------------------------
 // Raw input interface - keyboard, mouse delta, buttons, and scroll.
 // CreatePlatformWindow creates it bound to a window. Neither interface holds a public
 // reference to the other.
@@ -141,7 +185,7 @@ struct XRawInput : public Gem::XGeneric
 //------------------------------------------------------------------------------------------------
 struct XWindow : public Gem::XGeneric
 {
-    GEM_INTERFACE_DECLARE(XWindow, 0x95970909B7A9DA43);
+    GEM_INTERFACE_DECLARE(XWindow, 0x581BE7138440BA20);
 
     // Windows are created hidden. Show displays the window.
     GEMMETHOD_(void, Show)() = 0;
@@ -152,11 +196,16 @@ struct XWindow : public Gem::XGeneric
     // Returns true when this window is the foreground window.
     GEMMETHOD_(bool, HasFocus)() = 0;
 
-    // Dispatches pending window events. When a raw-input object was bound at creation time,
-    // then calls XRawInput::Update, so the input queries describe the events received since
-    // the previous frame.
+    // Dispatches pending window events, then latches the input messages this window received
+    // since its previous PumpMessages, and, when a raw-input object was bound at creation time,
+    // calls XRawInput::Update. Pumping any window dispatches every window's events; each window
+    // latches only its own, so an app pumps every open window once per frame.
     // Returns false once the user has asked to close the window.
     GEMMETHOD_(bool, PumpMessages)() = 0;
+
+    // The input messages latched by the last PumpMessages, in the order they arrived. The array
+    // is valid until the next PumpMessages. Reading consumes nothing.
+    GEMMETHOD_(void, GetInputMessages)(const InputMessage** ppMessages, uint32_t* pCount) = 0;
 
     // Exclusive (relative) mouse capture: hides the cursor, keeps it inside the window, and
     // reports motion through XRawInput::GetMouseDelta. Suitable for any interaction that wants
