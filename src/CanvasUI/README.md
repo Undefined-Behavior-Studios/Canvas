@@ -22,12 +22,12 @@ A node is an [event source](../../docs/Events.md#event-sources), which raises th
 
 ## Hosting
 
-A UI graph is created by `XWorld::CreateUIGraph`, which makes it one of the world's UI graphs, or by `XCanvas::CreateUIGraph`, which makes a graph shown independently of every world.
+A UI graph is created by `XWorld::CreateUIGraph`, which makes it one of the world's UI graphs, or by `XEngine::CreateUIGraph`, which makes a graph shown independently of every world.
 
 - **World UI graphs** are updated by `XWorld::Update`, after the world's world objects, and drawn over the rendered world, each over the UI graphs created before it. A world's HUD and menus are its UI graphs.
 - **Independent UI graphs** are updated and drawn by the app, such as a console drawn over every world, or the panels of a tool window.
 
-A UI graph draws into the surface the app gives it with `XUIGraph::SetSurface`. That surface is a window's back buffer or a texture, so a UI drawn into a texture can be shown on an object in a world, such as a screen on a wall. A **viewport element**, an image element whose image is a surface that a world is drawn into, shows a world inside a UI, such as the view of a tool's editing window.
+A UI graph draws into the surface the app gives it with `XUIGraph::SetSurface`. That surface is a window's back buffer or a texture, so a UI drawn into a texture can be shown on an object in a world, such as a screen on a wall. A UI shows a world in a view drawn in a node's box, such as an editor's 3D panel, or through an image element whose image is a surface a world is drawn into, such as a minimap.
 
 ## Coordinates and Units
 
@@ -86,7 +86,7 @@ Start and end are the left and right edges along a row, and the top and bottom e
 
 ## Text
 
-**Fonts.** `XCanvas::CreateFont` reads a font face from TrueType font data, the glyph outlines of the `glyf` table. A **font family** is a name and the faces registered under it, each with a weight and whether it is italic. `XUIGraph::SetFontFallback` sets an ordered list of families: a character that the chosen face lacks is drawn from the first family in the list that has it, and a character no family has is drawn as the face's missing-glyph shape.
+**Fonts.** `XEngine::CreateFont` reads a font face from TrueType font data, the glyph outlines of the `glyf` table. A **font family** is a name and the faces registered under it, each with a weight and whether it is italic. `XUIGraph::SetFontFallback` sets an ordered list of families: a character that the chosen face lacks is drawn from the first family in the list that has it, and a character no family has is drawn as the face's missing-glyph shape.
 
 **Text properties** are font family, size, weight, italic, color, line height (a multiple of the face's line spacing), horizontal alignment (start, center, end), wrap (none, at words, at any character), overflow (visible, clip, or ellipsis), and maximum line count. A node inherits each text property from its parent unless the node has its own value or a style sheet sets it. The root node's text properties are the graph's defaults.
 
@@ -132,7 +132,7 @@ A **theme** is a style sheet a tool or game uses for its whole UI, so a creator 
 
 ## Input
 
-The app passes input to a UI graph as **input messages**, with `XUIGraph::SendInput`: pointer moves, button presses and releases, wheel scrolls, key presses and releases, text input, and text composition. A pointer position is in the graph's UI units. The graph queues the messages and processes them in order during `XUIGraph::Update`, raising the [input events](#events) each one causes from the node it targets.
+The app passes input to a UI graph as **input messages**, CanvasPlatform's [`InputMessage`](../CanvasPlatform/README.md#input-messages), with `XUIGraph::SendInput`: pointer moves and leaves, button presses and releases, wheel scrolls, key presses and releases, text input, text composition, and the window's focus. `SendInput` copies each message and its text, and converts its position from pixels of the graph's surface to the graph's UI units. A window's client-area pixels are the pixels of its back buffer; for a graph drawn into a texture, the app maps each position from the window that shows the texture into the texture's pixels before it sends the message. The graph queues the messages and processes them in order during `XUIGraph::Update`, raising the [input events](#events) each one causes from the node it targets.
 
 **Hit testing.** A pointer message targets the topmost node under the pointer: the last in draw order among the visible, hit-testable nodes whose border box holds the point and whose clipping ancestors' padding boxes hold it too. The popup root's descendants are tested before the root node's subtree, and the popup root itself is passed over.
 
@@ -142,32 +142,34 @@ The app passes input to a UI graph as **input messages**, with `XUIGraph::SendIn
 
 **Pointer capture.** A node that captures the pointer, with `XUINode::CapturePointer`, is the target of every pointer message until it releases capture or the button that began the capture is released, such as a slider thumb that follows a drag beyond its track.
 
-**Hover.** The hovered nodes are the target of the last pointer move and its ancestors. A node raises `PointerEnter` and `PointerLeave` when it gains and loses the hovered state.
+**Hover.** The hovered nodes are the target of the last pointer move and its ancestors, and no node after a pointer leave message. A node raises `PointerEnter` and `PointerLeave` when it gains and loses the hovered state.
 
 **Focus.** One node of a graph at most has **keyboard focus**. A focusable node gains focus from a `PointerDown` on it or on a node within it that is not focusable, when the app calls `XUINode::Focus`, or by navigation. Hiding or removing the focused node, or an ancestor of it, clears focus, and the node raises `FocusLost`; releasing it clears focus with no event. Key and text messages target the focused node, or the root node when no node has focus.
 
 - **Tab navigation** moves focus to the next focusable node in tree order, or the previous with Shift. A node's **tab index** places it before the nodes of a higher index; nodes of equal index keep tree order.
 - **Directional navigation**, by arrow keys, moves focus to the nearest focusable node in that direction, measured between border box centers.
 
-**Text composition.** An input method that composes text, such as one that builds a character from several keystrokes, sends composition messages with the text being composed. The focused text box shows that text at its caret, and the app places the input method's candidate window at the rectangle `XUIGraph::GetCompositionRect` returns.
+**Window focus.** A window that loses focus receives no release for the buttons and keys still held, so a focus-lost message releases pointer capture and ends the pressed state. The graph keeps its focused node while the window lacks focus: the node raises `FocusLost` when the window loses focus and `FocusGained` when the window gains it again.
+
+**Text composition.** An input method that composes text, such as one that builds a character from several keystrokes, sends composition messages with the text being composed. The focused text box shows that text at its caret, and the app places the input method's candidate window with `XWindow::SetCompositionRect`, at the rectangle `XUIGraph::GetCompositionRect` returns in pixels of the graph's surface, which are the window's client-area pixels when the surface is the window's back buffer; for a graph drawn into a texture, the app maps the rectangle into the window that shows the texture.
 
 ## Events
 
-Canvas registers CanvasUI's event types when the canvas is created, and nodes raise them as [events](../../docs/Events.md). Each is declared in `CanvasUI.h` as a struct, such as `Canvas::PointerDownEvent`, for `Canvas::AddHandler`.
+Canvas registers CanvasUI's event types when the engine is created, and nodes raise them as [events](../../docs/Events.md). Each is declared in `CanvasUI.h` as a struct, such as `Canvas::PointerDownEvent`, for `Canvas::AddHandler`.
 
 **Input events.** A node raises these as it processes the [input messages](#input) that target it:
 
 | Event type | Bubbles | Arguments | Raised when |
 |---|---|---|---|
-| `PointerMove` | Yes | `Position`, modifiers | The pointer moves over the node |
-| `PointerDown`, `PointerUp` | Yes | `Position`, `Button`, modifiers | A pointer button is pressed or released over the node |
-| `PointerWheel` | Yes | `Position`, `Delta`, modifiers | The wheel turns over the node |
-| `PointerEnter`, `PointerLeave` | No | `Position` | The node gains or loses the hovered state |
+| `PointerMove` | Yes | `Position`, modifiers | The pointer moves over the node, or while the node captures the pointer |
+| `PointerDown`, `PointerUp` | Yes | `Position`, `Button`, modifiers | A pointer button is pressed or released over the node, or while the node captures the pointer |
+| `PointerWheel` | Yes | `Position`, `Delta`, modifiers | The wheel turns over the node, or while the node captures the pointer |
+| `PointerEnter`, `PointerLeave` | No | | The node gains or loses the hovered state |
 | `KeyDown` | Yes | `Key`, `Repeat`, modifiers | A key is pressed, or repeats, while the node has focus |
 | `KeyUp` | Yes | `Key`, modifiers | A key is released while the node has focus |
 | `TextInput` | Yes | `Text` | Text is typed while the node has focus |
 | `Composition` | Yes | `Text`, `Caret` | An input method changes the text it composes while the node has focus; `Text` is empty when composition ends |
-| `FocusGained`, `FocusLost` | No | | The node gains or loses keyboard focus |
+| `FocusGained`, `FocusLost` | No | | The node gains or loses keyboard focus, or the window gains or loses focus while the node has keyboard focus |
 
 | Argument | Value type | Value |
 |---|---|---|
