@@ -248,7 +248,10 @@ GEMMETHODIMP CEngine::CreateFont(const uint8_t* pTTFData, size_t dataSize, const
 {
     CFunctionSentinel sentinel("XEngine::CreateFont", m_pLogger);
 
-    if (!pTTFData || !ppFont)
+    if (!ppFont)
+        return Gem::Result::BadPointer;
+    *ppFont = nullptr;
+    if (!pTTFData)
         return Gem::Result::BadPointer;
 
     Gem::TGemPtr<XFont> pFont;

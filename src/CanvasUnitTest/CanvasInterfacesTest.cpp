@@ -3163,11 +3163,14 @@ TEST(CanvasInterfacesTest, FontIsRegisteredWithItsEngine)
     ASSERT_TRUE(Succeeded(pFont->Register(pEngine)));
     EXPECT_EQ(pEngine.Get(), pFont->GetEngine());
 
-    // A font whose data cannot be read is not created
+    // A font whose data cannot be read is not created, and the output is cleared
     const uint8_t notAFont[16] = {};
-    Gem::TGemPtr<Canvas::XFont> pBad;
+    Canvas::XFont *pBad = pFont.Get();
     EXPECT_TRUE(Gem::Failed(pEngine->CreateFont(notAFont, sizeof(notAFont), "Bad", &pBad)));
-    EXPECT_EQ(nullptr, pBad.Get());
+    EXPECT_EQ(nullptr, pBad);
+    pBad = pFont.Get();
+    EXPECT_EQ(Gem::Result::BadPointer, pEngine->CreateFont(nullptr, 0, "Bad", &pBad));
+    EXPECT_EQ(nullptr, pBad);
 }
 
 TEST(CanvasInterfacesTest, UIElementBindAndDetach)
