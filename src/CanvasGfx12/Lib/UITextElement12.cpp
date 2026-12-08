@@ -1,14 +1,14 @@
 //================================================================================================
-// CUIText12 - Implementation
+// CUITextElement12 - Implementation
 //================================================================================================
 
 #include "pch.h"
-#include "UIText12.h"
+#include "UITextElement12.h"
 #include "Device12.h"
 #include "RenderQueue12.h"
 
 //------------------------------------------------------------------------------------------------
-void CUIText12::SetText(const char * utf8Text)
+void CUITextElement12::SetText(const char * utf8Text)
 {
     if (!utf8Text)
         utf8Text = "";
@@ -21,7 +21,7 @@ void CUIText12::SetText(const char * utf8Text)
 }
 
 //------------------------------------------------------------------------------------------------
-void CUIText12::SetFont(Canvas::XFont* pFont)
+void CUITextElement12::SetFont(Canvas::XFont* pFont)
 {
     if (m_pFont == pFont)
         return;
@@ -31,7 +31,7 @@ void CUIText12::SetFont(Canvas::XFont* pFont)
 }
 
 //------------------------------------------------------------------------------------------------
-void CUIText12::SetLayoutConfig(const Canvas::TextLayoutConfig& config)
+void CUITextElement12::SetLayoutConfig(const Canvas::TextLayoutConfig& config)
 {
     bool geometryChanged = m_Config.FontSize != config.FontSize ||
                            m_Config.LineHeight != config.LineHeight ||
@@ -44,7 +44,7 @@ void CUIText12::SetLayoutConfig(const Canvas::TextLayoutConfig& config)
 }
 
 //------------------------------------------------------------------------------------------------
-GEMMETHODIMP CUIText12::Detach()
+GEMMETHODIMP CUITextElement12::Detach()
 {
     if (!m_pAttachedNode)
         return Gem::Result::Success;
@@ -54,7 +54,7 @@ GEMMETHODIMP CUIText12::Detach()
 }
 
 //------------------------------------------------------------------------------------------------
-GEMMETHODIMP CUIText12::Update()
+GEMMETHODIMP CUITextElement12::Update()
 {
     if (m_GlyphState != GlyphState::RegeneratePending)
         return Gem::Result::Success;
@@ -70,7 +70,7 @@ GEMMETHODIMP CUIText12::Update()
 }
 
 //------------------------------------------------------------------------------------------------
-Gem::Result CUIText12::RegenerateGlyphs()
+Gem::Result CUITextElement12::RegenerateGlyphs()
 {
     // The glyphs are laid out into a local array and replace m_CachedGlyphs only on success,
     // so a failure leaves the element unchanged: the cached glyphs still match the uploaded
@@ -157,7 +157,7 @@ Gem::Result CUIText12::RegenerateGlyphs()
 }
 
 //------------------------------------------------------------------------------------------------
-void CUIText12::EnsureGlyphBufferUploaded(CDevice12 *pDevice, CRenderQueue12 *pRQ)
+void CUITextElement12::EnsureGlyphBufferUploaded(CDevice12 *pDevice, CRenderQueue12 *pRQ)
 {
     if (m_GlyphState == GlyphState::UploadPending)
     {

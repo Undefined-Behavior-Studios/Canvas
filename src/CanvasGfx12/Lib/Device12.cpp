@@ -9,7 +9,7 @@
 #include "Buffer12.h"
 #include "MeshData12.h"
 #include "Material12.h"
-#include "UIText12.h"
+#include "UITextElement12.h"
 #include "UIRectElement12.h"
 
 //------------------------------------------------------------------------------------------------
@@ -970,7 +970,7 @@ Canvas::XGfxSurface* CDevice12::GetGlyphAtlasSurface()
 }
 
 //------------------------------------------------------------------------------------------------
-GEMMETHODIMP CDevice12::CreateTextElement(Canvas::XUIText **ppElement)
+GEMMETHODIMP CDevice12::CreateTextElement(Canvas::XUITextElement **ppElement)
 {
     if (!ppElement)
         return Gem::Result::BadPointer;
@@ -979,8 +979,8 @@ GEMMETHODIMP CDevice12::CreateTextElement(Canvas::XUIText **ppElement)
     if (!pEngine)
         return Gem::Result::NotFound;
 
-    Gem::TGemPtr<CUIText12> pElement;
-    Gem::Result result = CreateAndRegister<CUIText12>(&pElement, pEngine, &m_GlyphCache, "UIText");
+    Gem::TGemPtr<CUITextElement12> pElement;
+    Gem::Result result = CreateAndRegister<CUITextElement12>(&pElement, pEngine, &m_GlyphCache, "UITextElement");
     if (Gem::Failed(result))
         return result;
     *ppElement = pElement.Detach();

@@ -15,7 +15,7 @@
 #include "SwapChain12.h"
 #include "MeshData12.h"
 #include "Material12.h"
-#include "UIText12.h"
+#include "UITextElement12.h"
 
 #include <filesystem>
 #include <fstream>
@@ -3694,7 +3694,7 @@ GEMMETHODIMP CRenderQueue12::EndFrame()
                     if (!pElem->HasContent())
                         continue;
 
-                    auto* pTextImpl = static_cast<CUIText12*>(static_cast<Canvas::XUIText*>(pElem));
+                    auto* pTextImpl = static_cast<CUITextElement12*>(static_cast<Canvas::XUITextElement*>(pElem));
                     if (pTextImpl->GetGlyphCount() > 0)
                     {
                         pTextImpl->EnsureGlyphBufferUploaded(m_pDevice, this);

@@ -78,7 +78,7 @@ struct XFont;
 struct XUIGraph;
 struct XUINode;
 struct XUIElement;
-struct XUIText;
+struct XUITextElement;
 struct XUIRectElement;
 struct GfxResourceAllocation;
 struct XGfxSurface;
@@ -1295,9 +1295,9 @@ struct XUIElement : public XObject
 };
 
 //------------------------------------------------------------------------------------------------
-struct XUIText : public XUIElement
+struct XUITextElement : public XUIElement
 {
-    GEM_INTERFACE_DECLARE(XUIText, 0xB2C3D4E5F6071829);
+    GEM_INTERFACE_DECLARE(XUITextElement, 0xB2C3D4E5F6071829);
 
     GEMMETHOD_(void, SetText)(const char * utf8Text) = 0;
     GEMMETHOD_(const char *, GetText)() const = 0;
