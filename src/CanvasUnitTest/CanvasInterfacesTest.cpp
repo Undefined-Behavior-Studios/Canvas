@@ -3189,7 +3189,7 @@ TEST(CanvasInterfacesTest, UIElementBindAndDetach)
     Gem::TGemPtr<Canvas::XUIRectElement> pRect;
     Gem::TGemPtr<Canvas::XUITextElement> pText;
     ASSERT_TRUE(Succeeded(pDevice->CreateRectElement(&pRect)));
-    ASSERT_TRUE(Succeeded(pDevice->CreateTextElement(&pText)));
+    ASSERT_TRUE(Succeeded(pDevice->CreateUITextElement(&pText)));
 
     // Binding to a second node moves the element; binding it again where it is changes nothing
     ASSERT_TRUE(Succeeded(pA->BindElement(pRect)));

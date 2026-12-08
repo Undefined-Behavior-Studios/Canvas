@@ -970,7 +970,7 @@ Canvas::XGfxSurface* CDevice12::GetGlyphAtlasSurface()
 }
 
 //------------------------------------------------------------------------------------------------
-GEMMETHODIMP CDevice12::CreateTextElement(Canvas::XUITextElement **ppElement)
+GEMMETHODIMP CDevice12::CreateUITextElement(Canvas::XUITextElement **ppElement)
 {
     if (!ppElement)
         return Gem::Result::BadPointer;

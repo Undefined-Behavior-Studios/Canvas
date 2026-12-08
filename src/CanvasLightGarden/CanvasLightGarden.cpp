@@ -738,7 +738,7 @@ private:
         m_pHudPanel->SetSize(FloatVector2(360.0f, 96.0f));
         m_pHudPanel->SetFillColor(FloatVector4(0.125f, 0.125f, 0.125f, 0.75f));
 
-        Gem::ThrowGemError(m_pDevice->CreateTextElement(&m_pTitleText));
+        Gem::ThrowGemError(m_pDevice->CreateUITextElement(&m_pTitleText));
         pHud->BindElement(m_pTitleText);
         m_pTitleText->SetLocalOffset(FloatVector2(4.0f, 4.0f));
         m_pTitleText->SetFont(m_pFont);
@@ -748,7 +748,7 @@ private:
         m_pTitleText->SetLayoutConfig(titleCfg);
         m_pTitleText->SetText("Canvas Light Garden");
 
-        Gem::ThrowGemError(m_pDevice->CreateTextElement(&m_pStatsText));
+        Gem::ThrowGemError(m_pDevice->CreateUITextElement(&m_pStatsText));
         pHud->BindElement(m_pStatsText);
         m_pStatsText->SetLocalOffset(FloatVector2(4.0f, 38.0f));
         m_pStatsText->SetFont(m_pFontMono);
@@ -764,7 +764,7 @@ private:
                  s.MeshInstances, s.PointLights, s.SpotLights);
         m_pStatsText->SetText(buf);
 
-        Gem::ThrowGemError(m_pDevice->CreateTextElement(&m_pFpsText));
+        Gem::ThrowGemError(m_pDevice->CreateUITextElement(&m_pFpsText));
         pHud->BindElement(m_pFpsText);
         m_pFpsText->SetLocalOffset(FloatVector2(4.0f, 62.0f));
         m_pFpsText->SetFont(m_pFontMono);

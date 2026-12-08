@@ -705,7 +705,7 @@ Text rendering spans CanvasText, CanvasCore, and CanvasGfx12.
 
 **CanvasGfx12** owns the glyph cache instance (`CGlyphCache` is a member of `CDevice12`) and the concrete UI element implementations. `CUITextElement12` generates a compact `HlslGlyphInstance` array (32 bytes per glyph) during `Update()`, which the render queue uploads to a structured buffer and the vertex shader expands to quads on the GPU. `CUIRectElement12` carries only size and color - geometry is derived entirely on the GPU from per-draw constants.
 
-UI elements are created exclusively via `XGfxDevice::CreateTextElement` and `XGfxDevice::CreateRectElement`. Each element has a local 2D offset relative to its parent `XUINode`. The glyph atlas surface is lazily created by `CDevice12::GetGlyphAtlasSurface`. Pending glyph uploads are flushed during `EndFrame` before UI drawing begins.
+UI elements are created exclusively via `XGfxDevice::CreateUITextElement` and `XGfxDevice::CreateRectElement`. Each element has a local 2D offset relative to its parent `XUINode`. The glyph atlas surface is lazily created by `CDevice12::GetGlyphAtlasSurface`. Pending glyph uploads are flushed during `EndFrame` before UI drawing begins.
 
 ## Scene and UI Integration
 
@@ -721,7 +721,7 @@ During `Update`, the scene graph marks dirty transforms and propagates them down
 
 `XUIGraph` is a 2D overlay graph with position inheritance and dirty-tracked update. Each `XUINode` can have one or more bound `XUIElement` instances - text elements, rect elements, or a mix. Each element carries a signed 2D offset relative to its parent node.
 
-Text elements (`CUITextElement12`) regenerate glyph instance buffers via `Update()` when dirty. The render queue allocates a structured buffer and uploads the glyph data at draw time. Rect elements (`CUIRectElement12`) carry size and color properties that are passed directly to the GPU as per-draw constants, requiring no buffer. Both element types are created via `XGfxDevice::CreateTextElement` and `XGfxDevice::CreateRectElement`.
+Text elements (`CUITextElement12`) regenerate glyph instance buffers via `Update()` when dirty. The render queue allocates a structured buffer and uploads the glyph data at draw time. Rect elements (`CUIRectElement12`) carry size and color properties that are passed directly to the GPU as per-draw constants, requiring no buffer. Both element types are created via `XGfxDevice::CreateUITextElement` and `XGfxDevice::CreateRectElement`.
 
 The render queue processes UI nodes after the composition pass, drawing them with alpha blending over the final back buffer.
 

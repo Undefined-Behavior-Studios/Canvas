@@ -2,7 +2,7 @@
 
 A [UI element](XUIElement.md) that draws a string of text in one font, size, and color. The text is laid out from the element's position: each line starts at its left edge, and each line is below the one before.
 
-Inherits [`XUIElement`](XUIElement.md). Created by `XGfxDevice::CreateTextElement`, with no text and no font.
+Inherits [`XUIElement`](XUIElement.md). Created by `XGfxDevice::CreateUITextElement`, with no text and no font.
 
 ## Text
 
