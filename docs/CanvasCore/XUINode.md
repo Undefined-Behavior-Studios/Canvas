@@ -86,6 +86,7 @@ Binds `pElement` to this node, after the elements already bound to it, and holds
 | Result        | When                                                     |
 |---------------|----------------------------------------------------------|
 | `BadPointer`  | `pElement` is `nullptr`                                  |
+| `InvalidArg`  | `pElement` was not created by [`XEngine`](XEngine.md#createuitextelement-createuirectelement); `pElement` is unchanged |
 | `OutOfMemory` | The element list cannot grow; `pElement` is unchanged    |
 
 ### UnbindElement

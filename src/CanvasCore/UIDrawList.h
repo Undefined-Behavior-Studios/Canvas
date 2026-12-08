@@ -1,0 +1,70 @@
+//================================================================================================
+// UIDrawList - a UI graph's draw list, its glyph atlas, and what elements draw with
+//
+// CUIDrawList: the primitives that draw a UI graph, in draw order
+// CUIGlyphAtlas: a UI graph's glyphs, in one atlas page of its graphics device
+// CUIDrawBuilder: what a UI element adds its primitives to
+//================================================================================================
+
+#pragma once
+#include "CanvasGfx.h"
+#include "GlyphAtlas.h"
+
+namespace Canvas
+{
+
+// The primitives that draw a UI graph, in draw order, with what they refer to
+struct CUIDrawList
+{
+    std::vector<GfxUIPrimitive> Primitives;
+    std::vector<GfxUIBox> Boxes;
+    std::vector<GfxUIGlyphRun> GlyphRuns;
+    std::vector<GfxUIGlyph> Glyphs;
+
+    void Clear()
+    {
+        Primitives.clear();
+        Boxes.clear();
+        GlyphRuns.clear();
+        Glyphs.clear();
+    }
+};
+
+// A UI graph's glyphs, in one atlas page.  CacheId tells text elements, which may move between
+// graphs, which glyph cache they were laid out in.  The cache's pending uploads are the glyphs no
+// submitted draw list has written to the page yet.
+struct CUIGlyphAtlas
+{
+    CGlyphCache Cache;
+    uint64_t CacheId = 0;
+    Gem::TGemPtr<XGfxSurface> pPage;
+
+    // Creates the atlas page on pDevice unless it exists.
+    Gem::Result EnsurePage(XGfxDevice *pDevice);
+};
+
+// What a UI element adds the primitives that draw it to: a UI graph's next draw list, and the
+// graph's glyph atlas, which text is laid out against
+class CUIDrawBuilder
+{
+    CUIDrawList &m_DrawList;
+    CUIGlyphAtlas &m_GlyphAtlas;
+    XGfxDevice *m_pDevice;
+
+public:
+    CUIDrawBuilder(CUIDrawList &drawList, CUIGlyphAtlas &glyphAtlas, XGfxDevice *pDevice) :
+        m_DrawList(drawList), m_GlyphAtlas(glyphAtlas), m_pDevice(pDevice) {}
+
+    CGlyphCache &GetGlyphCache() { return m_GlyphAtlas.Cache; }
+    uint64_t GetGlyphCacheId() const { return m_GlyphAtlas.CacheId; }
+
+    // Adds a box filling rect with fillColor.
+    Gem::Result AddBox(const GfxUIRect &rect, const Math::FloatVector4 &fillColor);
+
+    // Adds a glyph run of glyphCount glyphs drawn from the graph's atlas page, creating the page
+    // unless it exists, and returns the run's glyphs in *ppGlyphs for the caller to fill.  They
+    // stay valid until the next primitive is added.
+    Gem::Result AddGlyphRun(uint32_t glyphCount, GfxUIGlyph **ppGlyphs);
+};
+
+} // namespace Canvas

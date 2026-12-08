@@ -2,7 +2,8 @@
 // PSText.hlsl - Text Rendering Pixel Shader
 //
 // Samples the SDF glyph atlas at t1 (first SRV in the descriptor table).
-// Reconstructs a sharp alpha edge from the signed distance value.
+// Reconstructs a sharp alpha edge from the signed distance value, and
+// scales the glyph's premultiplied color by it.
 //================================================================================================
 
 Texture2D    SDFAtlas    : register(t1);
@@ -28,5 +29,5 @@ float4 main(VSOutput input) : SV_TARGET
     float edgeWidth = fwidth(signedDist);
     float alpha = smoothstep(-edgeWidth, edgeWidth, signedDist);
 
-    return float4(input.Color.rgb, input.Color.a * alpha);
+    return input.Color * alpha;
 }

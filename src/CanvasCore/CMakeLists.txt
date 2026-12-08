@@ -20,6 +20,7 @@ add_library(CanvasCore SHARED
     FontImpl.cpp
     TextLayout.cpp
     UIGraph.cpp
+    UITextElement.cpp
     BVH.cpp
     WorldBVH.cpp
     LightBVH.cpp
@@ -34,10 +35,13 @@ add_library(CanvasCore SHARED
     Engine.h
     Events.h
     EventSource.h
+    UIDrawList.h
     UIElement.h
     FontImpl.h
     TextLayout.h
     UIGraph.h
+    UIRectElement.h
+    UITextElement.h
     DataSource.h
     Light.h
     Mesh.h

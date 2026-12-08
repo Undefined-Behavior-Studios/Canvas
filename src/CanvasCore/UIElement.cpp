@@ -36,10 +36,10 @@ CUINodeImpl::~CUINodeImpl()
     m_pLastChild = nullptr;
 
     // An element held elsewhere outlives this node, so its pointer to this node is cleared
-    for (auto &pElement : m_Elements)
+    for (BoundElement &bound : m_Elements)
     {
-        if (pElement->GetAttachedNode() == this)
-            pElement->NotifyNodeContextChanged(nullptr);
+        if (bound.pInternal->GetNode() == this)
+            bound.pInternal->SetNode(nullptr);
     }
 }
 
@@ -161,7 +161,16 @@ GEMMETHODIMP CUINodeImpl::BindElement(_In_ XUIElement* pElement)
     if (!pElement)
         return Gem::Result::BadPointer;
 
-    XUINode* pCurrentNode = pElement->GetAttachedNode();
+    // Only CanvasCore's elements have an XUIElementInternal.  The element holds it, so the node
+    // keeps a weak pointer to it beside its strong pointer to the element.
+    Gem::TGemPtr<XUIElementInternal> pInternal;
+    if (Gem::Failed(pElement->QueryInterface(&pInternal)))
+    {
+        Canvas::LogError(GetEngine()->GetLogger(), "XUINode::BindElement: the element was not created by XEngine");
+        return Gem::Result::InvalidArg;
+    }
+
+    XUINode* pCurrentNode = pInternal->GetNode();
     if (pCurrentNode == this)
         return Gem::Result::Success;
 
@@ -169,7 +178,7 @@ GEMMETHODIMP CUINodeImpl::BindElement(_In_ XUIElement* pElement)
     // the last.
     try
     {
-        m_Elements.emplace_back(pElement);
+        m_Elements.push_back({ pElement, pInternal.Get() });
     }
     catch (const std::bad_alloc &)
     {
@@ -179,7 +188,8 @@ GEMMETHODIMP CUINodeImpl::BindElement(_In_ XUIElement* pElement)
     if (pCurrentNode)
         pCurrentNode->UnbindElement(pElement);
 
-    return pElement->NotifyNodeContextChanged(this);
+    pInternal->SetNode(this);
+    return Gem::Result::Success;
 }
 
 GEMMETHODIMP CUINodeImpl::UnbindElement(_In_ XUIElement* pElement)
@@ -188,12 +198,12 @@ GEMMETHODIMP CUINodeImpl::UnbindElement(_In_ XUIElement* pElement)
         return Gem::Result::BadPointer;
 
     auto it = std::find_if(m_Elements.begin(), m_Elements.end(),
-        [pElement](const Gem::TGemPtr<XUIElement> &pBound) { return pBound.Get() == pElement; });
+        [pElement](const BoundElement &bound) { return bound.pElement.Get() == pElement; });
     if (it == m_Elements.end())
         return Gem::Result::InvalidArg;
 
-    // Releasing this node's reference may destroy the element, so it is told first.
-    pElement->NotifyNodeContextChanged(nullptr);
+    // Releasing this node's reference may destroy the element, so its node is cleared first.
+    it->pInternal->SetNode(nullptr);
     m_Elements.erase(it);
     return Gem::Result::Success;
 }

@@ -2,7 +2,7 @@
 
 A [UI element](XUIElement.md) that draws a filled, axis-aligned rectangle. The rectangle's top-left corner is at the element's position, and it extends right and down by its size.
 
-Inherits [`XUIElement`](XUIElement.md). Created by `XGfxDevice::CreateRectElement`, with size (0, 0) and fill color (1, 1, 1, 1).
+Inherits [`XUIElement`](XUIElement.md). Created by [`XEngine::CreateUIRectElement`](XEngine.md#createuitextelement-createuirectelement), with size (0, 0) and fill color (1, 1, 1, 1).
 
 ## Methods
 
@@ -13,7 +13,7 @@ void SetSize(const Math::FloatVector2 &size);
 const Math::FloatVector2 &GetSize() const;
 ```
 
-Set and get the rectangle's width and height, in pixels. A rectangle [has content](XUIElement.md#hascontent) when both are greater than 0.
+Set and get the rectangle's width and height, in pixels. A rectangle draws only when both are greater than 0.
 
 ### SetFillColor, GetFillColor
 

@@ -37,12 +37,16 @@ Before diving into subsystems, here is the end-to-end sequence for rendering a s
 Application                      CanvasGfx12
 -----------                      -----------
 pWorld->Update(dt)               Scene graph propagates dirty transforms.
+                                 Each UI graph builds its draw list.
                                  SubmitRenderables walks the tree, calling
                                  SubmitForRender on the render queue for
-                                 each node with a bound element.
+                                 each node with a bound element, then
+                                 SubmitUIDrawList for each UI graph.
                                    Lights  --> accumulated into per-frame array
                                    Meshes  --> queued in m_RenderableQueue
-                                   UI nodes --> queued in m_UIRenderableQueue
+                                   UI draw lists --> glyph atlas writes queued
+                                     as copy tasks; primitives copied to
+                                     m_UIDrawOps
 
 pRenderQueue->BeginFrame(pSC)    Acquires the back buffer from the swap chain.
                                  Creates/resizes the G-buffer and depth buffer.
@@ -60,9 +64,8 @@ pRenderQueue->EndFrame()         Uploads per-frame constants (camera, lights).
                                  Insert the composition task:
                                    Transition G-buffers to shader-resource layout.
                                    Draw a fullscreen triangle with deferred lighting.
-                                 Flush pending glyph atlas uploads.
-                                 For each queued UI element:
-                                   Insert a UI task (text or rect draw).
+                                 Insert one UI task that draws every
+                                 submitted UI primitive in order.
 
 pRenderQueue->FlushAndPresent()  Wait on copy-queue fence (if uploads pending).
                                  Dispatch scene task graph:
@@ -209,7 +212,7 @@ Short-lived vertex buffers are recycled through a power-of-2 bucketed pool:
 
 Deferred GEM references follow the same pattern: `DeferRelease` enqueues a reference; `Reclaim` releases it once the fence value has been reached.
 
-**When to use DeferRelease**: call `DeferRelease` any time a GEM object is still referenced by in-flight GPU work. For example, when the render queue finishes recording a frame it defers release of UI vertex buffers and glyph atlas surfaces that the GPU will read during execution. Letting a `TGemPtr` go out of scope is only safe when the GPU has already finished consuming the object, which is usually only guaranteed after a fence wait.
+**When to use DeferRelease**: call `DeferRelease` any time a GEM object is still referenced by in-flight GPU work. For example, when the render queue finishes recording a frame it defers release of the glyph atlas pages that the frame's UI draws read during execution. Letting a `TGemPtr` go out of scope is only safe when the GPU has already finished consuming the object, which is usually only guaranteed after a fence wait.
 
 ### Thread Safety
 
@@ -327,7 +330,7 @@ The `RecordFunc` lambda on a `CGpuTask` is invoked inline by `InsertTask` while 
 ```
 BeginFrame        Set up G-buffer pass, clear targets, open UI graph
   SubmitForRender   Enqueue scene nodes (meshes, lights)
-  SubmitForUIRender Enqueue UI nodes (text, rectangles)
+  SubmitUIDrawList  Enqueue a UI draw list (boxes, glyph runs)
 EndFrame          Draw geometry, compose lighting, draw UI
 FlushAndPresent   Dispatch task graphs, present, reclaim resources
 ```
@@ -341,7 +344,7 @@ The render queue owns three independent `CGpuTaskGraph` instances:
 | Graph | Purpose |
 |---|---|
 | **Scene** | Geometry pass, per-object draws, deferred composition |
-| **UI** | Text and rectangle overlay draws |
+| **UI** | Glyph atlas writes and the UI draw lists' primitives |
 | **Present** | Back buffer transition to COMMON for DXGI presentation |
 
 Each graph has its own work and fixup command lists and pulls allocators from a shared `CCommandAllocatorPool`.
@@ -402,18 +405,18 @@ All PSOs are created lazily on first use and cached for the lifetime of the rend
 - Static samplers: s0 = point/clamp (G-buffer texel fetch), s1 = linear/wrap (cubemap / stars sampling), s2 = linear/clamp (moon billboard), s3 = hardware PCF comparison sampler (GREATER_EQUAL reverse-Z, OPAQUE_WHITE border for shadow atlas).
 - Single render target at back-buffer format. No depth.
 
-**Text pass**:
-- Slot 0: root CBV at b0 for `HlslTextConstants` (screen size, element offset, text color).
-- Slot 1: root SRV at t0 for `StructuredBuffer<HlslGlyphInstance>` (one entry per visible glyph).
-- Slot 2: descriptor table with SRV[1] at t1 for the SDF glyph atlas.
+**Text pass** (glyph runs):
+- Slot 0: root CBV at b0 for `HlslTextConstants` (screen size).
+- Slot 1: root SRV at t0 for `StructuredBuffer<HlslGlyphInstance>`: every glyph of the frame's glyph runs, in the upload ring.
+- Slot 2: descriptor table with SRV[1] at t1 for the glyph run's atlas page.
 - Static sampler s0: linear clamp.
-- Alpha blending: `SRC_ALPHA / INV_SRC_ALPHA`.
-- The vertex shader expands each glyph instance to a 6-vertex quad using `SV_VertexID`.
+- Premultiplied alpha blending: `ONE / INV_SRC_ALPHA`.
+- The vertex shader expands each glyph instance to a 6-vertex quad using `SV_VertexID`. A glyph run draws from vertex `FirstGlyph * 6`.
 
-**Rect pass**:
-- Slot 0: root CBV at b0 for `HlslRectConstants` (screen size, element offset, rect size, fill color).
+**Rect pass** (boxes):
+- Slot 0: root CBV at b0 for `HlslRectConstants` (screen size, rect position, rect size, fill color).
 - No vertex buffer - the vertex shader derives the quad from `SV_VertexID` and the constants.
-- Alpha blending: `SRC_ALPHA / INV_SRC_ALPHA`.
+- Premultiplied alpha blending: `ONE / INV_SRC_ALPHA`.
 
 ### G-Buffer
 
@@ -520,7 +523,11 @@ The shadow atlas itself is bound at `t7`. When no shadow casters exist in a fram
 
 ### UI Drawing
 
-After the scene graph, the render queue processes the UI renderable queue. Text elements are drawn with the text PSO using the SDF glyph atlas. Rectangle elements use the rect PSO with geometry derived entirely from `SV_VertexID` and per-draw constants (rect size and fill color); no vertex buffer is bound. Both use alpha blending onto the back buffer.
+The render queue draws UI from the draw lists that UI graphs submit with `SubmitUIDrawList` (see [CanvasUI](../../docs/CanvasUI.md#rendering)). A draw list holds boxes and glyph runs in draw order, each with a clip rectangle and an opacity, and the surface writes that add new glyphs to its atlas pages. The render queue needs no knowledge of nodes, layout, or text.
+
+`SubmitUIDrawList` checks the draw list's indices, queues its surface writes as copy tasks on the UI task graph, and copies its primitives into `m_UIDrawOps`, premultiplying each color by its alpha and its primitive's opacity. Glyphs go into `m_UIGlyphs` as `HlslGlyphInstance`s, and each glyph run's atlas page is held until the frame draws it.
+
+During `EndFrame`, `DrawUI` writes the frame's glyphs to the upload ring once and inserts a single `DrawUI` task that draws every primitive in submission order: a box with the rect PSO, from per-draw constants, and a glyph run with the text PSO, from its atlas page. Each primitive's clip rectangle, clamped to the render target, becomes its scissor rectangle. The copy tasks come before the `DrawUI` task in the UI task graph, and the task declares each atlas page in the shader-resource layout, so the task graph emits the page's transition from the copies' COMMON layout.
 
 ### Frame Submission
 
@@ -687,25 +694,23 @@ Shaders are compiled offline from HLSL source to CSO files using DXC. CMake cust
 
 ### Text Shaders
 
-**VSText** expands per-glyph instance data (`HlslGlyphInstance`: offset, size, atlas UVs) into screen-aligned quads using `SV_VertexID`. Each glyph is 6 vertices; `vertexId / 6` selects the glyph and `vertexId % 6` selects the quad corner. Text color is a per-draw constant from the CBV, not per-vertex data. **PSText** samples the SDF glyph atlas and uses a smoothstep threshold to produce anti-aliased glyph coverage with alpha blending.
+**VSText** expands per-glyph instance data (`HlslGlyphInstance`: position, size, atlas UVs, premultiplied color) into screen-aligned quads using `SV_VertexID`. Each glyph is 6 vertices; `vertexId / 6` selects the glyph and `vertexId % 6` selects the quad corner. **PSText** samples the SDF glyph atlas, uses a smoothstep threshold to produce anti-aliased glyph coverage, and scales the glyph's premultiplied color by it.
 
 The SDF atlas stores distance values in R8_UNorm format where 0 means far outside the glyph, 0.5 is the edge, and 1 is far inside. The pixel shader maps this to a signed distance in [-1, +1], then computes a 1-pixel-wide anti-aliased edge using `fwidth(signedDist)` as the smoothstep range. Because `fwidth` measures the screen-space rate of change, the transition width adapts automatically to the glyph's rendered size, keeping edges sharp at any scale without manual tuning.
 
 ### Rect Shaders
 
-**VSRect** derives a screen-aligned quad entirely from `SV_VertexID` and per-draw constants (`RectSize`, `FillColor`). No vertex buffer is bound. **PSRect** outputs the interpolated fill color directly with alpha blending.
+**VSRect** derives a screen-aligned quad entirely from `SV_VertexID` and per-draw constants (`RectPosition`, `RectSize`, `FillColor`). No vertex buffer is bound. **PSRect** outputs the premultiplied fill color.
 
 ## Text Rendering Pipeline
 
 Text rendering spans CanvasText, CanvasCore, and CanvasGfx12.
 
-**CanvasText** parses TrueType font files, rasterizes signed-distance-field glyphs via `SDFGenerator`, and manages the glyph atlas via `CGlyphCache`. The glyph cache uses `RectanglePacker` to bin-pack SDF glyphs into a texture atlas. When a text element references glyphs not yet in the atlas, they are rasterized, packed, and queued for GPU upload.
+**CanvasText** parses TrueType font files, rasterizes signed-distance-field glyphs via `SDFGenerator`, and manages the glyph atlas via `CGlyphCache`. The glyph cache uses `RectanglePacker` to bin-pack SDF glyphs into a texture atlas. When a text element references glyphs not yet in the atlas, they are rasterized, packed, and held as pending uploads.
 
-**CanvasCore** provides `CTextLayout` for standalone text measurement and layout, and `CFont` which wraps the CanvasText `CTrueTypeFont` behind the `XFont` GEM interface.
+**CanvasCore** lays out text elements against each UI graph's glyph cache, creates the graph's atlas page on its graphics device, and puts the pending uploads in the draw list it submits as surface writes (see [CanvasUI](../../docs/CanvasUI.md#rendering)).
 
-**CanvasGfx12** owns the glyph cache instance (`CGlyphCache` is a member of `CDevice12`) and the concrete UI element implementations. `CUITextElement12` generates a compact `HlslGlyphInstance` array (32 bytes per glyph) during `Update()`, which the render queue uploads to a structured buffer and the vertex shader expands to quads on the GPU. `CUIRectElement12` carries only size and color - geometry is derived entirely on the GPU from per-draw constants.
-
-UI elements are created exclusively via `XGfxDevice::CreateUITextElement` and `XGfxDevice::CreateRectElement`. Each element has a local 2D offset relative to its parent `XUINode`. The glyph atlas surface is lazily created by `CDevice12::GetGlyphAtlasSurface`. Pending glyph uploads are flushed during `EndFrame` before UI drawing begins.
+**CanvasGfx12** writes the surface writes to the atlas page and draws glyph runs from it, with no knowledge of fonts or layout.
 
 ## Scene and UI Integration
 
@@ -719,11 +724,7 @@ During `Update`, the scene graph marks dirty transforms and propagates them down
 
 ### UI Graph
 
-`XUIGraph` is a 2D overlay graph with position inheritance and dirty-tracked update. Each `XUINode` can have one or more bound `XUIElement` instances - text elements, rect elements, or a mix. Each element carries a signed 2D offset relative to its parent node.
-
-Text elements (`CUITextElement12`) regenerate glyph instance buffers via `Update()` when dirty. The render queue allocates a structured buffer and uploads the glyph data at draw time. Rect elements (`CUIRectElement12`) carry size and color properties that are passed directly to the GPU as per-draw constants, requiring no buffer. Both element types are created via `XGfxDevice::CreateUITextElement` and `XGfxDevice::CreateRectElement`.
-
-The render queue processes UI nodes after the composition pass, drawing them with alpha blending over the final back buffer.
+`XUIGraph` is a 2D overlay graph whose `Update` produces a draw list and whose `SubmitRenderables` submits it with `SubmitUIDrawList`. CanvasCore implements the UI elements; the render queue draws the draw list's primitives after the composition pass, blending them in premultiplied alpha over the back buffer (see [UI Drawing](#ui-drawing)).
 
 ## Source Layout
 
@@ -742,8 +743,6 @@ The render queue processes UI nodes after the composition pass, drawing them wit
 | `Lib/SwapChain12.*` | DXGI swap chain and frame pacing |
 | `Lib/Material12.*` | PBR material property bag |
 | `Lib/MeshData12.*` | Per-material-group vertex buffers |
-| `Lib/UITextElement12.*` | SDF text element (glyph caching + instance generation) |
-| `Lib/UIRectElement12.*` | Filled-rectangle element (GPU-derived geometry) |
 | `Lib/CanvasGfx12.*` | GEM interface helpers and plugin glue |
 | `D3D12ResourceUtils/` | Resource base classes and subresource layout tracking |
 

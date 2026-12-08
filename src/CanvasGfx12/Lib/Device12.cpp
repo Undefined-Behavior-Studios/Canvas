@@ -9,8 +9,6 @@
 #include "Buffer12.h"
 #include "MeshData12.h"
 #include "Material12.h"
-#include "UITextElement12.h"
-#include "UIRectElement12.h"
 
 //------------------------------------------------------------------------------------------------
 #if defined(_DEBUG)
@@ -953,56 +951,6 @@ GEMMETHODIMP CDevice12::UploadTextureRegion(
     {
         return ResultFromCurrentException();
     }
-}
-
-//------------------------------------------------------------------------------------------------
-Canvas::XGfxSurface* CDevice12::GetGlyphAtlasSurface()
-{
-    if (!m_pGlyphAtlasSurface)
-    {
-        Canvas::GfxSurfaceDesc desc = Canvas::GfxSurfaceDesc::SurfaceDesc2D(
-            Canvas::GfxFormat::R8_UNorm,
-            m_GlyphCache.GetAtlasSize(), m_GlyphCache.GetAtlasSize(),
-            Canvas::GfxSurfaceFlags::ShaderResource, 1);
-        CreateSurface(desc, &m_pGlyphAtlasSurface);
-    }
-    return m_pGlyphAtlasSurface.Get();
-}
-
-//------------------------------------------------------------------------------------------------
-GEMMETHODIMP CDevice12::CreateUITextElement(Canvas::XUITextElement **ppElement)
-{
-    if (!ppElement)
-        return Gem::Result::BadPointer;
-
-    auto* pEngine = GetEngine();
-    if (!pEngine)
-        return Gem::Result::NotFound;
-
-    Gem::TGemPtr<CUITextElement12> pElement;
-    Gem::Result result = CreateAndRegister<CUITextElement12>(&pElement, pEngine, &m_GlyphCache, "UITextElement");
-    if (Gem::Failed(result))
-        return result;
-    *ppElement = pElement.Detach();
-    return Gem::Result::Success;
-}
-
-//------------------------------------------------------------------------------------------------
-GEMMETHODIMP CDevice12::CreateRectElement(Canvas::XUIRectElement **ppElement)
-{
-    if (!ppElement)
-        return Gem::Result::BadPointer;
-
-    auto* pEngine = GetEngine();
-    if (!pEngine)
-        return Gem::Result::NotFound;
-
-    Gem::TGemPtr<CUIRectElement12> pElement;
-    Gem::Result result = CreateAndRegister<CUIRectElement12>(&pElement, pEngine, "UIRectElement");
-    if (Gem::Failed(result))
-        return result;
-    *ppElement = pElement.Detach();
-    return Gem::Result::Success;
 }
 
 //------------------------------------------------------------------------------------------------

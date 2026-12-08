@@ -47,11 +47,15 @@ Unbinds `pElement` from its node, as [`XUIElement::Detach`](XUIElement.md#detach
 Gem::Result Update();
 ```
 
-Calls [`XUIElement::Update`](XUIElement.md#update) on each visible element of the graph, each node's elements in binding order, a node's before its children's, and the children in order, and releases each node's expired [handlers](../Events.md#handlers). Stops at the first element whose `Update` fails, and returns that element's result.
+Builds the graph's **draw list**, the primitives that draw its visible elements, and releases each node's expired [handlers](../Events.md#handlers). The draw list holds each node's elements in binding order, a node's before its children's, and the children in order, so a later sibling and its subtree draw over an earlier sibling and its subtree. An element draws at its node's global position plus its local offset, as each stands when `Update` is called. A [text element](XUITextElement.md#layout-and-drawing) is laid out against the graph's glyph atlas, and the glyphs it adds are written to the atlas by the next draw list submitted.
+
+Stops at the first element that cannot be laid out, and returns its result; the graph keeps the draw list of its last successful update.
 
 | Result        | When |
 |---------------|------|
 | `WrongThread` | `Update` is called from a thread other than the UI graph's [callback thread](../../src/CanvasCore/README.md#callback-threads): the world's callback thread for a world's UI graph, and otherwise the thread that created it; it changes nothing |
+| `OutOfMemory` | The draw list cannot be built |
+| Other         | A [text element's layout](XUITextElement.md#layout-and-drawing) fails, or the graph's glyph atlas cannot be created on its graphics device |
 
 ### SubmitRenderables
 
@@ -59,12 +63,12 @@ Calls [`XUIElement::Update`](XUIElement.md#update) on each visible element of th
 Gem::Result SubmitRenderables(XGfxRenderQueue *pRenderQueue);
 ```
 
-Submits each node of the graph that has a visible element with content to `pRenderQueue`, which draws the node's elements over what the queue has drawn before. Nodes are submitted a node before its children, and the children in order, so a later sibling and its subtree draw over an earlier sibling and its subtree.
+Submits the draw list of the graph's last successful [`Update`](#update) to `pRenderQueue`, which draws it over what the queue has drawn before, with the glyphs added to the graph's glyph atlas since a draw list was last submitted. A graph that has not been updated submits an empty draw list. A graph's draw lists go to one render queue: a draw list submitted to another queue carries none of the glyphs a submission to the first queue has written.
 
 | Result        | When                                    |
 |---------------|-----------------------------------------|
 | `BadPointer`  | `pRenderQueue` is `nullptr`             |
-| `OutOfMemory` | The render queue cannot store a node    |
+| `OutOfMemory` | The graph or the render queue cannot store the draw list |
 
 ### GetDevice
 

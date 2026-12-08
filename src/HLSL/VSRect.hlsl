@@ -23,7 +23,7 @@ struct VSOutput
 
 VSOutput main(uint vertexId : SV_VertexID)
 {
-    float2 pos = kQuadUV[vertexId] * RectCB.RectSize + RectCB.ElementOffset;
+    float2 pos = kQuadUV[vertexId] * RectCB.RectSize + RectCB.RectPosition;
 
     float ndcX =  (pos.x / RectCB.ScreenSize.x) * 2.0f - 1.0f;
     float ndcY = -(pos.y / RectCB.ScreenSize.y) * 2.0f + 1.0f;

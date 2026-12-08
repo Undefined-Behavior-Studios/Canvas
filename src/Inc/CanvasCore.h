@@ -297,7 +297,7 @@ struct EventState
 struct
 XEngine : public Gem::XGeneric
 {
-    GEM_INTERFACE_DECLARE(XEngine, 0xB2A16CA84556C422);
+    GEM_INTERFACE_DECLARE(XEngine, 0x3F70A78DC1C76903);
 
     GEMMETHOD(LoadPlugin)(const char * path, struct XCanvasPlugin **ppPlugin) = 0;
 
@@ -315,6 +315,8 @@ XEngine : public Gem::XGeneric
     // Text/UI factory methods
     GEMMETHOD(CreateFont)(const uint8_t* pTTFData, size_t dataSize, const char * name, XFont** ppFont) = 0;
     GEMMETHOD(CreateUIGraph)(XGfxDevice* pDevice, XUIGraph** ppGraph) = 0;
+    GEMMETHOD(CreateUITextElement)(XUITextElement **ppElement, const char * name = nullptr) = 0;
+    GEMMETHOD(CreateUIRectElement)(XUIRectElement **ppElement, const char * name = nullptr) = 0;
 
     // Registers an event type and returns its id in pId, which may be nullptr.  Registering a
     // name again with the same desc returns the same id, and a desc that differs fails with
@@ -1274,7 +1276,7 @@ enum class UIElementType : uint32_t
 //------------------------------------------------------------------------------------------------
 struct XUIElement : public XObject
 {
-    GEM_INTERFACE_DECLARE(XUIElement, 0xA1B2C3D4E5F60718);
+    GEM_INTERFACE_DECLARE(XUIElement, 0xAA147FFF3EB0BCF9);
 
     GEMMETHOD_(UIElementType, GetType)() const = 0;
     GEMMETHOD_(bool, IsVisible)() const = 0;
@@ -1283,21 +1285,16 @@ struct XUIElement : public XObject
     // Node attachment (managed by XUINode::BindElement)
     GEMMETHOD_(XUINode*, GetAttachedNode)() = 0;
     GEMMETHOD(Detach)() = 0;
-    GEMMETHOD(NotifyNodeContextChanged)(_In_ XUINode* pNode) = 0;
 
     // Signed 2D offset relative to the parent UI node
     GEMMETHOD_(const Math::FloatVector2&, GetLocalOffset)() const = 0;
     GEMMETHOD_(void, SetLocalOffset)(const Math::FloatVector2& offset) = 0;
-
-    // CPU-side update (regenerate cached data if dirty)
-    GEMMETHOD(Update)() = 0;
-    GEMMETHOD_(bool, HasContent)() const = 0;
 };
 
 //------------------------------------------------------------------------------------------------
 struct XUITextElement : public XUIElement
 {
-    GEM_INTERFACE_DECLARE(XUITextElement, 0xB2C3D4E5F6071829);
+    GEM_INTERFACE_DECLARE(XUITextElement, 0xAB9EE4A7FC3E8EC0);
 
     GEMMETHOD_(void, SetText)(const char * utf8Text) = 0;
     GEMMETHOD_(const char *, GetText)() const = 0;
@@ -1309,7 +1306,7 @@ struct XUITextElement : public XUIElement
 //------------------------------------------------------------------------------------------------
 struct XUIRectElement : public XUIElement
 {
-    GEM_INTERFACE_DECLARE(XUIRectElement, 0xC3D4E5F607182930);
+    GEM_INTERFACE_DECLARE(XUIRectElement, 0xC326CD5889CE7BC6);
 
     GEMMETHOD_(void, SetSize)(const Math::FloatVector2& size) = 0;
     GEMMETHOD_(const Math::FloatVector2&, GetSize)() const = 0;

@@ -1,9 +1,10 @@
 //================================================================================================
-// CUIGraph - UI graph with dirty-tracked update and render submission
+// CUIGraph - UI graph: update, draw list, and render submission
 //================================================================================================
 
 #pragma once
 #include "UIElement.h"
+#include "UIDrawList.h"
 
 namespace Canvas
 {
@@ -16,6 +17,12 @@ class CUIGraph : public TObject<XUIGraph>
     // The thread Update is bound to: the creating thread, or the callback thread of the world
     // that holds the graph.
     std::thread::id m_CallbackThread = std::this_thread::get_id();
+
+    CUIGlyphAtlas m_GlyphAtlas;
+
+    // The draw list of the last successful update, and the one an update builds
+    CUIDrawList m_DrawList;
+    CUIDrawList m_NextDrawList;
 
 public:
     BEGIN_GEM_INTERFACE_MAP()
@@ -42,12 +49,9 @@ public:
     GEMMETHOD(Update)() override;
     GEMMETHOD(SubmitRenderables)(XGfxRenderQueue* pRenderQueue) override;
 
-    // Updates the nodes' bound elements, which runs no app code, and adds the nodes' handlers to
-    // release.  Called by Update, and by the Update of the world that holds the graph.
+    // Builds the graph's draw list, which runs no app code, and adds the nodes' expired handlers
+    // to release.  Called by Update, and by the Update of the world that holds the graph.
     Gem::Result UpdateNodes(CExpiredHandlerRelease &release);
-
-private:
-    Gem::Result UpdateNode(CUINodeImpl* pNode, CExpiredHandlerRelease &release);
 };
 
 } // namespace Canvas

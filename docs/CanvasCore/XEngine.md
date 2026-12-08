@@ -80,6 +80,15 @@ Gem::Result CreateUIGraph(XGfxDevice *pDevice, XUIGraph **ppGraph);
 
 Creates a UI graph shown independently of every world, such as a console, that renders with `pDevice`. A world's own UI graphs are created with [`XWorld::CreateUIGraph`](XWorld.md#createuigraph-removeuigraph). The calling thread is the UI graph's [callback thread](../../src/CanvasCore/README.md#callback-threads). Returns `BadPointer` when `pDevice` is `nullptr`.
 
+### CreateUITextElement, CreateUIRectElement
+
+```cpp
+Gem::Result CreateUITextElement(XUITextElement **ppElement, const char *name = nullptr);
+Gem::Result CreateUIRectElement(XUIRectElement **ppElement, const char *name = nullptr);
+```
+
+Create a [text element](XUITextElement.md) or a [rectangle element](XUIRectElement.md), named `name`, or `UITextElement` or `UIRectElement` when `name` is `nullptr`, bound to no node until [`XUINode::BindElement`](XUINode.md#bindelement) binds it. Return `BadPointer` when `ppElement` is `nullptr`, and `OutOfMemory` when the element cannot be created. On failure, `*ppElement` is `nullptr`.
+
 ## Event Types
 
 ### RegisterEventType, FindEventType

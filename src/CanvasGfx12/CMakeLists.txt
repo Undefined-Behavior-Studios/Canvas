@@ -44,6 +44,10 @@ if(WIN32 AND USE_D3D12_AGILITY)
             # Link against Windows SDK d3d12.lib (Agility SDK is runtime-only, no import libs)
             target_link_libraries(D3D12Agility INTERFACE d3d12 dxgi d3dcompiler)
             message(STATUS "[AgilitySDK] D3D12Agility target created - newer headers with Windows SDK import libraries")
+
+            # D3DX12's format table (D3D12_PROPERTY_LAYOUT_FORMAT_TABLE) is defined in a source
+            # file rather than its header.  One library compiles it: CanvasGfx12 (see Lib).
+            set(AGILITY_D3DX12_FORMAT_TABLE_SRC "${AGILITY_EXTRACT_DIR}/build/native/src/d3dx12/d3dx12_property_format_table.cpp")
         else()
             message(WARNING "[AgilitySDK] Header not found after extraction; disabling Agility SDK usage.")
             set(USE_D3D12_AGILITY OFF CACHE BOOL "" FORCE)
