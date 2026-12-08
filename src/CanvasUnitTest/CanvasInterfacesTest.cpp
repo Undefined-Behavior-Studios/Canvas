@@ -3323,17 +3323,18 @@ TEST(CanvasInterfacesTest, UIGraphSubmitOrder)
     Gem::TGemPtr<Canvas::XUIGraph> pGraph;
     ASSERT_TRUE(Succeeded(pEngine->CreateUIGraph(pDevice, &pGraph)));
 
-    // root -> A -> A1, A2; root -> B (no content) -> B1; root -> C
-    Gem::TGemPtr<Canvas::XUINode> pA, pA1, pA2, pB, pB1, pC;
+    // root -> A -> A1, A2 -> A2a; root -> B (no content) -> B1; root -> C
+    Gem::TGemPtr<Canvas::XUINode> pA, pA1, pA2, pA2a, pB, pB1, pC;
     ASSERT_TRUE(Succeeded(pGraph->CreateNode(nullptr, &pA)));
     ASSERT_TRUE(Succeeded(pGraph->CreateNode(pA, &pA1)));
     ASSERT_TRUE(Succeeded(pGraph->CreateNode(pA, &pA2)));
+    ASSERT_TRUE(Succeeded(pGraph->CreateNode(pA2, &pA2a)));
     ASSERT_TRUE(Succeeded(pGraph->CreateNode(nullptr, &pB)));
     ASSERT_TRUE(Succeeded(pGraph->CreateNode(pB, &pB1)));
     ASSERT_TRUE(Succeeded(pGraph->CreateNode(nullptr, &pC)));
 
     std::vector<Gem::TGemPtr<Canvas::XUIRectElement>> rects;
-    for (Canvas::XUINode *pNode : {pA.Get(), pA1.Get(), pA2.Get(), pB1.Get(), pC.Get()})
+    for (Canvas::XUINode *pNode : {pA.Get(), pA1.Get(), pA2.Get(), pA2a.Get(), pB1.Get(), pC.Get()})
     {
         Gem::TGemPtr<Canvas::XUIRectElement> pRect;
         ASSERT_TRUE(Succeeded(pDevice->CreateRectElement(&pRect)));
@@ -3347,7 +3348,7 @@ TEST(CanvasInterfacesTest, UIGraphSubmitOrder)
     Gem::TGemPtr<UISubmitRecorder> pQueue;
     ASSERT_TRUE(Succeeded(Gem::TGenericImpl<UISubmitRecorder>::Create(&pQueue)));
     ASSERT_TRUE(Succeeded(pGraph->SubmitRenderables(pQueue)));
-    std::vector<Canvas::XUINode *> expected = {pA.Get(), pA1.Get(), pA2.Get(), pB1.Get(), pC.Get()};
+    std::vector<Canvas::XUINode *> expected = {pA.Get(), pA1.Get(), pA2.Get(), pA2a.Get(), pB1.Get(), pC.Get()};
     EXPECT_EQ(expected, pQueue->UINodes);
 }
 

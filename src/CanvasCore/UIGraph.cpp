@@ -106,32 +106,33 @@ Gem::Result CUIGraph::SubmitRenderables(XGfxRenderQueue* pRenderQueue)
     if (!pRenderQueue)
         return Gem::Result::BadPointer;
 
-    return SubmitNode(m_pRootNode.Get(), pRenderQueue);
-}
-
-//------------------------------------------------------------------------------------------------
-// Submits pNode if it has a visible element with content, then its children in order, so a later
-// node draws over an earlier one.
-Gem::Result CUIGraph::SubmitNode(XUINode* pNode, XGfxRenderQueue* pRenderQueue)
-{
-    uint32_t elemCount = pNode->GetBoundElementCount();
-    for (uint32_t i = 0; i < elemCount; ++i)
+    // Pre-order along the node links: a node before its children, the children in order, so a
+    // later node draws over an earlier one.  The walk takes no stack or memory per level.
+    XUINode* pRoot = m_pRootNode.Get();
+    XUINode* pNode = pRoot;
+    while (pNode)
     {
-        XUIElement* pElem = pNode->GetBoundElement(i);
-        if (pElem->IsVisible() && pElem->HasContent())
+        uint32_t elemCount = pNode->GetBoundElementCount();
+        for (uint32_t i = 0; i < elemCount; ++i)
         {
-            Gem::Result result = pRenderQueue->SubmitForUIRender(pNode);
-            if (Gem::Failed(result))
-                return result;
-            break;
+            XUIElement* pElem = pNode->GetBoundElement(i);
+            if (pElem->IsVisible() && pElem->HasContent())
+            {
+                Gem::Result result = pRenderQueue->SubmitForUIRender(pNode);
+                if (Gem::Failed(result))
+                    return result;
+                break;
+            }
         }
-    }
 
-    for (XUINode* pChild = pNode->GetFirstChild(); pChild; pChild = pChild->GetNextSibling())
-    {
-        Gem::Result result = SubmitNode(pChild, pRenderQueue);
-        if (Gem::Failed(result))
-            return result;
+        if (XUINode* pChild = pNode->GetFirstChild())
+        {
+            pNode = pChild;
+            continue;
+        }
+        while (pNode != pRoot && !pNode->GetNextSibling())
+            pNode = pNode->GetParent();
+        pNode = (pNode == pRoot) ? nullptr : pNode->GetNextSibling();
     }
 
     return Gem::Result::Success;
