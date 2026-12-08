@@ -92,7 +92,7 @@ Canvas's event types and the game's share the names of one engine, such as `Clic
 
 `RegisterEventType` copies `desc`. Registering a name again with the same desc returns the same id, and a desc that differs fails with `Gem::Result::InvalidArg`, so the game, a script runtime, and content may each register the types they use. `FindEventType` returns `Gem::Result::NotFound` for a name no one has registered.
 
-Canvas registers its own event types when the engine is created: the [input events and control events](../src/CanvasUI/README.md#events) of UI graph nodes, which the CanvasUI spec defines, and the events of worlds and games, which the CanvasCore spec defines in [World Events](../src/CanvasCore/README.md#world-events) and [Game Events](../src/CanvasCore/README.md#game-events). The game registers its own, such as a door's `Opened`.
+Canvas registers its own event types when the engine is created: the [input events and control events](CanvasUI.md#events) of UI graph nodes, which the CanvasUI spec defines, and the events of worlds and games, which the CanvasCore spec defines in [World Events](../src/CanvasCore/README.md#world-events) and [Game Events](../src/CanvasCore/README.md#game-events). The game registers its own, such as a door's `Opened`.
 
 **In C++.** A struct declares an event type with a static `Describe` function, which names the type and declares each argument with the member that holds its value, as a behavior class [declares its parameters](Behaviors.md#writing-behaviors):
 

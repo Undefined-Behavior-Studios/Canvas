@@ -1,8 +1,8 @@
 # CanvasUI
 
-CanvasUI is the Canvas user interface: the HUDs, menus, and in-game screens of a game, and the panels, lists, trees, and text boxes of a tool. A UI is a **UI graph**, a tree of nodes that CanvasUI lays out, styles, routes input through, and draws with the same graphics device, in the same frame, as the worlds it is shown with. Its public interface is `src/Inc/CanvasUI.h`.
+CanvasUI is the Canvas user interface: the HUDs, menus, and in-game screens of a game, and the panels, lists, trees, and text boxes of a tool. A UI is a **UI graph**, a tree of nodes that CanvasUI lays out, styles, routes input through, and draws with the same graphics device, in the same frame, as the worlds it is shown with. Its public interface is part of `src/Inc/CanvasCore.h`.
 
-CanvasUI is part of the Canvas engine core. [CanvasCore](../CanvasCore/README.md) creates UI graphs, holds a world's UI graphs, and loads the graphics backend that draws them. CanvasUI draws its text with [CanvasText](../CanvasText/), and takes no dependency on a graphics API: it describes what to draw as [draw lists](#rendering), which the graphics backend draws.
+CanvasUI is part of the Canvas engine core. [CanvasCore](../src/CanvasCore/README.md) creates UI graphs, holds a world's UI graphs, and loads the graphics backend that draws them. CanvasUI draws its text with [CanvasText](../src/CanvasText/), and takes no dependency on a graphics API: it describes what to draw as [draw lists](#rendering), which the graphics backend draws.
 
 ## Concepts
 
@@ -18,7 +18,7 @@ CanvasUI is part of the Canvas engine core. [CanvasCore](../CanvasCore/README.md
 
 A UI graph has a **root node**, which fills the surface, and a **popup root**, whose subtree draws over the root node's subtree and receives input first (see [Popups](#popups)). The graph holds both roots, and each node holds its children and its bound elements.
 
-A node is an [event source](../../docs/Events.md#event-sources), which raises the [input and control events](#events) of its subtree, and a [behavior host](../../docs/Behaviors.md#ui-graph-nodes), which holds the game's behavior bindings for it. Elements, controls included, do their own work: a button raises `Clicked` with no handler or behavior on its node. Handlers and behaviors add what the game does with it.
+A node is an [event source](Events.md#event-sources), which raises the [input and control events](#events) of its subtree, and a [behavior host](Behaviors.md#ui-graph-nodes), which holds the game's behavior bindings for it. Elements, controls included, do their own work: a button raises `Clicked` with no handler or behavior on its node. Handlers and behaviors add what the game does with it.
 
 ## Hosting
 
@@ -132,11 +132,11 @@ A **theme** is a style sheet a tool or game uses for its whole UI, so a creator 
 
 ## Input
 
-The app passes input to a UI graph as **input messages**, CanvasPlatform's [`InputMessage`](../CanvasPlatform/README.md#input-messages), with `XUIGraph::SendInput`: pointer moves and leaves, button presses and releases, wheel scrolls, key presses and releases, text input, text composition, and the window's focus. `SendInput` copies each message and its text, and converts its position from pixels of the graph's surface to the graph's UI units. A window's client-area pixels are the pixels of its back buffer; for a graph drawn into a texture, the app maps each position from the window that shows the texture into the texture's pixels before it sends the message. The graph queues the messages and processes them in order during `XUIGraph::Update`, raising the [input events](#events) each one causes from the node it targets.
+The app passes input to a UI graph as **input messages**, CanvasPlatform's [`InputMessage`](../src/CanvasPlatform/README.md#input-messages), with `XUIGraph::SendInput`: pointer moves and leaves, button presses and releases, wheel scrolls, key presses and releases, text input, text composition, and the window's focus. `SendInput` copies each message and its text, and converts its position from pixels of the graph's surface to the graph's UI units. A window's client-area pixels are the pixels of its back buffer; for a graph drawn into a texture, the app maps each position from the window that shows the texture into the texture's pixels before it sends the message. The graph queues the messages and processes them in order during `XUIGraph::Update`, raising the [input events](#events) each one causes from the node it targets.
 
 **Hit testing.** A pointer message targets the topmost node under the pointer: the last in draw order among the visible, hit-testable nodes whose border box holds the point and whose clipping ancestors' padding boxes hold it too. The popup root's descendants are tested before the root node's subtree, and the popup root itself is passed over.
 
-**Routing.** Input and control events route as the [event system](../../docs/Events.md#routing) routes every event that bubbles: through the target's ancestors from the root down in the `Preview` phase, to the target, and through its ancestors from the target up in the `Bubble` phase. A handler that sets `Handled` stops the route. The [Events](#events) table gives which event types bubble.
+**Routing.** Input and control events route as the [event system](Events.md#routing) routes every event that bubbles: through the target's ancestors from the root down in the `Preview` phase, to the target, and through its ancestors from the target up in the `Bubble` phase. A handler that sets `Handled` stops the route. The [Events](#events) table gives which event types bubble.
 
 **Default actions.** CanvasUI and controls act on an input event after its route is complete, as the event's **default action**. The nearest control on the route that acts on the event carries it out, and the controls farther up the route leave it, so a button inside a list row clicks and the list leaves the row's item uninvoked. A button clicks on `PointerUp`; a scroll view scrolls on `PointerWheel` when it can scroll in the wheel's direction, so a wheel over nested scroll views scrolls the innermost one that can; `PointerDown` focuses the nearest focusable node on its route; and `Tab` moves focus on `KeyDown`. A handler that sets `Handled` anywhere on the route cancels the default action, so a game overrides a control by handling the input events it acts on, such as a scroll view's `Preview` handler that takes a drag starting on a button. Hover and pointer capture change before the event that causes the change is raised.
 
@@ -155,7 +155,7 @@ The app passes input to a UI graph as **input messages**, CanvasPlatform's [`Inp
 
 ## Events
 
-Canvas registers CanvasUI's event types when the engine is created, and nodes raise them as [events](../../docs/Events.md). Each is declared in `CanvasUI.h` as a struct, such as `Canvas::PointerDownEvent`, for `Canvas::AddHandler`.
+Canvas registers CanvasUI's event types when the engine is created, and nodes raise them as [events](Events.md). Each is declared in `CanvasCore.h` as a struct, such as `Canvas::PointerDownEvent`, for `Canvas::AddHandler`.
 
 **Input events.** A node raises these as it processes the [input messages](#input) that target it:
 
@@ -209,7 +209,7 @@ A control that draws more than its node's box and elements draws its **parts** i
 
 `TextChanged` and `Submitted` carry no arguments: a handler reads the text from the text box's text element. `SelectionChanged` carries none either: a handler reads the selection from the list or tree.
 
-A control event bubbles from the control's node, so a handler on an ancestor receives the events of every control beneath it, such as a panel handling the clicks of all its buttons. A [behavior](../../docs/Behaviors.md) bound to a node is another way to answer its controls' events, such as a `VolumeSlider` binding that sets the game's volume from a slider's `ValueChanged`.
+A control event bubbles from the control's node, so a handler on an ancestor receives the events of every control beneath it, such as a panel handling the clicks of all its buttons. A [behavior](Behaviors.md) bound to a node is another way to answer its controls' events, such as a `VolumeSlider` binding that sets the game's volume from a slider's `ValueChanged`.
 
 The app makes its own controls from nodes it builds, by adding handlers for the input events they act on, such as a color picker built from image elements, or as a behavior type, which content may then bind to nodes. A node with the class of the app's control type is styled like any other.
 
@@ -250,15 +250,15 @@ Glyph atlas pages are surfaces of the graph's graphics device. A glyph is added 
 
 ## Threads
 
-A UI graph follows CanvasCore's [thread rules](../CanvasCore/README.md#threads). A world's UI graphs, their nodes, and their elements are in the world's [exclusion group](../CanvasCore/README.md#exclusion-groups), and an independent UI graph and its contents are an exclusion group of their own. A UI graph calls app code, its nodes' event handlers and its lists' and trees' `XUIItemSource` methods, on its [callback thread](../CanvasCore/README.md#callback-threads): the world's callback thread from inside `XWorld::Update`, and an independent UI graph's callback thread from inside `XUIGraph::Update(float dtime)`, which the app calls with the time elapsed since its previous call. A handler may change any node of the graph. `XUIGraph::Update` processes the queued input messages in order, hit testing each against the layout of the previous update, then resolves styles, lays out, and builds the draw list, so the changes made during an update, by input or by handlers, show in its draw list.
+A UI graph follows CanvasCore's [thread rules](../src/CanvasCore/README.md#threads). A world's UI graphs, their nodes, and their elements are in the world's [exclusion group](../src/CanvasCore/README.md#exclusion-groups), and an independent UI graph and its contents are an exclusion group of their own. A UI graph calls app code, its nodes' event handlers and its lists' and trees' `XUIItemSource` methods, on its [callback thread](../src/CanvasCore/README.md#callback-threads): the world's callback thread from inside `XWorld::Update`, and an independent UI graph's callback thread from inside `XUIGraph::Update(float dtime)`, which the app calls with the time elapsed since its previous call. A handler may change any node of the graph. `XUIGraph::Update` processes the queued input messages in order, hit testing each against the layout of the previous update, then resolves styles, lays out, and builds the draw list, so the changes made during an update, by input or by handlers, show in its draw list.
 
 ## Future Directions
 
 Directions the current design leaves room for. None are committed plans:
 
-- **UI content in packages.** A bundle will describe UI graph nodes, with their elements, properties, classes, and [behavior bindings](../../docs/Behaviors.md#behaviors-in-content), and instantiating it will add them under a node of a UI graph, as instantiating a bundle adds world objects to a world.
-- **Overlays.** A world will declare the UI graphs it shows, and an app will push an overlay over the active world (see CanvasCore's [Future Directions](../CanvasCore/README.md#future-directions)).
-- **Game input.** A game's input pipeline will pass each input message to the active world's UI graphs before gameplay, through the same processing as `XUIGraph::SendInput`, and a gamepad's directions will move focus as the arrow keys do (see CanvasCore's [Future Directions](../CanvasCore/README.md#future-directions)).
+- **UI content in packages.** A bundle will describe UI graph nodes, with their elements, properties, classes, and [behavior bindings](Behaviors.md#behaviors-in-content), and instantiating it will add them under a node of a UI graph, as instantiating a bundle adds world objects to a world.
+- **Overlays.** A world will declare the UI graphs it shows, and an app will push an overlay over the active world (see CanvasCore's [Future Directions](../src/CanvasCore/README.md#future-directions)).
+- **Game input.** A game's input pipeline will pass each input message to the active world's UI graphs before gameplay, through the same processing as `XUIGraph::SendInput`, and a gamepad's directions will move focus as the arrow keys do (see CanvasCore's [Future Directions](../src/CanvasCore/README.md#future-directions)).
 
 ## Open Issues
 
@@ -266,12 +266,12 @@ Directions the current design leaves room for. None are committed plans:
 
 ## API Reference
 
-The [API reference](../../docs/CanvasReference.md) describes each public interface and function: what each method does and the results it returns.
+The [API reference](CanvasCore/CanvasCore.md) describes each public interface and function: what each method does and the results it returns.
 
 ## Source Layout
 
 | Path | Description |
 |---|---|
-| `src/CanvasUI/README.md` | This spec |
-| `src/Inc/CanvasUI.h` | Public header |
-| `src/CanvasUI/*.cpp`, `src/CanvasUI/*.h` | Implementation and internal headers, a static library linked into CanvasCore |
+| `docs/CanvasUI.md` | This spec |
+| `src/Inc/CanvasCore.h` | Public header, shared with CanvasCore |
+| `src/CanvasCore/UI*`, `src/CanvasCore/FontImpl.*`, `src/CanvasCore/TextLayout.*` | Implementation and internal headers, part of CanvasCore |

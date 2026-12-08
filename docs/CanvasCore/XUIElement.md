@@ -1,6 +1,6 @@
 # XUIElement
 
-Something a [UI node](XUINode.md) draws, such as text or a rectangle. An element draws at its node's global position plus its own local offset, in pixels of the render target. A node holds the elements bound to it, and an element refers to its node weakly. [CanvasUI](../../src/CanvasUI/README.md) describes how UI graphs, nodes, and elements fit together.
+Something a [UI node](XUINode.md) draws, such as text or a rectangle. An element draws at its node's global position plus its own local offset, in pixels of the render target. A node holds the elements bound to it, and an element refers to its node weakly. [CanvasUI](../CanvasUI.md) describes how UI graphs, nodes, and elements fit together.
 
 Inherits [`XObject`](XObject.md). The UI elements are [`XUIText`](XUIText.md) and [`XUIRectElement`](XUIRectElement.md), which the graphics device creates with `XGfxDevice::CreateTextElement` and `CreateRectElement`. [`XUINode::BindElement`](XUINode.md#bindelement) binds an element to a node.
 
