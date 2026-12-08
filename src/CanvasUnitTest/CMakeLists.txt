@@ -116,6 +116,12 @@ target_compile_definitions(CanvasUnitTest PRIVATE
     CANVAS_FBX_ASSET_DIR="${Canvas_SOURCE_DIR}/deps/FbxAssets"
 )
 
+# The open source font the font tests read.
+include(${Canvas_SOURCE_DIR}/cmake/FetchFonts.cmake)
+target_compile_definitions(CanvasUnitTest PRIVATE
+    CANVAS_FONT_INTER="${CANVAS_FONT_INTER}"
+)
+
 # FBX import checks need the importer and ufbx (for its reference evaluation).
 if(TARGET CanvasFbx AND TARGET ufbx)
     target_sources(CanvasUnitTest PRIVATE CanvasFbxTest.cpp)

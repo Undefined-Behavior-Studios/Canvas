@@ -251,12 +251,12 @@ GEMMETHODIMP CEngine::CreateFont(const uint8_t* pTTFData, size_t dataSize, const
     if (!pTTFData || !ppFont)
         return Gem::Result::BadPointer;
 
-    Gem::TGemPtr<CFont> pFont;
-    Gem::Result result = Gem::TGenericImpl<CFont>::Create(&pFont, name ? name : "");
+    Gem::TGemPtr<XFont> pFont;
+    Gem::Result result = CreateObject<CFont>(&pFont, name);
     if (Gem::Failed(result))
         return result;
 
-    result = pFont->LoadFromBuffer(pTTFData, dataSize);
+    result = static_cast<CFont *>(pFont.Get())->LoadFromBuffer(pTTFData, dataSize);
     if (Gem::Failed(result))
         return result;
 

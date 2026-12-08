@@ -2,7 +2,7 @@
 
 A TrueType font, which [text elements](XUIText.md) draw with. A font holds a copy of its font data. Its glyphs are rendered and cached by the graphics device of each text element that uses it.
 
-Inherits [`XObject`](XObject.md). Created by [`XEngine::CreateFont`](XEngine.md#createfont), and registered with no engine: `GetEngine` returns `nullptr`, and `Register` and `Unregister` change nothing. `GetTypeName` returns `"XFont"`.
+Inherits [`XObject`](XObject.md). Created by [`XEngine::CreateFont`](XEngine.md#createfont).
 
 ## Metrics
 

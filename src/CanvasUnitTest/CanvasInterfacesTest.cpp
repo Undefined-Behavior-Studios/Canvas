@@ -3,6 +3,7 @@
 //================================================================================================
 
 #include "pch.h"
+#include <fstream>
 using namespace Canvas;
 
 namespace CanvasUnitTest
@@ -3138,6 +3139,35 @@ TEST(CanvasInterfacesTest, SceneElementBindAndDetach)
     EXPECT_EQ(pB.Get(), pB->GetBoundElement(0)->GetAttachedNode());
     ASSERT_TRUE(Succeeded(pB->GetBoundElement(0)->Detach()));
     EXPECT_EQ(0u, pB->GetBoundElementCount());
+}
+
+TEST(CanvasInterfacesTest, FontIsRegisteredWithItsEngine)
+{
+    std::ifstream file(CANVAS_FONT_INTER, std::ios::binary);
+    ASSERT_TRUE(file.is_open()) << CANVAS_FONT_INTER;
+    std::vector<uint8_t> data((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+
+    Gem::TGemPtr<XEngine> pEngine;
+    Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
+    CreateTestEngineAndDevice(pEngine, pDevice);
+
+    Gem::TGemPtr<Canvas::XFont> pFont;
+    ASSERT_TRUE(Succeeded(pEngine->CreateFont(data.data(), data.size(), "Inter", &pFont)));
+    EXPECT_EQ(pEngine.Get(), pFont->GetEngine());
+    EXPECT_STREQ("Inter", pFont->GetName());
+    EXPECT_STREQ("XFont", pFont->GetTypeName());
+    EXPECT_GT(pFont->GetUnitsPerEm(), 0u);
+
+    ASSERT_TRUE(Succeeded(pFont->Unregister()));
+    EXPECT_EQ(nullptr, pFont->GetEngine());
+    ASSERT_TRUE(Succeeded(pFont->Register(pEngine)));
+    EXPECT_EQ(pEngine.Get(), pFont->GetEngine());
+
+    // A font whose data cannot be read is not created
+    const uint8_t notAFont[16] = {};
+    Gem::TGemPtr<Canvas::XFont> pBad;
+    EXPECT_TRUE(Gem::Failed(pEngine->CreateFont(notAFont, sizeof(notAFont), "Bad", &pBad)));
+    EXPECT_EQ(nullptr, pBad.Get());
 }
 
 TEST(CanvasInterfacesTest, UIElementBindAndDetach)
