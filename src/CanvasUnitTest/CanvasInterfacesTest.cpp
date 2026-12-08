@@ -3224,10 +3224,23 @@ TEST(CanvasInterfacesTest, UINodeRemoveChild)
 
     EXPECT_EQ(Gem::Result::BadPointer, pA->RemoveChild(nullptr));
 
-    ASSERT_TRUE(Succeeded(pA->RemoveChild(pChild)));
-    EXPECT_EQ(nullptr, pChild->GetParent());
-    EXPECT_EQ(nullptr, pA->GetFirstChild());
+    // Adding a node to another parent takes it out of its old parent's children
+    Gem::TGemPtr<Canvas::XUINode> pFirst;
+    Gem::TGemPtr<Canvas::XUINode> pLast;
+    ASSERT_TRUE(Succeeded(pGraph->CreateNode(pA, &pLast)));
+    ASSERT_TRUE(Succeeded(pGraph->CreateNode(pB, &pFirst)));
+    ASSERT_TRUE(Succeeded(pB->AddChild(pChild)));
+    EXPECT_EQ(pB.Get(), pChild->GetParent());
+    EXPECT_EQ(pLast.Get(), pA->GetFirstChild());
+    EXPECT_EQ(nullptr, pLast->GetNextSibling());
+    EXPECT_EQ(pChild.Get(), pFirst->GetNextSibling());
+    EXPECT_EQ(nullptr, pChild->GetNextSibling());
     EXPECT_EQ(Gem::Result::InvalidArg, pA->RemoveChild(pChild));
+
+    ASSERT_TRUE(Succeeded(pB->RemoveChild(pChild)));
+    EXPECT_EQ(nullptr, pChild->GetParent());
+    EXPECT_EQ(nullptr, pFirst->GetNextSibling());
+    EXPECT_EQ(Gem::Result::InvalidArg, pB->RemoveChild(pChild));
 }
 
 TEST(CanvasInterfacesTest, SceneNodeOperationsOnWorldObjects)
