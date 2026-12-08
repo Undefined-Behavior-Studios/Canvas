@@ -106,41 +106,32 @@ Gem::Result CUIGraph::SubmitRenderables(XGfxRenderQueue* pRenderQueue)
     if (!pRenderQueue)
         return Gem::Result::BadPointer;
 
-    try
+    return SubmitNode(m_pRootNode.Get(), pRenderQueue);
+}
+
+//------------------------------------------------------------------------------------------------
+// Submits pNode if it has a visible element with content, then its children in order, so a later
+// node draws over an earlier one.
+Gem::Result CUIGraph::SubmitNode(XUINode* pNode, XGfxRenderQueue* pRenderQueue)
+{
+    uint32_t elemCount = pNode->GetBoundElementCount();
+    for (uint32_t i = 0; i < elemCount; ++i)
     {
-        // Walk node tree: submit nodes with visible content
-        std::vector<XUINode*> stack;
-        stack.push_back(m_pRootNode.Get());
-        while (!stack.empty())
+        XUIElement* pElem = pNode->GetBoundElement(i);
+        if (pElem->IsVisible() && pElem->HasContent())
         {
-            XUINode* pNode = stack.back();
-            stack.pop_back();
-
-            bool hasVisibleElements = false;
-            uint32_t elemCount = pNode->GetBoundElementCount();
-            for (uint32_t i = 0; i < elemCount; ++i)
-            {
-                XUIElement* pElem = pNode->GetBoundElement(i);
-                if (!pElem->IsVisible() || !pElem->HasContent())
-                    continue;
-
-                hasVisibleElements = true;
-            }
-
-            if (hasVisibleElements)
-            {
-                Gem::Result result = pRenderQueue->SubmitForUIRender(pNode);
-                if (Gem::Failed(result))
-                    return result;
-            }
-
-            for (XUINode* pChild = pNode->GetFirstChild(); pChild; pChild = pChild->GetNextSibling())
-                stack.push_back(pChild);
+            Gem::Result result = pRenderQueue->SubmitForUIRender(pNode);
+            if (Gem::Failed(result))
+                return result;
+            break;
         }
     }
-    catch (const std::bad_alloc &)
+
+    for (XUINode* pChild = pNode->GetFirstChild(); pChild; pChild = pChild->GetNextSibling())
     {
-        return Gem::Result::OutOfMemory;
+        Gem::Result result = SubmitNode(pChild, pRenderQueue);
+        if (Gem::Failed(result))
+            return result;
     }
 
     return Gem::Result::Success;

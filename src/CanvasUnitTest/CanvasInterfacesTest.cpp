@@ -92,6 +92,44 @@ Gem::Result MakeWorldObject(Canvas::XWorld *pWorld, Canvas::XSceneNode *pRootNod
     return result;
 }
 
+// A render queue that records the UI nodes submitted to it, in order, and draws nothing.
+class UISubmitRecorder : public Gem::TGeneric<Canvas::XGfxRenderQueue>
+{
+public:
+    std::vector<Canvas::XUINode *> UINodes;
+
+    BEGIN_GEM_INTERFACE_MAP()
+        GEM_INTERFACE_ENTRY(Canvas::XGfxRenderQueue)
+        GEM_INTERFACE_ENTRY(Canvas::XObject)
+    END_GEM_INTERFACE_MAP()
+
+    void Initialize() {}
+
+    GEMMETHOD_(const char *, GetName)() final { return "UISubmitRecorder"; }
+    GEMMETHOD_(void, SetName)(const char *) final {}
+    GEMMETHOD_(Canvas::XEngine *, GetEngine)() final { return nullptr; }
+    GEMMETHOD_(const char *, GetTypeName)() final { return "UISubmitRecorder"; }
+    GEMMETHOD(Register)(Canvas::XEngine *) final { return Gem::Result::NotImplemented; }
+    GEMMETHOD(Unregister)() final { return Gem::Result::NotImplemented; }
+
+    GEMMETHOD(CreateSwapChain)(const Canvas::NativeWindow &, bool, Canvas::XGfxSwapChain **, Canvas::GfxFormat, uint32_t) final { return Gem::Result::NotImplemented; }
+    GEMMETHOD(FlushAndPresent)(Canvas::XGfxSwapChain *) final { return Gem::Result::NotImplemented; }
+    GEMMETHOD(BeginFrame)(Canvas::XGfxSwapChain *) final { return Gem::Result::NotImplemented; }
+    GEMMETHOD(EndFrame)() final { return Gem::Result::NotImplemented; }
+    GEMMETHOD(SubmitForRender)(Canvas::XSceneNode *) final { return Gem::Result::NotImplemented; }
+    GEMMETHOD(SubmitForUIRender)(Canvas::XUINode *pNode) final
+    {
+        UINodes.push_back(pNode);
+        return Gem::Result::Success;
+    }
+    GEMMETHOD_(void, SetActiveCamera)(Canvas::XCamera *) final {}
+    GEMMETHOD(SetVisibleLights)(Canvas::XLight *const *, size_t) final { return Gem::Result::NotImplemented; }
+    GEMMETHOD_(void, SetBackground)(const Canvas::GfxBackgroundDesc *) final {}
+    GEMMETHOD_(void, SetGeometryWireframe)(bool) final {}
+    GEMMETHOD_(bool, GetGeometryWireframe)() const final { return false; }
+    GEMMETHOD(FinalizeUploadAsShaderResource)(Canvas::XGfxSurface *) final { return Gem::Result::NotImplemented; }
+};
+
 } // anonymous namespace
 
 TEST(CanvasInterfacesTest, SimpleInterfaces)
@@ -3274,6 +3312,43 @@ TEST(CanvasInterfacesTest, UINodeRemoveChild)
     EXPECT_EQ(nullptr, pChild->GetParent());
     EXPECT_EQ(nullptr, pFirst->GetNextSibling());
     EXPECT_EQ(Gem::Result::InvalidArg, pB->RemoveChild(pChild));
+}
+
+TEST(CanvasInterfacesTest, UIGraphSubmitOrder)
+{
+    Gem::TGemPtr<XEngine> pEngine;
+    Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
+    CreateTestEngineAndDevice(pEngine, pDevice);
+
+    Gem::TGemPtr<Canvas::XUIGraph> pGraph;
+    ASSERT_TRUE(Succeeded(pEngine->CreateUIGraph(pDevice, &pGraph)));
+
+    // root -> A -> A1, A2; root -> B (no content) -> B1; root -> C
+    Gem::TGemPtr<Canvas::XUINode> pA, pA1, pA2, pB, pB1, pC;
+    ASSERT_TRUE(Succeeded(pGraph->CreateNode(nullptr, &pA)));
+    ASSERT_TRUE(Succeeded(pGraph->CreateNode(pA, &pA1)));
+    ASSERT_TRUE(Succeeded(pGraph->CreateNode(pA, &pA2)));
+    ASSERT_TRUE(Succeeded(pGraph->CreateNode(nullptr, &pB)));
+    ASSERT_TRUE(Succeeded(pGraph->CreateNode(pB, &pB1)));
+    ASSERT_TRUE(Succeeded(pGraph->CreateNode(nullptr, &pC)));
+
+    std::vector<Gem::TGemPtr<Canvas::XUIRectElement>> rects;
+    for (Canvas::XUINode *pNode : {pA.Get(), pA1.Get(), pA2.Get(), pB1.Get(), pC.Get()})
+    {
+        Gem::TGemPtr<Canvas::XUIRectElement> pRect;
+        ASSERT_TRUE(Succeeded(pDevice->CreateRectElement(&pRect)));
+        pRect->SetSize(Canvas::Math::FloatVector2(10.0f, 10.0f));
+        ASSERT_TRUE(Succeeded(pNode->BindElement(pRect)));
+        rects.push_back(pRect);
+    }
+
+    // A node before its children, siblings in order; a node with no content is skipped but its
+    // children are not
+    Gem::TGemPtr<UISubmitRecorder> pQueue;
+    ASSERT_TRUE(Succeeded(Gem::TGenericImpl<UISubmitRecorder>::Create(&pQueue)));
+    ASSERT_TRUE(Succeeded(pGraph->SubmitRenderables(pQueue)));
+    std::vector<Canvas::XUINode *> expected = {pA.Get(), pA1.Get(), pA2.Get(), pB1.Get(), pC.Get()};
+    EXPECT_EQ(expected, pQueue->UINodes);
 }
 
 TEST(CanvasInterfacesTest, SceneNodeOperationsOnWorldObjects)
