@@ -10,10 +10,10 @@ CanvasUI is part of the Canvas engine core. [CanvasCore](../src/CanvasCore/READM
 |---|---|---|
 | **UI graph** | `XUIGraph` | A tree of nodes shown on one surface, such as a world's HUD, a console, or a tool window |
 | **Node** | `XUINode` | A rectangle in the graph: it has a layout, a box it draws (background, border, corners), the elements bound to it, and its children |
-| **Element** | `XUIElement` | Content drawn in a node's box, text (`XUIText`) or an image (`XUIImage`), or a [control](#controls) |
+| **Element** | `XUIElement` | Content drawn in a node's box, text (`XUITextElement`) or an image (`XUIImageElement`), or a [control](#controls) |
 | **Font** | `XFont` | A font face, read from font data |
 | **Style sheet** | `XUIStyleSheet` | Rules that set node properties by class and state |
-| **Control** | `XUIButton`, `XUISlider`, ... | An element that gives its node interaction, such as a button or a list, and raises control events |
+| **Control** | `XUIButtonElement`, `XUISliderElement`, ... | An element that gives its node interaction, such as a button or a list, and raises control events |
 | **Item source** | `XUIItemSource` | An interface the app implements to supply the items of a list or tree |
 
 A UI graph has a **root node**, which fills the surface, and a **popup root**, whose subtree draws over the root node's subtree and receives input first (see [Popups](#popups)). The graph holds both roots, and each node holds its children and its bound elements.
@@ -56,8 +56,8 @@ A property set on a node with `XUINode::Set...` is the node's **own value**, whi
 
 An element is bound to one node, with `XUINode::BindElement`, and draws in that node's box.
 
-- **Text element** (`XUIText`): UTF-8 text, laid out in the node's content box with the node's text properties. An auto-sized node is sized to its text.
-- **Image element** (`XUIImage`): a surface, or a rectangle of one, drawn in the node's content box with a tint color. Its fit is one of **stretch**, **contain** (the whole image, keeping its aspect ratio), **cover** (fills the box, keeping its aspect ratio, cropped), or **nine-slice**, which keeps the image's four corners at their size, stretches its edges along one axis, and stretches its center, by the slice insets the element gives. An auto-sized node is sized to its image.
+- **Text element** (`XUITextElement`): UTF-8 text, laid out in the node's content box with the node's text properties. An auto-sized node is sized to its text.
+- **Image element** (`XUIImageElement`): a surface, or a rectangle of one, drawn in the node's content box with a tint color. Its fit is one of **stretch**, **contain** (the whole image, keeping its aspect ratio), **cover** (fills the box, keeping its aspect ratio, cropped), or **nine-slice**, which keeps the image's four corners at their size, stretches its edges along one axis, and stretches its center, by the slice insets the element gives. An auto-sized node is sized to its image.
 
   An image element's **fill** draws only part of its image, without scaling it, such as the bar of a health meter or the sweep of a cooldown. The fill is a fraction from 0 to 1, 1 by default, and a direction: left to right, right to left, top to bottom, bottom to top, or radial, clockwise or counterclockwise from a start angle around the image's center. A fill of 0.73 from left to right draws the left 73% of the image where it would draw the whole image. A nine-slice image fills its whole drawn area the same way.
 
@@ -199,13 +199,13 @@ A control that draws more than its node's box and elements draws its **parts** i
 
 | Control | Interface | What it does | Parts | Control events (arguments) |
 |---|---|---|---|---|
-| `Button` | `XUIButton` | Clicks when the pointer is pressed and released over its node, or when its node has focus and Enter or Space is pressed | | `Clicked` |
-| `CheckBox` | `XUICheckBox` | Toggles its node's checked state when clicked, and draws its box before its node's other elements | `box`, `check` | `Toggled` (`Checked`: `Bool`) |
-| `Slider` | `XUISlider` | Holds a value between a minimum and a maximum, set by dragging its thumb along its track, by clicking the track, or by arrow keys | `track`, `fill`, `thumb` | `ValueChanged` (`Value`: `Float`) |
-| `ScrollView` | `XUIScrollView` | Scrolls its node's children within its node's padding box, which clips them, by the wheel, by dragging its scroll bars, and by keyboard navigation | `scrollbar`, `scrollthumb` | `Scrolled` (`Offset`: `Vector2`, in UI units) |
-| `TextBox` | `XUITextBox` | Edits the text of the text element bound to its node, on one line or many, with a caret, selection, clipboard copy, cut, and paste, and undo of its edits | `caret`, `selection` | `TextChanged`, `Submitted` |
-| `List` | `XUIList` | Shows the items of an [item source](#item-sources) as a scrolled column of row nodes, its node's children, with single or multiple selection | | `SelectionChanged`, `ItemInvoked` (`Item`: `Int64`) |
-| `Tree` | `XUITree` | A list whose items have children, shown when their item is expanded | `expander` | `SelectionChanged`, `ItemInvoked`, `Expanded`, `Collapsed` (each `Item`: `Int64`) |
+| `Button` | `XUIButtonElement` | Clicks when the pointer is pressed and released over its node, or when its node has focus and Enter or Space is pressed | | `Clicked` |
+| `CheckBox` | `XUICheckBoxElement` | Toggles its node's checked state when clicked, and draws its box before its node's other elements | `box`, `check` | `Toggled` (`Checked`: `Bool`) |
+| `Slider` | `XUISliderElement` | Holds a value between a minimum and a maximum, set by dragging its thumb along its track, by clicking the track, or by arrow keys | `track`, `fill`, `thumb` | `ValueChanged` (`Value`: `Float`) |
+| `ScrollView` | `XUIScrollViewElement` | Scrolls its node's children within its node's padding box, which clips them, by the wheel, by dragging its scroll bars, and by keyboard navigation | `scrollbar`, `scrollthumb` | `Scrolled` (`Offset`: `Vector2`, in UI units) |
+| `TextBox` | `XUITextBoxElement` | Edits the text of the text element bound to its node, on one line or many, with a caret, selection, clipboard copy, cut, and paste, and undo of its edits | `caret`, `selection` | `TextChanged`, `Submitted` |
+| `List` | `XUIListElement` | Shows the items of an [item source](#item-sources) as a scrolled column of row nodes, its node's children, with single or multiple selection | | `SelectionChanged`, `ItemInvoked` (`Item`: `Int64`) |
+| `Tree` | `XUITreeElement` | A list whose items have children, shown when their item is expanded | `expander` | `SelectionChanged`, `ItemInvoked`, `Expanded`, `Collapsed` (each `Item`: `Int64`) |
 
 `TextChanged` and `Submitted` carry no arguments: a handler reads the text from the text box's text element. `SelectionChanged` carries none either: a handler reads the selection from the list or tree.
 
@@ -224,7 +224,7 @@ A list or tree shows the items of an `XUIItemSource`, a GEM interface the app im
 | `HasChildren(item)` | Whether a tree shows an expander for the item |
 | `BindRow(item, row)` | Fills a row node with the item's content, such as setting a text element's text |
 
-A list creates rows only for the items in view, plus a few beyond each edge, and reuses a row for another item as the view scrolls, so a list of a hundred thousand items costs no more than a list of the rows it shows. Every row of a list or tree has the control's row height. The app calls `XUIList::InvalidateItems` when the source's items change, and the list reads them again in the next `XUIGraph::Update`.
+A list creates rows only for the items in view, plus a few beyond each edge, and reuses a row for another item as the view scrolls, so a list of a hundred thousand items costs no more than a list of the rows it shows. Every row of a list or tree has the control's row height. The app calls `XUIListElement::InvalidateItems` when the source's items change, and the list reads them again in the next `XUIGraph::Update`.
 
 ## Popups
 
