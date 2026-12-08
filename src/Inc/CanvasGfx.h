@@ -375,10 +375,91 @@ namespace Canvas
     };
 
     //------------------------------------------------------------------------------------------------
+    // UI draw lists.  A draw list holds the primitives that draw a UI graph, in draw order.  Its
+    // rectangles are in pixels of the render target, with the origin at its top-left corner and y
+    // increasing downward.  Its colors are RGBA with straight (not premultiplied) alpha.
+
+    struct GfxUIRect
+    {
+        float Left;
+        float Top;
+        float Right;
+        float Bottom;
+    };
+
+    enum class GfxUIPrimitiveType : uint32_t
+    {
+        Box,
+        GlyphRun,
+    };
+
+    // A rectangle filled with a color.
+    struct GfxUIBox
+    {
+        GfxUIRect          Rect;
+        Math::FloatVector4 FillColor;
+    };
+
+    // One glyph quad: the rectangle it draws, the rectangle of its atlas page it samples, in
+    // texture coordinates, and its color.
+    struct GfxUIGlyph
+    {
+        GfxUIRect          Rect;
+        GfxUIRect          AtlasRect;
+        Math::FloatVector4 Color;
+    };
+
+    // GlyphCount glyphs of the draw list, from FirstGlyph, drawn from one atlas page: a surface of
+    // signed distance field glyphs in R8_UNorm, where 0.5 is the glyph's edge.
+    struct GfxUIGlyphRun
+    {
+        XGfxSurface *pAtlasPage;
+        uint32_t     FirstGlyph;
+        uint32_t     GlyphCount;
+    };
+
+    struct GfxUIPrimitive
+    {
+        GfxUIPrimitiveType Type;
+        uint32_t           Index;       // Into the draw list's boxes or glyph runs, by Type
+        GfxUIRect          ClipRect;    // The primitive draws only inside it
+        float              Opacity;     // Multiplies the alpha of the primitive's colors
+    };
+
+    // Pixels written to a rectangle of a surface before the draw list's primitives draw, such as
+    // the glyphs added to an atlas page.  RowPitch is the byte distance between rows of pData; in
+    // a block-compressed format, a row is a row of blocks.
+    struct GfxUISurfaceWrite
+    {
+        XGfxSurface *pSurface;
+        uint32_t     X;
+        uint32_t     Y;
+        uint32_t     Width;
+        uint32_t     Height;
+        uint32_t     RowPitch;
+        const void  *pData;
+    };
+
+    struct GfxUIDrawList
+    {
+        const GfxUIPrimitive    *pPrimitives    = nullptr;
+        uint32_t                 PrimitiveCount = 0;
+        const GfxUIBox          *pBoxes         = nullptr;
+        uint32_t                 BoxCount       = 0;
+        const GfxUIGlyphRun     *pGlyphRuns     = nullptr;
+        uint32_t                 GlyphRunCount  = 0;
+        const GfxUIGlyph        *pGlyphs        = nullptr;
+        uint32_t                 GlyphCount     = 0;
+        const GfxUISurfaceWrite *pSurfaceWrites = nullptr;
+        uint32_t                 SurfaceWriteCount = 0;
+    };
+
+    //------------------------------------------------------------------------------------------------
     // Render queue - submits and executes rendering work.
+    //------------------------------------------------------------------------------------------------
     struct XGfxRenderQueue : public XObject
     {
-        GEM_INTERFACE_DECLARE(XGfxRenderQueue, 0x728AF985153F712D);
+        GEM_INTERFACE_DECLARE(XGfxRenderQueue, 0x925D66EF8589AD1D);
 
         GEMMETHOD(CreateSwapChain)(const NativeWindow &window, bool Windowed, XGfxSwapChain **ppSwapChain, GfxFormat Format, uint32_t NumBuffers) = 0;
         GEMMETHOD(FlushAndPresent)(XGfxSwapChain *pSwapChain) = 0;
@@ -387,9 +468,18 @@ namespace Canvas
         GEMMETHOD(BeginFrame)(XGfxSwapChain *pSwapChain) = 0;
         GEMMETHOD(EndFrame)() = 0;
 
-        // Scene/UI graph submission
+        // Scene graph submission
         GEMMETHOD(SubmitForRender)(XSceneNode *pNode) = 0;
-        GEMMETHOD(SubmitForUIRender)(XUINode *pNode) = 0;
+
+        // Copies drawList, writes its surface writes, and at EndFrame draws its primitives in
+        // order over the frame and the draw lists submitted before it, blending in premultiplied
+        // alpha.  A glyph run with no glyphs draws nothing.  Submits nothing, and returns
+        // BadPointer when an array with a nonzero count is nullptr, or InvalidArg when a
+        // primitive's index or a glyph run's glyphs lie outside the draw list, a glyph run or
+        // surface write has no surface, a surface write has no pixels or area, its rectangle
+        // lies partly outside its surface, or its RowPitch is less than one row of its pixels or
+        // blocks.
+        GEMMETHOD(SubmitUIDrawList)(const GfxUIDrawList &drawList) = 0;
         GEMMETHOD_(void, SetActiveCamera)(XCamera *pCamera) = 0;
 
         // Per-frame light visibility allowlist.  Once called, SubmitLight
@@ -558,7 +648,7 @@ namespace Canvas
     // Interface to a graphics device
     struct XGfxDevice : public XObject
     {
-        GEM_INTERFACE_DECLARE(XGfxDevice, 0x86D4ABCCCD5FB6EE);
+        GEM_INTERFACE_DECLARE(XGfxDevice, 0x0FF84534DAF1036D);
 
         GEMMETHOD(CreateRenderQueue)(Canvas::XGfxRenderQueue **ppRenderQueue) = 0;
         GEMMETHOD(CreateMaterial)(XGfxMaterial **ppMaterial) = 0;
@@ -626,10 +716,6 @@ namespace Canvas
             uint32_t width, uint32_t height,
             const void *pData,
             uint32_t srcRowPitch) = 0;
-
-        // UI element creation (device wires GPU resources internally)
-        GEMMETHOD(CreateUITextElement)(XUITextElement **ppElement) = 0;
-        GEMMETHOD(CreateRectElement)(XUIRectElement **ppElement) = 0;
 
         // Cap the verbosity of the backend's debug / validation layer (see
         // GfxDebugSeverity).  Best-effort: a no-op on backends with no debug

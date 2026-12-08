@@ -679,8 +679,25 @@ public:
     // Pending displaced-mesh submissions, drained during EndFrame.
     std::vector<DisplacedDrawDesc> m_DisplacedDraws;
 
-    // UI nodes enqueued during UI graph submission, dispatched during EndFrame
-    std::vector<Canvas::XUINode*> m_UIRenderableQueue;
+    // A primitive of a submitted UI draw list, drawn during EndFrame.  A box's color, and the
+    // colors of a glyph run's glyphs in m_UIGlyphs, are premultiplied by the primitive's opacity.
+    struct UIDrawOp
+    {
+        Canvas::GfxUIPrimitiveType Type = Canvas::GfxUIPrimitiveType::Box;
+        Canvas::GfxUIRect          ClipRect = {};
+        Canvas::GfxUIRect          BoxRect = {};
+        Canvas::Math::FloatVector4 BoxColor;
+        Canvas::XGfxSurface       *pAtlasPage = nullptr;  // held in m_UIHeldSurfaces
+        uint32_t                   FirstGlyph = 0;
+        uint32_t                   GlyphCount = 0;
+    };
+
+    // The UI draw lists submitted this frame, in submission order, and the surfaces their
+    // surface writes write and their glyph runs draw from.  The surfaces are held until the
+    // frame's work that uses them is recorded, then released once the GPU finishes it.
+    std::vector<UIDrawOp> m_UIDrawOps;
+    std::vector<HlslTypes::HlslGlyphInstance> m_UIGlyphs;
+    std::vector<Gem::TGemPtr<Canvas::XGfxSurface>> m_UIHeldSurfaces;
 
     // The shader-visible CBV/SRV/UAV heap is device-owned (CDevice12) and shared across
     // queues; its size and partitioning live there.  RTV/DSV heaps remain per-queue.
@@ -725,7 +742,7 @@ public:
     GEMMETHOD(FlushAndPresent)(Canvas::XGfxSwapChain *pSwapChain) final;
     GEMMETHOD(BeginFrame)(Canvas::XGfxSwapChain *pSwapChain) final;
     GEMMETHOD(SubmitForRender)(Canvas::XSceneNode *pNode) final;
-    GEMMETHOD(SubmitForUIRender)(Canvas::XUINode *pNode) final;
+    GEMMETHOD(SubmitUIDrawList)(const Canvas::GfxUIDrawList &drawList) final;
     GEMMETHOD_(void, SetActiveCamera)(Canvas::XCamera *pCamera) final;
     GEMMETHOD(SetVisibleLights)(Canvas::XLight* const* ppLights, size_t count) final;
     GEMMETHOD_(void, SetBackground)(const Canvas::GfxBackgroundDesc *pDesc) final;
@@ -838,14 +855,17 @@ public:
     // Create the rect PSO and root signature (lazily, on first use)
     void EnsureRectPSO(DXGI_FORMAT rtvFormat);
 
-    void FlushPendingGlyphUploads();
-
     // Add a GPU resource ref for the current frame (released after fence completes)
     void DeferRelease(Gem::XGeneric* pResource);
     Gem::Result UploadTextureRegion(Canvas::XGfxSurface *pDstSurface, uint32_t dstX, uint32_t dstY, uint32_t width, uint32_t height, const void *pData, uint32_t srcRowPitch);
-    // Internal UI element drawing (mirrors DrawMesh pattern)
-    Gem::Result DrawUIText(const Canvas::GfxResourceAllocation& glyphSRV, Canvas::XGfxSurface* pGlyphAtlas, const Canvas::Math::FloatVector4& textColor, const Canvas::Math::FloatVector2& elementOffset);
-    Gem::Result DrawUIRect(const Canvas::Math::FloatVector2& rectSize, const Canvas::Math::FloatVector4& fillColor, const Canvas::Math::FloatVector2& elementOffset);
+
+    // Draws the UI draw lists submitted this frame in one UI task, then clears them.  Called
+    // from EndFrame.  throw(Gem::GemError)
+    void DrawUI();
+
+    // Clears the UI draw lists submitted this frame, and releases their surfaces once the GPU
+    // finishes the frame's work.
+    void ReleaseUIDrawLists();
     
     // Allocate a shader-visible SRV descriptor slot and return GPU handle
     D3D12_GPU_DESCRIPTOR_HANDLE CreateShaderResourceView(ID3D12Resource* pResource, const D3D12_SHADER_RESOURCE_VIEW_DESC& srvDesc);

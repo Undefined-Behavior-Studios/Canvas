@@ -987,12 +987,12 @@ public:
             Gem::ThrowGemError(m_pUIGraph->CreateNode(nullptr, &pHudNode));
             pHudNode->SetLocalPosition(Canvas::Math::FloatVector2(6.0f, 6.0f));
 
-            Gem::ThrowGemError(pDevice->CreateRectElement(&m_pHudPanel));
+            Gem::ThrowGemError(pEngine->CreateUIRectElement(&m_pHudPanel));
             pHudNode->BindElement(m_pHudPanel);
             m_pHudPanel->SetSize(Canvas::Math::FloatVector2(380.0f, 116.0f));
             m_pHudPanel->SetFillColor(Canvas::Math::FloatVector4(0.10f, 0.10f, 0.12f, 0.78f));
 
-            Gem::ThrowGemError(pDevice->CreateUITextElement(&m_pTitleText));
+            Gem::ThrowGemError(pEngine->CreateUITextElement(&m_pTitleText));
             pHudNode->BindElement(m_pTitleText);
             m_pTitleText->SetLocalOffset(Canvas::Math::FloatVector2(8.0f, 6.0f));
             m_pTitleText->SetFont(m_pFont);
@@ -1004,7 +1004,7 @@ public:
             }
             m_pTitleText->SetText("Canvas Terrain Viewer");
 
-            Gem::ThrowGemError(pDevice->CreateUITextElement(&m_pStatusText));
+            Gem::ThrowGemError(pEngine->CreateUITextElement(&m_pStatusText));
             pHudNode->BindElement(m_pStatusText);
             m_pStatusText->SetLocalOffset(Canvas::Math::FloatVector2(8.0f, 42.0f));
             m_pStatusText->SetFont(m_pFontMono);
@@ -1016,7 +1016,7 @@ public:
             }
             m_pStatusText->SetText("loading...");
 
-            Gem::ThrowGemError(pDevice->CreateUITextElement(&m_pModeText));
+            Gem::ThrowGemError(pEngine->CreateUITextElement(&m_pModeText));
             pHudNode->BindElement(m_pModeText);
             m_pModeText->SetLocalOffset(Canvas::Math::FloatVector2(8.0f, 66.0f));
             m_pModeText->SetFont(m_pFontMono);

@@ -42,7 +42,21 @@ public:
         if (name)
             SetD3D12DebugName(pResource, name);
     }
-    
+
+    // The bytes in one row of blocks width texels wide, as a copy lays them out, in rowSize.
+    // Fails when the format has no row-major layout or the size overflows.
+    HRESULT GetCopyRowSize(uint32_t width, UINT &rowSize) const
+    {
+        return D3D12_PROPERTY_LAYOUT_FORMAT_TABLE::CalculateMinimumRowMajorRowPitch(m_Desc.Format, width, rowSize);
+    }
+
+    // The rows of blocks in height texel rows, as a copy lays them out
+    uint32_t GetCopyRowCount(uint32_t height) const
+    {
+        const UINT blockHeight = D3D12_PROPERTY_LAYOUT_FORMAT_TABLE::GetHeightAlignment(m_Desc.Format);
+        return static_cast<uint32_t>((uint64_t(height) + blockHeight - 1) / blockHeight);
+    }
+
     // Weak pointer to owner swap chain (if this surface is a swap chain back buffer)
     class CSwapChain12* m_pOwnerSwapChain;
 

@@ -865,14 +865,14 @@ public:
 
             // HUD background panel
             Gem::TGemPtr<Canvas::XUIRectElement> pHudPanel;
-            Gem::ThrowGemError(pDevice->CreateRectElement(&pHudPanel));
+            Gem::ThrowGemError(pEngine->CreateUIRectElement(&pHudPanel));
             pHudNode->BindElement(pHudPanel);
             pHudPanel->SetSize(Canvas::Math::FloatVector2(420.0f, 116.0f));
             pHudPanel->SetFillColor(Canvas::Math::FloatVector4(0.125f, 0.125f, 0.125f, 0.75f));
 
             // Title text
             Gem::TGemPtr<Canvas::XUITextElement> pTitleText;
-            Gem::ThrowGemError(pDevice->CreateUITextElement(&pTitleText));
+            Gem::ThrowGemError(pEngine->CreateUITextElement(&pTitleText));
             pHudNode->BindElement(pTitleText);
             pTitleText->SetLocalOffset(Canvas::Math::FloatVector2(4.0f, 4.0f));
             pTitleText->SetFont(pFont);
@@ -886,7 +886,7 @@ public:
 
             // FPS text
             Gem::TGemPtr<Canvas::XUITextElement> pFpsText;
-            Gem::ThrowGemError(pDevice->CreateUITextElement(&pFpsText));
+            Gem::ThrowGemError(pEngine->CreateUITextElement(&pFpsText));
             pHudNode->BindElement(pFpsText);
             pFpsText->SetLocalOffset(Canvas::Math::FloatVector2(4.0f, 40.0f));
             pFpsText->SetFont(pFontMono);
@@ -900,7 +900,7 @@ public:
 
             // Camera-mode indicator text
             Gem::TGemPtr<Canvas::XUITextElement> pModeText;
-            Gem::ThrowGemError(pDevice->CreateUITextElement(&pModeText));
+            Gem::ThrowGemError(pEngine->CreateUITextElement(&pModeText));
             pHudNode->BindElement(pModeText);
             pModeText->SetLocalOffset(Canvas::Math::FloatVector2(4.0f, 64.0f));
             pModeText->SetFont(pFontMono);
@@ -914,7 +914,7 @@ public:
 
             // Animation indicator text
             Gem::TGemPtr<Canvas::XUITextElement> pAnimText;
-            Gem::ThrowGemError(pDevice->CreateUITextElement(&pAnimText));
+            Gem::ThrowGemError(pEngine->CreateUITextElement(&pAnimText));
             pHudNode->BindElement(pAnimText);
             pAnimText->SetLocalOffset(Canvas::Math::FloatVector2(4.0f, 84.0f));
             pAnimText->SetFont(pFontMono);

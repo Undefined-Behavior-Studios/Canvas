@@ -212,27 +212,27 @@ namespace HlslTypes {
 // The vertex shader expands each instance to a 6-vertex quad via SV_VertexID.
 struct HlslGlyphInstance
 {
-    float2 Offset;           // Element-local pixel position of quad top-left
+    float2 Offset;           // Pixel position of the quad's top-left corner
     float2 Size;             // Quad width, height in pixels
     float4 AtlasUV;          // (u0, v0, u1, v1)
+    float4 Color;            // RGBA, premultiplied alpha
 };
 
 // Per-draw constants for text rendering (root CBV).
 struct ALIGN16 HlslTextConstants
 {
     float2 ScreenSize;       // Viewport width, height in pixels
-    float2 ElementOffset;    // Element screen-space position (pixels)
-    float4 TextColor;        // RGBA text color (uniform per draw)
+    float2 _Pad0;
 };
 
 // Per-draw constants for rectangle rendering (root CBV).
 struct ALIGN16 HlslRectConstants
 {
     float2 ScreenSize;       // Viewport width, height in pixels
-    float2 ElementOffset;    // Element screen-space position (pixels)
+    float2 RectPosition;     // Pixel position of the rectangle's top-left corner
     float2 RectSize;         // Rectangle width, height in pixels
     float2 _Pad0;            // Padding to align FillColor to 16-byte boundary
-    float4 FillColor;        // RGBA fill color
+    float4 FillColor;        // RGBA, premultiplied alpha
 };
 
 #ifdef __cplusplus
@@ -240,8 +240,8 @@ struct ALIGN16 HlslRectConstants
 #endif
 
 #ifdef __cplusplus
-static_assert(sizeof(HlslTypes::HlslGlyphInstance) == 32, "HlslGlyphInstance must be 32 bytes");
-static_assert(sizeof(HlslTypes::HlslTextConstants) == 32, "HlslTextConstants must be 32 bytes");
+static_assert(sizeof(HlslTypes::HlslGlyphInstance) == 48, "HlslGlyphInstance must be 48 bytes");
+static_assert(sizeof(HlslTypes::HlslTextConstants) == 16, "HlslTextConstants must be 16 bytes");
 static_assert(sizeof(HlslTypes::HlslRectConstants) == 48, "HlslRectConstants must be 48 bytes");
 // HlslLight layout must match the HLSL CB packing exactly: the four
 // scalars after AttenuationAndRange (Type, ShadowFlags, ShadowDepthBias,

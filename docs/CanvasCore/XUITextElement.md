@@ -2,7 +2,7 @@
 
 A [UI element](XUIElement.md) that draws a string of text in one font, size, and color. The text is laid out from the element's position: each line starts at its left edge, and each line is below the one before.
 
-Inherits [`XUIElement`](XUIElement.md). Created by `XGfxDevice::CreateUITextElement`, with no text and no font.
+Inherits [`XUIElement`](XUIElement.md). Created by [`XEngine::CreateUITextElement`](XEngine.md#createuitextelement-createuirectelement), with no text and no font.
 
 ## Text
 
@@ -21,7 +21,7 @@ const char *GetText() const;
 void SetFont(XFont *pFont);
 ```
 
-Makes `pFont` the [font](XFont.md) the text draws in. The element refers to the font weakly, and the app keeps it alive while the element uses it.
+Makes `pFont` the [font](XFont.md) the text draws in. The element holds the font.
 
 ## Layout
 
@@ -51,14 +51,16 @@ void SetLayoutConfig(const TextLayoutConfig &config);
 const TextLayoutConfig &GetLayoutConfig() const;
 ```
 
-Set and get the element's layout. A new color takes effect at once, and a new size or line height at the next `Update`.
+Set and get the element's layout. Each takes effect at the next [`XUIGraph::Update`](XUIGraph.md#update).
 
-## Update
+## Layout and Drawing
 
-[`XUIElement::Update`](XUIElement.md#update) lays out the text's glyphs when the text, the font, or the layout has changed since the last layout, and renders any glyph not yet cached on the element's graphics device. The element [has content](XUIElement.md#hascontent) once its text is laid out with at least one visible glyph.
+The [`XUIGraph::Update`](XUIGraph.md#update) of the graph whose node the element is bound to lays out the text's glyphs when the text, the font, or the layout's size or line height has changed since the last layout, or when the element was last laid out by another graph. The graph adds each glyph not yet in its glyph atlas to it. Text with no visible glyph draws nothing.
+
+When the layout fails, `XUIGraph::Update` returns one of these results:
 
 | Result       | When                                                              |
 |--------------|-------------------------------------------------------------------|
 | `BadPointer` | The text is not empty and the element has no font                 |
-| `NotFound`   | A glyph of the text cannot be read from the font or has no room in the device's glyph cache |
+| `NotFound`   | A glyph of the text cannot be read from the font or has no room in the graph's glyph atlas |
 | `InvalidArg` | The text is not valid UTF-8                                       |

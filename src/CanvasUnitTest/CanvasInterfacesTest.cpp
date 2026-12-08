@@ -92,11 +92,21 @@ Gem::Result MakeWorldObject(Canvas::XWorld *pWorld, Canvas::XSceneNode *pRootNod
     return result;
 }
 
-// A render queue that records the UI nodes submitted to it, in order, and draws nothing.
+// A copy of a UI draw list, without its surface writes' pixels
+struct RecordedUIDrawList
+{
+    std::vector<Canvas::GfxUIPrimitive> Primitives;
+    std::vector<Canvas::GfxUIBox> Boxes;
+    std::vector<Canvas::GfxUIGlyphRun> GlyphRuns;
+    std::vector<Canvas::GfxUIGlyph> Glyphs;
+    std::vector<Canvas::GfxUISurfaceWrite> SurfaceWrites;
+};
+
+// A render queue that records the UI draw lists submitted to it, in order, and draws nothing.
 class UISubmitRecorder : public Gem::TGeneric<Canvas::XGfxRenderQueue>
 {
 public:
-    std::vector<Canvas::XUINode *> UINodes;
+    std::vector<RecordedUIDrawList> DrawLists;
 
     BEGIN_GEM_INTERFACE_MAP()
         GEM_INTERFACE_ENTRY(Canvas::XGfxRenderQueue)
@@ -117,9 +127,15 @@ public:
     GEMMETHOD(BeginFrame)(Canvas::XGfxSwapChain *) final { return Gem::Result::NotImplemented; }
     GEMMETHOD(EndFrame)() final { return Gem::Result::NotImplemented; }
     GEMMETHOD(SubmitForRender)(Canvas::XSceneNode *) final { return Gem::Result::NotImplemented; }
-    GEMMETHOD(SubmitForUIRender)(Canvas::XUINode *pNode) final
+    GEMMETHOD(SubmitUIDrawList)(const Canvas::GfxUIDrawList &drawList) final
     {
-        UINodes.push_back(pNode);
+        RecordedUIDrawList recorded;
+        recorded.Primitives.assign(drawList.pPrimitives, drawList.pPrimitives + drawList.PrimitiveCount);
+        recorded.Boxes.assign(drawList.pBoxes, drawList.pBoxes + drawList.BoxCount);
+        recorded.GlyphRuns.assign(drawList.pGlyphRuns, drawList.pGlyphRuns + drawList.GlyphRunCount);
+        recorded.Glyphs.assign(drawList.pGlyphs, drawList.pGlyphs + drawList.GlyphCount);
+        recorded.SurfaceWrites.assign(drawList.pSurfaceWrites, drawList.pSurfaceWrites + drawList.SurfaceWriteCount);
+        DrawLists.push_back(std::move(recorded));
         return Gem::Result::Success;
     }
     GEMMETHOD_(void, SetActiveCamera)(Canvas::XCamera *) final {}
@@ -3226,8 +3242,8 @@ TEST(CanvasInterfacesTest, UIElementBindAndDetach)
 
     Gem::TGemPtr<Canvas::XUIRectElement> pRect;
     Gem::TGemPtr<Canvas::XUITextElement> pText;
-    ASSERT_TRUE(Succeeded(pDevice->CreateRectElement(&pRect)));
-    ASSERT_TRUE(Succeeded(pDevice->CreateUITextElement(&pText)));
+    ASSERT_TRUE(Succeeded(pEngine->CreateUIRectElement(&pRect)));
+    ASSERT_TRUE(Succeeded(pEngine->CreateUITextElement(&pText)));
 
     // Binding to a second node moves the element; binding it again where it is changes nothing
     ASSERT_TRUE(Succeeded(pA->BindElement(pRect)));
@@ -3266,7 +3282,7 @@ TEST(CanvasInterfacesTest, UIElementBindAndDetach)
     // An element that only its node holds can detach itself
     {
         Gem::TGemPtr<Canvas::XUIRectElement> pHeldByNode;
-        ASSERT_TRUE(Succeeded(pDevice->CreateRectElement(&pHeldByNode)));
+        ASSERT_TRUE(Succeeded(pEngine->CreateUIRectElement(&pHeldByNode)));
         ASSERT_TRUE(Succeeded(pA->BindElement(pHeldByNode)));
     }
     ASSERT_TRUE(Succeeded(pA->GetBoundElement(0)->Detach()));
@@ -3314,6 +3330,97 @@ TEST(CanvasInterfacesTest, UINodeRemoveChild)
     EXPECT_EQ(Gem::Result::InvalidArg, pB->RemoveChild(pChild));
 }
 
+// An XUIRectElement that CanvasCore does not implement
+class ForeignUIRectElement : public Gem::TGeneric<Canvas::XUIRectElement>
+{
+    Canvas::Math::FloatVector2 m_Vector2 = {};
+    Canvas::Math::FloatVector4 m_Vector4 = {};
+
+public:
+    BEGIN_GEM_INTERFACE_MAP()
+        GEM_INTERFACE_ENTRY(Canvas::XUIRectElement)
+        GEM_INTERFACE_ENTRY(Canvas::XUIElement)
+        GEM_INTERFACE_ENTRY(Canvas::XObject)
+    END_GEM_INTERFACE_MAP()
+
+    void Initialize() {}
+
+    GEMMETHOD_(const char *, GetName)() final { return "ForeignUIRectElement"; }
+    GEMMETHOD_(void, SetName)(const char *) final {}
+    GEMMETHOD_(Canvas::XEngine *, GetEngine)() final { return nullptr; }
+    GEMMETHOD_(const char *, GetTypeName)() final { return "ForeignUIRectElement"; }
+    GEMMETHOD(Register)(Canvas::XEngine *) final { return Gem::Result::NotImplemented; }
+    GEMMETHOD(Unregister)() final { return Gem::Result::NotImplemented; }
+
+    GEMMETHOD_(Canvas::UIElementType, GetType)() const final { return Canvas::UIElementType::Rect; }
+    GEMMETHOD_(bool, IsVisible)() const final { return true; }
+    GEMMETHOD_(void, SetVisible)(bool) final {}
+    GEMMETHOD_(Canvas::XUINode *, GetAttachedNode)() final { return nullptr; }
+    GEMMETHOD(Detach)() final { return Gem::Result::Success; }
+    GEMMETHOD_(const Canvas::Math::FloatVector2 &, GetLocalOffset)() const final { return m_Vector2; }
+    GEMMETHOD_(void, SetLocalOffset)(const Canvas::Math::FloatVector2 &) final {}
+
+    GEMMETHOD_(void, SetSize)(const Canvas::Math::FloatVector2 &) final {}
+    GEMMETHOD_(const Canvas::Math::FloatVector2 &, GetSize)() const final { return m_Vector2; }
+    GEMMETHOD_(void, SetFillColor)(const Canvas::Math::FloatVector4 &) final {}
+    GEMMETHOD_(const Canvas::Math::FloatVector4 &, GetFillColor)() const final { return m_Vector4; }
+};
+
+TEST(CanvasInterfacesTest, UINodeRejectsForeignElement)
+{
+    Gem::TGemPtr<XEngine> pEngine;
+    Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
+    CreateTestEngineAndDevice(pEngine, pDevice);
+
+    Gem::TGemPtr<Canvas::XUIGraph> pGraph;
+    ASSERT_TRUE(Succeeded(pEngine->CreateUIGraph(pDevice, &pGraph)));
+    Gem::TGemPtr<Canvas::XUINode> pNode;
+    ASSERT_TRUE(Succeeded(pGraph->CreateNode(nullptr, &pNode)));
+
+    Gem::TGemPtr<ForeignUIRectElement> pForeign;
+    ASSERT_TRUE(Succeeded(Gem::TGenericImpl<ForeignUIRectElement>::Create(&pForeign)));
+    EXPECT_EQ(Gem::Result::InvalidArg, pNode->BindElement(pForeign));
+    EXPECT_EQ(0u, pNode->GetBoundElementCount());
+
+    Gem::TGemPtr<Canvas::XUIRectElement> pRect;
+    ASSERT_TRUE(Succeeded(pEngine->CreateUIRectElement(&pRect)));
+    EXPECT_TRUE(Succeeded(pNode->BindElement(pRect)));
+    EXPECT_EQ(1u, pNode->GetBoundElementCount());
+}
+
+TEST(CanvasInterfacesTest, SubmitUIDrawListChecksSurfaceWrites)
+{
+    Gem::TGemPtr<XEngine> pEngine;
+    Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
+    CreateTestEngineAndDevice(pEngine, pDevice);
+
+    Gem::TGemPtr<Canvas::XGfxRenderQueue> pQueue;
+    ASSERT_TRUE(Succeeded(pDevice->CreateRenderQueue(&pQueue)));
+
+    Gem::TGemPtr<Canvas::XGfxSurface> pSurface;
+    const Canvas::GfxSurfaceDesc desc = Canvas::GfxSurfaceDesc::SurfaceDesc2D(
+        Canvas::GfxFormat::R8G8B8A8_UNorm, 64, 32, Canvas::GfxSurfaceFlags::ShaderResource, 1);
+    ASSERT_TRUE(Succeeded(pDevice->CreateSurface(desc, &pSurface)));
+
+    std::vector<uint8_t> pixels(64 * 32 * 4);
+    auto Submit = [&](uint32_t x, uint32_t y, uint32_t width, uint32_t height, uint32_t rowPitch)
+    {
+        Canvas::GfxUISurfaceWrite write = { pSurface, x, y, width, height, rowPitch, pixels.data() };
+        Canvas::GfxUIDrawList drawList;
+        drawList.pSurfaceWrites = &write;
+        drawList.SurfaceWriteCount = 1;
+        return pQueue->SubmitUIDrawList(drawList);
+    };
+
+    // Past the right or bottom edge
+    EXPECT_EQ(Gem::Result::InvalidArg, Submit(60, 0, 8, 4, 8 * 4));
+    EXPECT_EQ(Gem::Result::InvalidArg, Submit(0, 30, 8, 4, 8 * 4));
+    // A row pitch shorter than a row of four-byte texels
+    EXPECT_EQ(Gem::Result::InvalidArg, Submit(0, 0, 8, 4, 8 * 4 - 1));
+    // The whole surface, with a tight row pitch
+    EXPECT_EQ(Gem::Result::Success, Submit(0, 0, 64, 32, 64 * 4));
+}
+
 TEST(CanvasInterfacesTest, UIGraphSubmitOrder)
 {
     Gem::TGemPtr<XEngine> pEngine;
@@ -3332,24 +3439,144 @@ TEST(CanvasInterfacesTest, UIGraphSubmitOrder)
     ASSERT_TRUE(Succeeded(pGraph->CreateNode(nullptr, &pB)));
     ASSERT_TRUE(Succeeded(pGraph->CreateNode(pB, &pB1)));
     ASSERT_TRUE(Succeeded(pGraph->CreateNode(nullptr, &pC)));
+    pA->SetLocalPosition(Canvas::Math::FloatVector2(100.0f, 50.0f));
+    pA2->SetLocalPosition(Canvas::Math::FloatVector2(1.0f, 2.0f));
 
+    // Each rect's fill color's red channel is its place in draw order
     std::vector<Gem::TGemPtr<Canvas::XUIRectElement>> rects;
+    float order = 0.0f;
     for (Canvas::XUINode *pNode : {pA.Get(), pA1.Get(), pA2.Get(), pA2a.Get(), pB1.Get(), pC.Get()})
     {
         Gem::TGemPtr<Canvas::XUIRectElement> pRect;
-        ASSERT_TRUE(Succeeded(pDevice->CreateRectElement(&pRect)));
-        pRect->SetSize(Canvas::Math::FloatVector2(10.0f, 10.0f));
+        ASSERT_TRUE(Succeeded(pEngine->CreateUIRectElement(&pRect)));
+        pRect->SetSize(Canvas::Math::FloatVector2(10.0f, 20.0f));
+        pRect->SetFillColor(Canvas::Math::FloatVector4(order++, 0.0f, 0.0f, 1.0f));
         ASSERT_TRUE(Succeeded(pNode->BindElement(pRect)));
         rects.push_back(pRect);
     }
+    rects[3]->SetLocalOffset(Canvas::Math::FloatVector2(3.0f, 4.0f));
 
-    // A node before its children, siblings in order; a node with no content is skipped but its
-    // children are not
+    // A rect with no area, and a hidden rect, draw nothing
+    Gem::TGemPtr<Canvas::XUIRectElement> pEmpty, pHidden;
+    ASSERT_TRUE(Succeeded(pEngine->CreateUIRectElement(&pEmpty)));
+    ASSERT_TRUE(Succeeded(pB->BindElement(pEmpty)));
+    ASSERT_TRUE(Succeeded(pEngine->CreateUIRectElement(&pHidden)));
+    pHidden->SetSize(Canvas::Math::FloatVector2(10.0f, 10.0f));
+    pHidden->SetVisible(false);
+    ASSERT_TRUE(Succeeded(pB->BindElement(pHidden)));
+
+    Gem::TGemPtr<UISubmitRecorder> pQueue;
+    ASSERT_TRUE(Succeeded(Gem::TGenericImpl<UISubmitRecorder>::Create(&pQueue)));
+
+    // A graph that has not been updated submits an empty draw list
+    ASSERT_TRUE(Succeeded(pGraph->SubmitRenderables(pQueue)));
+    ASSERT_EQ(1u, pQueue->DrawLists.size());
+    EXPECT_TRUE(pQueue->DrawLists[0].Primitives.empty());
+
+    // A node before its children, siblings in order
+    ASSERT_TRUE(Succeeded(pGraph->Update()));
+    ASSERT_TRUE(Succeeded(pGraph->SubmitRenderables(pQueue)));
+    ASSERT_EQ(2u, pQueue->DrawLists.size());
+    const RecordedUIDrawList &drawList = pQueue->DrawLists[1];
+    ASSERT_EQ(6u, drawList.Primitives.size());
+    for (uint32_t i = 0; i < 6; ++i)
+    {
+        const Canvas::GfxUIPrimitive &primitive = drawList.Primitives[i];
+        ASSERT_EQ(Canvas::GfxUIPrimitiveType::Box, primitive.Type);
+        ASSERT_LT(primitive.Index, drawList.Boxes.size());
+        EXPECT_EQ(static_cast<float>(i), drawList.Boxes[primitive.Index].FillColor.X);
+        EXPECT_EQ(1.0f, primitive.Opacity);
+    }
+
+    // A box lies at its node's global position plus its element's offset
+    const Canvas::GfxUIRect &a2a = drawList.Boxes[drawList.Primitives[3].Index].Rect;
+    EXPECT_EQ(104.0f, a2a.Left);
+    EXPECT_EQ(56.0f, a2a.Top);
+    EXPECT_EQ(114.0f, a2a.Right);
+    EXPECT_EQ(76.0f, a2a.Bottom);
+    EXPECT_TRUE(drawList.SurfaceWrites.empty());
+}
+
+TEST(CanvasInterfacesTest, UIGraphTextDrawList)
+{
+    std::ifstream file(CANVAS_FONT_INTER, std::ios::binary);
+    ASSERT_TRUE(file.is_open()) << CANVAS_FONT_INTER;
+    std::vector<uint8_t> data((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+
+    Gem::TGemPtr<XEngine> pEngine;
+    Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
+    CreateTestEngineAndDevice(pEngine, pDevice);
+
+    Gem::TGemPtr<Canvas::XFont> pFont;
+    ASSERT_TRUE(Succeeded(pEngine->CreateFont(data.data(), data.size(), "Inter", &pFont)));
+
+    Gem::TGemPtr<Canvas::XUIGraph> pGraph;
+    ASSERT_TRUE(Succeeded(pEngine->CreateUIGraph(pDevice, &pGraph)));
+    Gem::TGemPtr<Canvas::XUINode> pNode;
+    ASSERT_TRUE(Succeeded(pGraph->CreateNode(nullptr, &pNode)));
+    pNode->SetLocalPosition(Canvas::Math::FloatVector2(10.0f, 20.0f));
+
+    Gem::TGemPtr<Canvas::XUITextElement> pText;
+    ASSERT_TRUE(Succeeded(pEngine->CreateUITextElement(&pText)));
+    ASSERT_TRUE(Succeeded(pNode->BindElement(pText)));
+    pText->SetText("Hi");
+
+    // Text with no font fails the update
+    EXPECT_EQ(Gem::Result::BadPointer, pGraph->Update());
+
+    pText->SetFont(pFont);
+    Canvas::TextLayoutConfig config;
+    config.Color = Canvas::Math::FloatVector4(0.5f, 0.25f, 1.0f, 1.0f);
+    pText->SetLayoutConfig(config);
+    ASSERT_TRUE(Succeeded(pGraph->Update()));
+
     Gem::TGemPtr<UISubmitRecorder> pQueue;
     ASSERT_TRUE(Succeeded(Gem::TGenericImpl<UISubmitRecorder>::Create(&pQueue)));
     ASSERT_TRUE(Succeeded(pGraph->SubmitRenderables(pQueue)));
-    std::vector<Canvas::XUINode *> expected = {pA.Get(), pA1.Get(), pA2.Get(), pA2a.Get(), pB1.Get(), pC.Get()};
-    EXPECT_EQ(expected, pQueue->UINodes);
+    ASSERT_EQ(1u, pQueue->DrawLists.size());
+
+    // One glyph run of two glyphs, in the text's color, right of and below the node's position,
+    // with each new glyph written to the run's atlas page
+    const RecordedUIDrawList &first = pQueue->DrawLists[0];
+    ASSERT_EQ(1u, first.Primitives.size());
+    ASSERT_EQ(Canvas::GfxUIPrimitiveType::GlyphRun, first.Primitives[0].Type);
+    ASSERT_EQ(1u, first.GlyphRuns.size());
+    const Canvas::GfxUIGlyphRun &run = first.GlyphRuns[0];
+    ASSERT_NE(nullptr, run.pAtlasPage);
+    ASSERT_EQ(2u, run.GlyphCount);
+    ASSERT_LE(run.FirstGlyph + run.GlyphCount, first.Glyphs.size());
+    for (uint32_t i = run.FirstGlyph; i < run.FirstGlyph + run.GlyphCount; ++i)
+    {
+        const Canvas::GfxUIGlyph &glyph = first.Glyphs[i];
+        EXPECT_EQ(0.5f, glyph.Color.X);
+        EXPECT_EQ(0.25f, glyph.Color.Y);
+        EXPECT_GE(glyph.Rect.Left, 10.0f);
+        EXPECT_GE(glyph.Rect.Top, 20.0f);
+        EXPECT_LT(glyph.Rect.Left, glyph.Rect.Right);
+        EXPECT_LT(glyph.Rect.Top, glyph.Rect.Bottom);
+    }
+    EXPECT_LT(first.Glyphs[run.FirstGlyph].Rect.Left, first.Glyphs[run.FirstGlyph + 1].Rect.Left);
+    ASSERT_EQ(2u, first.SurfaceWrites.size());
+    for (const Canvas::GfxUISurfaceWrite &write : first.SurfaceWrites)
+    {
+        EXPECT_EQ(run.pAtlasPage, write.pSurface);
+        EXPECT_NE(nullptr, write.pData);
+        EXPECT_GT(write.Width, 0u);
+        EXPECT_GE(write.RowPitch, write.Width);
+    }
+
+    // A later submission writes only glyphs added since; "iH" adds none
+    ASSERT_TRUE(Succeeded(pGraph->SubmitRenderables(pQueue)));
+    ASSERT_EQ(2u, pQueue->DrawLists.size());
+    EXPECT_TRUE(pQueue->DrawLists[1].SurfaceWrites.empty());
+    EXPECT_EQ(1u, pQueue->DrawLists[1].GlyphRuns.size());
+
+    pText->SetText("iH");
+    ASSERT_TRUE(Succeeded(pGraph->Update()));
+    ASSERT_TRUE(Succeeded(pGraph->SubmitRenderables(pQueue)));
+    ASSERT_EQ(3u, pQueue->DrawLists.size());
+    EXPECT_TRUE(pQueue->DrawLists[2].SurfaceWrites.empty());
+    EXPECT_EQ(2u, pQueue->DrawLists[2].Glyphs.size());
 }
 
 TEST(CanvasInterfacesTest, SceneNodeOperationsOnWorldObjects)

@@ -15,7 +15,6 @@
 #include "SwapChain12.h"
 #include "MeshData12.h"
 #include "Material12.h"
-#include "UITextElement12.h"
 
 #include <filesystem>
 #include <fstream>
@@ -1336,7 +1335,7 @@ void CRenderQueue12::EnsureTextPSO(DXGI_FORMAT rtvFormat)
     ID3D12Device* pD3DDevice = m_pDevice->GetD3DDevice();
 
     // Text root signature:
-    //   Slot 0: Root CBV(b0) - HlslTextConstants (screen size, offset, text color)
+    //   Slot 0: Root CBV(b0) - HlslTextConstants (screen size)
     //   Slot 1: Root SRV(t0) - StructuredBuffer<HlslGlyphInstance>
     //   Slot 2: Descriptor table with SRV[1] at t1 - SDFAtlas texture
     //   Static sampler at s0 - linear, clamp
@@ -1370,10 +1369,10 @@ void CRenderQueue12::EnsureTextPSO(DXGI_FORMAT rtvFormat)
     ThrowFailedHResult(pD3DDevice->CreateRootSignature(
         1, pRSBlob->GetBufferPointer(), pRSBlob->GetBufferSize(), IID_PPV_ARGS(&pTextRootSig)));
 
-    // Alpha blending: src_alpha / inv_src_alpha
+    // Premultiplied alpha blending: one / inv_src_alpha
     D3D12_RENDER_TARGET_BLEND_DESC rtBlend = {};
     rtBlend.BlendEnable           = TRUE;
-    rtBlend.SrcBlend              = D3D12_BLEND_SRC_ALPHA;
+    rtBlend.SrcBlend              = D3D12_BLEND_ONE;
     rtBlend.DestBlend             = D3D12_BLEND_INV_SRC_ALPHA;
     rtBlend.BlendOp               = D3D12_BLEND_OP_ADD;
     rtBlend.SrcBlendAlpha         = D3D12_BLEND_ONE;
@@ -1433,7 +1432,7 @@ void CRenderQueue12::EnsureRectPSO(DXGI_FORMAT rtvFormat)
     ID3D12Device* pD3DDevice = m_pDevice->GetD3DDevice();
 
     // Rect root signature:
-    //   Slot 0: Root CBV(b0) - HlslRectConstants (screen size, element offset, rect size, fill color)
+    //   Slot 0: Root CBV(b0) - HlslRectConstants (screen size, rect position, rect size, fill color)
     // No vertex buffer - the vertex shader derives the quad from SV_VertexID + constants.
     std::vector<CD3DX12_ROOT_PARAMETER1> rectRootParams(1);
     rectRootParams[0].InitAsConstantBufferView(0, 0, D3D12_ROOT_DESCRIPTOR_FLAG_DATA_VOLATILE,
@@ -1451,10 +1450,10 @@ void CRenderQueue12::EnsureRectPSO(DXGI_FORMAT rtvFormat)
     ThrowFailedHResult(pD3DDevice->CreateRootSignature(
         1, pRSBlob->GetBufferPointer(), pRSBlob->GetBufferSize(), IID_PPV_ARGS(&pRectRootSig)));
 
-    // Alpha blending: src_alpha / inv_src_alpha (same as text PSO)
+    // Premultiplied alpha blending: one / inv_src_alpha (same as text PSO)
     D3D12_RENDER_TARGET_BLEND_DESC rtBlend = {};
     rtBlend.BlendEnable           = TRUE;
-    rtBlend.SrcBlend              = D3D12_BLEND_SRC_ALPHA;
+    rtBlend.SrcBlend              = D3D12_BLEND_ONE;
     rtBlend.DestBlend             = D3D12_BLEND_INV_SRC_ALPHA;
     rtBlend.BlendOp               = D3D12_BLEND_OP_ADD;
     rtBlend.SrcBlendAlpha         = D3D12_BLEND_ONE;
@@ -2150,115 +2149,6 @@ Gem::Result CRenderQueue12::DrawMesh(
 }
 
 //------------------------------------------------------------------------------------------------
-Gem::Result CRenderQueue12::DrawUIText(
-    const Canvas::GfxResourceAllocation& glyphSRV,
-    Canvas::XGfxSurface* pGlyphAtlas,
-    const Canvas::Math::FloatVector4& textColor,
-    const Canvas::Math::FloatVector2& elementOffset)
-{
-    if (!pGlyphAtlas || !m_pCurrentSwapChain || !glyphSRV.pBuffer)
-        return Gem::Result::InvalidArg;
-
-    try
-    {
-        DXGI_FORMAT rtvFormat = m_pCurrentSwapChain->m_pSurface->GetD3DResource()->GetDesc().Format;
-        EnsureTextPSO(rtvFormat);
-
-        auto pAtlas = static_cast<CSurface12*>(pGlyphAtlas);
-        CSurface12* pBackBuffer = m_pCurrentSwapChain->m_pSurface;
-        auto pGlyphBuf = static_cast<CBuffer12*>(glyphSRV.pBuffer.Get());
-
-        assert(glyphSRV.Size % sizeof(HlslTypes::HlslGlyphInstance) == 0);
-        uint32_t glyphCount = static_cast<uint32_t>(glyphSRV.Size / sizeof(HlslTypes::HlslGlyphInstance));
-        uint32_t vertexCount = glyphCount * 6;
-
-        // Allocate all CPU-side resources before creating the GPU task
-        constexpr uint64_t kCBVSize = D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT;
-        HostWriteAllocation hw;
-        Gem::ThrowGemError(m_UploadRing.AllocateFromRing(kCBVSize, hw));
-
-        HlslTypes::HlslTextConstants tc = {};
-        tc.ScreenSize = { static_cast<float>(m_DepthBufferWidth), static_cast<float>(m_DepthBufferHeight) };
-        tc.ElementOffset = { elementOffset.X, elementOffset.Y };
-        tc.TextColor = { textColor.X, textColor.Y, textColor.Z, textColor.W };
-        memcpy(hw.pMapped, &tc, sizeof(tc));
-
-        ID3D12Device* pD3DDevice = m_pDevice->GetD3DDevice();
-        const UINT incSize = m_CbvSrvUavIncrement;
-        UINT srvSlot = AllocateSRVSlots(1);
-
-        CD3DX12_CPU_DESCRIPTOR_HANDLE srvCpuHandle(m_pShaderResourceDescriptorHeap->GetCPUDescriptorHandleForHeapStart(), srvSlot, incSize);
-        CD3DX12_GPU_DESCRIPTOR_HANDLE srvGpuHandle(m_pShaderResourceDescriptorHeap->GetGPUDescriptorHandleForHeapStart(), srvSlot, incSize);
-        pD3DDevice->CreateShaderResourceView(pAtlas->GetD3DResource(), nullptr, srvCpuHandle);
-
-        D3D12_GPU_VIRTUAL_ADDRESS cbvAddr = hw.GpuAddress;
-        D3D12_GPU_VIRTUAL_ADDRESS glyphAddr = pGlyphBuf->GetD3DResource()->GetGPUVirtualAddress() + glyphSRV.Offset;
-
-        // All resources ready - now create the GPU task
-        auto& drawTask = m_UIGpuTaskGraph.CreateTask("DrawUIText");
-        m_UIGpuTaskGraph.DeclareTextureUsage(drawTask, pAtlas,
-            D3D12_BARRIER_LAYOUT_SHADER_RESOURCE,
-            D3D12_BARRIER_SYNC_PIXEL_SHADING,
-            D3D12_BARRIER_ACCESS_SHADER_RESOURCE);
-        m_UIGpuTaskGraph.DeclareTextureUsage(drawTask, pBackBuffer,
-            D3D12_BARRIER_LAYOUT_RENDER_TARGET,
-            D3D12_BARRIER_SYNC_RENDER_TARGET,
-            D3D12_BARRIER_ACCESS_RENDER_TARGET);
-        m_UIGpuTaskGraph.DeclareBufferUsage(drawTask, pGlyphBuf,
-            D3D12_BARRIER_SYNC_VERTEX_SHADING,
-            D3D12_BARRIER_ACCESS_SHADER_RESOURCE);
-
-        drawTask.RecordFunc = [cbvAddr, glyphAddr, srvGpuHandle, vertexCount, this](ID3D12GraphicsCommandList* pCL)
-        {
-            pCL->OMSetRenderTargets(1, &m_CurrentRTV, FALSE, nullptr);
-            pCL->SetDescriptorHeaps(2, m_DescriptorHeapsArray);
-            pCL->SetGraphicsRootSignature(m_pTextRootSig);
-            pCL->SetPipelineState(m_pTextPSO);
-            pCL->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-            pCL->SetGraphicsRootConstantBufferView(0, cbvAddr);
-            pCL->SetGraphicsRootDescriptorTable(2, srvGpuHandle);
-            pCL->SetGraphicsRootShaderResourceView(1, glyphAddr);
-            pCL->DrawInstanced(vertexCount, 1, 0, 0);
-        };
-        m_UIGpuTaskGraph.InsertTask(drawTask);
-    }
-    catch (Gem::GemError& e)
-    {
-        return e.Result();
-    }
-    catch (_com_error& e)
-    {
-        return ResultFromHRESULT(e.Error());
-    }
-
-    return Gem::Result::Success;
-}
-
-//------------------------------------------------------------------------------------------------
-void CRenderQueue12::FlushPendingGlyphUploads()
-{
-    auto& cache = m_pDevice->GetGlyphCache();
-    if (!cache.HasPendingUploads())
-        return;
-
-    auto* pAtlas = m_pDevice->GetGlyphAtlasSurface();
-    if (!pAtlas)
-        return;
-
-    const uint8_t* pStagingData = cache.GetStagingData();
-    auto uploads = cache.TakePendingUploads();
-    for (auto& upload : uploads)
-    {
-        Gem::ThrowGemError(UploadTextureRegion(
-            pAtlas, upload.AtlasX, upload.AtlasY,
-            upload.Width, upload.Height,
-            pStagingData + upload.PixelOffset,
-            upload.Width * upload.BytesPerPixel));
-    }
-    cache.ClearStagingBuffer();
-}
-
-//------------------------------------------------------------------------------------------------
 void CRenderQueue12::DeferRelease(Gem::XGeneric* pResource)
 {
     if (!pResource)
@@ -2278,63 +2168,192 @@ void CRenderQueue12::DeferRelease(Gem::XGeneric* pResource)
 }
 
 //------------------------------------------------------------------------------------------------
-Gem::Result CRenderQueue12::DrawUIRect(
-    const Canvas::Math::FloatVector2& rectSize,
-    const Canvas::Math::FloatVector4& fillColor,
-    const Canvas::Math::FloatVector2& elementOffset)
+void CRenderQueue12::DrawUI()
 {
-    if (!m_pCurrentSwapChain)
-        return Gem::Result::InvalidArg;
-
-    try
+    // Surface writes may still have been submitted, so their surfaces are released either way
+    if (m_UIDrawOps.empty())
     {
-        DXGI_FORMAT rtvFormat = m_pCurrentSwapChain->m_pSurface->GetD3DResource()->GetDesc().Format;
-        EnsureRectPSO(rtvFormat);
+        ReleaseUIDrawLists();
+        return;
+    }
 
-        CSurface12* pBackBuffer = m_pCurrentSwapChain->m_pSurface;
+    DXGI_FORMAT rtvFormat = m_pCurrentSwapChain->m_pSurface->GetD3DResource()->GetDesc().Format;
+    CSurface12* pBackBuffer = m_pCurrentSwapChain->m_pSurface;
+    const float screenWidth = static_cast<float>(m_DepthBufferWidth);
+    const float screenHeight = static_cast<float>(m_DepthBufferHeight);
 
-        // Allocate all CPU-side resources before creating the GPU task
-        constexpr uint64_t kCBVSize = D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT;
-        HostWriteAllocation hw;
-        Gem::ThrowGemError(m_UploadRing.AllocateFromRing(kCBVSize, hw));
+    // One draw of a primitive, recorded by the UI task.  The task's RecordFunc runs inside
+    // InsertTask, so it reads these from this stack frame.
+    struct UIRecordOp
+    {
+        bool                        IsGlyphRun;
+        D3D12_RECT                  Scissor;
+        D3D12_GPU_VIRTUAL_ADDRESS   Constants;
+        D3D12_GPU_DESCRIPTOR_HANDLE AtlasPage;
+        UINT                        StartVertex;
+        UINT                        VertexCount;
+    };
+    std::vector<UIRecordOp> recordOps;
+    recordOps.reserve(m_UIDrawOps.size());
 
-        HlslTypes::HlslRectConstants rc = {};
-        rc.ScreenSize = { static_cast<float>(m_DepthBufferWidth), static_cast<float>(m_DepthBufferHeight) };
-        rc.ElementOffset = { elementOffset.X, elementOffset.Y };
-        rc.RectSize = { rectSize.X, rectSize.Y };
-        rc.FillColor = { fillColor.X, fillColor.Y, fillColor.Z, fillColor.W };
-        memcpy(hw.pMapped, &rc, sizeof(rc));
+    // Everything that can fail comes before CreateTask: the task graph tracks the layouts a
+    // created task declares whether or not the task is inserted.
 
-        D3D12_GPU_VIRTUAL_ADDRESS cbvAddr = hw.GpuAddress;
+    // The glyphs of every glyph run, which the text vertex shader reads from the upload ring,
+    // and the text constants, which every glyph run shares
+    D3D12_GPU_VIRTUAL_ADDRESS glyphsAddr = 0;
+    D3D12_GPU_VIRTUAL_ADDRESS textConstantsAddr = 0;
+    if (!m_UIGlyphs.empty())
+    {
+        EnsureTextPSO(rtvFormat);
 
-        // All resources ready - now create the GPU task
-        auto& drawTask = m_UIGpuTaskGraph.CreateTask("DrawUIRect");
-        m_UIGpuTaskGraph.DeclareTextureUsage(drawTask, pBackBuffer,
-            D3D12_BARRIER_LAYOUT_RENDER_TARGET,
-            D3D12_BARRIER_SYNC_RENDER_TARGET,
-            D3D12_BARRIER_ACCESS_RENDER_TARGET);
+        const uint64_t glyphsSize = m_UIGlyphs.size() * sizeof(HlslTypes::HlslGlyphInstance);
+        HostWriteAllocation glyphsHw;
+        Gem::ThrowGemError(m_UploadRing.AllocateFromRing(glyphsSize, glyphsHw));
+        memcpy(glyphsHw.pMapped, m_UIGlyphs.data(), glyphsSize);
+        glyphsAddr = glyphsHw.GpuAddress;
 
-        drawTask.RecordFunc = [cbvAddr, this](ID3D12GraphicsCommandList* pCL)
+        HostWriteAllocation constantsHw;
+        Gem::ThrowGemError(m_UploadRing.AllocateFromRing(D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT, constantsHw));
+        HlslTypes::HlslTextConstants tc = {};
+        tc.ScreenSize = { screenWidth, screenHeight };
+        memcpy(constantsHw.pMapped, &tc, sizeof(tc));
+        textConstantsAddr = constantsHw.GpuAddress;
+    }
+
+    // Each atlas page gets one SRV and one usage declaration, however many glyph runs use it
+    std::vector<std::pair<CSurface12*, D3D12_GPU_DESCRIPTOR_HANDLE>> atlasPageSRVs;
+    auto GetAtlasPageSRV = [&](Canvas::XGfxSurface* pPage)
+    {
+        auto* pSurface = static_cast<CSurface12*>(pPage);
+        for (const auto& entry : atlasPageSRVs)
         {
-            pCL->OMSetRenderTargets(1, &m_CurrentRTV, FALSE, nullptr);
-            pCL->SetGraphicsRootSignature(m_pRectRootSig);
-            pCL->SetPipelineState(m_pRectPSO);
-            pCL->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-            pCL->SetGraphicsRootConstantBufferView(0, cbvAddr);
-            pCL->DrawInstanced(6, 1, 0, 0);
-        };
-        m_UIGpuTaskGraph.InsertTask(drawTask);
-    }
-    catch (Gem::GemError& e)
+            if (entry.first == pSurface)
+                return entry.second;
+        }
+
+        const UINT srvSlot = AllocateSRVSlots(1);
+        CD3DX12_CPU_DESCRIPTOR_HANDLE cpuHandle(m_pShaderResourceDescriptorHeap->GetCPUDescriptorHandleForHeapStart(), srvSlot, m_CbvSrvUavIncrement);
+        CD3DX12_GPU_DESCRIPTOR_HANDLE gpuHandle(m_pShaderResourceDescriptorHeap->GetGPUDescriptorHandleForHeapStart(), srvSlot, m_CbvSrvUavIncrement);
+        m_pDevice->GetD3DDevice()->CreateShaderResourceView(pSurface->GetD3DResource(), nullptr, cpuHandle);
+        atlasPageSRVs.emplace_back(pSurface, gpuHandle);
+        return static_cast<D3D12_GPU_DESCRIPTOR_HANDLE>(gpuHandle);
+    };
+
+    // The clip rectangle within the render target, in whole pixels
+    auto ClipToScissor = [&](const Canvas::GfxUIRect& clip)
     {
-        return e.Result();
-    }
-    catch (_com_error& e)
+        D3D12_RECT scissor;
+        scissor.left   = static_cast<LONG>(std::floor(std::clamp(clip.Left,   0.0f, screenWidth)));
+        scissor.top    = static_cast<LONG>(std::floor(std::clamp(clip.Top,    0.0f, screenHeight)));
+        scissor.right  = static_cast<LONG>(std::ceil (std::clamp(clip.Right,  0.0f, screenWidth)));
+        scissor.bottom = static_cast<LONG>(std::ceil (std::clamp(clip.Bottom, 0.0f, screenHeight)));
+        return scissor;
+    };
+
+    for (const UIDrawOp& op : m_UIDrawOps)
     {
-        return ResultFromHRESULT(e.Error());
+        UIRecordOp record = {};
+        record.Scissor = ClipToScissor(op.ClipRect);
+        if (record.Scissor.right <= record.Scissor.left || record.Scissor.bottom <= record.Scissor.top)
+            continue;
+
+        if (op.Type == Canvas::GfxUIPrimitiveType::GlyphRun)
+        {
+            record.IsGlyphRun = true;
+            record.Constants = textConstantsAddr;
+            record.AtlasPage = GetAtlasPageSRV(op.pAtlasPage);
+            record.StartVertex = op.FirstGlyph * 6;
+            record.VertexCount = op.GlyphCount * 6;
+        }
+        else
+        {
+            EnsureRectPSO(rtvFormat);
+
+            HostWriteAllocation hw;
+            Gem::ThrowGemError(m_UploadRing.AllocateFromRing(D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT, hw));
+            HlslTypes::HlslRectConstants rc = {};
+            rc.ScreenSize = { screenWidth, screenHeight };
+            rc.RectPosition = { op.BoxRect.Left, op.BoxRect.Top };
+            rc.RectSize = { op.BoxRect.Right - op.BoxRect.Left, op.BoxRect.Bottom - op.BoxRect.Top };
+            rc.FillColor = { op.BoxColor.X, op.BoxColor.Y, op.BoxColor.Z, op.BoxColor.W };
+            memcpy(hw.pMapped, &rc, sizeof(rc));
+
+            record.IsGlyphRun = false;
+            record.Constants = hw.GpuAddress;
+            record.VertexCount = 6;
+        }
+        recordOps.push_back(record);
     }
 
-    return Gem::Result::Success;
+    auto& drawTask = m_UIGpuTaskGraph.CreateTask("DrawUI");
+    m_UIGpuTaskGraph.DeclareTextureUsage(drawTask, pBackBuffer,
+        D3D12_BARRIER_LAYOUT_RENDER_TARGET,
+        D3D12_BARRIER_SYNC_RENDER_TARGET,
+        D3D12_BARRIER_ACCESS_RENDER_TARGET);
+    for (const auto& entry : atlasPageSRVs)
+    {
+        m_UIGpuTaskGraph.DeclareTextureUsage(drawTask, entry.first,
+            D3D12_BARRIER_LAYOUT_SHADER_RESOURCE,
+            D3D12_BARRIER_SYNC_PIXEL_SHADING,
+            D3D12_BARRIER_ACCESS_SHADER_RESOURCE);
+    }
+
+    const std::vector<UIRecordOp>* pRecordOps = &recordOps;
+    drawTask.RecordFunc = [pRecordOps, glyphsAddr, this](ID3D12GraphicsCommandList* pCL)
+    {
+        pCL->OMSetRenderTargets(1, &m_CurrentRTV, FALSE, nullptr);
+        pCL->SetDescriptorHeaps(2, m_DescriptorHeapsArray);
+        pCL->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+
+        // Setting a root signature clears its arguments, so each switch binds them again
+        enum class Bound { None, Box, GlyphRun } bound = Bound::None;
+        for (const UIRecordOp& record : *pRecordOps)
+        {
+            if (record.IsGlyphRun)
+            {
+                if (bound != Bound::GlyphRun)
+                {
+                    pCL->SetGraphicsRootSignature(m_pTextRootSig);
+                    pCL->SetPipelineState(m_pTextPSO);
+                    pCL->SetGraphicsRootConstantBufferView(0, record.Constants);
+                    pCL->SetGraphicsRootShaderResourceView(1, glyphsAddr);
+                    bound = Bound::GlyphRun;
+                }
+                pCL->SetGraphicsRootDescriptorTable(2, record.AtlasPage);
+            }
+            else
+            {
+                if (bound != Bound::Box)
+                {
+                    pCL->SetGraphicsRootSignature(m_pRectRootSig);
+                    pCL->SetPipelineState(m_pRectPSO);
+                    bound = Bound::Box;
+                }
+                pCL->SetGraphicsRootConstantBufferView(0, record.Constants);
+            }
+            pCL->RSSetScissorRects(1, &record.Scissor);
+            pCL->DrawInstanced(record.VertexCount, 1, record.StartVertex, 0);
+        }
+        pCL->RSSetScissorRects(1, &m_BackBufferScissor);
+    };
+    m_UIGpuTaskGraph.InsertTask(drawTask);
+
+    ReleaseUIDrawLists();
+}
+
+//------------------------------------------------------------------------------------------------
+void CRenderQueue12::ReleaseUIDrawLists()
+{
+    m_UIDrawOps.clear();
+    m_UIGlyphs.clear();
+
+    // The surfaces stay held until every one is deferred.  When a DeferRelease throws, they stay
+    // held for the next call, which defers them past a later fence; a surface deferred twice is
+    // only held longer.
+    for (auto& pSurface : m_UIHeldSurfaces)
+        DeferRelease(pSurface.Get());
+    m_UIHeldSurfaces.clear();
 }
 
 //------------------------------------------------------------------------------------------------
@@ -2376,17 +2395,119 @@ GEMMETHODIMP CRenderQueue12::SubmitForRender(Canvas::XSceneNode *pNode)
 }
 
 //------------------------------------------------------------------------------------------------
-GEMMETHODIMP CRenderQueue12::SubmitForUIRender(Canvas::XUINode *pNode)
+GEMMETHODIMP CRenderQueue12::SubmitUIDrawList(const Canvas::GfxUIDrawList &drawList)
 {
-    if (!pNode)
-        return Gem::Result::InvalidArg;
+    if ((drawList.PrimitiveCount && !drawList.pPrimitives) ||
+        (drawList.BoxCount && !drawList.pBoxes) ||
+        (drawList.GlyphRunCount && !drawList.pGlyphRuns) ||
+        (drawList.GlyphCount && !drawList.pGlyphs) ||
+        (drawList.SurfaceWriteCount && !drawList.pSurfaceWrites))
+        return Gem::Result::BadPointer;
 
+    // Checked before anything is written, so a draw list that fails submits nothing
+    for (uint32_t i = 0; i < drawList.PrimitiveCount; ++i)
+    {
+        const Canvas::GfxUIPrimitive& primitive = drawList.pPrimitives[i];
+        if (primitive.Type == Canvas::GfxUIPrimitiveType::Box)
+        {
+            if (primitive.Index >= drawList.BoxCount)
+                return Gem::Result::InvalidArg;
+        }
+        else if (primitive.Type == Canvas::GfxUIPrimitiveType::GlyphRun)
+        {
+            if (primitive.Index >= drawList.GlyphRunCount)
+                return Gem::Result::InvalidArg;
+            const Canvas::GfxUIGlyphRun& run = drawList.pGlyphRuns[primitive.Index];
+            if (!run.pAtlasPage || run.FirstGlyph > drawList.GlyphCount ||
+                run.GlyphCount > drawList.GlyphCount - run.FirstGlyph)
+                return Gem::Result::InvalidArg;
+        }
+        else
+        {
+            return Gem::Result::InvalidArg;
+        }
+    }
+    for (uint32_t i = 0; i < drawList.SurfaceWriteCount; ++i)
+    {
+        const Canvas::GfxUISurfaceWrite& write = drawList.pSurfaceWrites[i];
+        if (!write.pSurface || !write.pData || write.Width == 0 || write.Height == 0)
+            return Gem::Result::InvalidArg;
+
+        // The region lies within the surface, and each row of pData holds a row of the region
+        auto* pSurface = static_cast<CSurface12*>(write.pSurface);
+        if (uint64_t(write.X) + write.Width > pSurface->m_Desc.Width ||
+            uint64_t(write.Y) + write.Height > pSurface->m_Desc.Height)
+            return Gem::Result::InvalidArg;
+        UINT rowSize = 0;
+        if (FAILED(pSurface->GetCopyRowSize(write.Width, rowSize)) || write.RowPitch < rowSize)
+            return Gem::Result::InvalidArg;
+    }
+
+    const size_t drawOpCount = m_UIDrawOps.size();
+    const size_t glyphCount = m_UIGlyphs.size();
+    size_t heldSurfaceCount = m_UIHeldSurfaces.size();
     try
     {
-        m_UIRenderableQueue.push_back(pNode);
+        // A written surface stays held even when a later step fails, because the write is
+        // already recorded
+        for (uint32_t i = 0; i < drawList.SurfaceWriteCount; ++i)
+        {
+            const Canvas::GfxUISurfaceWrite& write = drawList.pSurfaceWrites[i];
+            m_UIHeldSurfaces.emplace_back(write.pSurface);
+            heldSurfaceCount = m_UIHeldSurfaces.size();
+            Gem::ThrowGemError(UploadTextureRegion(write.pSurface, write.X, write.Y,
+                write.Width, write.Height, write.pData, write.RowPitch));
+        }
+
+        auto Premultiply = [](const Canvas::Math::FloatVector4& color, float opacity)
+        {
+            const float alpha = color.W * opacity;
+            return Canvas::Math::FloatVector4(color.X * alpha, color.Y * alpha, color.Z * alpha, alpha);
+        };
+
+        for (uint32_t i = 0; i < drawList.PrimitiveCount; ++i)
+        {
+            const Canvas::GfxUIPrimitive& primitive = drawList.pPrimitives[i];
+            if (primitive.Type == Canvas::GfxUIPrimitiveType::GlyphRun &&
+                drawList.pGlyphRuns[primitive.Index].GlyphCount == 0)
+                continue;
+
+            UIDrawOp op;
+            op.Type = primitive.Type;
+            op.ClipRect = primitive.ClipRect;
+            if (primitive.Type == Canvas::GfxUIPrimitiveType::Box)
+            {
+                const Canvas::GfxUIBox& box = drawList.pBoxes[primitive.Index];
+                op.BoxRect = box.Rect;
+                op.BoxColor = Premultiply(box.FillColor, primitive.Opacity);
+            }
+            else
+            {
+                const Canvas::GfxUIGlyphRun& run = drawList.pGlyphRuns[primitive.Index];
+                m_UIHeldSurfaces.emplace_back(run.pAtlasPage);
+                op.pAtlasPage = run.pAtlasPage;
+                op.FirstGlyph = static_cast<uint32_t>(m_UIGlyphs.size());
+                op.GlyphCount = run.GlyphCount;
+                for (uint32_t g = run.FirstGlyph; g < run.FirstGlyph + run.GlyphCount; ++g)
+                {
+                    const Canvas::GfxUIGlyph& glyph = drawList.pGlyphs[g];
+                    const Canvas::Math::FloatVector4 color = Premultiply(glyph.Color, primitive.Opacity);
+                    HlslTypes::HlslGlyphInstance instance;
+                    instance.Offset = { glyph.Rect.Left, glyph.Rect.Top };
+                    instance.Size = { glyph.Rect.Right - glyph.Rect.Left, glyph.Rect.Bottom - glyph.Rect.Top };
+                    instance.AtlasUV = { glyph.AtlasRect.Left, glyph.AtlasRect.Top, glyph.AtlasRect.Right, glyph.AtlasRect.Bottom };
+                    instance.Color = { color.X, color.Y, color.Z, color.W };
+                    m_UIGlyphs.push_back(instance);
+                }
+            }
+            m_UIDrawOps.push_back(op);
+        }
     }
     catch (...)
     {
+        m_UIDrawOps.resize(drawOpCount);
+        m_UIGlyphs.resize(glyphCount);
+        m_UIHeldSurfaces.resize(heldSurfaceCount);
         return ResultFromCurrentException();
     }
     return Gem::Result::Success;
@@ -3661,73 +3782,21 @@ GEMMETHODIMP CRenderQueue12::EndFrame()
             m_GpuTaskGraph.InsertTask(compositeTask);
         }
 
-        // Flush pending glyph atlas uploads (SDF bitmaps -> GPU texture)
-        FlushPendingGlyphUploads();
-
-        // Draw UI elements (pure draw - uploads already staged by SubmitRenderables)
-        for (auto* pNode : m_UIRenderableQueue)
-        {
-            uint32_t elemCount = pNode->GetBoundElementCount();
-            for (uint32_t i = 0; i < elemCount; ++i)
-            {
-                auto* pElem = pNode->GetBoundElement(i);
-                if (!pElem->IsVisible())
-                    continue;
-
-                Canvas::Math::FloatVector2 elementOffset = pNode->GetGlobalPosition();
-                auto& localOffset = pElem->GetLocalOffset();
-                elementOffset.X += localOffset.X;
-                elementOffset.Y += localOffset.Y;
-
-                if (pElem->GetType() == Canvas::UIElementType::Rect)
-                {
-                    Gem::TGemPtr<Canvas::XUIRectElement> pRect;
-                    if (SUCCEEDED(pElem->QueryInterface(&pRect)))
-                    {
-                        auto& size = pRect->GetSize();
-                        if (size.X > 0.0f && size.Y > 0.0f)
-                            Gem::ThrowGemError(DrawUIRect(size, pRect->GetFillColor(), elementOffset));
-                    }
-                }
-                else if (pElem->GetType() == Canvas::UIElementType::Text)
-                {
-                    if (!pElem->HasContent())
-                        continue;
-
-                    auto* pTextImpl = static_cast<CUITextElement12*>(static_cast<Canvas::XUITextElement*>(pElem));
-                    if (pTextImpl->GetGlyphCount() > 0)
-                    {
-                        pTextImpl->EnsureGlyphBufferUploaded(m_pDevice, this);
-
-                        Canvas::GfxResourceAllocation glyphSRV = pTextImpl->GetGlyphBuffer();
-                        assert(glyphSRV.pBuffer && "text element has glyphs but no uploaded glyph buffer");
-                        if (!glyphSRV.pBuffer)
-                        {
-                            Canvas::LogError(m_pDevice->GetLogger(),
-                                "Text element has %u glyphs but no uploaded glyph buffer; skipping draw",
-                                pTextImpl->GetGlyphCount());
-                            Gem::ThrowGemError(Gem::Result::Uninitialized);
-                        }
-
-                        DeferRelease(glyphSRV.pBuffer.Get());
-
-                        auto* pAtlas = m_pDevice->GetGlyphAtlasSurface();
-                        if (pAtlas)
-                        {
-                            DeferRelease(pAtlas);
-                            Gem::ThrowGemError(DrawUIText(glyphSRV, pAtlas, pTextImpl->GetLayoutConfig().Color, elementOffset));
-                        }
-                    }
-                }
-            }
-        }
-        m_UIRenderableQueue.clear();
+        DrawUI();
     }
     catch (...)
     {
         const Gem::Result result = ResultFromCurrentException();
         m_RenderableQueue.clear();
-        m_UIRenderableQueue.clear();
+        try
+        {
+            // The UI task graph may hold surface writes to the held surfaces
+            ReleaseUIDrawLists();
+        }
+        catch (...)
+        {
+            // ReleaseUIDrawLists cleared the primitives and kept the surfaces held
+        }
         m_DisplacedDraws.clear();
         m_PendingShadowCasters.clear();
         m_FrameWorldBounds.Reset();

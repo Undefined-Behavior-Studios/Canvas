@@ -17,7 +17,6 @@
 #include "ResourceManager.h"
 #include "UploadRing.h"
 #include "CopyQueue.h"
-#include "GlyphAtlas.h"
 #include "DescriptorHeapAllocator.h"
 
 inline constexpr D3D12_HEAP_TYPE GfxMemoryUsageToD3D12HeapType(Canvas::GfxMemoryUsage usage)
@@ -121,9 +120,6 @@ public:
         const void *pData,
         uint32_t srcRowPitch) final;
 
-    GEMMETHOD(CreateUITextElement)(Canvas::XUITextElement **ppElement) final;
-    GEMMETHOD(CreateRectElement)(Canvas::XUIRectElement **ppElement) final;
-
     GEMMETHOD_(void, SetDebugMessageSeverity)(Canvas::GfxDebugSeverity maxSeverity) final;
 
     GEMMETHOD_(uint64_t, GetMeshBoundsGeneration)() const final { return m_MeshBoundsGeneration; }
@@ -131,9 +127,6 @@ public:
     // Advances GetMeshBoundsGeneration.  Called by this device's materials when
     // they change something that mesh bounds depend on.
     void NotifyMeshBoundsChanged() { ++m_MeshBoundsGeneration; }
-
-    Canvas::XGfxSurface* GetGlyphAtlasSurface();
-    Canvas::CGlyphCache& GetGlyphCache() { return m_GlyphCache; }
 
     //--------------------------------------------------------------------------------------------
     // Shared shader-visible CBV/SRV/UAV descriptor heap.
@@ -209,8 +202,5 @@ private:
     CDescriptorHeapAllocator m_PersistentSrvAllocator;
     bool m_TransientSrvRangeClaimed = false;  // see AcquireTransientSrvRange
     UINT m_DefaultMaterialSlot = CDescriptorHeapAllocator::kInvalidSlot;  // null block for null-material groups
-
-    Canvas::CGlyphCache m_GlyphCache;
-    Gem::TGemPtr<Canvas::XGfxSurface> m_pGlyphAtlasSurface;
 };
 

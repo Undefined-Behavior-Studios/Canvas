@@ -3,7 +3,8 @@
 //
 // Expands per-glyph instance data into screen-aligned quads using SV_VertexID.
 // Each glyph is 6 vertices (2 triangles).  vertexId / 6 selects the glyph;
-// vertexId % 6 selects the corner within the quad.
+// vertexId % 6 selects the corner within the quad.  A draw of a glyph run
+// starts at vertex FirstGlyph * 6, so SV_VertexID selects the run's glyphs.
 //================================================================================================
 
 #include "HlslTypes.h"
@@ -32,8 +33,7 @@ VSOutput main(uint vertexId : SV_VertexID)
     HlslGlyphInstance g = Glyphs[glyphIdx];
     float2 t = kCorner[cornerIdx];
 
-    // Quad position in element-local pixels, then offset to screen space
-    float2 pos = g.Offset + t * g.Size + TextCB.ElementOffset;
+    float2 pos = g.Offset + t * g.Size;
 
     float ndcX =  (pos.x / TextCB.ScreenSize.x) * 2.0f - 1.0f;
     float ndcY = -(pos.y / TextCB.ScreenSize.y) * 2.0f + 1.0f;
@@ -44,7 +44,7 @@ VSOutput main(uint vertexId : SV_VertexID)
     VSOutput output;
     output.Position = float4(ndcX, ndcY, 0.0f, 1.0f);
     output.TexCoord = uv;
-    output.Color = TextCB.TextColor;
+    output.Color = g.Color;
 
     return output;
 }

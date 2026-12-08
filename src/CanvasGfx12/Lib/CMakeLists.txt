@@ -18,7 +18,6 @@ add_library(CanvasGfx12 SHARED
     Material12.cpp
     ResourceAllocator.cpp
     ResourceManager.cpp
-    UITextElement12.cpp
     UploadRing.cpp
     dllmain.cpp
     pch.h
@@ -60,6 +59,8 @@ if(WIN32)
 
     if(TARGET D3D12Agility)
         message(STATUS "CanvasGfx12: Linking against Agility SDK")
+        target_sources(CanvasGfx12 PRIVATE "${AGILITY_D3DX12_FORMAT_TABLE_SRC}")
+        set_source_files_properties("${AGILITY_D3DX12_FORMAT_TABLE_SRC}" PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
         target_link_libraries(CanvasGfx12 PRIVATE
             D3D12Agility dxguid
             kernel32 user32 gdi32 winspool comdlg32 advapi32 shell32 ole32 oleaut32 uuid odbc32 odbccp32
@@ -75,7 +76,6 @@ endif()
 # Link with other Canvas libraries
 target_link_libraries(CanvasGfx12 PRIVATE
     CanvasCore
-    CanvasText
     D3D12ResourceUtils
     GEM
     Allocators

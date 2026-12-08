@@ -77,10 +77,11 @@ public:
     size_t GetCachedGlyphCount() const { return m_CachedGlyphs.size(); }
     uint32_t GetAtlasSize() const { return m_AtlasSize; }
 
-    bool HasPendingUploads() const { return !m_PendingUploads.empty(); }
-    std::vector<PendingGlyphUpload> TakePendingUploads() { return std::move(m_PendingUploads); }
+    // The glyphs cached since the last ClearPendingUploads, whose pixels lie in the staging data
+    // at each upload's PixelOffset
+    const std::vector<PendingGlyphUpload>& GetPendingUploads() const { return m_PendingUploads; }
     const uint8_t* GetStagingData() const { return m_StagingBuffer.data(); }
-    void ClearStagingBuffer() { m_StagingBuffer.clear(); }
+    void ClearPendingUploads() { m_PendingUploads.clear(); m_StagingBuffer.clear(); }
 
     bool CacheGlyphForFont(uint32_t codepoint, CTrueTypeFont &font, GlyphAtlasEntry &outEntry);
 
