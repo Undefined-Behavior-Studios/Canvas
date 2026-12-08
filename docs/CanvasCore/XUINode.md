@@ -1,4 +1,4 @@
-# XUIGraphNode
+# XUINode
 
 A node in a UI graph, the screen-space UI drawn over a [world](../../src/CanvasCore/README.md#worlds-and-world-objects) or shown on its own. A node has a position, an ordered list of children, and the UI elements bound to it, such as text and rectangles. A node holds its children and its bound elements, and refers to its parent weakly. [CanvasUI](../../src/CanvasUI/README.md) describes how UI graphs, nodes, and elements fit together.
 
@@ -30,7 +30,7 @@ Returns this node's position in the render target.
 ### AddChild
 
 ```cpp
-Gem::Result AddChild(XUIGraphNode *pChild);
+Gem::Result AddChild(XUINode *pChild);
 ```
 
 Makes `pChild` this node's last child. A child that has another parent moves, with its subtree. Adding a node that is already one of this node's children changes nothing. A node is never added to its own subtree.
@@ -43,7 +43,7 @@ Makes `pChild` this node's last child. A child that has another parent moves, wi
 ### RemoveChild
 
 ```cpp
-Gem::Result RemoveChild(XUIGraphNode *pChild);
+Gem::Result RemoveChild(XUINode *pChild);
 ```
 
 Takes `pChild`, with its subtree, out of this node's children. `pChild` then has no parent. This node releases `pChild`, which is destroyed when nothing else holds it.
@@ -56,7 +56,7 @@ Takes `pChild`, with its subtree, out of this node's children. `pChild` then has
 ### GetParent
 
 ```cpp
-XUIGraphNode *GetParent();
+XUINode *GetParent();
 ```
 
 Returns a weak pointer to this node's parent, or `nullptr` when it has none.
@@ -64,8 +64,8 @@ Returns a weak pointer to this node's parent, or `nullptr` when it has none.
 ### GetFirstChild, GetNextSibling
 
 ```cpp
-XUIGraphNode *GetFirstChild();
-XUIGraphNode *GetNextSibling();
+XUINode *GetFirstChild();
+XUINode *GetNextSibling();
 ```
 
 `GetFirstChild` returns a weak pointer to this node's first child. `GetNextSibling` returns a weak pointer to the child after this node in its parent's children. Each returns `nullptr` when there is no such node.

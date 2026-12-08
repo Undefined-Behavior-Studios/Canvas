@@ -1,6 +1,6 @@
 # XUIGraph
 
-A tree of [UI graph nodes](XUIGraphNode.md) and the [UI elements](XUIElement.md) bound to them, drawn in screen space over a [world](XWorld.md), such as a HUD or a menu, or on its own, such as a console. The graph holds its root node, and each node holds its children. [CanvasUI](../../src/CanvasUI/README.md) describes how UI graphs, nodes, and elements fit together.
+A tree of [UI nodes](XUINode.md) and the [UI elements](XUIElement.md) bound to them, drawn in screen space over a [world](XWorld.md), such as a HUD or a menu, or on its own, such as a console. The graph holds its root node, and each node holds its children. [CanvasUI](../../src/CanvasUI/README.md) describes how UI graphs, nodes, and elements fit together.
 
 Inherits [`XObject`](XObject.md). A world's UI graphs are created by [`XWorld::CreateUIGraph`](XWorld.md#createuigraph-removeuigraph), which the world updates and draws; a UI graph shown on its own is created by [`XEngine::CreateUIGraph`](XEngine.md#createuigraph), which the app updates and draws.
 
@@ -9,7 +9,7 @@ Inherits [`XObject`](XObject.md). A world's UI graphs are created by [`XWorld::C
 ### GetRootNode
 
 ```cpp
-XUIGraphNode *GetRootNode();
+XUINode *GetRootNode();
 ```
 
 Returns a weak pointer to the graph's root node, named `UIRoot`, at position (0, 0).
@@ -17,7 +17,7 @@ Returns a weak pointer to the graph's root node, named `UIRoot`, at position (0,
 ### CreateNode
 
 ```cpp
-Gem::Result CreateNode(XUIGraphNode *pParent, XUIGraphNode **ppNode);
+Gem::Result CreateNode(XUINode *pParent, XUINode **ppNode);
 ```
 
 Creates a node named `UINode` at position (0, 0), and makes it the last child of `pParent`, or of the root node when `pParent` is `nullptr`. `*ppNode` receives the node.

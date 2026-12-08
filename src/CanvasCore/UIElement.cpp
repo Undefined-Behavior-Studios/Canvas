@@ -9,20 +9,20 @@ namespace Canvas
 {
 
 //================================================================================================
-// CUIGraphNodeImpl
+// CUINodeImpl
 //================================================================================================
 
-CUIGraphNodeImpl* CUIGraphNodeImpl::GetImpl(XUIGraphNode* pNode)
+CUINodeImpl* CUINodeImpl::GetImpl(XUINode* pNode)
 {
-    return static_cast<CUIGraphNodeImpl*>(pNode);
+    return static_cast<CUINodeImpl*>(pNode);
 }
 
-CUIGraphNodeImpl::~CUIGraphNodeImpl()
+CUINodeImpl::~CUINodeImpl()
 {
     ChildNode* pChild = m_pFirstChild;
     while (pChild)
     {
-        CUIGraphNodeImpl* pImpl = GetImpl(pChild->pNode);
+        CUINodeImpl* pImpl = GetImpl(pChild->pNode);
         if (pImpl)
         {
             pImpl->m_pParent = nullptr;
@@ -43,16 +43,16 @@ CUIGraphNodeImpl::~CUIGraphNodeImpl()
     }
 }
 
-void CUIGraphNodeImpl::SetCallbackThread(std::thread::id callbackThread)
+void CUINodeImpl::SetCallbackThread(std::thread::id callbackThread)
 {
     m_CallbackThread = callbackThread;
     for (ChildNode* pChild = m_pFirstChild; pChild; pChild = pChild->pNext)
         GetImpl(pChild->pNode)->SetCallbackThread(callbackThread);
 }
 
-void CUIGraphNodeImpl::UnlinkChild(ChildNode* pEntry)
+void CUINodeImpl::UnlinkChild(ChildNode* pEntry)
 {
-    CUIGraphNodeImpl* pImpl = GetImpl(pEntry->pNode);
+    CUINodeImpl* pImpl = GetImpl(pEntry->pNode);
     pImpl->m_pParent = nullptr;
     pImpl->m_pMyEntry = nullptr;
 
@@ -69,17 +69,17 @@ void CUIGraphNodeImpl::UnlinkChild(ChildNode* pEntry)
     delete pEntry;
 }
 
-GEMMETHODIMP CUIGraphNodeImpl::AddChild(_In_ XUIGraphNode* pChild)
+GEMMETHODIMP CUINodeImpl::AddChild(_In_ XUINode* pChild)
 {
     if (!pChild)
         return Gem::Result::BadPointer;
 
-    CUIGraphNodeImpl* pImpl = GetImpl(pChild);
+    CUINodeImpl* pImpl = GetImpl(pChild);
     if (pImpl->m_pParent == this)
         return Gem::Result::Success;
 
     // A node is never added to its own subtree
-    for (CUIGraphNodeImpl* pAncestor = this; pAncestor; pAncestor = pAncestor->m_pParent)
+    for (CUINodeImpl* pAncestor = this; pAncestor; pAncestor = pAncestor->m_pParent)
     {
         if (pAncestor == pImpl)
             return Gem::Result::InvalidArg;
@@ -112,12 +112,12 @@ GEMMETHODIMP CUIGraphNodeImpl::AddChild(_In_ XUIGraphNode* pChild)
     return Gem::Result::Success;
 }
 
-GEMMETHODIMP CUIGraphNodeImpl::RemoveChild(_In_ XUIGraphNode* pChild)
+GEMMETHODIMP CUINodeImpl::RemoveChild(_In_ XUINode* pChild)
 {
     if (!pChild)
         return Gem::Result::BadPointer;
 
-    CUIGraphNodeImpl* pImpl = GetImpl(pChild);
+    CUINodeImpl* pImpl = GetImpl(pChild);
     if (pImpl->m_pParent != this)
         return Gem::Result::InvalidArg;
 
@@ -125,19 +125,19 @@ GEMMETHODIMP CUIGraphNodeImpl::RemoveChild(_In_ XUIGraphNode* pChild)
     return Gem::Result::Success;
 }
 
-GEMMETHODIMP_(XUIGraphNode*) CUIGraphNodeImpl::GetFirstChild()
+GEMMETHODIMP_(XUINode*) CUINodeImpl::GetFirstChild()
 {
     return m_pFirstChild ? m_pFirstChild->pNode.Get() : nullptr;
 }
 
-GEMMETHODIMP_(XUIGraphNode*) CUIGraphNodeImpl::GetNextSibling()
+GEMMETHODIMP_(XUINode*) CUINodeImpl::GetNextSibling()
 {
     if (!m_pMyEntry || !m_pMyEntry->pNext)
         return nullptr;
     return m_pMyEntry->pNext->pNode.Get();
 }
 
-void CUIGraphNodeImpl::SetLocalPosition(const Math::FloatVector2& position)
+void CUINodeImpl::SetLocalPosition(const Math::FloatVector2& position)
 {
     if (m_LocalPosition.X == position.X && m_LocalPosition.Y == position.Y)
         return;
@@ -145,7 +145,7 @@ void CUIGraphNodeImpl::SetLocalPosition(const Math::FloatVector2& position)
     m_LocalPosition = position;
 }
 
-GEMMETHODIMP_(Math::FloatVector2) CUIGraphNodeImpl::GetGlobalPosition()
+GEMMETHODIMP_(Math::FloatVector2) CUINodeImpl::GetGlobalPosition()
 {
     if (m_pParent)
     {
@@ -156,12 +156,12 @@ GEMMETHODIMP_(Math::FloatVector2) CUIGraphNodeImpl::GetGlobalPosition()
     return m_LocalPosition;
 }
 
-GEMMETHODIMP CUIGraphNodeImpl::BindElement(_In_ XUIElement* pElement)
+GEMMETHODIMP CUINodeImpl::BindElement(_In_ XUIElement* pElement)
 {
     if (!pElement)
         return Gem::Result::BadPointer;
 
-    XUIGraphNode* pCurrentNode = pElement->GetAttachedNode();
+    XUINode* pCurrentNode = pElement->GetAttachedNode();
     if (pCurrentNode == this)
         return Gem::Result::Success;
 
@@ -182,7 +182,7 @@ GEMMETHODIMP CUIGraphNodeImpl::BindElement(_In_ XUIElement* pElement)
     return pElement->NotifyNodeContextChanged(this);
 }
 
-GEMMETHODIMP CUIGraphNodeImpl::UnbindElement(_In_ XUIElement* pElement)
+GEMMETHODIMP CUINodeImpl::UnbindElement(_In_ XUIElement* pElement)
 {
     if (!pElement)
         return Gem::Result::BadPointer;

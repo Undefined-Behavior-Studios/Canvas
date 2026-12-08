@@ -679,8 +679,8 @@ public:
     // Pending displaced-mesh submissions, drained during EndFrame.
     std::vector<DisplacedDrawDesc> m_DisplacedDraws;
 
-    // UI graph nodes enqueued during UI graph submission, dispatched during EndFrame
-    std::vector<Canvas::XUIGraphNode*> m_UIRenderableQueue;
+    // UI nodes enqueued during UI graph submission, dispatched during EndFrame
+    std::vector<Canvas::XUINode*> m_UIRenderableQueue;
 
     // The shader-visible CBV/SRV/UAV heap is device-owned (CDevice12) and shared across
     // queues; its size and partitioning live there.  RTV/DSV heaps remain per-queue.
@@ -725,7 +725,7 @@ public:
     GEMMETHOD(FlushAndPresent)(Canvas::XGfxSwapChain *pSwapChain) final;
     GEMMETHOD(BeginFrame)(Canvas::XGfxSwapChain *pSwapChain) final;
     GEMMETHOD(SubmitForRender)(Canvas::XSceneNode *pNode) final;
-    GEMMETHOD(SubmitForUIRender)(Canvas::XUIGraphNode *pNode) final;
+    GEMMETHOD(SubmitForUIRender)(Canvas::XUINode *pNode) final;
     GEMMETHOD_(void, SetActiveCamera)(Canvas::XCamera *pCamera) final;
     GEMMETHOD(SetVisibleLights)(Canvas::XLight* const* ppLights, size_t count) final;
     GEMMETHOD_(void, SetBackground)(const Canvas::GfxBackgroundDesc *pDesc) final;

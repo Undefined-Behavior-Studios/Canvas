@@ -983,7 +983,7 @@ public:
             initStep = "create_ui";
             Gem::ThrowGemError(pWorld->CreateUIGraph(&m_pUIGraph));
 
-            Gem::TGemPtr<Canvas::XUIGraphNode> pHudNode;
+            Gem::TGemPtr<Canvas::XUINode> pHudNode;
             Gem::ThrowGemError(m_pUIGraph->CreateNode(nullptr, &pHudNode));
             pHudNode->SetLocalPosition(Canvas::Math::FloatVector2(6.0f, 6.0f));
 

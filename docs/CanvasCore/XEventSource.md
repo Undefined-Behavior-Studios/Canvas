@@ -1,6 +1,6 @@
 # XEventSource
 
-An object that raises [events](../Events.md) and holds the handlers added to them. Worlds, world objects, and UI graph nodes are event sources, and each returns `XEventSource` from `QueryInterface`. A source holds each handler added to it until the handler is removed, the source releases it once it [expires](../Events.md#handlers), or the source is released.
+An object that raises [events](../Events.md) and holds the handlers added to them. Worlds, world objects, and UI nodes are event sources, and each returns `XEventSource` from `QueryInterface`. A source holds each handler added to it until the handler is removed, the source releases it once it [expires](../Events.md#handlers), or the source is released.
 
 Inherits `Gem::XGeneric`. Most code adds handlers and raises events with the [`AddHandler`](CanvasCore.md#addhandler) and [`RaiseEvent`](CanvasCore.md#raiseevent) functions, which take an event type declared as a struct; the methods below take an `EventTypeId` and `Value` arguments.
 

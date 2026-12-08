@@ -30,7 +30,7 @@ class CUITextElement12 : public TGfxObject<Canvas::XUITextElement>
     std::vector<GlyphInstance> m_CachedGlyphs;
 
     // State
-    Canvas::XUIGraphNode* m_pAttachedNode = nullptr;
+    Canvas::XUINode* m_pAttachedNode = nullptr;
     Canvas::Math::FloatVector2 m_LocalOffset = {};
     Canvas::GfxResourceAllocation m_GlyphSRV;
     bool m_Visible = true;
@@ -66,9 +66,9 @@ public:
     GEMMETHOD_(Canvas::UIElementType, GetType)() const override { return Canvas::UIElementType::Text; }
     GEMMETHOD_(bool, IsVisible)() const override { return m_Visible; }
     GEMMETHOD_(void, SetVisible)(bool visible) override { m_Visible = visible; }
-    GEMMETHOD_(Canvas::XUIGraphNode*, GetAttachedNode)() override { return m_pAttachedNode; }
+    GEMMETHOD_(Canvas::XUINode*, GetAttachedNode)() override { return m_pAttachedNode; }
     GEMMETHOD(Detach)() override;
-    GEMMETHOD(NotifyNodeContextChanged)(_In_ Canvas::XUIGraphNode* pNode) override { m_pAttachedNode = pNode; return Gem::Result::Success; }
+    GEMMETHOD(NotifyNodeContextChanged)(_In_ Canvas::XUINode* pNode) override { m_pAttachedNode = pNode; return Gem::Result::Success; }
     GEMMETHOD(Update)() override;
     GEMMETHOD_(bool, HasContent)() const override { return !m_Text.empty() && !m_CachedGlyphs.empty(); }
     GEMMETHOD_(const Canvas::Math::FloatVector2&, GetLocalOffset)() const override { return m_LocalOffset; }

@@ -166,12 +166,12 @@ TEST(CanvasInterfacesTest, WorldUIGraphs)
     EXPECT_NE(pHud.Get(), pMenu.Get());
     EXPECT_EQ(pDevice.Get(), pHud->GetDevice());
 
-    Gem::TGemPtr<Canvas::XUIGraphNode> pNode;
+    Gem::TGemPtr<Canvas::XUINode> pNode;
     ASSERT_TRUE(Succeeded(pHud->CreateNode(nullptr, &pNode)));
     EXPECT_TRUE(Succeeded(pWorld->Update(0.0f)));
 
     // A node is never added to its own subtree
-    Gem::TGemPtr<Canvas::XUIGraphNode> pChild;
+    Gem::TGemPtr<Canvas::XUINode> pChild;
     ASSERT_TRUE(Succeeded(pHud->CreateNode(nullptr, &pChild)));
     ASSERT_TRUE(Succeeded(pNode->AddChild(pChild)));
     EXPECT_EQ(Gem::Result::InvalidArg, pNode->AddChild(pNode));
@@ -3148,8 +3148,8 @@ TEST(CanvasInterfacesTest, UIElementBindAndDetach)
 
     Gem::TGemPtr<Canvas::XUIGraph> pGraph;
     ASSERT_TRUE(Succeeded(pEngine->CreateUIGraph(pDevice, &pGraph)));
-    Gem::TGemPtr<Canvas::XUIGraphNode> pA;
-    Gem::TGemPtr<Canvas::XUIGraphNode> pB;
+    Gem::TGemPtr<Canvas::XUINode> pA;
+    Gem::TGemPtr<Canvas::XUINode> pB;
     ASSERT_TRUE(Succeeded(pGraph->CreateNode(nullptr, &pA)));
     ASSERT_TRUE(Succeeded(pGraph->CreateNode(nullptr, &pB)));
 
@@ -3202,7 +3202,7 @@ TEST(CanvasInterfacesTest, UIElementBindAndDetach)
     EXPECT_EQ(0u, pA->GetBoundElementCount());
 }
 
-TEST(CanvasInterfacesTest, UIGraphNodeRemoveChild)
+TEST(CanvasInterfacesTest, UINodeRemoveChild)
 {
     Gem::TGemPtr<XEngine> pEngine;
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
@@ -3210,9 +3210,9 @@ TEST(CanvasInterfacesTest, UIGraphNodeRemoveChild)
 
     Gem::TGemPtr<Canvas::XUIGraph> pGraph;
     ASSERT_TRUE(Succeeded(pEngine->CreateUIGraph(pDevice, &pGraph)));
-    Gem::TGemPtr<Canvas::XUIGraphNode> pA;
-    Gem::TGemPtr<Canvas::XUIGraphNode> pB;
-    Gem::TGemPtr<Canvas::XUIGraphNode> pChild;
+    Gem::TGemPtr<Canvas::XUINode> pA;
+    Gem::TGemPtr<Canvas::XUINode> pB;
+    Gem::TGemPtr<Canvas::XUINode> pChild;
     ASSERT_TRUE(Succeeded(pGraph->CreateNode(nullptr, &pA)));
     ASSERT_TRUE(Succeeded(pGraph->CreateNode(nullptr, &pB)));
     ASSERT_TRUE(Succeeded(pGraph->CreateNode(pA, &pChild)));
