@@ -48,7 +48,6 @@ public:
 
 private:
     Gem::Result UpdateNode(CUINodeImpl* pNode, CExpiredHandlerRelease &release);
-    Gem::Result SubmitNode(XUINode* pNode, XGfxRenderQueue* pRenderQueue);
 };
 
 } // namespace Canvas
