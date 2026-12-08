@@ -121,7 +121,7 @@ public:
         const void *pData,
         uint32_t srcRowPitch) final;
 
-    GEMMETHOD(CreateTextElement)(Canvas::XUITextElement **ppElement) final;
+    GEMMETHOD(CreateTextElement)(Canvas::XUIText **ppElement) final;
     GEMMETHOD(CreateRectElement)(Canvas::XUIRectElement **ppElement) final;
 
     GEMMETHOD_(void, SetDebugMessageSeverity)(Canvas::GfxDebugSeverity maxSeverity) final;

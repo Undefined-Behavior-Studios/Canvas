@@ -3154,7 +3154,7 @@ TEST(CanvasInterfacesTest, UIElementBindAndDetach)
     ASSERT_TRUE(Succeeded(pGraph->CreateNode(nullptr, &pB)));
 
     Gem::TGemPtr<Canvas::XUIRectElement> pRect;
-    Gem::TGemPtr<Canvas::XUITextElement> pText;
+    Gem::TGemPtr<Canvas::XUIText> pText;
     ASSERT_TRUE(Succeeded(pDevice->CreateRectElement(&pRect)));
     ASSERT_TRUE(Succeeded(pDevice->CreateTextElement(&pText)));
 

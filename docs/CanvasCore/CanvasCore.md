@@ -28,7 +28,7 @@ Every interface follows the CanvasCore [thread rules](../../src/CanvasCore/READM
 | [`XUIGraph`](XUIGraph.md)                         | A tree of screen-space UI                  |
 | [`XUINode`](XUINode.md)                           | A node in a UI graph                       |
 | [`XUIRectElement`](XUIRectElement.md)             | A filled rectangle in a UI graph           |
-| [`XUITextElement`](XUITextElement.md)             | Text in a UI graph                         |
+| [`XUIText`](XUIText.md)                           | Text in a UI graph                         |
 | [`XWorld`](XWorld.md)                             | A world and its world objects              |
 | [`XWorldObject`](XWorldObject.md)                 | A world object                             |
 

@@ -37,7 +37,7 @@ Key concepts:
 | **XLight**                          | Point, directional, spot, ambient, and area light types with attenuation and spot-angle parameters.                                                                |
 | **XMeshInstance**                   | Binds GPU mesh data to a scene node for rendering.                                                                                                                 |
 | **XUIGraph / XUINode**              | 2-D UI overlay graph with position inheritance and dirty-tracked update.                                                                                           |
-| **XUITextElement / XUIRectElement** | Text (SDF-rendered) and filled-rectangle HUD primitives. Created via `XGfxDevice`.                                                                                 |
+| **XUIText / XUIRectElement**        | Text (SDF-rendered) and filled-rectangle HUD primitives. Created via `XGfxDevice`.                                                                                 |
 | **XFont**                           | TrueType font resource providing metric access (ascender, descender, units-per-em).                                                                                |
 
 All interfaces use the **GEM** object model, a lightweight COM-style system with reference counting, `QueryInterface`, and 64-bit interface IDs. This gives Canvas a stable ABI boundary between core and backend without pulling in COM infrastructure.
