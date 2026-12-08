@@ -367,9 +367,9 @@ class CTerrainApp
     Gem::TGemPtr<Canvas::XFont>             m_pFontMono;
     Gem::TGemPtr<Canvas::XUIGraph>          m_pUIGraph;
     Gem::TGemPtr<Canvas::XUIRectElement>    m_pHudPanel;
-    Gem::TGemPtr<Canvas::XUITextElement>    m_pTitleText;
-    Gem::TGemPtr<Canvas::XUITextElement>    m_pStatusText;
-    Gem::TGemPtr<Canvas::XUITextElement>    m_pModeText;
+    Gem::TGemPtr<Canvas::XUIText>           m_pTitleText;
+    Gem::TGemPtr<Canvas::XUIText>           m_pStatusText;
+    Gem::TGemPtr<Canvas::XUIText>           m_pModeText;
 
     CDayNightCycle    m_DayNight;
     int               m_exitFrameCount;

@@ -519,9 +519,9 @@ class CApp
     Gem::TGemPtr<Canvas::XFont> m_pFontMono;
     Gem::TGemPtr<Canvas::XUIGraph> m_pUIGraph;
     Gem::TGemPtr<Canvas::XUIRectElement> m_pHudPanel;
-    Gem::TGemPtr<Canvas::XUITextElement> m_pTitleText;
-    Gem::TGemPtr<Canvas::XUITextElement> m_pStatsText;
-    Gem::TGemPtr<Canvas::XUITextElement> m_pFpsText;
+    Gem::TGemPtr<Canvas::XUIText> m_pTitleText;
+    Gem::TGemPtr<Canvas::XUIText> m_pStatsText;
+    Gem::TGemPtr<Canvas::XUIText> m_pFpsText;
 
     std::unique_ptr<GardenBuilder> m_pGarden;
 
