@@ -24,9 +24,9 @@ Every interface follows the CanvasCore [thread rules](../../src/CanvasCore/READM
 | [`XSceneElement`](XSceneElement.md)               | Something a scene node places in a world   |
 | [`XSceneNode`](XSceneNode.md)                     | A node in a scene graph                    |
 | [`XSkeletonInstance`](XSkeletonInstance.md)       | The pose of a skeleton in a model instance |
-| [`XUIElement`](XUIElement.md)                     | Something a UI graph node draws            |
+| [`XUIElement`](XUIElement.md)                     | Something a UI node draws                  |
 | [`XUIGraph`](XUIGraph.md)                         | A tree of screen-space UI                  |
-| [`XUIGraphNode`](XUIGraphNode.md)                 | A node in a UI graph                       |
+| [`XUINode`](XUINode.md)                           | A node in a UI graph                       |
 | [`XUIRectElement`](XUIRectElement.md)             | A filled rectangle in a UI graph           |
 | [`XUITextElement`](XUITextElement.md)             | Text in a UI graph                         |
 | [`XWorld`](XWorld.md)                             | A world and its world objects              |

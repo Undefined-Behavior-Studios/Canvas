@@ -10,7 +10,7 @@ namespace Canvas
 
 class CUIGraph : public TObject<XUIGraph>
 {
-    Gem::TGemPtr<CUIGraphNodeImpl> m_pRootNode;
+    Gem::TGemPtr<CUINodeImpl> m_pRootNode;
     Gem::TGemPtr<XGfxDevice> m_pDevice;
 
     // The thread Update is bound to: the creating thread, or the callback thread of the world
@@ -37,8 +37,8 @@ public:
 
     GEMMETHOD_(XGfxDevice*, GetDevice)() override { return m_pDevice.Get(); }
     GEMMETHOD(RemoveElement)(XUIElement* pElement) override;
-    GEMMETHOD(CreateNode)(XUIGraphNode* pParent, XUIGraphNode** ppNode) override;
-    GEMMETHOD_(XUIGraphNode*, GetRootNode)() override { return m_pRootNode.Get(); }
+    GEMMETHOD(CreateNode)(XUINode* pParent, XUINode** ppNode) override;
+    GEMMETHOD_(XUINode*, GetRootNode)() override { return m_pRootNode.Get(); }
     GEMMETHOD(Update)() override;
     GEMMETHOD(SubmitRenderables)(XGfxRenderQueue* pRenderQueue) override;
 
@@ -47,7 +47,7 @@ public:
     Gem::Result UpdateNodes(CExpiredHandlerRelease &release);
 
 private:
-    Gem::Result UpdateNode(CUIGraphNodeImpl* pNode, CExpiredHandlerRelease &release);
+    Gem::Result UpdateNode(CUINodeImpl* pNode, CExpiredHandlerRelease &release);
 };
 
 } // namespace Canvas

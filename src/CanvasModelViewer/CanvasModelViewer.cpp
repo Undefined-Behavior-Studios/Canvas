@@ -859,7 +859,7 @@ public:
             Gem::ThrowGemError(pWorld->CreateUIGraph(&pUIGraph));
 
             // Single HUD node for all UI elements
-            Gem::TGemPtr<Canvas::XUIGraphNode> pHudNode;
+            Gem::TGemPtr<Canvas::XUINode> pHudNode;
             Gem::ThrowGemError(pUIGraph->CreateNode(nullptr, &pHudNode));
             pHudNode->SetLocalPosition(Canvas::Math::FloatVector2(6.0f, 6.0f));
 

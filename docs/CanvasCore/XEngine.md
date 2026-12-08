@@ -103,7 +103,7 @@ struct EventArgDesc
 struct EventTypeDesc
 {
     const char          *Name;              // such as "Clicked"
-    bool                 Bubbles;           // whether a UI graph node's event reaches its ancestors
+    bool                 Bubbles;           // whether a UI node's event reaches its ancestors
     uint32_t             ArgCount;
     const EventArgDesc  *pArgs;
 };

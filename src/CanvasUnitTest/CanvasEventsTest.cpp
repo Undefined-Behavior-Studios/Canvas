@@ -481,11 +481,11 @@ TEST(CanvasEventsTest, ReleasingExpiredHandlersMayChangeWhatUpdateWalks)
     {
         Gem::TGemPtr<Canvas::XUIGraph> pGraph;
         ASSERT_TRUE(Succeeded(pEngine->CreateUIGraph(pDevice, &pGraph)));
-        Gem::TGemPtr<Canvas::XUIGraphNode> pNode, pChild;
+        Gem::TGemPtr<Canvas::XUINode> pNode, pChild;
         ASSERT_TRUE(Succeeded(pGraph->CreateNode(nullptr, &pNode)));
         ASSERT_TRUE(Succeeded(pGraph->CreateNode(pNode, &pChild)));
         bool destroyed = false;
-        Canvas::XUIGraphNode *pRemoved = pNode;
+        Canvas::XUINode *pRemoved = pNode;
         addExpiring(pNode, &destroyed,
             [&]() { EXPECT_TRUE(Succeeded(pGraph->GetRootNode()->RemoveChild(pRemoved))); });
         pNode = nullptr;
@@ -513,7 +513,7 @@ TEST(CanvasEventsTest, ReleasingExpiredHandlersMayChangeWhatUpdateWalks)
     {
         Gem::TGemPtr<Canvas::XUIGraph> pGraph;
         ASSERT_TRUE(Succeeded(pWorld->CreateUIGraph(&pGraph)));
-        Gem::TGemPtr<Canvas::XUIGraphNode> pNode;
+        Gem::TGemPtr<Canvas::XUINode> pNode;
         ASSERT_TRUE(Succeeded(pGraph->CreateNode(nullptr, &pNode)));
         bool destroyed = false;
         Canvas::XUIGraph *pRemoved = pGraph;
@@ -593,7 +593,7 @@ TEST(CanvasEventsTest, Threads)
     ASSERT_TRUE(Succeeded(pEngine->CreateWorldObject(nullptr, &pLever, "Lever")));
     Gem::TGemPtr<Canvas::XUIGraph> pHud;
     ASSERT_TRUE(Succeeded(pWorld->CreateUIGraph(&pHud)));
-    Gem::TGemPtr<Canvas::XUIGraphNode> pButton;
+    Gem::TGemPtr<Canvas::XUINode> pButton;
     ASSERT_TRUE(Succeeded(pHud->CreateNode(nullptr, &pButton)));
 
     Gem::TGemPtr<TestHandler> pHandler = MakeTestHandler();
@@ -640,7 +640,7 @@ TEST(CanvasEventsTest, Threads)
 
     // A node of a UI graph created on its own raises its events on the thread that created it
     Gem::TGemPtr<Canvas::XUIGraph> pConsole;
-    Gem::TGemPtr<Canvas::XUIGraphNode> pLine;
+    Gem::TGemPtr<Canvas::XUINode> pLine;
     std::thread([&]
     {
         ASSERT_TRUE(Succeeded(pEngine->CreateUIGraph(pDevice, &pConsole)));
@@ -662,8 +662,8 @@ TEST(CanvasEventsTest, Routing)
     ASSERT_TRUE(Succeeded(Canvas::RegisterEventType<PingEvent>(pEngine)));
     Gem::TGemPtr<Canvas::XUIGraph> pGraph;
     ASSERT_TRUE(Succeeded(pEngine->CreateUIGraph(pDevice, &pGraph)));
-    Canvas::XUIGraphNode *pRoot = pGraph->GetRootNode();
-    Gem::TGemPtr<Canvas::XUIGraphNode> pPanel, pButton;
+    Canvas::XUINode *pRoot = pGraph->GetRootNode();
+    Gem::TGemPtr<Canvas::XUINode> pPanel, pButton;
     ASSERT_TRUE(Succeeded(pGraph->CreateNode(nullptr, &pPanel)));
     ASSERT_TRUE(Succeeded(pGraph->CreateNode(pPanel, &pButton)));
     Gem::TGemPtr<Canvas::XEventSource> pButtonSource = GetSource(pButton);
@@ -671,7 +671,7 @@ TEST(CanvasEventsTest, Routing)
     // Each handler records the node whose handlers are being called, and the phase
     std::vector<std::string> calls;
     const char *handledBy = nullptr;
-    auto add = [&](Canvas::XUIGraphNode *pNode, const char *name, Canvas::EventPhase phase)
+    auto add = [&](Canvas::XUINode *pNode, const char *name, Canvas::EventPhase phase)
     {
         // A weak pointer, since a handler that holds its own source keeps the source alive
         Canvas::XEventSource *pSource = GetSource(pNode).Get();

@@ -1,8 +1,8 @@
 # XUIElement
 
-Something a [UI graph node](XUIGraphNode.md) draws, such as text or a rectangle. An element draws at its node's global position plus its own local offset, in pixels of the render target. A node holds the elements bound to it, and an element refers to its node weakly. [CanvasUI](../../src/CanvasUI/README.md) describes how UI graphs, nodes, and elements fit together.
+Something a [UI node](XUINode.md) draws, such as text or a rectangle. An element draws at its node's global position plus its own local offset, in pixels of the render target. A node holds the elements bound to it, and an element refers to its node weakly. [CanvasUI](../../src/CanvasUI/README.md) describes how UI graphs, nodes, and elements fit together.
 
-Inherits [`XObject`](XObject.md). The UI elements are [`XUITextElement`](XUITextElement.md) and [`XUIRectElement`](XUIRectElement.md), which the graphics device creates with `XGfxDevice::CreateTextElement` and `CreateRectElement`. [`XUIGraphNode::BindElement`](XUIGraphNode.md#bindelement) binds an element to a node.
+Inherits [`XObject`](XObject.md). The UI elements are [`XUITextElement`](XUITextElement.md) and [`XUIRectElement`](XUIRectElement.md), which the graphics device creates with `XGfxDevice::CreateTextElement` and `CreateRectElement`. [`XUINode::BindElement`](XUINode.md#bindelement) binds an element to a node.
 
 ## Type and Visibility
 
@@ -43,7 +43,7 @@ Returns whether the element has something to draw: a text element whose glyphs `
 ### GetAttachedNode
 
 ```cpp
-XUIGraphNode *GetAttachedNode();
+XUINode *GetAttachedNode();
 ```
 
 Returns a weak pointer to the node the element is bound to, or `nullptr` when it is bound to none.
@@ -54,12 +54,12 @@ Returns a weak pointer to the node the element is bound to, or `nullptr` when it
 Gem::Result Detach();
 ```
 
-Unbinds the element from its node, as [`XUIGraphNode::UnbindElement`](XUIGraphNode.md#unbindelement) does, which releases its reference. Detaching an element bound to no node changes nothing.
+Unbinds the element from its node, as [`XUINode::UnbindElement`](XUINode.md#unbindelement) does, which releases its reference. Detaching an element bound to no node changes nothing.
 
 ### NotifyNodeContextChanged
 
 ```cpp
-Gem::Result NotifyNodeContextChanged(XUIGraphNode *pNode);
+Gem::Result NotifyNodeContextChanged(XUINode *pNode);
 ```
 
 A node calls it with itself when it binds the element, and with `nullptr` when it unbinds the element. The app calls `BindElement` and `Detach` instead.

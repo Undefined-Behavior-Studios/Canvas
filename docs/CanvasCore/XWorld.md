@@ -172,7 +172,7 @@ Advances the world by `dtime` seconds:
 2. Updates each active world object, placed or not, by updating each of its nodes: the node's [animation controller](XAnimationController.md), if it holds one, then the elements bound to the node, such as its skeleton instances, which move their sockets. The elements bound to nodes that belong to no world object are not updated.
 3. Updates the world's UI graphs.
 
-`Update` also releases the expired handlers of the world and of each world object and UI graph node it updates, as [Handlers](../Events.md#handlers) describes.
+`Update` also releases the expired handlers of the world and of each world object and UI node it updates, as [Handlers](../Events.md#handlers) describes.
 
 Returns the first failure, and updates nothing after it.
 

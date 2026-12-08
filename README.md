@@ -36,7 +36,7 @@ Key concepts:
 | **XCamera**                         | Perspective camera (FOV, near/far clip, aspect ratio, exposure compensation).  Attaches to a scene node for positioning.                                           |
 | **XLight**                          | Point, directional, spot, ambient, and area light types with attenuation and spot-angle parameters.                                                                |
 | **XMeshInstance**                   | Binds GPU mesh data to a scene node for rendering.                                                                                                                 |
-| **XUIGraph / XUIGraphNode**         | 2-D UI overlay graph with position inheritance and dirty-tracked update.                                                                                           |
+| **XUIGraph / XUINode**              | 2-D UI overlay graph with position inheritance and dirty-tracked update.                                                                                           |
 | **XUITextElement / XUIRectElement** | Text (SDF-rendered) and filled-rectangle HUD primitives. Created via `XGfxDevice`.                                                                                 |
 | **XFont**                           | TrueType font resource providing metric access (ascender, descender, units-per-em).                                                                                |
 
