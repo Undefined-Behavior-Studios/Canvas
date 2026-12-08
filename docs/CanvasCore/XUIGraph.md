@@ -59,12 +59,12 @@ Calls [`XUIElement::Update`](XUIElement.md#update) on each visible element of th
 Gem::Result SubmitRenderables(XGfxRenderQueue *pRenderQueue);
 ```
 
-Submits each node of the graph that has a visible element with content to `pRenderQueue`, which draws the node's elements over what the queue has drawn before.
+Submits each node of the graph that has a visible element with content to `pRenderQueue`, which draws the node's elements over what the queue has drawn before. Nodes are submitted a node before its children, and the children in order, so a later sibling and its subtree draw over an earlier sibling and its subtree.
 
 | Result        | When                                    |
 |---------------|-----------------------------------------|
 | `BadPointer`  | `pRenderQueue` is `nullptr`             |
-| `OutOfMemory` | The nodes cannot be walked or submitted |
+| `OutOfMemory` | The render queue cannot store a node    |
 
 ### GetDevice
 
