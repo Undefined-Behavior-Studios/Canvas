@@ -23,7 +23,7 @@ void SetName(const char *szName);
 XEngine *GetEngine();
 ```
 
-Returns a weak pointer to the engine the object is registered with, or `nullptr` when it is registered with none. A [font](XFont.md) is registered with no engine.
+Returns a weak pointer to the engine the object is registered with, or `nullptr` when it is registered with none.
 
 ### GetTypeName
 
