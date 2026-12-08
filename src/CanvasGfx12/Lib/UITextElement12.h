@@ -1,5 +1,5 @@
 //================================================================================================
-// CUIText12 - D3D12 implementation of XUIText
+// CUITextElement12 - D3D12 implementation of XUITextElement
 //
 // GPU-aware text element with SDF glyph caching and per-glyph instance generation.
 //================================================================================================
@@ -20,7 +20,7 @@ using GlyphInstance = HlslTypes::HlslGlyphInstance;
 class CDevice12;
 class CRenderQueue12;
 
-class CUIText12 : public TGfxObject<Canvas::XUIText>
+class CUITextElement12 : public TGfxObject<Canvas::XUITextElement>
 {
     // Content
     std::string m_Text;
@@ -47,12 +47,12 @@ class CUIText12 : public TGfxObject<Canvas::XUIText>
 public:
     BEGIN_GEM_INTERFACE_MAP()
         GEM_INTERFACE_ENTRY(Canvas::XUIElement)
-        GEM_INTERFACE_ENTRY(Canvas::XUIText)
+        GEM_INTERFACE_ENTRY(Canvas::XUITextElement)
         GEM_INTERFACE_ENTRY(Canvas::XObject)
     END_GEM_INTERFACE_MAP()
 
-    CUIText12() = default;
-    CUIText12(Canvas::XEngine* pEngine, Canvas::CGlyphCache* pGlyphCache, const char * name = nullptr)
+    CUITextElement12() = default;
+    CUITextElement12(Canvas::XEngine* pEngine, Canvas::CGlyphCache* pGlyphCache, const char * name = nullptr)
         : TGfxObject(pEngine)
         , m_pGlyphCache(pGlyphCache)
     {
@@ -74,7 +74,7 @@ public:
     GEMMETHOD_(const Canvas::Math::FloatVector2&, GetLocalOffset)() const override { return m_LocalOffset; }
     GEMMETHOD_(void, SetLocalOffset)(const Canvas::Math::FloatVector2& offset) override { m_LocalOffset = offset; }
 
-    // XUIText
+    // XUITextElement
     GEMMETHOD_(void, SetText)(const char * utf8Text) override;
     GEMMETHOD_(const char *, GetText)() const override { return m_Text.c_str(); }
     GEMMETHOD_(void, SetFont)(Canvas::XFont* pFont) override;

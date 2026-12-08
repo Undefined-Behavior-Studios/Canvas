@@ -227,10 +227,10 @@ class CApp
     Gem::TGemPtr<Canvas::XLight> m_pAmbientLight;
     Gem::TGemPtr<Canvas::XUIGraph> m_pUIGraph;
     Gem::TGemPtr<Canvas::XUIRectElement> m_pHudPanel;
-    Gem::TGemPtr<Canvas::XUIText> m_pTitleText;
-    Gem::TGemPtr<Canvas::XUIText> m_pFpsText;
-    Gem::TGemPtr<Canvas::XUIText> m_pModeText;
-    Gem::TGemPtr<Canvas::XUIText> m_pAnimText;
+    Gem::TGemPtr<Canvas::XUITextElement> m_pTitleText;
+    Gem::TGemPtr<Canvas::XUITextElement> m_pFpsText;
+    Gem::TGemPtr<Canvas::XUITextElement> m_pModeText;
+    Gem::TGemPtr<Canvas::XUITextElement> m_pAnimText;
     int m_lastClientW = 0;   // last back-buffer size, for resize detection
     int m_lastClientH = 0;
     int m_exitFrameCount;  // -1 means don't exit automatically; >= 0 means exit after N frames
@@ -871,7 +871,7 @@ public:
             pHudPanel->SetFillColor(Canvas::Math::FloatVector4(0.125f, 0.125f, 0.125f, 0.75f));
 
             // Title text
-            Gem::TGemPtr<Canvas::XUIText> pTitleText;
+            Gem::TGemPtr<Canvas::XUITextElement> pTitleText;
             Gem::ThrowGemError(pDevice->CreateTextElement(&pTitleText));
             pHudNode->BindElement(pTitleText);
             pTitleText->SetLocalOffset(Canvas::Math::FloatVector2(4.0f, 4.0f));
@@ -885,7 +885,7 @@ public:
             pTitleText->SetText("Canvas Model Viewer");
 
             // FPS text
-            Gem::TGemPtr<Canvas::XUIText> pFpsText;
+            Gem::TGemPtr<Canvas::XUITextElement> pFpsText;
             Gem::ThrowGemError(pDevice->CreateTextElement(&pFpsText));
             pHudNode->BindElement(pFpsText);
             pFpsText->SetLocalOffset(Canvas::Math::FloatVector2(4.0f, 40.0f));
@@ -899,7 +899,7 @@ public:
             pFpsText->SetText("FPS: --");
 
             // Camera-mode indicator text
-            Gem::TGemPtr<Canvas::XUIText> pModeText;
+            Gem::TGemPtr<Canvas::XUITextElement> pModeText;
             Gem::ThrowGemError(pDevice->CreateTextElement(&pModeText));
             pHudNode->BindElement(pModeText);
             pModeText->SetLocalOffset(Canvas::Math::FloatVector2(4.0f, 64.0f));
@@ -913,7 +913,7 @@ public:
             pModeText->SetText("Camera: ACTIVE (Tab to release)");
 
             // Animation indicator text
-            Gem::TGemPtr<Canvas::XUIText> pAnimText;
+            Gem::TGemPtr<Canvas::XUITextElement> pAnimText;
             Gem::ThrowGemError(pDevice->CreateTextElement(&pAnimText));
             pHudNode->BindElement(pAnimText);
             pAnimText->SetLocalOffset(Canvas::Math::FloatVector2(4.0f, 84.0f));

@@ -628,7 +628,7 @@ namespace Canvas
             uint32_t srcRowPitch) = 0;
 
         // UI element creation (device wires GPU resources internally)
-        GEMMETHOD(CreateTextElement)(XUIText **ppElement) = 0;
+        GEMMETHOD(CreateTextElement)(XUITextElement **ppElement) = 0;
         GEMMETHOD(CreateRectElement)(XUIRectElement **ppElement) = 0;
 
         // Cap the verbosity of the backend's debug / validation layer (see
