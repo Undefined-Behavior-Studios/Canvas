@@ -35,10 +35,11 @@ Gem::Result AddChild(XUINode *pChild);
 
 Makes `pChild` this node's last child. A child that has another parent moves, with its subtree. Adding a node that is already one of this node's children changes nothing. A node is never added to its own subtree.
 
-| Result       | When                                         |
-|--------------|----------------------------------------------|
-| `BadPointer` | `pChild` is `nullptr`                        |
-| `InvalidArg` | `pChild` is this node or an ancestor of it   |
+| Result        | When                                              |
+|---------------|---------------------------------------------------|
+| `BadPointer`  | `pChild` is `nullptr`                             |
+| `InvalidArg`  | `pChild` is this node or an ancestor of it        |
+| `OutOfMemory` | The child list cannot grow; `pChild` is unchanged |
 
 ### RemoveChild
 
