@@ -1658,25 +1658,27 @@ Gem::Result CRenderQueue12::UploadTextureRegion(
         auto pDst = static_cast<CSurface12*>(pDstSurface);
         ID3D12Resource* pDstResource = pDst->GetD3DResource();
 
-        constexpr uint32_t kPitchAlign = D3D12_TEXTURE_DATA_PITCH_ALIGNMENT;
-        uint32_t alignedRowPitch = (srcRowPitch + kPitchAlign - 1) & ~(kPitchAlign - 1);
-        uint64_t stagingSize = static_cast<uint64_t>(alignedRowPitch) * height;
+        // Sizes are 64-bit so that no pitch wraps.  A row is a row of the format's blocks.  The
+        // staging pitch is the row size aligned for a copy, and each row copies only its blocks,
+        // so pData is read no further than the last row's blocks.
+        constexpr uint64_t kPitchAlign = D3D12_TEXTURE_DATA_PITCH_ALIGNMENT;
+        UINT rowSize = 0;
+        if (FAILED(pDst->GetCopyRowSize(width, rowSize)) || srcRowPitch < rowSize)
+            return Gem::Result::InvalidArg;
+        const uint32_t rowCount = pDst->GetCopyRowCount(height);
+        const uint64_t alignedRowPitch = (rowSize + kPitchAlign - 1) & ~(kPitchAlign - 1);
+        if (alignedRowPitch > UINT32_MAX)
+            return Gem::Result::InvalidArg;
+        const uint64_t stagingSize = alignedRowPitch * rowCount;
 
         HostWriteAllocation hw;
         Gem::ThrowGemError(m_UploadRing.AllocateFromRing(stagingSize, hw));
 
-        if (srcRowPitch == alignedRowPitch)
+        for (uint32_t row = 0; row < rowCount; ++row)
         {
-            memcpy(hw.pMapped, pData, srcRowPitch * height);
-        }
-        else
-        {
-            for (uint32_t row = 0; row < height; ++row)
-            {
-                const uint8_t* pSrcRow = static_cast<const uint8_t*>(pData) + row * srcRowPitch;
-                uint8_t* pDstRow = static_cast<uint8_t*>(hw.pMapped) + row * alignedRowPitch;
-                memcpy(pDstRow, pSrcRow, srcRowPitch);
-            }
+            const uint8_t* pSrcRow = static_cast<const uint8_t*>(pData) + uint64_t(row) * srcRowPitch;
+            uint8_t* pDstRow = static_cast<uint8_t*>(hw.pMapped) + uint64_t(row) * alignedRowPitch;
+            memcpy(pDstRow, pSrcRow, static_cast<size_t>(rowSize));
         }
 
         D3D12_TEXTURE_COPY_LOCATION src = {};
@@ -1687,7 +1689,7 @@ Gem::Result CRenderQueue12::UploadTextureRegion(
         src.PlacedFootprint.Footprint.Width    = width;
         src.PlacedFootprint.Footprint.Height   = height;
         src.PlacedFootprint.Footprint.Depth    = 1;
-        src.PlacedFootprint.Footprint.RowPitch = alignedRowPitch;
+        src.PlacedFootprint.Footprint.RowPitch = static_cast<UINT>(alignedRowPitch);
 
         D3D12_TEXTURE_COPY_LOCATION dst = {};
         dst.pResource        = pDstResource;

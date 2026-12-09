@@ -428,7 +428,8 @@ namespace Canvas
 
     // Pixels written to a rectangle of a surface before the draw list's primitives draw, such as
     // the glyphs added to an atlas page.  RowPitch is the byte distance between rows of pData; in
-    // a block-compressed format, a row is a row of blocks.
+    // a block-compressed format, a row is a row of blocks.  pData is read no further than the
+    // last row's pixels.
     struct GfxUISurfaceWrite
     {
         XGfxSurface *pSurface;
