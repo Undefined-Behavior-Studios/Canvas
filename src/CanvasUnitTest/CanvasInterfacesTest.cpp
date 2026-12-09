@@ -3419,6 +3419,8 @@ TEST(CanvasInterfacesTest, SubmitUIDrawListChecksSurfaceWrites)
     EXPECT_EQ(Gem::Result::InvalidArg, Submit(0, 0, 8, 4, 8 * 4 - 1));
     // The whole surface, with a tight row pitch
     EXPECT_EQ(Gem::Result::Success, Submit(0, 0, 64, 32, 64 * 4));
+    // A pitch that overflows 32-bit alignment math; one row, so pData is read for one row only
+    EXPECT_EQ(Gem::Result::Success, Submit(0, 0, 8, 1, UINT32_MAX));
 }
 
 TEST(CanvasInterfacesTest, UIGraphSubmitOrder)
