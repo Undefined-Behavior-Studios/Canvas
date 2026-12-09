@@ -145,6 +145,12 @@ void CUINodeImpl::SetLocalPosition(const Math::FloatVector2& position)
     m_LocalPosition = position;
 }
 
+// Opacity outside [0, 1], or NaN, is clamped, so a draw never scales colors up or by NaN
+GEMMETHODIMP_(void) CUINodeImpl::SetOpacity(float opacity)
+{
+    m_Opacity = opacity >= 0.0f ? std::min(opacity, 1.0f) : 0.0f;
+}
+
 GEMMETHODIMP_(Math::FloatVector2) CUINodeImpl::GetGlobalPosition()
 {
     if (m_pParent)

@@ -226,7 +226,6 @@ class CApp
     Gem::TGemPtr<Canvas::XLight> m_pSunLight;
     Gem::TGemPtr<Canvas::XLight> m_pAmbientLight;
     Gem::TGemPtr<Canvas::XUIGraph> m_pUIGraph;
-    Gem::TGemPtr<Canvas::XUIRectElement> m_pHudPanel;
     Gem::TGemPtr<Canvas::XUITextElement> m_pTitleText;
     Gem::TGemPtr<Canvas::XUITextElement> m_pFpsText;
     Gem::TGemPtr<Canvas::XUITextElement> m_pModeText;
@@ -864,17 +863,22 @@ public:
             pHudNode->SetLocalPosition(Canvas::Math::FloatVector2(6.0f, 6.0f));
 
             // HUD background panel
-            Gem::TGemPtr<Canvas::XUIRectElement> pHudPanel;
-            Gem::ThrowGemError(pEngine->CreateUIRectElement(&pHudPanel));
-            pHudNode->BindElement(pHudPanel);
-            pHudPanel->SetSize(Canvas::Math::FloatVector2(420.0f, 116.0f));
-            pHudPanel->SetFillColor(Canvas::UIColor{ 0.125f, 0.125f, 0.125f, 0.75f });
+            // A rounded panel, its border thin and gray but for an accent edge on the left, which
+            // tapers and blends into the gray around the left corners
+            pHudNode->SetSize(Canvas::Math::FloatVector2(428.0f, 116.0f));
+            pHudNode->SetBackgroundColor(Canvas::UIColor{ 0.125f, 0.125f, 0.125f, 0.75f });
+            pHudNode->SetCornerRadii({ 12.0f, 12.0f, 12.0f, 12.0f });
+            pHudNode->SetBorderWidths({ 5.0f, 1.5f, 1.5f, 1.5f });
+            Canvas::UIBorderColors hudBorder;
+            hudBorder.Left = Canvas::UIColor{ 0.3f, 0.6f, 1.0f, 1.0f };
+            hudBorder.Top = hudBorder.Right = hudBorder.Bottom = Canvas::UIColor{ 0.6f, 0.6f, 0.65f, 0.6f };
+            pHudNode->SetBorderColors(hudBorder);
 
             // Title text
             Gem::TGemPtr<Canvas::XUITextElement> pTitleText;
             Gem::ThrowGemError(pEngine->CreateUITextElement(&pTitleText));
             pHudNode->BindElement(pTitleText);
-            pTitleText->SetLocalOffset(Canvas::Math::FloatVector2(4.0f, 4.0f));
+            pTitleText->SetLocalOffset(Canvas::Math::FloatVector2(12.0f, 4.0f));
             pTitleText->SetFont(pFont);
             {
                 Canvas::TextLayoutConfig titleConfig;
@@ -888,7 +892,7 @@ public:
             Gem::TGemPtr<Canvas::XUITextElement> pFpsText;
             Gem::ThrowGemError(pEngine->CreateUITextElement(&pFpsText));
             pHudNode->BindElement(pFpsText);
-            pFpsText->SetLocalOffset(Canvas::Math::FloatVector2(4.0f, 40.0f));
+            pFpsText->SetLocalOffset(Canvas::Math::FloatVector2(12.0f, 40.0f));
             pFpsText->SetFont(pFontMono);
             {
                 Canvas::TextLayoutConfig monoConfig;
@@ -902,7 +906,7 @@ public:
             Gem::TGemPtr<Canvas::XUITextElement> pModeText;
             Gem::ThrowGemError(pEngine->CreateUITextElement(&pModeText));
             pHudNode->BindElement(pModeText);
-            pModeText->SetLocalOffset(Canvas::Math::FloatVector2(4.0f, 64.0f));
+            pModeText->SetLocalOffset(Canvas::Math::FloatVector2(12.0f, 64.0f));
             pModeText->SetFont(pFontMono);
             {
                 Canvas::TextLayoutConfig modeConfig;
@@ -916,7 +920,7 @@ public:
             Gem::TGemPtr<Canvas::XUITextElement> pAnimText;
             Gem::ThrowGemError(pEngine->CreateUITextElement(&pAnimText));
             pHudNode->BindElement(pAnimText);
-            pAnimText->SetLocalOffset(Canvas::Math::FloatVector2(4.0f, 84.0f));
+            pAnimText->SetLocalOffset(Canvas::Math::FloatVector2(12.0f, 84.0f));
             pAnimText->SetFont(pFontMono);
             {
                 Canvas::TextLayoutConfig animConfig;
@@ -938,7 +942,6 @@ public:
             m_pFont.Attach(pFont.Detach());
             m_pFontMono.Attach(pFontMono.Detach());
             m_pUIGraph.Attach(pUIGraph.Detach());
-            m_pHudPanel.Attach(pHudPanel.Detach());
             m_pTitleText.Attach(pTitleText.Detach());
             m_pFpsText.Attach(pFpsText.Detach());
             m_pModeText.Attach(pModeText.Detach());

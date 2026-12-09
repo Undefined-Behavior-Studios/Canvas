@@ -1272,6 +1272,34 @@ struct TextLayoutConfig
 };
 
 //------------------------------------------------------------------------------------------------
+// A length for each edge of a UI node's box, in pixels, such as its border widths
+struct UIEdges
+{
+    float Left = 0.0f;
+    float Top = 0.0f;
+    float Right = 0.0f;
+    float Bottom = 0.0f;
+};
+
+// The color of each edge of a UI node's border
+struct UIBorderColors
+{
+    UIColor Left;
+    UIColor Top;
+    UIColor Right;
+    UIColor Bottom;
+};
+
+// A radius for each corner of a UI node's box, in pixels
+struct UICornerRadii
+{
+    float TopLeft = 0.0f;
+    float TopRight = 0.0f;
+    float BottomRight = 0.0f;
+    float BottomLeft = 0.0f;
+};
+
+//------------------------------------------------------------------------------------------------
 enum class UIElementType : uint32_t
 {
     Root = 0,
@@ -1327,7 +1355,7 @@ struct XUIRectElement : public XUIElement
 //------------------------------------------------------------------------------------------------
 struct XUINode : public XObject
 {
-    GEM_INTERFACE_DECLARE(XUINode, 0xE5F6071829304152);
+    GEM_INTERFACE_DECLARE(XUINode, 0xBE81684BE4542F1D);
 
     GEMMETHOD(AddChild)(_In_ XUINode* pChild) = 0;
     GEMMETHOD(RemoveChild)(_In_ XUINode* pChild) = 0;
@@ -1338,6 +1366,21 @@ struct XUINode : public XObject
     GEMMETHOD_(const Math::FloatVector2&, GetLocalPosition)() const = 0;
     GEMMETHOD_(void, SetLocalPosition)(const Math::FloatVector2& position) = 0;
     GEMMETHOD_(Math::FloatVector2, GetGlobalPosition)() = 0;
+
+    // Box properties
+    GEMMETHOD_(const Math::FloatVector2&, GetSize)() const = 0;
+    GEMMETHOD_(void, SetSize)(const Math::FloatVector2& size) = 0;
+    GEMMETHOD_(const UIColor&, GetBackgroundColor)() const = 0;
+    GEMMETHOD_(void, SetBackgroundColor)(const UIColor& color) = 0;
+    GEMMETHOD_(const UIEdges&, GetBorderWidths)() const = 0;
+    GEMMETHOD_(void, SetBorderWidths)(const UIEdges& widths) = 0;
+    GEMMETHOD_(const UIBorderColors&, GetBorderColors)() const = 0;
+    GEMMETHOD_(void, SetBorderColors)(const UIBorderColors& colors) = 0;
+    GEMMETHOD_(void, SetBorderColor)(const UIColor& color) = 0;
+    GEMMETHOD_(const UICornerRadii&, GetCornerRadii)() const = 0;
+    GEMMETHOD_(void, SetCornerRadii)(const UICornerRadii& radii) = 0;
+    GEMMETHOD_(float, GetOpacity)() const = 0;
+    GEMMETHOD_(void, SetOpacity)(float opacity) = 0;
 
     GEMMETHOD(BindElement)(_In_ XUIElement* pElement) = 0;
     GEMMETHOD(UnbindElement)(_In_ XUIElement* pElement) = 0;

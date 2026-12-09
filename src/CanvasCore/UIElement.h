@@ -107,6 +107,14 @@ protected:
 
     Math::FloatVector2 m_LocalPosition = {};
 
+    // Box properties
+    Math::FloatVector2 m_Size = {};
+    UIColor m_BackgroundColor;
+    UIEdges m_BorderWidths;
+    UIBorderColors m_BorderColors;
+    UICornerRadii m_CornerRadii;
+    float m_Opacity = 1.0f;
+
     // A bound element, and its XUIElementInternal, which the element holds
     struct BoundElement
     {
@@ -154,6 +162,20 @@ public:
     GEMMETHOD_(const Math::FloatVector2&, GetLocalPosition)() const final { return m_LocalPosition; }
     GEMMETHOD_(void, SetLocalPosition)(const Math::FloatVector2& position) final;
     GEMMETHOD_(Math::FloatVector2, GetGlobalPosition)() final;
+
+    GEMMETHOD_(const Math::FloatVector2&, GetSize)() const final { return m_Size; }
+    GEMMETHOD_(void, SetSize)(const Math::FloatVector2& size) final { m_Size = size; }
+    GEMMETHOD_(const UIColor&, GetBackgroundColor)() const final { return m_BackgroundColor; }
+    GEMMETHOD_(void, SetBackgroundColor)(const UIColor& color) final { m_BackgroundColor = color; }
+    GEMMETHOD_(const UIEdges&, GetBorderWidths)() const final { return m_BorderWidths; }
+    GEMMETHOD_(void, SetBorderWidths)(const UIEdges& widths) final { m_BorderWidths = widths; }
+    GEMMETHOD_(const UIBorderColors&, GetBorderColors)() const final { return m_BorderColors; }
+    GEMMETHOD_(void, SetBorderColors)(const UIBorderColors& colors) final { m_BorderColors = colors; }
+    GEMMETHOD_(void, SetBorderColor)(const UIColor& color) final { m_BorderColors = { color, color, color, color }; }
+    GEMMETHOD_(const UICornerRadii&, GetCornerRadii)() const final { return m_CornerRadii; }
+    GEMMETHOD_(void, SetCornerRadii)(const UICornerRadii& radii) final { m_CornerRadii = radii; }
+    GEMMETHOD_(float, GetOpacity)() const final { return m_Opacity; }
+    GEMMETHOD_(void, SetOpacity)(float opacity) final;
 
     GEMMETHOD(BindElement)(_In_ XUIElement* pElement) final;
     GEMMETHOD(UnbindElement)(_In_ XUIElement* pElement) final;

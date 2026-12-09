@@ -44,12 +44,15 @@ struct CUIGlyphAtlas
 };
 
 // What a UI element adds the primitives that draw it to: a UI graph's next draw list, and the
-// graph's glyph atlas, which text is laid out against
+// graph's glyph atlas, which text is laid out against.  Each primitive added takes the builder's
+// opacity, which the graph sets to the product of the opacities of the node being drawn and its
+// ancestors.
 class CUIDrawBuilder
 {
     CUIDrawList &m_DrawList;
     CUIGlyphAtlas &m_GlyphAtlas;
     XGfxDevice *m_pDevice;
+    float m_Opacity = 1.0f;
 
 public:
     CUIDrawBuilder(CUIDrawList &drawList, CUIGlyphAtlas &glyphAtlas, XGfxDevice *pDevice) :
@@ -57,6 +60,8 @@ public:
 
     CGlyphCache &GetGlyphCache() { return m_GlyphAtlas.Cache; }
     uint64_t GetGlyphCacheId() const { return m_GlyphAtlas.CacheId; }
+
+    void SetOpacity(float opacity) { m_Opacity = opacity; }
 
     // Adds box.
     Gem::Result AddBox(const GfxUIBox &box);
