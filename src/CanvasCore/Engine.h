@@ -150,7 +150,6 @@ public:
     GEMMETHOD(CreateFont)(const uint8_t* pTTFData, size_t dataSize, const char * name, XFont** ppFont) final;
     GEMMETHOD(CreateUIGraph)(XGfxDevice* pDevice, XUIGraph** ppGraph) final;
     GEMMETHOD(CreateUITextElement)(XUITextElement **ppElement, const char * name) final;
-    GEMMETHOD(CreateUIRectElement)(XUIRectElement **ppElement, const char * name) final;
 
     GEMMETHOD(RegisterEventType)(const EventTypeDesc &desc, EventTypeId *pId) final;
     GEMMETHOD(FindEventType)(const char *name, EventTypeId *pId) final;

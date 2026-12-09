@@ -40,7 +40,6 @@ add_library(CanvasCore SHARED
     FontImpl.h
     TextLayout.h
     UIGraph.h
-    UIRectElement.h
     UITextElement.h
     DataSource.h
     Light.h
