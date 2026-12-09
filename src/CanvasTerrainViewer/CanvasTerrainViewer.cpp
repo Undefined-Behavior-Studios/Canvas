@@ -366,7 +366,6 @@ class CTerrainApp
     Gem::TGemPtr<Canvas::XFont>             m_pFont;
     Gem::TGemPtr<Canvas::XFont>             m_pFontMono;
     Gem::TGemPtr<Canvas::XUIGraph>          m_pUIGraph;
-    Gem::TGemPtr<Canvas::XUIRectElement>    m_pHudPanel;
     Gem::TGemPtr<Canvas::XUITextElement>    m_pTitleText;
     Gem::TGemPtr<Canvas::XUITextElement>    m_pStatusText;
     Gem::TGemPtr<Canvas::XUITextElement>    m_pModeText;
@@ -987,14 +986,20 @@ public:
             Gem::ThrowGemError(m_pUIGraph->CreateNode(nullptr, &pHudNode));
             pHudNode->SetLocalPosition(Canvas::Math::FloatVector2(6.0f, 6.0f));
 
-            Gem::ThrowGemError(pEngine->CreateUIRectElement(&m_pHudPanel));
-            pHudNode->BindElement(m_pHudPanel);
-            m_pHudPanel->SetSize(Canvas::Math::FloatVector2(380.0f, 116.0f));
-            m_pHudPanel->SetFillColor(Canvas::UIColor{ 0.10f, 0.10f, 0.12f, 0.78f });
+            // A rounded panel, its border thin and gray but for an accent edge on the left, which
+            // tapers and blends into the gray around the left corners
+            pHudNode->SetSize(Canvas::Math::FloatVector2(384.0f, 116.0f));
+            pHudNode->SetBackgroundColor(Canvas::UIColor{ 0.10f, 0.10f, 0.12f, 0.78f });
+            pHudNode->SetCornerRadii({ 12.0f, 12.0f, 12.0f, 12.0f });
+            pHudNode->SetBorderWidths({ 5.0f, 1.5f, 1.5f, 1.5f });
+            Canvas::UIBorderColors hudBorder;
+            hudBorder.Left = Canvas::UIColor{ 0.4f, 0.85f, 0.4f, 1.0f };
+            hudBorder.Top = hudBorder.Right = hudBorder.Bottom = Canvas::UIColor{ 0.6f, 0.6f, 0.65f, 0.6f };
+            pHudNode->SetBorderColors(hudBorder);
 
             Gem::ThrowGemError(pEngine->CreateUITextElement(&m_pTitleText));
             pHudNode->BindElement(m_pTitleText);
-            m_pTitleText->SetLocalOffset(Canvas::Math::FloatVector2(8.0f, 6.0f));
+            m_pTitleText->SetLocalOffset(Canvas::Math::FloatVector2(12.0f, 6.0f));
             m_pTitleText->SetFont(m_pFont);
             {
                 Canvas::TextLayoutConfig cfg;
@@ -1006,7 +1011,7 @@ public:
 
             Gem::ThrowGemError(pEngine->CreateUITextElement(&m_pStatusText));
             pHudNode->BindElement(m_pStatusText);
-            m_pStatusText->SetLocalOffset(Canvas::Math::FloatVector2(8.0f, 42.0f));
+            m_pStatusText->SetLocalOffset(Canvas::Math::FloatVector2(12.0f, 42.0f));
             m_pStatusText->SetFont(m_pFontMono);
             {
                 Canvas::TextLayoutConfig cfg;
@@ -1018,7 +1023,7 @@ public:
 
             Gem::ThrowGemError(pEngine->CreateUITextElement(&m_pModeText));
             pHudNode->BindElement(m_pModeText);
-            m_pModeText->SetLocalOffset(Canvas::Math::FloatVector2(8.0f, 66.0f));
+            m_pModeText->SetLocalOffset(Canvas::Math::FloatVector2(12.0f, 66.0f));
             m_pModeText->SetFont(m_pFontMono);
             {
                 Canvas::TextLayoutConfig cfg;

@@ -1,6 +1,6 @@
 # XUINode
 
-A node in a UI graph, the screen-space UI drawn over a [world](../../src/CanvasCore/README.md#worlds-and-world-objects) or shown on its own. A node has a position, an ordered list of children, and the UI elements bound to it, such as text and rectangles. A node holds its children and its bound elements, and refers to its parent weakly. [CanvasUI](../CanvasUI.md) describes how UI graphs, nodes, and elements fit together.
+A node in a UI graph, the screen-space UI drawn over a [world](../../src/CanvasCore/README.md#worlds-and-world-objects) or shown on its own. A node has a position, a [box](#box), an ordered list of children, and the UI elements bound to it, such as text and rectangles. A node holds its children and its bound elements, and refers to its parent weakly. [CanvasUI](../CanvasUI.md) describes how UI graphs, nodes, and elements fit together.
 
 Inherits `XObject`. Created by `XUIGraph::CreateNode`, which makes the new node the last child of the given parent, or of the graph's root node when the parent is `nullptr`. A node is an [event source](XEventSource.md), which `QueryInterface` returns. Its callback thread is its UI graph's, and an event of a type that bubbles reaches its ancestors, as [Routing](../Events.md#routing) describes.
 
@@ -24,6 +24,74 @@ Math::FloatVector2 GetGlobalPosition();
 ```
 
 Returns this node's position in the render target.
+
+## Box
+
+A node's box is a rectangle at its global position, of its size, which draws before the node's elements and its children: a background color, a border with a width and color per edge, and a radius per corner, anti-aliased. The background fills the whole box, rounded at its corners, and the border draws over it, inside the box. A rounded corner between edges of different widths tapers from one width to the other. Around a rounded corner, the border's color blends from one edge's color to the other's, across the whole arc when the radius is at least the wider edge's width and over less of it as the radius shrinks. A square corner divides between its edges' colors along the line from its outer to its inner corner. An edge with no width gives a corner none of its color. A node whose width or height is 0 or less draws no box.
+
+Lengths are in pixels of the render target, colors are [UI colors](XUIElement.md#colors), and each property's default draws nothing: a size of 0, transparent colors, and widths and radii of 0. A negative, infinite, or NaN width or radius counts as 0, and when the radii of the two corners of a side add up to more than the side, every radius is scaled down by the same factor until they fit.
+
+### GetSize, SetSize
+
+```cpp
+const Math::FloatVector2 &GetSize() const;
+void SetSize(const Math::FloatVector2 &size);
+```
+
+Get or set the width and height of this node's box.
+
+### GetBackgroundColor, SetBackgroundColor
+
+```cpp
+const UIColor &GetBackgroundColor() const;
+void SetBackgroundColor(const UIColor &color);
+```
+
+Get or set the color that fills this node's box.
+
+### GetBorderWidths, SetBorderWidths
+
+```cpp
+const UIEdges &GetBorderWidths() const;
+void SetBorderWidths(const UIEdges &widths);
+```
+
+Get or set the width of each edge of this node's border.
+
+### GetBorderColors, SetBorderColors
+
+```cpp
+const UIBorderColors &GetBorderColors() const;
+void SetBorderColors(const UIBorderColors &colors);
+```
+
+Get or set the color of each edge of this node's border.
+
+### SetBorderColor
+
+```cpp
+void SetBorderColor(const UIColor &color);
+```
+
+Sets the color of every edge of this node's border to `color`.
+
+### GetCornerRadii, SetCornerRadii
+
+```cpp
+const UICornerRadii &GetCornerRadii() const;
+void SetCornerRadii(const UICornerRadii &radii);
+```
+
+Get or set the radius of each corner of this node's box.
+
+### GetOpacity, SetOpacity
+
+```cpp
+float GetOpacity() const;
+void SetOpacity(float opacity);
+```
+
+Get or set this node's opacity, from 0, transparent, to 1, opaque, the default. It multiplies the alpha of everything the node and its subtree draw: a primitive draws at the product of its node's opacity and its ancestors'. A node whose opacity, or an ancestor's, is 0 draws nothing. `SetOpacity` clamps a value below 0, or NaN, to 0, and a value above 1 to 1.
 
 ## Children
 

@@ -3330,6 +3330,56 @@ TEST(CanvasInterfacesTest, UINodeRemoveChild)
     EXPECT_EQ(Gem::Result::InvalidArg, pB->RemoveChild(pChild));
 }
 
+TEST(CanvasInterfacesTest, UINodeBoxProperties)
+{
+    Gem::TGemPtr<XEngine> pEngine;
+    Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
+    CreateTestEngineAndDevice(pEngine, pDevice);
+
+    Gem::TGemPtr<Canvas::XUIGraph> pGraph;
+    ASSERT_TRUE(Succeeded(pEngine->CreateUIGraph(pDevice, &pGraph)));
+    Gem::TGemPtr<Canvas::XUINode> pNode;
+    ASSERT_TRUE(Succeeded(pGraph->CreateNode(nullptr, &pNode)));
+
+    // A new node's box draws nothing
+    EXPECT_EQ(0.0f, pNode->GetSize().X);
+    EXPECT_EQ(0.0f, pNode->GetSize().Y);
+    EXPECT_EQ(0.0f, pNode->GetBackgroundColor().RGBA[3]);
+    EXPECT_EQ(0.0f, pNode->GetBorderWidths().Left);
+    EXPECT_EQ(0.0f, pNode->GetBorderColors().Bottom.RGBA[3]);
+    EXPECT_EQ(0.0f, pNode->GetCornerRadii().TopRight);
+    EXPECT_EQ(1.0f, pNode->GetOpacity());
+
+    pNode->SetSize(Canvas::Math::FloatVector2(30.0f, 40.0f));
+    pNode->SetBackgroundColor(Canvas::UIColor{ 0.1f, 0.2f, 0.3f, 0.4f });
+    pNode->SetBorderWidths({ 1.0f, 2.0f, 3.0f, 4.0f });
+    Canvas::UIBorderColors colors;
+    colors.Left = Canvas::UIColor{ 1.0f, 0.0f, 0.0f, 1.0f };
+    colors.Bottom = Canvas::UIColor{ 0.0f, 0.0f, 1.0f, 0.5f };
+    pNode->SetBorderColors(colors);
+    pNode->SetCornerRadii({ 5.0f, 6.0f, 7.0f, 8.0f });
+    pNode->SetOpacity(0.25f);
+
+    EXPECT_EQ(30.0f, pNode->GetSize().X);
+    EXPECT_EQ(40.0f, pNode->GetSize().Y);
+    EXPECT_EQ(0.3f, pNode->GetBackgroundColor().RGBA[2]);
+    EXPECT_EQ(2.0f, pNode->GetBorderWidths().Top);
+    EXPECT_EQ(4.0f, pNode->GetBorderWidths().Bottom);
+    EXPECT_EQ(1.0f, pNode->GetBorderColors().Left.RGBA[0]);
+    EXPECT_EQ(0.5f, pNode->GetBorderColors().Bottom.RGBA[3]);
+    EXPECT_EQ(7.0f, pNode->GetCornerRadii().BottomRight);
+    EXPECT_EQ(8.0f, pNode->GetCornerRadii().BottomLeft);
+    EXPECT_EQ(0.25f, pNode->GetOpacity());
+
+    // Opacity is clamped to [0, 1], and NaN is 0
+    pNode->SetOpacity(2.0f);
+    EXPECT_EQ(1.0f, pNode->GetOpacity());
+    pNode->SetOpacity(-1.0f);
+    EXPECT_EQ(0.0f, pNode->GetOpacity());
+    pNode->SetOpacity(std::numeric_limits<float>::quiet_NaN());
+    EXPECT_EQ(0.0f, pNode->GetOpacity());
+}
+
 // An XUIRectElement that CanvasCore does not implement
 class ForeignUIRectElement : public Gem::TGeneric<Canvas::XUIRectElement>
 {
@@ -3497,6 +3547,112 @@ TEST(CanvasInterfacesTest, UIGraphSubmitOrder)
     EXPECT_EQ(114.0f, a2a.Right);
     EXPECT_EQ(76.0f, a2a.Bottom);
     EXPECT_TRUE(drawList.SurfaceWrites.empty());
+}
+
+TEST(CanvasInterfacesTest, UIGraphNodeBoxes)
+{
+    Gem::TGemPtr<XEngine> pEngine;
+    Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
+    CreateTestEngineAndDevice(pEngine, pDevice);
+
+    Gem::TGemPtr<Canvas::XUIGraph> pGraph;
+    ASSERT_TRUE(Succeeded(pEngine->CreateUIGraph(pDevice, &pGraph)));
+
+    // root -> P -> C; root -> Empty, Unseen, Invisible; root -> Faded -> FadedChild
+    Gem::TGemPtr<Canvas::XUINode> pP, pC, pEmpty, pUnseen, pInvisible, pFaded, pFadedChild;
+    ASSERT_TRUE(Succeeded(pGraph->CreateNode(nullptr, &pP)));
+    ASSERT_TRUE(Succeeded(pGraph->CreateNode(pP, &pC)));
+    ASSERT_TRUE(Succeeded(pGraph->CreateNode(nullptr, &pEmpty)));
+    ASSERT_TRUE(Succeeded(pGraph->CreateNode(nullptr, &pUnseen)));
+    ASSERT_TRUE(Succeeded(pGraph->CreateNode(nullptr, &pInvisible)));
+    ASSERT_TRUE(Succeeded(pGraph->CreateNode(nullptr, &pFaded)));
+    ASSERT_TRUE(Succeeded(pGraph->CreateNode(pFaded, &pFadedChild)));
+
+    pP->SetLocalPosition(Canvas::Math::FloatVector2(10.0f, 20.0f));
+    pP->SetSize(Canvas::Math::FloatVector2(100.0f, 50.0f));
+    pP->SetBackgroundColor(Canvas::UIColor{ 0.1f, 0.2f, 0.3f, 0.4f });
+    pP->SetBorderWidths({ 1.0f, 2.0f, 3.0f, 4.0f });
+    Canvas::UIBorderColors colors;
+    colors.Left = Canvas::UIColor{ 1.0f, 0.0f, 0.0f, 1.0f };
+    colors.Top = Canvas::UIColor{ 0.0f, 1.0f, 0.0f, 1.0f };
+    colors.Right = Canvas::UIColor{ 0.0f, 0.0f, 1.0f, 1.0f };
+    colors.Bottom = Canvas::UIColor{ 1.0f, 1.0f, 0.0f, 0.5f };
+    pP->SetBorderColors(colors);
+    pP->SetCornerRadii({ 5.0f, 6.0f, 7.0f, 8.0f });
+    pP->SetOpacity(0.5f);
+
+    // An element of P draws after P's box
+    Gem::TGemPtr<Canvas::XUIRectElement> pRect;
+    ASSERT_TRUE(Succeeded(pEngine->CreateUIRectElement(&pRect)));
+    pRect->SetSize(Canvas::Math::FloatVector2(1.0f, 1.0f));
+    ASSERT_TRUE(Succeeded(pP->BindElement(pRect)));
+
+    pC->SetLocalPosition(Canvas::Math::FloatVector2(5.0f, 5.0f));
+    pC->SetSize(Canvas::Math::FloatVector2(10.0f, 10.0f));
+    pC->SetBackgroundColor(Canvas::UIColor{ 1.0f, 1.0f, 1.0f, 1.0f });
+    pC->SetOpacity(0.5f);
+
+    // A box with no area, or with nothing that shows, adds no primitive
+    pEmpty->SetSize(Canvas::Math::FloatVector2(0.0f, 10.0f));
+    pEmpty->SetBackgroundColor(Canvas::UIColor{ 1.0f, 1.0f, 1.0f, 1.0f });
+    pUnseen->SetSize(Canvas::Math::FloatVector2(10.0f, 10.0f));
+    pUnseen->SetBorderWidths({ 1.0f, 1.0f, 1.0f, 1.0f });
+    pInvisible->SetSize(Canvas::Math::FloatVector2(10.0f, 10.0f));
+    pInvisible->SetBorderColor(Canvas::UIColor{ 1.0f, 1.0f, 1.0f, 1.0f });
+
+    // A node with no opacity draws nothing, nor does its subtree
+    for (Canvas::XUINode *pNode : {pFaded.Get(), pFadedChild.Get()})
+    {
+        pNode->SetSize(Canvas::Math::FloatVector2(10.0f, 10.0f));
+        pNode->SetBackgroundColor(Canvas::UIColor{ 1.0f, 1.0f, 1.0f, 1.0f });
+    }
+    pFaded->SetOpacity(0.0f);
+
+    Gem::TGemPtr<UISubmitRecorder> pQueue;
+    ASSERT_TRUE(Succeeded(Gem::TGenericImpl<UISubmitRecorder>::Create(&pQueue)));
+    ASSERT_TRUE(Succeeded(pGraph->Update()));
+    ASSERT_TRUE(Succeeded(pGraph->SubmitRenderables(pQueue)));
+    ASSERT_EQ(1u, pQueue->DrawLists.size());
+    const RecordedUIDrawList &drawList = pQueue->DrawLists[0];
+
+    // P's box, P's element, C's box, each at the product of its node's and ancestors' opacities
+    ASSERT_EQ(3u, drawList.Primitives.size());
+    for (const Canvas::GfxUIPrimitive &primitive : drawList.Primitives)
+    {
+        ASSERT_EQ(Canvas::GfxUIPrimitiveType::Box, primitive.Type);
+        ASSERT_LT(primitive.Index, drawList.Boxes.size());
+    }
+    EXPECT_EQ(0.5f, drawList.Primitives[0].Opacity);
+    EXPECT_EQ(0.5f, drawList.Primitives[1].Opacity);
+    EXPECT_EQ(0.25f, drawList.Primitives[2].Opacity);
+
+    const Canvas::GfxUIBox &p = drawList.Boxes[drawList.Primitives[0].Index];
+    EXPECT_EQ(10.0f, p.Rect.Left);
+    EXPECT_EQ(20.0f, p.Rect.Top);
+    EXPECT_EQ(110.0f, p.Rect.Right);
+    EXPECT_EQ(70.0f, p.Rect.Bottom);
+    EXPECT_EQ(0.4f, p.FillColor.RGBA[3]);
+    EXPECT_EQ(1.0f, p.LeftBorder.Width);
+    EXPECT_EQ(1.0f, p.LeftBorder.Color.RGBA[0]);
+    EXPECT_EQ(2.0f, p.TopBorder.Width);
+    EXPECT_EQ(1.0f, p.TopBorder.Color.RGBA[1]);
+    EXPECT_EQ(3.0f, p.RightBorder.Width);
+    EXPECT_EQ(1.0f, p.RightBorder.Color.RGBA[2]);
+    EXPECT_EQ(4.0f, p.BottomBorder.Width);
+    EXPECT_EQ(0.5f, p.BottomBorder.Color.RGBA[3]);
+    EXPECT_EQ(5.0f, p.CornerRadii.TopLeft);
+    EXPECT_EQ(6.0f, p.CornerRadii.TopRight);
+    EXPECT_EQ(7.0f, p.CornerRadii.BottomRight);
+    EXPECT_EQ(8.0f, p.CornerRadii.BottomLeft);
+
+    const Canvas::GfxUIBox &element = drawList.Boxes[drawList.Primitives[1].Index];
+    EXPECT_EQ(11.0f, element.Rect.Right);
+
+    const Canvas::GfxUIBox &c = drawList.Boxes[drawList.Primitives[2].Index];
+    EXPECT_EQ(15.0f, c.Rect.Left);
+    EXPECT_EQ(25.0f, c.Rect.Top);
+    EXPECT_EQ(25.0f, c.Rect.Right);
+    EXPECT_EQ(35.0f, c.Rect.Bottom);
 }
 
 TEST(CanvasInterfacesTest, UIGraphTextDrawList)

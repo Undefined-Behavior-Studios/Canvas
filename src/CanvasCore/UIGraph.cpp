@@ -18,6 +18,34 @@ std::atomic<uint64_t> s_NextGlyphCacheId = 1;
 // The clip rectangle of a primitive with no clipping ancestor
 constexpr GfxUIRect kNoClip = { -FLT_MAX, -FLT_MAX, FLT_MAX, FLT_MAX };
 
+// Adds the box of node, at its global position, unless it draws nothing: a box with no area, or
+// with a transparent background and no border edge that has both a width and an opaque part.
+Gem::Result AddNodeBox(CUIDrawBuilder &builder, XUINode &node, const Math::FloatVector2 &position)
+{
+    const Math::FloatVector2 &size = node.GetSize();
+    if (!(size.X > 0.0f && size.Y > 0.0f))
+        return Gem::Result::Success;
+
+    const UIEdges &widths = node.GetBorderWidths();
+    const UIBorderColors &colors = node.GetBorderColors();
+    const UIColor &background = node.GetBackgroundColor();
+    auto Shows = [](float width, const UIColor &color) { return width > 0.0f && color.RGBA[3] > 0.0f; };
+    if (!(background.RGBA[3] > 0.0f) && !Shows(widths.Left, colors.Left) && !Shows(widths.Top, colors.Top) &&
+        !Shows(widths.Right, colors.Right) && !Shows(widths.Bottom, colors.Bottom))
+        return Gem::Result::Success;
+
+    const UICornerRadii &radii = node.GetCornerRadii();
+    GfxUIBox box;
+    box.Rect = { position.X, position.Y, position.X + size.X, position.Y + size.Y };
+    box.FillColor = background;
+    box.LeftBorder = { widths.Left, colors.Left };
+    box.TopBorder = { widths.Top, colors.Top };
+    box.RightBorder = { widths.Right, colors.Right };
+    box.BottomBorder = { widths.Bottom, colors.Bottom };
+    box.CornerRadii = { radii.TopLeft, radii.TopRight, radii.BottomRight, radii.BottomLeft };
+    return builder.AddBox(box);
+}
+
 } // anonymous namespace
 
 //------------------------------------------------------------------------------------------------
@@ -38,7 +66,7 @@ Gem::Result CUIDrawBuilder::AddBox(const GfxUIBox &box)
     try
     {
         m_DrawList.Primitives.push_back({ GfxUIPrimitiveType::Box,
-            static_cast<uint32_t>(m_DrawList.Boxes.size()), kNoClip, 1.0f });
+            static_cast<uint32_t>(m_DrawList.Boxes.size()), kNoClip, m_Opacity });
         m_DrawList.Boxes.push_back(box);
     }
     catch (const std::bad_alloc &)
@@ -64,7 +92,7 @@ Gem::Result CUIDrawBuilder::AddGlyphRun(uint32_t glyphCount, GfxUIGlyph **ppGlyp
         run.FirstGlyph = static_cast<uint32_t>(m_DrawList.Glyphs.size());
         run.GlyphCount = glyphCount;
         m_DrawList.Primitives.push_back({ GfxUIPrimitiveType::GlyphRun,
-            static_cast<uint32_t>(m_DrawList.GlyphRuns.size()), kNoClip, 1.0f });
+            static_cast<uint32_t>(m_DrawList.GlyphRuns.size()), kNoClip, m_Opacity });
         m_DrawList.GlyphRuns.push_back(run);
         m_DrawList.Glyphs.resize(m_DrawList.Glyphs.size() + glyphCount);
         *ppGlyphs = m_DrawList.Glyphs.data() + run.FirstGlyph;
@@ -140,25 +168,53 @@ Gem::Result CUIGraph::UpdateNodes(CExpiredHandlerRelease &release)
 
     try
     {
-        // Pre-order along the node links: a node before its children, the children in order, so
-        // a later node draws over an earlier one.  The walk takes no native stack per level;
-        // positions holds the global position of each node on the path from the root.
-        std::vector<Math::FloatVector2> positions;
+        // Pre-order along the node links: a node's box, then its elements, then its children in
+        // order, so a later node draws over an earlier one.  The walk takes no native stack per
+        // level; path holds the global position and opacity of each node on the path from the
+        // root, an opacity being the product of the node's and its ancestors'.
+        struct PathEntry
+        {
+            Math::FloatVector2 Position;
+            float Opacity;
+        };
+        std::vector<PathEntry> path;
+        auto Enter = [&path](XUINode *pEntered)
+        {
+            const Math::FloatVector2 &local = pEntered->GetLocalPosition();
+            PathEntry entry = { local, pEntered->GetOpacity() };
+            if (!path.empty())
+            {
+                const PathEntry &parent = path.back();
+                entry.Position = Math::FloatVector2(parent.Position.X + local.X, parent.Position.Y + local.Y);
+                entry.Opacity *= parent.Opacity;
+            }
+            path.push_back(entry);
+        };
+
         CUINodeImpl* pRoot = m_pRootNode.Get();
         CUINodeImpl* pNode = pRoot;
-        positions.push_back(pRoot->GetLocalPosition());
+        Enter(pRoot);
         while (pNode)
         {
             pNode->GetEventSource().CollectExpiredHandlers(release);
 
-            if (m_pDevice)
+            // A node with no opacity draws nothing, nor does its subtree, which inherits it.  The
+            // walk still visits the subtree for its expired handlers.
+            const PathEntry &entry = path.back();
+            if (m_pDevice && entry.Opacity > 0.0f)
             {
+                builder.SetOpacity(entry.Opacity);
+
+                Gem::Result result = AddNodeBox(builder, *pNode, entry.Position);
+                if (Gem::Failed(result))
+                    return result;
+
                 for (uint32_t i = 0; i < pNode->GetBoundElementCount(); ++i)
                 {
                     if (!pNode->GetBoundElement(i)->IsVisible())
                         continue;
 
-                    Gem::Result result = pNode->GetBoundElementInternal(i)->AddToDrawList(builder, positions.back());
+                    result = pNode->GetBoundElementInternal(i)->AddToDrawList(builder, entry.Position);
                     if (Gem::Failed(result))
                         return result;
                 }
@@ -166,25 +222,21 @@ Gem::Result CUIGraph::UpdateNodes(CExpiredHandlerRelease &release)
 
             if (XUINode* pChild = pNode->GetFirstChild())
             {
-                const Math::FloatVector2 &parentPosition = positions.back();
-                const Math::FloatVector2 &local = pChild->GetLocalPosition();
-                positions.push_back(Math::FloatVector2(parentPosition.X + local.X, parentPosition.Y + local.Y));
+                Enter(pChild);
                 pNode = static_cast<CUINodeImpl*>(pChild);
                 continue;
             }
             while (pNode != pRoot && !pNode->GetNextSibling())
             {
                 pNode = pNode->GetParentImpl();
-                positions.pop_back();
+                path.pop_back();
             }
             if (pNode == pRoot)
                 break;
 
-            positions.pop_back();
+            path.pop_back();
             pNode = static_cast<CUINodeImpl*>(pNode->GetNextSibling());
-            const Math::FloatVector2 &parentPosition = positions.back();
-            const Math::FloatVector2 &local = pNode->GetLocalPosition();
-            positions.push_back(Math::FloatVector2(parentPosition.X + local.X, parentPosition.Y + local.Y));
+            Enter(pNode);
         }
     }
     catch (const std::bad_alloc &)
