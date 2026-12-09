@@ -30,7 +30,7 @@ struct TextVertex
 
     TextVertex() : Color{1.0f, 1.0f, 1.0f, 1.0f} {}
 
-    void SetColor(const Math::FloatVector4& c) { Color[0] = c.X; Color[1] = c.Y; Color[2] = c.Z; Color[3] = c.W; }
+    void SetColor(const UIColor& c) { Color[0] = c.RGBA[0]; Color[1] = c.RGBA[1]; Color[2] = c.RGBA[2]; Color[3] = c.RGBA[3]; }
     void SetColor(float r, float g, float b, float a) { Color[0] = r; Color[1] = g; Color[2] = b; Color[3] = a; }
 };
 
@@ -65,7 +65,7 @@ public:
         const CTrueTypeFont& font,
         const GlyphAtlasEntry& atlasEntry,
         const Math::FloatVector3& position,
-        const Math::FloatVector4& color,
+        const UIColor& color,
         float fontSize,
         std::vector<TextVertex>& outVertices
     );

@@ -4,6 +4,17 @@ Something a [UI node](XUINode.md) draws, such as text or a rectangle. An element
 
 Inherits [`XObject`](XObject.md). The UI elements are [`XUITextElement`](XUITextElement.md) and [`XUIRectElement`](XUIRectElement.md), which the engine creates with [`XEngine::CreateUITextElement`](XEngine.md#createuitextelement-createuirectelement) and `CreateUIRectElement`. [`XUINode::BindElement`](XUINode.md#bindelement) binds an element to a node. An element belongs to no UI graph or graphics device: [`XUIGraph::Update`](XUIGraph.md#update) draws the elements bound to the graph's nodes.
 
+## Colors
+
+```cpp
+struct UIColor
+{
+    float RGBA[4] = {};
+};
+```
+
+A UI color, such as a text element's color, is red, green, blue, and alpha, each from 0 to 1, with straight alpha: the color components are not multiplied by alpha. It is four plain floats, as UI colors are stored and passed along, not computed with. The default is transparent black.
+
 ## Type and Visibility
 
 ### GetType

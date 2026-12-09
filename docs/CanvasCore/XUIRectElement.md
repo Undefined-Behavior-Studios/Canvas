@@ -18,8 +18,8 @@ Set and get the rectangle's width and height, in pixels. A rectangle draws only 
 ### SetFillColor, GetFillColor
 
 ```cpp
-void SetFillColor(const Math::FloatVector4 &color);
-const Math::FloatVector4 &GetFillColor() const;
+void SetFillColor(const UIColor &color);
+const UIColor &GetFillColor() const;
 ```
 
-Set and get the fill color, RGBA, each channel from 0 to 1.
+Set and get the fill [color](XUIElement.md#colors).

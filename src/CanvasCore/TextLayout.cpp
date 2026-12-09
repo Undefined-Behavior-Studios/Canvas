@@ -75,7 +75,7 @@ float CTextLayout::LayoutGlyph(
     const CTrueTypeFont& font,
     const GlyphAtlasEntry& atlasEntry,
     const Math::FloatVector3& position,
-    const Math::FloatVector4& color,
+    const UIColor& color,
     float fontSize,
     std::vector<TextVertex>& outVertices)
 {

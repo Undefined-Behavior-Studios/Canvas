@@ -396,17 +396,17 @@ namespace Canvas
     // A rectangle filled with a color.
     struct GfxUIBox
     {
-        GfxUIRect          Rect;
-        Math::FloatVector4 FillColor;
+        GfxUIRect Rect;
+        UIColor   FillColor;
     };
 
     // One glyph quad: the rectangle it draws, the rectangle of its atlas page it samples, in
     // texture coordinates, and its color.
     struct GfxUIGlyph
     {
-        GfxUIRect          Rect;
-        GfxUIRect          AtlasRect;
-        Math::FloatVector4 Color;
+        GfxUIRect Rect;
+        GfxUIRect AtlasRect;
+        UIColor   Color;
     };
 
     // GlyphCount glyphs of the draw list, from FirstGlyph, drawn from one atlas page: a surface of
@@ -460,7 +460,7 @@ namespace Canvas
     //------------------------------------------------------------------------------------------------
     struct XGfxRenderQueue : public XObject
     {
-        GEM_INTERFACE_DECLARE(XGfxRenderQueue, 0x925D66EF8589AD1D);
+        GEM_INTERFACE_DECLARE(XGfxRenderQueue, 0xFB1EFFB96E32916E);
 
         GEMMETHOD(CreateSwapChain)(const NativeWindow &window, bool Windowed, XGfxSwapChain **ppSwapChain, GfxFormat Format, uint32_t NumBuffers) = 0;
         GEMMETHOD(FlushAndPresent)(XGfxSwapChain *pSwapChain) = 0;

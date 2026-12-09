@@ -3334,7 +3334,7 @@ TEST(CanvasInterfacesTest, UINodeRemoveChild)
 class ForeignUIRectElement : public Gem::TGeneric<Canvas::XUIRectElement>
 {
     Canvas::Math::FloatVector2 m_Vector2 = {};
-    Canvas::Math::FloatVector4 m_Vector4 = {};
+    Canvas::UIColor m_Color;
 
 public:
     BEGIN_GEM_INTERFACE_MAP()
@@ -3362,8 +3362,8 @@ public:
 
     GEMMETHOD_(void, SetSize)(const Canvas::Math::FloatVector2 &) final {}
     GEMMETHOD_(const Canvas::Math::FloatVector2 &, GetSize)() const final { return m_Vector2; }
-    GEMMETHOD_(void, SetFillColor)(const Canvas::Math::FloatVector4 &) final {}
-    GEMMETHOD_(const Canvas::Math::FloatVector4 &, GetFillColor)() const final { return m_Vector4; }
+    GEMMETHOD_(void, SetFillColor)(const Canvas::UIColor &) final {}
+    GEMMETHOD_(const Canvas::UIColor &, GetFillColor)() const final { return m_Color; }
 };
 
 TEST(CanvasInterfacesTest, UINodeRejectsForeignElement)
@@ -3452,7 +3452,7 @@ TEST(CanvasInterfacesTest, UIGraphSubmitOrder)
         Gem::TGemPtr<Canvas::XUIRectElement> pRect;
         ASSERT_TRUE(Succeeded(pEngine->CreateUIRectElement(&pRect)));
         pRect->SetSize(Canvas::Math::FloatVector2(10.0f, 20.0f));
-        pRect->SetFillColor(Canvas::Math::FloatVector4(order++, 0.0f, 0.0f, 1.0f));
+        pRect->SetFillColor({ order++, 0.0f, 0.0f, 1.0f });
         ASSERT_TRUE(Succeeded(pNode->BindElement(pRect)));
         rects.push_back(pRect);
     }
@@ -3486,7 +3486,7 @@ TEST(CanvasInterfacesTest, UIGraphSubmitOrder)
         const Canvas::GfxUIPrimitive &primitive = drawList.Primitives[i];
         ASSERT_EQ(Canvas::GfxUIPrimitiveType::Box, primitive.Type);
         ASSERT_LT(primitive.Index, drawList.Boxes.size());
-        EXPECT_EQ(static_cast<float>(i), drawList.Boxes[primitive.Index].FillColor.X);
+        EXPECT_EQ(static_cast<float>(i), drawList.Boxes[primitive.Index].FillColor.RGBA[0]);
         EXPECT_EQ(1.0f, primitive.Opacity);
     }
 
@@ -3528,7 +3528,7 @@ TEST(CanvasInterfacesTest, UIGraphTextDrawList)
 
     pText->SetFont(pFont);
     Canvas::TextLayoutConfig config;
-    config.Color = Canvas::Math::FloatVector4(0.5f, 0.25f, 1.0f, 1.0f);
+    config.Color = { 0.5f, 0.25f, 1.0f, 1.0f };
     pText->SetLayoutConfig(config);
     ASSERT_TRUE(Succeeded(pGraph->Update()));
 
@@ -3550,8 +3550,8 @@ TEST(CanvasInterfacesTest, UIGraphTextDrawList)
     for (uint32_t i = run.FirstGlyph; i < run.FirstGlyph + run.GlyphCount; ++i)
     {
         const Canvas::GfxUIGlyph &glyph = first.Glyphs[i];
-        EXPECT_EQ(0.5f, glyph.Color.X);
-        EXPECT_EQ(0.25f, glyph.Color.Y);
+        EXPECT_EQ(0.5f, glyph.Color.RGBA[0]);
+        EXPECT_EQ(0.25f, glyph.Color.RGBA[1]);
         EXPECT_GE(glyph.Rect.Left, 10.0f);
         EXPECT_GE(glyph.Rect.Top, 20.0f);
         EXPECT_LT(glyph.Rect.Left, glyph.Rect.Right);

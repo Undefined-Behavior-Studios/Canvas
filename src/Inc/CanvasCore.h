@@ -1246,18 +1246,28 @@ struct XFont : public XObject
 };
 
 //------------------------------------------------------------------------------------------------
+// A UI color: red, green, blue, and alpha, each from 0 to 1, with straight alpha.  Four plain
+// floats, as UI colors are stored and passed along, not computed with.
+//------------------------------------------------------------------------------------------------
+
+struct UIColor
+{
+    float RGBA[4] = {};
+};
+
+//------------------------------------------------------------------------------------------------
 // Text layout configuration
 //------------------------------------------------------------------------------------------------
 
 struct TextLayoutConfig
 {
-    Math::FloatVector4 Color;    // RGBA float (0..1 per channel)
+    UIColor Color = { 1.0f, 1.0f, 1.0f, 1.0f };
     float FontSize;              // Size in pixels
     float LineHeight;            // Multiplier of font's line gap
     bool DisableKerning;
 
     TextLayoutConfig()
-        : Color(1.0f, 1.0f, 1.0f, 1.0f), FontSize(16.0f), LineHeight(1.0f), DisableKerning(false)
+        : FontSize(16.0f), LineHeight(1.0f), DisableKerning(false)
     {}
 };
 
@@ -1294,7 +1304,7 @@ struct XUIElement : public XObject
 //------------------------------------------------------------------------------------------------
 struct XUITextElement : public XUIElement
 {
-    GEM_INTERFACE_DECLARE(XUITextElement, 0xAB9EE4A7FC3E8EC0);
+    GEM_INTERFACE_DECLARE(XUITextElement, 0xC8282FF5E04B2019);
 
     GEMMETHOD_(void, SetText)(const char * utf8Text) = 0;
     GEMMETHOD_(const char *, GetText)() const = 0;
@@ -1306,12 +1316,12 @@ struct XUITextElement : public XUIElement
 //------------------------------------------------------------------------------------------------
 struct XUIRectElement : public XUIElement
 {
-    GEM_INTERFACE_DECLARE(XUIRectElement, 0xC326CD5889CE7BC6);
+    GEM_INTERFACE_DECLARE(XUIRectElement, 0x443617CDBF913F27);
 
     GEMMETHOD_(void, SetSize)(const Math::FloatVector2& size) = 0;
     GEMMETHOD_(const Math::FloatVector2&, GetSize)() const = 0;
-    GEMMETHOD_(void, SetFillColor)(const Math::FloatVector4& color) = 0;
-    GEMMETHOD_(const Math::FloatVector4&, GetFillColor)() const = 0;
+    GEMMETHOD_(void, SetFillColor)(const UIColor& color) = 0;
+    GEMMETHOD_(const UIColor&, GetFillColor)() const = 0;
 };
 
 //------------------------------------------------------------------------------------------------

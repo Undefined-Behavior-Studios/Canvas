@@ -152,7 +152,7 @@ TEST(TextLayoutGlyphTest, NormalGlyphProduces6Vertices)
     Math::FloatVector3 pos(10.0f, 20.0f, 0.0f);
     std::vector<TextVertex> verts;
 
-    CTextLayout::LayoutGlyph(0x41, CTrueTypeFont{}, entry, pos, Math::FloatVector4(1.0f, 1.0f, 1.0f, 1.0f), 1.0f, verts);
+    CTextLayout::LayoutGlyph(0x41, CTrueTypeFont{}, entry, pos, UIColor{ 1.0f, 1.0f, 1.0f, 1.0f }, 1.0f, verts);
 
     EXPECT_EQ((size_t)6, verts.size());
 }
@@ -164,7 +164,7 @@ TEST(TextLayoutGlyphTest, ZeroSizeGlyphProducesNoVertices)
     Math::FloatVector3 pos(0.0f, 0.0f, 0.0f);
     std::vector<TextVertex> verts;
 
-    CTextLayout::LayoutGlyph(' ', CTrueTypeFont{}, entry, pos, Math::FloatVector4(1.0f, 1.0f, 1.0f, 1.0f), 1.0f, verts);
+    CTextLayout::LayoutGlyph(' ', CTrueTypeFont{}, entry, pos, UIColor{ 1.0f, 1.0f, 1.0f, 1.0f }, 1.0f, verts);
 
     EXPECT_EQ((size_t)0, verts.size());
 }
@@ -176,7 +176,7 @@ TEST(TextLayoutGlyphTest, ZeroSizeGlyphReturnsAdvance)
     Math::FloatVector3 pos(0.0f, 0.0f, 0.0f);
     std::vector<TextVertex> verts;
 
-    float adv = CTextLayout::LayoutGlyph(' ', CTrueTypeFont{}, entry, pos, Math::FloatVector4(1.0f, 1.0f, 1.0f, 1.0f), 1.0f, verts);
+    float adv = CTextLayout::LayoutGlyph(' ', CTrueTypeFont{}, entry, pos, UIColor{ 1.0f, 1.0f, 1.0f, 1.0f }, 1.0f, verts);
 
     EXPECT_EQ(0.35f, adv) << "Advance must be returned even for zero-size (whitespace) glyph";
 }
@@ -189,7 +189,7 @@ TEST(TextLayoutGlyphTest, VertexPositionsMatchExpected)
     Math::FloatVector3 pos(100.0f, 200.0f, 0.5f);
     std::vector<TextVertex> verts;
 
-    CTextLayout::LayoutGlyph(0x41, CTrueTypeFont{}, entry, pos, Math::FloatVector4(0.0f, 0.0f, 1.0f, 1.0f), 1.0f, verts);
+    CTextLayout::LayoutGlyph(0x41, CTrueTypeFont{}, entry, pos, UIColor{ 0.0f, 0.0f, 1.0f, 1.0f }, 1.0f, verts);
 
     EXPECT_EQ(6u, (unsigned)verts.size());
 
@@ -211,7 +211,7 @@ TEST(TextLayoutGlyphTest, TexCoordsMatchAtlasEntry)
     Math::FloatVector3 pos(0.0f, 0.0f, 0.0f);
     std::vector<TextVertex> verts;
 
-    CTextLayout::LayoutGlyph(0x41, CTrueTypeFont{}, entry, pos, Math::FloatVector4(1.0f, 1.0f, 1.0f, 1.0f), 1.0f, verts);
+    CTextLayout::LayoutGlyph(0x41, CTrueTypeFont{}, entry, pos, UIColor{ 1.0f, 1.0f, 1.0f, 1.0f }, 1.0f, verts);
 
     // All UVs must lie within the atlas entry's UV bounds
     for (const auto& v : verts)
@@ -226,16 +226,16 @@ TEST(TextLayoutGlyphTest, ColorIsStoredInVertices)
     GlyphAtlasEntry entry = MakeEntry();
     Math::FloatVector3 pos(0.0f, 0.0f, 0.0f);
     std::vector<TextVertex> verts;
-    Math::FloatVector4 color(0.87f, 0.68f, 0.93f, 0.49f);
+    UIColor color = { 0.87f, 0.68f, 0.93f, 0.49f };
 
     CTextLayout::LayoutGlyph(0x41, CTrueTypeFont{}, entry, pos, color, 1.0f, verts);
 
     for (const auto& v : verts)
     {
-        EXPECT_NEAR(color.X, v.Color[0], 1e-6f);
-        EXPECT_NEAR(color.Y, v.Color[1], 1e-6f);
-        EXPECT_NEAR(color.Z, v.Color[2], 1e-6f);
-        EXPECT_NEAR(color.W, v.Color[3], 1e-6f);
+        EXPECT_NEAR(color.RGBA[0], v.Color[0], 1e-6f);
+        EXPECT_NEAR(color.RGBA[1], v.Color[1], 1e-6f);
+        EXPECT_NEAR(color.RGBA[2], v.Color[2], 1e-6f);
+        EXPECT_NEAR(color.RGBA[3], v.Color[3], 1e-6f);
     }
 }
 

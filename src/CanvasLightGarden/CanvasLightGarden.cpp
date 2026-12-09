@@ -736,7 +736,7 @@ private:
         Gem::ThrowGemError(m_pEngine->CreateUIRectElement(&m_pHudPanel));
         pHud->BindElement(m_pHudPanel);
         m_pHudPanel->SetSize(FloatVector2(360.0f, 96.0f));
-        m_pHudPanel->SetFillColor(FloatVector4(0.125f, 0.125f, 0.125f, 0.75f));
+        m_pHudPanel->SetFillColor(Canvas::UIColor{ 0.125f, 0.125f, 0.125f, 0.75f });
 
         Gem::ThrowGemError(m_pEngine->CreateUITextElement(&m_pTitleText));
         pHud->BindElement(m_pTitleText);
@@ -744,7 +744,7 @@ private:
         m_pTitleText->SetFont(m_pFont);
         Canvas::TextLayoutConfig titleCfg;
         titleCfg.FontSize = 28.0f;
-        titleCfg.Color = FloatVector4(1, 1, 1, 1);
+        titleCfg.Color = Canvas::UIColor{ 1, 1, 1, 1 };
         m_pTitleText->SetLayoutConfig(titleCfg);
         m_pTitleText->SetText("Canvas Light Garden");
 
@@ -754,7 +754,7 @@ private:
         m_pStatsText->SetFont(m_pFontMono);
         Canvas::TextLayoutConfig monoCfg;
         monoCfg.FontSize = 16.0f;
-        monoCfg.Color = FloatVector4(0.85f, 0.85f, 0.85f, 1);
+        monoCfg.Color = Canvas::UIColor{ 0.85f, 0.85f, 0.85f, 1 };
         m_pStatsText->SetLayoutConfig(monoCfg);
         const auto& s = m_pGarden->Stats;
         char buf[128];
@@ -768,7 +768,7 @@ private:
         pHud->BindElement(m_pFpsText);
         m_pFpsText->SetLocalOffset(FloatVector2(4.0f, 62.0f));
         m_pFpsText->SetFont(m_pFontMono);
-        monoCfg.Color = FloatVector4(0.5f, 1.0f, 0.5f, 1);
+        monoCfg.Color = Canvas::UIColor{ 0.5f, 1.0f, 0.5f, 1 };
         m_pFpsText->SetLayoutConfig(monoCfg);
         m_pFpsText->SetText("FPS: --");
     }

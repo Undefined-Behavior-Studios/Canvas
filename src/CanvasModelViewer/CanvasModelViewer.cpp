@@ -868,7 +868,7 @@ public:
             Gem::ThrowGemError(pEngine->CreateUIRectElement(&pHudPanel));
             pHudNode->BindElement(pHudPanel);
             pHudPanel->SetSize(Canvas::Math::FloatVector2(420.0f, 116.0f));
-            pHudPanel->SetFillColor(Canvas::Math::FloatVector4(0.125f, 0.125f, 0.125f, 0.75f));
+            pHudPanel->SetFillColor(Canvas::UIColor{ 0.125f, 0.125f, 0.125f, 0.75f });
 
             // Title text
             Gem::TGemPtr<Canvas::XUITextElement> pTitleText;
@@ -879,7 +879,7 @@ public:
             {
                 Canvas::TextLayoutConfig titleConfig;
                 titleConfig.FontSize = 32.0f;
-                titleConfig.Color = Canvas::Math::FloatVector4(1.0f, 1.0f, 1.0f, 1.0f);
+                titleConfig.Color = Canvas::UIColor{ 1.0f, 1.0f, 1.0f, 1.0f };
                 pTitleText->SetLayoutConfig(titleConfig);
             }
             pTitleText->SetText("Canvas Model Viewer");
@@ -893,7 +893,7 @@ public:
             {
                 Canvas::TextLayoutConfig monoConfig;
                 monoConfig.FontSize = 18.0f;
-                monoConfig.Color = Canvas::Math::FloatVector4(0.8f, 0.8f, 0.8f, 1.0f);
+                monoConfig.Color = Canvas::UIColor{ 0.8f, 0.8f, 0.8f, 1.0f };
                 pFpsText->SetLayoutConfig(monoConfig);
             }
             pFpsText->SetText("FPS: --");
@@ -907,7 +907,7 @@ public:
             {
                 Canvas::TextLayoutConfig modeConfig;
                 modeConfig.FontSize = 18.0f;
-                modeConfig.Color = Canvas::Math::FloatVector4(0.4f, 1.0f, 0.4f, 1.0f);
+                modeConfig.Color = Canvas::UIColor{ 0.4f, 1.0f, 0.4f, 1.0f };
                 pModeText->SetLayoutConfig(modeConfig);
             }
             pModeText->SetText("Camera: ACTIVE (Tab to release)");
@@ -921,7 +921,7 @@ public:
             {
                 Canvas::TextLayoutConfig animConfig;
                 animConfig.FontSize = 18.0f;
-                animConfig.Color = Canvas::Math::FloatVector4(0.8f, 0.8f, 0.4f, 1.0f);
+                animConfig.Color = Canvas::UIColor{ 0.8f, 0.8f, 0.4f, 1.0f };
                 pAnimText->SetLayoutConfig(animConfig);
             }
             pAnimText->SetText("Animation: (none)");
@@ -1171,8 +1171,8 @@ public:
                     Canvas::TextLayoutConfig modeConfig;
                     modeConfig.FontSize = 18.0f;
                     modeConfig.Color = m_cameraActive
-                        ? Canvas::Math::FloatVector4(0.4f, 1.0f, 0.4f, 1.0f)
-                        : Canvas::Math::FloatVector4(1.0f, 0.8f, 0.3f, 1.0f);
+                        ? Canvas::UIColor{ 0.4f, 1.0f, 0.4f, 1.0f }
+                        : Canvas::UIColor{ 1.0f, 0.8f, 0.3f, 1.0f };
                     m_pModeText->SetLayoutConfig(modeConfig);
                 }
             }
