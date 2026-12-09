@@ -82,6 +82,59 @@ namespace
         const Canvas::Math::FloatVector4 axis = Canvas::Math::FloatVector4(world[0][0], world[0][1], world[0][2], 0.0f).Normalize();
         return axis.IsZero() ? Canvas::Math::FloatVector4(1.0f, 0.0f, 0.0f, 0.0f) : axis;
     }
+
+    // A UI color premultiplied by its alpha and by a primitive's opacity
+    float4 PremultiplyUIColor(const Canvas::UIColor& color, float opacity)
+    {
+        const float alpha = color.RGBA[3] * opacity;
+        return float4{ color.RGBA[0] * alpha, color.RGBA[1] * alpha, color.RGBA[2] * alpha, alpha };
+    }
+
+    // A UI box's width or radius as the box shaders take it: a negative, infinite, or NaN value
+    // as 0, so that no NaN reaches a shader
+    float UIBoxLength(float length)
+    {
+        return std::isfinite(length) && length > 0.0f ? length : 0.0f;
+    }
+
+    // The box shaders' constants for a UI box drawn at opacity, all but the screen size: colors
+    // premultiplied by their own alpha, widths and radii through UIBoxLength, and the radii scaled
+    // to fit the box as Canvas::GfxUIBox describes.  The shader applies the opacity to the finished
+    // box, after it draws the border over the fill, which applying it to each color would not.
+    HlslTypes::HlslRectConstants UIBoxConstants(const Canvas::GfxUIBox& box, float opacity)
+    {
+        const float width = std::max(box.Rect.Right - box.Rect.Left, 0.0f);
+        const float height = std::max(box.Rect.Bottom - box.Rect.Top, 0.0f);
+        float topLeft     = UIBoxLength(box.CornerRadii.TopLeft);
+        float topRight    = UIBoxLength(box.CornerRadii.TopRight);
+        float bottomRight = UIBoxLength(box.CornerRadii.BottomRight);
+        float bottomLeft  = UIBoxLength(box.CornerRadii.BottomLeft);
+
+        // The largest factor, at most 1, that fits the radii of each side's two corners in it
+        float scale = 1.0f;
+        auto Fit = [&scale](float side, float radius0, float radius1)
+        {
+            if (radius0 + radius1 > side)
+                scale = std::min(scale, side / (radius0 + radius1));
+        };
+        Fit(width, topLeft, topRight);
+        Fit(width, bottomLeft, bottomRight);
+        Fit(height, topLeft, bottomLeft);
+        Fit(height, topRight, bottomRight);
+
+        HlslTypes::HlslRectConstants constants = {};
+        constants.Rect = { box.Rect.Left, box.Rect.Top, box.Rect.Right, box.Rect.Bottom };
+        constants.CornerRadii = { topLeft * scale, topRight * scale, bottomRight * scale, bottomLeft * scale };
+        constants.BorderWidths = { UIBoxLength(box.LeftBorder.Width), UIBoxLength(box.TopBorder.Width),
+            UIBoxLength(box.RightBorder.Width), UIBoxLength(box.BottomBorder.Width) };
+        constants.Opacity = opacity;
+        constants.FillColor = PremultiplyUIColor(box.FillColor, 1.0f);
+        constants.BorderColors[0] = PremultiplyUIColor(box.LeftBorder.Color, 1.0f);
+        constants.BorderColors[1] = PremultiplyUIColor(box.TopBorder.Color, 1.0f);
+        constants.BorderColors[2] = PremultiplyUIColor(box.RightBorder.Color, 1.0f);
+        constants.BorderColors[3] = PremultiplyUIColor(box.BottomBorder.Color, 1.0f);
+        return constants;
+    }
 }
 
 // Verify Canvas::LightType enum values match the HLSL LIGHT_* defines (HlslTypes.h).
@@ -1432,11 +1485,12 @@ void CRenderQueue12::EnsureRectPSO(DXGI_FORMAT rtvFormat)
     ID3D12Device* pD3DDevice = m_pDevice->GetD3DDevice();
 
     // Rect root signature:
-    //   Slot 0: Root CBV(b0) - HlslRectConstants (screen size, rect position, rect size, fill color)
+    //   Slot 0: Root CBV(b0) - HlslRectConstants (the box's rectangle, radii, border, and colors),
+    //           read by the vertex shader for the quad and the pixel shader for coverage
     // No vertex buffer - the vertex shader derives the quad from SV_VertexID + constants.
     std::vector<CD3DX12_ROOT_PARAMETER1> rectRootParams(1);
     rectRootParams[0].InitAsConstantBufferView(0, 0, D3D12_ROOT_DESCRIPTOR_FLAG_DATA_VOLATILE,
-                                               D3D12_SHADER_VISIBILITY_VERTEX);
+                                               D3D12_SHADER_VISIBILITY_ALL);
 
     CD3DX12_VERSIONED_ROOT_SIGNATURE_DESC rectRootSigDesc(
         static_cast<UINT>(rectRootParams.size()),
@@ -2274,11 +2328,8 @@ void CRenderQueue12::DrawUI()
 
             HostWriteAllocation hw;
             Gem::ThrowGemError(m_UploadRing.AllocateFromRing(D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT, hw));
-            HlslTypes::HlslRectConstants rc = {};
+            HlslTypes::HlslRectConstants rc = op.BoxConstants;
             rc.ScreenSize = { screenWidth, screenHeight };
-            rc.RectPosition = { op.BoxRect.Left, op.BoxRect.Top };
-            rc.RectSize = { op.BoxRect.Right - op.BoxRect.Left, op.BoxRect.Bottom - op.BoxRect.Top };
-            rc.FillColor = { op.BoxColor.X, op.BoxColor.Y, op.BoxColor.Z, op.BoxColor.W };
             memcpy(hw.pMapped, &rc, sizeof(rc));
 
             record.IsGlyphRun = false;
@@ -2461,12 +2512,6 @@ GEMMETHODIMP CRenderQueue12::SubmitUIDrawList(const Canvas::GfxUIDrawList &drawL
                 write.Width, write.Height, write.pData, write.RowPitch));
         }
 
-        auto Premultiply = [](const Canvas::UIColor& color, float opacity)
-        {
-            const float alpha = color.RGBA[3] * opacity;
-            return Canvas::Math::FloatVector4(color.RGBA[0] * alpha, color.RGBA[1] * alpha, color.RGBA[2] * alpha, alpha);
-        };
-
         for (uint32_t i = 0; i < drawList.PrimitiveCount; ++i)
         {
             const Canvas::GfxUIPrimitive& primitive = drawList.pPrimitives[i];
@@ -2479,9 +2524,7 @@ GEMMETHODIMP CRenderQueue12::SubmitUIDrawList(const Canvas::GfxUIDrawList &drawL
             op.ClipRect = primitive.ClipRect;
             if (primitive.Type == Canvas::GfxUIPrimitiveType::Box)
             {
-                const Canvas::GfxUIBox& box = drawList.pBoxes[primitive.Index];
-                op.BoxRect = box.Rect;
-                op.BoxColor = Premultiply(box.FillColor, primitive.Opacity);
+                op.BoxConstants = UIBoxConstants(drawList.pBoxes[primitive.Index], primitive.Opacity);
             }
             else
             {
@@ -2493,12 +2536,11 @@ GEMMETHODIMP CRenderQueue12::SubmitUIDrawList(const Canvas::GfxUIDrawList &drawL
                 for (uint32_t g = run.FirstGlyph; g < run.FirstGlyph + run.GlyphCount; ++g)
                 {
                     const Canvas::GfxUIGlyph& glyph = drawList.pGlyphs[g];
-                    const Canvas::Math::FloatVector4 color = Premultiply(glyph.Color, primitive.Opacity);
                     HlslTypes::HlslGlyphInstance instance;
                     instance.Offset = { glyph.Rect.Left, glyph.Rect.Top };
                     instance.Size = { glyph.Rect.Right - glyph.Rect.Left, glyph.Rect.Bottom - glyph.Rect.Top };
                     instance.AtlasUV = { glyph.AtlasRect.Left, glyph.AtlasRect.Top, glyph.AtlasRect.Right, glyph.AtlasRect.Bottom };
-                    instance.Color = { color.X, color.Y, color.Z, color.W };
+                    instance.Color = PremultiplyUIColor(glyph.Color, primitive.Opacity);
                     m_UIGlyphs.push_back(instance);
                 }
             }

@@ -1,8 +1,9 @@
 //================================================================================================
-// VSRect.hlsl - Rectangle Rendering Vertex Shader
+// VSRect.hlsl - Box Rendering Vertex Shader
 //
-// Derives a screen-aligned quad entirely from SV_VertexID and per-draw constants.
-// No vertex buffer is bound.
+// Derives a screen-aligned quad entirely from SV_VertexID and per-draw constants: the box's
+// rectangle grown by a pixel on each side, so that every pixel the box partly covers is drawn.
+// PSRect.hlsl finds each pixel's coverage.  No vertex buffer is bound.
 //================================================================================================
 
 #include "HlslTypes.h"
@@ -18,19 +19,18 @@ static const float2 kQuadUV[6] =
 struct VSOutput
 {
     float4 Position : SV_POSITION;
-    float4 Color    : TEXCOORD0;
 };
 
 VSOutput main(uint vertexId : SV_VertexID)
 {
-    float2 pos = kQuadUV[vertexId] * RectCB.RectSize + RectCB.RectPosition;
+    float2 topLeft     = RectCB.Rect.xy - 1.0f;
+    float2 bottomRight = RectCB.Rect.zw + 1.0f;
+    float2 pos = lerp(topLeft, bottomRight, kQuadUV[vertexId]);
 
     float ndcX =  (pos.x / RectCB.ScreenSize.x) * 2.0f - 1.0f;
     float ndcY = -(pos.y / RectCB.ScreenSize.y) * 2.0f + 1.0f;
 
     VSOutput output;
     output.Position = float4(ndcX, ndcY, 0.0f, 1.0f);
-    output.Color = RectCB.FillColor;
-
     return output;
 }

@@ -414,8 +414,9 @@ All PSOs are created lazily on first use and cached for the lifetime of the rend
 - The vertex shader expands each glyph instance to a 6-vertex quad using `SV_VertexID`. A glyph run draws from vertex `FirstGlyph * 6`.
 
 **Rect pass** (boxes):
-- Slot 0: root CBV at b0 for `HlslRectConstants` (screen size, rect position, rect size, fill color).
-- No vertex buffer - the vertex shader derives the quad from `SV_VertexID` and the constants.
+- Slot 0: root CBV at b0 for `HlslRectConstants` (screen size, opacity, the box's rectangle, corner radii, border widths, fill color, and border colors), visible to both shaders.
+- No vertex buffer - the vertex shader derives the quad from `SV_VertexID` and the constants, grown by a pixel on each side so every pixel the box partly covers is drawn.
+- The pixel shader finds the pixel's signed distance to the box's rounded outer edge and to its border's inner edge, and anti-aliases each over one pixel. A pixel in the border takes the color of the edge it is nearest relative to the edge's width.
 - Premultiplied alpha blending: `ONE / INV_SRC_ALPHA`.
 
 ### G-Buffer
@@ -700,7 +701,7 @@ The SDF atlas stores distance values in R8_UNorm format where 0 means far outsid
 
 ### Rect Shaders
 
-**VSRect** derives a screen-aligned quad entirely from `SV_VertexID` and per-draw constants (`RectPosition`, `RectSize`, `FillColor`). No vertex buffer is bound. **PSRect** outputs the premultiplied fill color.
+**VSRect** derives a screen-aligned quad entirely from `SV_VertexID` and the box's rectangle in `HlslRectConstants`, grown by a pixel on each side. No vertex buffer is bound. **PSRect** finds the pixel's signed distance to the box's rounded outer edge and to its border's inner edge, testing each corner's curve in its own region, and anti-aliases each over one pixel. The border, in the color of the edge the pixel is nearest relative to the edge's width, draws over the fill, and the primitive's opacity multiplies the finished box.
 
 ## Text Rendering Pipeline
 
