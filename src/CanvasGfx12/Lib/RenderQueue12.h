@@ -679,17 +679,17 @@ public:
     // Pending displaced-mesh submissions, drained during EndFrame.
     std::vector<DisplacedDrawDesc> m_DisplacedDraws;
 
-    // A primitive of a submitted UI draw list, drawn during EndFrame.  A box's color, and the
-    // colors of a glyph run's glyphs in m_UIGlyphs, are premultiplied by the primitive's opacity.
+    // A primitive of a submitted UI draw list, drawn during EndFrame: a box's shader constants,
+    // all but the screen size, which carry the primitive's opacity, or a glyph run, whose glyphs
+    // in m_UIGlyphs have their colors premultiplied by the primitive's opacity.
     struct UIDrawOp
     {
-        Canvas::GfxUIPrimitiveType Type = Canvas::GfxUIPrimitiveType::Box;
-        Canvas::GfxUIRect          ClipRect = {};
-        Canvas::GfxUIRect          BoxRect = {};
-        Canvas::Math::FloatVector4 BoxColor;
-        Canvas::XGfxSurface       *pAtlasPage = nullptr;  // held in m_UIHeldSurfaces
-        uint32_t                   FirstGlyph = 0;
-        uint32_t                   GlyphCount = 0;
+        Canvas::GfxUIPrimitiveType   Type = Canvas::GfxUIPrimitiveType::Box;
+        Canvas::GfxUIRect            ClipRect = {};
+        HlslTypes::HlslRectConstants BoxConstants = {};
+        Canvas::XGfxSurface         *pAtlasPage = nullptr;  // held in m_UIHeldSurfaces
+        uint32_t                     FirstGlyph = 0;
+        uint32_t                     GlyphCount = 0;
     };
 
     // The UI draw lists submitted this frame, in submission order, and the surfaces their

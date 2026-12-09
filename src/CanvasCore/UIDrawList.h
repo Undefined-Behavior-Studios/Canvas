@@ -58,8 +58,8 @@ public:
     CGlyphCache &GetGlyphCache() { return m_GlyphAtlas.Cache; }
     uint64_t GetGlyphCacheId() const { return m_GlyphAtlas.CacheId; }
 
-    // Adds a box filling rect with fillColor.
-    Gem::Result AddBox(const GfxUIRect &rect, const UIColor &fillColor);
+    // Adds box.
+    Gem::Result AddBox(const GfxUIBox &box);
 
     // Adds a glyph run of glyphCount glyphs drawn from the graph's atlas page, creating the page
     // unless it exists, and returns the run's glyphs in *ppGlyphs for the caller to fill.  They

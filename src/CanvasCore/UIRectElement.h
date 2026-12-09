@@ -47,7 +47,10 @@ protected:
     {
         if (m_Size.X <= 0.0f || m_Size.Y <= 0.0f)
             return Gem::Result::Success;
-        return builder.AddBox({ position.X, position.Y, position.X + m_Size.X, position.Y + m_Size.Y }, m_FillColor);
+        GfxUIBox box;
+        box.Rect = { position.X, position.Y, position.X + m_Size.X, position.Y + m_Size.Y };
+        box.FillColor = m_FillColor;
+        return builder.AddBox(box);
     }
 };
 

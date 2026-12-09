@@ -33,13 +33,13 @@ Gem::Result CUIGlyphAtlas::EnsurePage(XGfxDevice *pDevice)
 }
 
 //------------------------------------------------------------------------------------------------
-Gem::Result CUIDrawBuilder::AddBox(const GfxUIRect &rect, const UIColor &fillColor)
+Gem::Result CUIDrawBuilder::AddBox(const GfxUIBox &box)
 {
     try
     {
         m_DrawList.Primitives.push_back({ GfxUIPrimitiveType::Box,
             static_cast<uint32_t>(m_DrawList.Boxes.size()), kNoClip, 1.0f });
-        m_DrawList.Boxes.push_back({ rect, fillColor });
+        m_DrawList.Boxes.push_back(box);
     }
     catch (const std::bad_alloc &)
     {

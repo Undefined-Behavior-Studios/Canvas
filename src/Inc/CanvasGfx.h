@@ -393,11 +393,38 @@ namespace Canvas
         GlyphRun,
     };
 
-    // A rectangle filled with a color.
+    // One edge of a box's border: its width, in pixels, and its color
+    struct GfxUIBorderEdge
+    {
+        float   Width = 0.0f;
+        UIColor Color;
+    };
+
+    // The radius of each corner of a box, in pixels
+    struct GfxUICornerRadii
+    {
+        float TopLeft     = 0.0f;
+        float TopRight    = 0.0f;
+        float BottomRight = 0.0f;
+        float BottomLeft  = 0.0f;
+    };
+
+    // A rectangle with rounded corners, filled with a color, with a border drawn inside it over
+    // the fill, anti-aliased.  A border edge's inner side lies its width inside the edge, and its
+    // corners' inner curves have each corner's radius less the widths of the edges they join.
+    // Where two edges of different colors meet, a corner divides between them along the line
+    // from its outer to its inner corner.  A negative, infinite, or NaN width or radius counts as
+    // 0, and when the radii of two corners of a side add up to more than the side, every radius
+    // is scaled down by the same factor until they fit.
     struct GfxUIBox
     {
-        GfxUIRect Rect;
-        UIColor   FillColor;
+        GfxUIRect        Rect = {};
+        UIColor          FillColor;
+        GfxUIBorderEdge  LeftBorder;
+        GfxUIBorderEdge  TopBorder;
+        GfxUIBorderEdge  RightBorder;
+        GfxUIBorderEdge  BottomBorder;
+        GfxUICornerRadii CornerRadii;
     };
 
     // One glyph quad: the rectangle it draws, the rectangle of its atlas page it samples, in
@@ -460,7 +487,7 @@ namespace Canvas
     //------------------------------------------------------------------------------------------------
     struct XGfxRenderQueue : public XObject
     {
-        GEM_INTERFACE_DECLARE(XGfxRenderQueue, 0xFB1EFFB96E32916E);
+        GEM_INTERFACE_DECLARE(XGfxRenderQueue, 0x5C3ADDB6A36A2D8A);
 
         GEMMETHOD(CreateSwapChain)(const NativeWindow &window, bool Windowed, XGfxSwapChain **ppSwapChain, GfxFormat Format, uint32_t NumBuffers) = 0;
         GEMMETHOD(FlushAndPresent)(XGfxSwapChain *pSwapChain) = 0;

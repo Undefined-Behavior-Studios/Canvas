@@ -225,14 +225,18 @@ struct ALIGN16 HlslTextConstants
     float2 _Pad0;
 };
 
-// Per-draw constants for rectangle rendering (root CBV).
+// Per-draw constants for box rendering (root CBV), read by both box shaders.  Every length is in
+// render target pixels, and the radii fit the rectangle (see Canvas::GfxUIBox).
 struct ALIGN16 HlslRectConstants
 {
     float2 ScreenSize;       // Viewport width, height in pixels
-    float2 RectPosition;     // Pixel position of the rectangle's top-left corner
-    float2 RectSize;         // Rectangle width, height in pixels
-    float2 _Pad0;            // Padding to align FillColor to 16-byte boundary
+    float  Opacity;          // Multiplies the finished box, after its border is drawn over its fill
+    float  _Pad0;
+    float4 Rect;             // Left, top, right, bottom
+    float4 CornerRadii;      // Top-left, top-right, bottom-right, bottom-left
+    float4 BorderWidths;     // Left, top, right, bottom
     float4 FillColor;        // RGBA, premultiplied alpha
+    float4 BorderColors[4];  // Left, top, right, bottom; RGBA, premultiplied alpha
 };
 
 #ifdef __cplusplus
@@ -242,7 +246,7 @@ struct ALIGN16 HlslRectConstants
 #ifdef __cplusplus
 static_assert(sizeof(HlslTypes::HlslGlyphInstance) == 48, "HlslGlyphInstance must be 48 bytes");
 static_assert(sizeof(HlslTypes::HlslTextConstants) == 16, "HlslTextConstants must be 16 bytes");
-static_assert(sizeof(HlslTypes::HlslRectConstants) == 48, "HlslRectConstants must be 48 bytes");
+static_assert(sizeof(HlslTypes::HlslRectConstants) == 144, "HlslRectConstants must be 144 bytes");
 // HlslLight layout must match the HLSL CB packing exactly: the four
 // scalars after AttenuationAndRange (Type, ShadowFlags, ShadowDepthBias,
 // ShadowNormalOffsetTexels) fully consume one 16-byte chunk, then
