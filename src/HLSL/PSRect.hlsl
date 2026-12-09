@@ -3,7 +3,8 @@
 //
 // Draws a box with rounded corners, a fill, and a border of a width and color per edge, as
 // Canvas::GfxUIBox describes it.  A pixel's coverage of the box's outer and inner edges comes from
-// its signed distance to each, anti-aliased over one pixel.  No texture sampling.
+// its signed distance to each, anti-aliased over one pixel, and a border's color blends between
+// two edges' colors around a rounded corner.  No texture sampling.
 //================================================================================================
 
 #include "HlslTypes.h"
@@ -60,6 +61,64 @@ float RoundedRectDistance(float2 p, float4 rect, float4 radiiX, float4 radiiY)
     return distance;
 }
 
+static const float kHalfPi = 1.5707963f;
+
+// The color of the border at p: an edge's color along the edge, and in a corner, a blend of the
+// colors of the two edges it joins.
+//
+// A corner's region reaches from the box's corner as far as the larger of the corner's radius and
+// each edge's width, so it holds the corner's arc and the overlap of the two edges' borders.
+// Across it, the color goes from one edge's color to the other's with the angle of p around the
+// region's inner corner, measured in the region's proportions, so it matches each edge's color
+// where the region meets the edge.  A blend spans the whole quarter turn when the radius is at
+// least the wider edge's width, and narrows with the radius, to one pixel at the line from the
+// outer to the inner corner of a square corner.  An edge with no width gives the corner none of
+// its color.  As with the distance, a region can reach past the box's center, so p takes the
+// first corner whose region holds it.
+float4 BorderColor(float2 p, float4 rect, float4 radii, float4 widths)
+{
+    [unroll]
+    for (uint corner = 0; corner < 4; ++corner)
+    {
+        uint verticalEdge = VerticalEdge(corner);
+        uint horizontalEdge = HorizontalEdge(corner);
+        float2 cornerPoint = float2(rect[verticalEdge], rect[horizontalEdge]);
+        float2 cornerWidths = float2(widths[verticalEdge], widths[horizontalEdge]);
+        float radius = radii[corner];
+
+        float2 regionSize = max(float2(radius, radius), cornerWidths);
+        float2 fromInner = regionSize - abs(p - cornerPoint);   // Positive in the region
+        if (fromInner.x > 0.0f && fromInner.y > 0.0f)
+        {
+            // 0 toward the vertical edge, 1 toward the horizontal edge
+            float t = atan2(fromInner.y / regionSize.y, fromInner.x / regionSize.x) / kHalfPi;
+            float pixelSpan = 1.0f / (kHalfPi * max(length(fromInner), 1.0f));
+            float span = max(saturate(radius / max(max(cornerWidths.x, cornerWidths.y), 1e-6f)), pixelSpan);
+            t = saturate((t - 0.5f) / span + 0.5f);
+            if (cornerWidths.x <= 0.0f)
+                t = 1.0f;
+            else if (cornerWidths.y <= 0.0f)
+                t = 0.0f;
+            return lerp(RectCB.BorderColors[verticalEdge], RectCB.BorderColors[horizontalEdge], t);
+        }
+    }
+
+    // Along the edges, the edge p is nearest relative to the edge's width
+    float4 edgeDistances = float4(p.x - rect.x, p.y - rect.y, rect.z - p.x, rect.w - p.y);
+    uint edge = 0;
+    float nearest = 3.402823e38f;
+    [unroll]
+    for (uint i = 0; i < 4; ++i)
+    {
+        if (widths[i] > 0.0f && edgeDistances[i] / widths[i] < nearest)
+        {
+            nearest = edgeDistances[i] / widths[i];
+            edge = i;
+        }
+    }
+    return RectCB.BorderColors[edge];
+}
+
 float4 main(VSOutput input) : SV_TARGET
 {
     float2 p = input.Position.xy;
@@ -82,25 +141,10 @@ float4 main(VSOutput input) : SV_TARGET
         innerCoverage = saturate(0.5f - RoundedRectDistance(p, innerRect, innerRadiiX, innerRadiiY));
     }
 
-    // The edge whose border the pixel lies in is the one it is nearest relative to the edge's
-    // width, which divides each corner along the line from its outer to its inner corner
-    float4 edgeDistances = float4(p.x - rect.x, p.y - rect.y, rect.z - p.x, rect.w - p.y);
-    uint edge = 0;
-    float nearest = 3.402823e38f;
-    [unroll]
-    for (uint i = 0; i < 4; ++i)
-    {
-        if (widths[i] > 0.0f && edgeDistances[i] / widths[i] < nearest)
-        {
-            nearest = edgeDistances[i] / widths[i];
-            edge = i;
-        }
-    }
-
     // The border draws over the fill.  The part of the pixel's coverage inside the inner edge is
     // fill alone, which is all of it where an edge has no border.
     float4 fill = RectCB.FillColor;
-    float4 borderColor = RectCB.BorderColors[edge];
+    float4 borderColor = BorderColor(p, rect, radii, widths);
     float4 border = borderColor + fill * (1.0f - borderColor.a);
     float fillFraction = saturate(innerCoverage / outerCoverage);
     // The primitive's opacity multiplies the finished box, so that a translucent border shows as

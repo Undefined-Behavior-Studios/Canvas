@@ -416,7 +416,7 @@ All PSOs are created lazily on first use and cached for the lifetime of the rend
 **Rect pass** (boxes):
 - Slot 0: root CBV at b0 for `HlslRectConstants` (screen size, opacity, the box's rectangle, corner radii, border widths, fill color, and border colors), visible to both shaders.
 - No vertex buffer - the vertex shader derives the quad from `SV_VertexID` and the constants, grown by a pixel on each side so every pixel the box partly covers is drawn.
-- The pixel shader finds the pixel's signed distance to the box's rounded outer edge and to its border's inner edge, and anti-aliases each over one pixel. A pixel in the border takes the color of the edge it is nearest relative to the edge's width.
+- The pixel shader finds the pixel's signed distance to the box's rounded outer edge and to its border's inner edge, and anti-aliases each over one pixel. A pixel in the border along an edge takes the edge's color; in a corner, it blends the two edges' colors by its angle around the corner.
 - Premultiplied alpha blending: `ONE / INV_SRC_ALPHA`.
 
 ### G-Buffer
@@ -701,7 +701,7 @@ The SDF atlas stores distance values in R8_UNorm format where 0 means far outsid
 
 ### Rect Shaders
 
-**VSRect** derives a screen-aligned quad entirely from `SV_VertexID` and the box's rectangle in `HlslRectConstants`, grown by a pixel on each side. No vertex buffer is bound. **PSRect** finds the pixel's signed distance to the box's rounded outer edge and to its border's inner edge, testing each corner's curve in its own region, and anti-aliases each over one pixel. The border, in the color of the edge the pixel is nearest relative to the edge's width, draws over the fill, and the primitive's opacity multiplies the finished box.
+**VSRect** derives a screen-aligned quad entirely from `SV_VertexID` and the box's rectangle in `HlslRectConstants`, grown by a pixel on each side. No vertex buffer is bound. **PSRect** finds the pixel's signed distance to the box's rounded outer edge and to its border's inner edge, testing each corner's curve in its own region, and anti-aliases each over one pixel. The border draws over the fill, and the primitive's opacity multiplies the finished box. Along an edge, the border takes the edge's color, and around a rounded corner it blends the two edges' colors by the pixel's angle across the corner.
 
 ## Text Rendering Pipeline
 

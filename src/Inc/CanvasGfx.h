@@ -411,11 +411,13 @@ namespace Canvas
 
     // A rectangle with rounded corners, filled with a color, with a border drawn inside it over
     // the fill, anti-aliased.  A border edge's inner side lies its width inside the edge, and its
-    // corners' inner curves have each corner's radius less the widths of the edges they join.
-    // Where two edges of different colors meet, a corner divides between them along the line
-    // from its outer to its inner corner.  A negative, infinite, or NaN width or radius counts as
-    // 0, and when the radii of two corners of a side add up to more than the side, every radius
-    // is scaled down by the same factor until they fit.
+    // corners' inner curves have each corner's radius less the widths of the edges they join, so
+    // a corner between edges of different widths tapers from one to the other.  Around a rounded
+    // corner, the border's color blends from one edge's color to the other's; the blend narrows
+    // with the radius, to the line from the outer to the inner corner of a square corner, and an
+    // edge with no width gives a corner none of its color.  A negative, infinite, or NaN width or
+    // radius counts as 0, and when the radii of two corners of a side add up to more than the
+    // side, every radius is scaled down by the same factor until they fit.
     struct GfxUIBox
     {
         GfxUIRect        Rect = {};
