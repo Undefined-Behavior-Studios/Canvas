@@ -16,7 +16,7 @@ namespace Canvas
 
 class CUIRectElement : public TUIElement<XUIRectElement>
 {
-    Math::FloatVector4 m_FillColor = { 1.0f, 1.0f, 1.0f, 1.0f };
+    UIColor m_FillColor = { 1.0f, 1.0f, 1.0f, 1.0f };
     Math::FloatVector2 m_Size = {};
 
 public:
@@ -38,8 +38,8 @@ public:
     // XUIRectElement
     GEMMETHOD_(void, SetSize)(const Math::FloatVector2& size) final { m_Size = size; }
     GEMMETHOD_(const Math::FloatVector2&, GetSize)() const final { return m_Size; }
-    GEMMETHOD_(void, SetFillColor)(const Math::FloatVector4& color) final { m_FillColor = color; }
-    GEMMETHOD_(const Math::FloatVector4&, GetFillColor)() const final { return m_FillColor; }
+    GEMMETHOD_(void, SetFillColor)(const UIColor& color) final { m_FillColor = color; }
+    GEMMETHOD_(const UIColor&, GetFillColor)() const final { return m_FillColor; }
 
 protected:
     // A rectangle with no area draws nothing

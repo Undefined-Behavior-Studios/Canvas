@@ -28,7 +28,7 @@ Makes `pFont` the [font](XFont.md) the text draws in. The element holds the font
 ```cpp
 struct TextLayoutConfig
 {
-    Math::FloatVector4 Color;    // (1, 1, 1, 1)
+    UIColor Color;               // (1, 1, 1, 1)
     float FontSize;              // 16
     float LineHeight;            // 1
     bool DisableKerning;         // false
@@ -37,7 +37,7 @@ struct TextLayoutConfig
 
 | Field            | Description                                                                             |
 |------------------|-----------------------------------------------------------------------------------------|
-| `Color`          | The text color, RGBA, each channel from 0 to 1                                          |
+| `Color`          | The text [color](XUIElement.md#colors)                                                  |
 | `FontSize`       | The size of one em, in pixels                                                           |
 | `LineHeight`     | A multiplier on the distance between lines, which is the font's [line height](XFont.md#getascender-getdescender-getlinegap) at `FontSize` |
 | `DisableKerning` | Reserved for kerning; the layout applies no kerning, so the field changes nothing      |

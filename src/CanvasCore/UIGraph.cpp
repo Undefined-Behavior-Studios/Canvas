@@ -33,7 +33,7 @@ Gem::Result CUIGlyphAtlas::EnsurePage(XGfxDevice *pDevice)
 }
 
 //------------------------------------------------------------------------------------------------
-Gem::Result CUIDrawBuilder::AddBox(const GfxUIRect &rect, const Math::FloatVector4 &fillColor)
+Gem::Result CUIDrawBuilder::AddBox(const GfxUIRect &rect, const UIColor &fillColor)
 {
     try
     {

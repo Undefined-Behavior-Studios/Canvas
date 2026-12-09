@@ -990,7 +990,7 @@ public:
             Gem::ThrowGemError(pEngine->CreateUIRectElement(&m_pHudPanel));
             pHudNode->BindElement(m_pHudPanel);
             m_pHudPanel->SetSize(Canvas::Math::FloatVector2(380.0f, 116.0f));
-            m_pHudPanel->SetFillColor(Canvas::Math::FloatVector4(0.10f, 0.10f, 0.12f, 0.78f));
+            m_pHudPanel->SetFillColor(Canvas::UIColor{ 0.10f, 0.10f, 0.12f, 0.78f });
 
             Gem::ThrowGemError(pEngine->CreateUITextElement(&m_pTitleText));
             pHudNode->BindElement(m_pTitleText);
@@ -999,7 +999,7 @@ public:
             {
                 Canvas::TextLayoutConfig cfg;
                 cfg.FontSize = 28.0f;
-                cfg.Color = Canvas::Math::FloatVector4(1.0f, 1.0f, 1.0f, 1.0f);
+                cfg.Color = Canvas::UIColor{ 1.0f, 1.0f, 1.0f, 1.0f };
                 m_pTitleText->SetLayoutConfig(cfg);
             }
             m_pTitleText->SetText("Canvas Terrain Viewer");
@@ -1011,7 +1011,7 @@ public:
             {
                 Canvas::TextLayoutConfig cfg;
                 cfg.FontSize = 16.0f;
-                cfg.Color = Canvas::Math::FloatVector4(0.85f, 0.85f, 0.85f, 1.0f);
+                cfg.Color = Canvas::UIColor{ 0.85f, 0.85f, 0.85f, 1.0f };
                 m_pStatusText->SetLayoutConfig(cfg);
             }
             m_pStatusText->SetText("loading...");
@@ -1023,7 +1023,7 @@ public:
             {
                 Canvas::TextLayoutConfig cfg;
                 cfg.FontSize = 16.0f;
-                cfg.Color = Canvas::Math::FloatVector4(0.4f, 1.0f, 0.4f, 1.0f);
+                cfg.Color = Canvas::UIColor{ 0.4f, 1.0f, 0.4f, 1.0f };
                 m_pModeText->SetLayoutConfig(cfg);
             }
             m_pModeText->SetText("Camera: ACTIVE (Tab to release)");
@@ -1220,8 +1220,8 @@ public:
                     Canvas::TextLayoutConfig cfg;
                     cfg.FontSize = 16.0f;
                     cfg.Color = m_cameraActive
-                        ? Canvas::Math::FloatVector4(0.4f, 1.0f, 0.4f, 1.0f)
-                        : Canvas::Math::FloatVector4(1.0f, 0.8f, 0.3f, 1.0f);
+                        ? Canvas::UIColor{ 0.4f, 1.0f, 0.4f, 1.0f }
+                        : Canvas::UIColor{ 1.0f, 0.8f, 0.3f, 1.0f };
                     m_pModeText->SetLayoutConfig(cfg);
                 }
             }

@@ -2461,10 +2461,10 @@ GEMMETHODIMP CRenderQueue12::SubmitUIDrawList(const Canvas::GfxUIDrawList &drawL
                 write.Width, write.Height, write.pData, write.RowPitch));
         }
 
-        auto Premultiply = [](const Canvas::Math::FloatVector4& color, float opacity)
+        auto Premultiply = [](const Canvas::UIColor& color, float opacity)
         {
-            const float alpha = color.W * opacity;
-            return Canvas::Math::FloatVector4(color.X * alpha, color.Y * alpha, color.Z * alpha, alpha);
+            const float alpha = color.RGBA[3] * opacity;
+            return Canvas::Math::FloatVector4(color.RGBA[0] * alpha, color.RGBA[1] * alpha, color.RGBA[2] * alpha, alpha);
         };
 
         for (uint32_t i = 0; i < drawList.PrimitiveCount; ++i)
