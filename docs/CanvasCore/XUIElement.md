@@ -1,8 +1,8 @@
 # XUIElement
 
-Something a [UI node](XUINode.md) draws, such as text or a rectangle. An element draws at its node's global position plus its own local offset, in pixels of the render target. A node holds the elements bound to it, and an element refers to its node weakly. [CanvasUI](../CanvasUI.md) describes how UI graphs, nodes, and elements fit together.
+Something a [UI node](XUINode.md) draws, such as text, after the node's [box](XUINode.md#box). An element draws at its node's global position plus its own local offset, in pixels of the render target. A node holds the elements bound to it, and an element refers to its node weakly. [CanvasUI](../CanvasUI.md) describes how UI graphs, nodes, and elements fit together.
 
-Inherits [`XObject`](XObject.md). The UI elements are [`XUITextElement`](XUITextElement.md) and [`XUIRectElement`](XUIRectElement.md), which the engine creates with [`XEngine::CreateUITextElement`](XEngine.md#createuitextelement-createuirectelement) and `CreateUIRectElement`. [`XUINode::BindElement`](XUINode.md#bindelement) binds an element to a node. An element belongs to no UI graph or graphics device: [`XUIGraph::Update`](XUIGraph.md#update) draws the elements bound to the graph's nodes.
+Inherits [`XObject`](XObject.md). The UI element is [`XUITextElement`](XUITextElement.md), which the engine creates with [`XEngine::CreateUITextElement`](XEngine.md#createuitextelement). [`XUINode::BindElement`](XUINode.md#bindelement) binds an element to a node. An element belongs to no UI graph or graphics device: [`XUIGraph::Update`](XUIGraph.md#update) draws the elements bound to the graph's nodes.
 
 ## Colors
 
@@ -24,13 +24,12 @@ enum class UIElementType : uint32_t
 {
     Root = 0,
     Text,
-    Rect,
 };
 
 UIElementType GetType() const;
 ```
 
-Returns `Text` for a text element and `Rect` for a rectangle element.
+Returns `Text` for a text element.
 
 ### IsVisible, SetVisible
 

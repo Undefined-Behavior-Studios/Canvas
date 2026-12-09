@@ -3240,25 +3240,25 @@ TEST(CanvasInterfacesTest, UIElementBindAndDetach)
     ASSERT_TRUE(Succeeded(pGraph->CreateNode(nullptr, &pA)));
     ASSERT_TRUE(Succeeded(pGraph->CreateNode(nullptr, &pB)));
 
-    Gem::TGemPtr<Canvas::XUIRectElement> pRect;
+    Gem::TGemPtr<Canvas::XUITextElement> pMoving;
     Gem::TGemPtr<Canvas::XUITextElement> pText;
-    ASSERT_TRUE(Succeeded(pEngine->CreateUIRectElement(&pRect)));
+    ASSERT_TRUE(Succeeded(pEngine->CreateUITextElement(&pMoving)));
     ASSERT_TRUE(Succeeded(pEngine->CreateUITextElement(&pText)));
 
     // Binding to a second node moves the element; binding it again where it is changes nothing
-    ASSERT_TRUE(Succeeded(pA->BindElement(pRect)));
-    EXPECT_EQ(pA.Get(), pRect->GetAttachedNode());
-    ASSERT_TRUE(Succeeded(pB->BindElement(pRect)));
-    ASSERT_TRUE(Succeeded(pB->BindElement(pRect)));
+    ASSERT_TRUE(Succeeded(pA->BindElement(pMoving)));
+    EXPECT_EQ(pA.Get(), pMoving->GetAttachedNode());
+    ASSERT_TRUE(Succeeded(pB->BindElement(pMoving)));
+    ASSERT_TRUE(Succeeded(pB->BindElement(pMoving)));
     EXPECT_EQ(0u, pA->GetBoundElementCount());
     ASSERT_EQ(1u, pB->GetBoundElementCount());
-    EXPECT_EQ(pB.Get(), pRect->GetAttachedNode());
+    EXPECT_EQ(pB.Get(), pMoving->GetAttachedNode());
 
     // Detach unbinds the element from its node; detaching an unbound element does nothing
-    ASSERT_TRUE(Succeeded(pRect->Detach()));
+    ASSERT_TRUE(Succeeded(pMoving->Detach()));
     EXPECT_EQ(0u, pB->GetBoundElementCount());
-    EXPECT_EQ(nullptr, pRect->GetAttachedNode());
-    EXPECT_TRUE(Succeeded(pRect->Detach()));
+    EXPECT_EQ(nullptr, pMoving->GetAttachedNode());
+    EXPECT_TRUE(Succeeded(pMoving->Detach()));
 
     // UnbindElement unbinds only an element bound to the node
     ASSERT_TRUE(Succeeded(pA->BindElement(pText)));
@@ -3281,8 +3281,8 @@ TEST(CanvasInterfacesTest, UIElementBindAndDetach)
 
     // An element that only its node holds can detach itself
     {
-        Gem::TGemPtr<Canvas::XUIRectElement> pHeldByNode;
-        ASSERT_TRUE(Succeeded(pEngine->CreateUIRectElement(&pHeldByNode)));
+        Gem::TGemPtr<Canvas::XUITextElement> pHeldByNode;
+        ASSERT_TRUE(Succeeded(pEngine->CreateUITextElement(&pHeldByNode)));
         ASSERT_TRUE(Succeeded(pA->BindElement(pHeldByNode)));
     }
     ASSERT_TRUE(Succeeded(pA->GetBoundElement(0)->Detach()));
@@ -3380,40 +3380,33 @@ TEST(CanvasInterfacesTest, UINodeBoxProperties)
     EXPECT_EQ(0.0f, pNode->GetOpacity());
 }
 
-// An XUIRectElement that CanvasCore does not implement
-class ForeignUIRectElement : public Gem::TGeneric<Canvas::XUIRectElement>
+// An XUIElement that CanvasCore does not implement
+class ForeignUIElement : public Gem::TGeneric<Canvas::XUIElement>
 {
     Canvas::Math::FloatVector2 m_Vector2 = {};
-    Canvas::UIColor m_Color;
 
 public:
     BEGIN_GEM_INTERFACE_MAP()
-        GEM_INTERFACE_ENTRY(Canvas::XUIRectElement)
         GEM_INTERFACE_ENTRY(Canvas::XUIElement)
         GEM_INTERFACE_ENTRY(Canvas::XObject)
     END_GEM_INTERFACE_MAP()
 
     void Initialize() {}
 
-    GEMMETHOD_(const char *, GetName)() final { return "ForeignUIRectElement"; }
+    GEMMETHOD_(const char *, GetName)() final { return "ForeignUIElement"; }
     GEMMETHOD_(void, SetName)(const char *) final {}
     GEMMETHOD_(Canvas::XEngine *, GetEngine)() final { return nullptr; }
-    GEMMETHOD_(const char *, GetTypeName)() final { return "ForeignUIRectElement"; }
+    GEMMETHOD_(const char *, GetTypeName)() final { return "ForeignUIElement"; }
     GEMMETHOD(Register)(Canvas::XEngine *) final { return Gem::Result::NotImplemented; }
     GEMMETHOD(Unregister)() final { return Gem::Result::NotImplemented; }
 
-    GEMMETHOD_(Canvas::UIElementType, GetType)() const final { return Canvas::UIElementType::Rect; }
+    GEMMETHOD_(Canvas::UIElementType, GetType)() const final { return Canvas::UIElementType::Text; }
     GEMMETHOD_(bool, IsVisible)() const final { return true; }
     GEMMETHOD_(void, SetVisible)(bool) final {}
     GEMMETHOD_(Canvas::XUINode *, GetAttachedNode)() final { return nullptr; }
     GEMMETHOD(Detach)() final { return Gem::Result::Success; }
     GEMMETHOD_(const Canvas::Math::FloatVector2 &, GetLocalOffset)() const final { return m_Vector2; }
     GEMMETHOD_(void, SetLocalOffset)(const Canvas::Math::FloatVector2 &) final {}
-
-    GEMMETHOD_(void, SetSize)(const Canvas::Math::FloatVector2 &) final {}
-    GEMMETHOD_(const Canvas::Math::FloatVector2 &, GetSize)() const final { return m_Vector2; }
-    GEMMETHOD_(void, SetFillColor)(const Canvas::UIColor &) final {}
-    GEMMETHOD_(const Canvas::UIColor &, GetFillColor)() const final { return m_Color; }
 };
 
 TEST(CanvasInterfacesTest, UINodeRejectsForeignElement)
@@ -3427,14 +3420,14 @@ TEST(CanvasInterfacesTest, UINodeRejectsForeignElement)
     Gem::TGemPtr<Canvas::XUINode> pNode;
     ASSERT_TRUE(Succeeded(pGraph->CreateNode(nullptr, &pNode)));
 
-    Gem::TGemPtr<ForeignUIRectElement> pForeign;
-    ASSERT_TRUE(Succeeded(Gem::TGenericImpl<ForeignUIRectElement>::Create(&pForeign)));
+    Gem::TGemPtr<ForeignUIElement> pForeign;
+    ASSERT_TRUE(Succeeded(Gem::TGenericImpl<ForeignUIElement>::Create(&pForeign)));
     EXPECT_EQ(Gem::Result::InvalidArg, pNode->BindElement(pForeign));
     EXPECT_EQ(0u, pNode->GetBoundElementCount());
 
-    Gem::TGemPtr<Canvas::XUIRectElement> pRect;
-    ASSERT_TRUE(Succeeded(pEngine->CreateUIRectElement(&pRect)));
-    EXPECT_TRUE(Succeeded(pNode->BindElement(pRect)));
+    Gem::TGemPtr<Canvas::XUITextElement> pText;
+    ASSERT_TRUE(Succeeded(pEngine->CreateUITextElement(&pText)));
+    EXPECT_TRUE(Succeeded(pNode->BindElement(pText)));
     EXPECT_EQ(1u, pNode->GetBoundElementCount());
 }
 
@@ -3494,28 +3487,13 @@ TEST(CanvasInterfacesTest, UIGraphSubmitOrder)
     pA->SetLocalPosition(Canvas::Math::FloatVector2(100.0f, 50.0f));
     pA2->SetLocalPosition(Canvas::Math::FloatVector2(1.0f, 2.0f));
 
-    // Each rect's fill color's red channel is its place in draw order
-    std::vector<Gem::TGemPtr<Canvas::XUIRectElement>> rects;
+    // Each box's background's red channel is its place in draw order; B has no box
     float order = 0.0f;
     for (Canvas::XUINode *pNode : {pA.Get(), pA1.Get(), pA2.Get(), pA2a.Get(), pB1.Get(), pC.Get()})
     {
-        Gem::TGemPtr<Canvas::XUIRectElement> pRect;
-        ASSERT_TRUE(Succeeded(pEngine->CreateUIRectElement(&pRect)));
-        pRect->SetSize(Canvas::Math::FloatVector2(10.0f, 20.0f));
-        pRect->SetFillColor({ order++, 0.0f, 0.0f, 1.0f });
-        ASSERT_TRUE(Succeeded(pNode->BindElement(pRect)));
-        rects.push_back(pRect);
+        pNode->SetSize(Canvas::Math::FloatVector2(10.0f, 20.0f));
+        pNode->SetBackgroundColor(Canvas::UIColor{ order++, 0.0f, 0.0f, 1.0f });
     }
-    rects[3]->SetLocalOffset(Canvas::Math::FloatVector2(3.0f, 4.0f));
-
-    // A rect with no area, and a hidden rect, draw nothing
-    Gem::TGemPtr<Canvas::XUIRectElement> pEmpty, pHidden;
-    ASSERT_TRUE(Succeeded(pEngine->CreateUIRectElement(&pEmpty)));
-    ASSERT_TRUE(Succeeded(pB->BindElement(pEmpty)));
-    ASSERT_TRUE(Succeeded(pEngine->CreateUIRectElement(&pHidden)));
-    pHidden->SetSize(Canvas::Math::FloatVector2(10.0f, 10.0f));
-    pHidden->SetVisible(false);
-    ASSERT_TRUE(Succeeded(pB->BindElement(pHidden)));
 
     Gem::TGemPtr<UISubmitRecorder> pQueue;
     ASSERT_TRUE(Succeeded(Gem::TGenericImpl<UISubmitRecorder>::Create(&pQueue)));
@@ -3540,12 +3518,12 @@ TEST(CanvasInterfacesTest, UIGraphSubmitOrder)
         EXPECT_EQ(1.0f, primitive.Opacity);
     }
 
-    // A box lies at its node's global position plus its element's offset
+    // A box lies at its node's global position
     const Canvas::GfxUIRect &a2a = drawList.Boxes[drawList.Primitives[3].Index].Rect;
-    EXPECT_EQ(104.0f, a2a.Left);
-    EXPECT_EQ(56.0f, a2a.Top);
-    EXPECT_EQ(114.0f, a2a.Right);
-    EXPECT_EQ(76.0f, a2a.Bottom);
+    EXPECT_EQ(101.0f, a2a.Left);
+    EXPECT_EQ(52.0f, a2a.Top);
+    EXPECT_EQ(111.0f, a2a.Right);
+    EXPECT_EQ(72.0f, a2a.Bottom);
     EXPECT_TRUE(drawList.SurfaceWrites.empty());
 }
 
@@ -3581,12 +3559,6 @@ TEST(CanvasInterfacesTest, UIGraphNodeBoxes)
     pP->SetCornerRadii({ 5.0f, 6.0f, 7.0f, 8.0f });
     pP->SetOpacity(0.5f);
 
-    // An element of P draws after P's box
-    Gem::TGemPtr<Canvas::XUIRectElement> pRect;
-    ASSERT_TRUE(Succeeded(pEngine->CreateUIRectElement(&pRect)));
-    pRect->SetSize(Canvas::Math::FloatVector2(1.0f, 1.0f));
-    ASSERT_TRUE(Succeeded(pP->BindElement(pRect)));
-
     pC->SetLocalPosition(Canvas::Math::FloatVector2(5.0f, 5.0f));
     pC->SetSize(Canvas::Math::FloatVector2(10.0f, 10.0f));
     pC->SetBackgroundColor(Canvas::UIColor{ 1.0f, 1.0f, 1.0f, 1.0f });
@@ -3615,16 +3587,15 @@ TEST(CanvasInterfacesTest, UIGraphNodeBoxes)
     ASSERT_EQ(1u, pQueue->DrawLists.size());
     const RecordedUIDrawList &drawList = pQueue->DrawLists[0];
 
-    // P's box, P's element, C's box, each at the product of its node's and ancestors' opacities
-    ASSERT_EQ(3u, drawList.Primitives.size());
+    // P's box, then C's, each at the product of its node's and its ancestors' opacities
+    ASSERT_EQ(2u, drawList.Primitives.size());
     for (const Canvas::GfxUIPrimitive &primitive : drawList.Primitives)
     {
         ASSERT_EQ(Canvas::GfxUIPrimitiveType::Box, primitive.Type);
         ASSERT_LT(primitive.Index, drawList.Boxes.size());
     }
     EXPECT_EQ(0.5f, drawList.Primitives[0].Opacity);
-    EXPECT_EQ(0.5f, drawList.Primitives[1].Opacity);
-    EXPECT_EQ(0.25f, drawList.Primitives[2].Opacity);
+    EXPECT_EQ(0.25f, drawList.Primitives[1].Opacity);
 
     const Canvas::GfxUIBox &p = drawList.Boxes[drawList.Primitives[0].Index];
     EXPECT_EQ(10.0f, p.Rect.Left);
@@ -3645,10 +3616,7 @@ TEST(CanvasInterfacesTest, UIGraphNodeBoxes)
     EXPECT_EQ(7.0f, p.CornerRadii.BottomRight);
     EXPECT_EQ(8.0f, p.CornerRadii.BottomLeft);
 
-    const Canvas::GfxUIBox &element = drawList.Boxes[drawList.Primitives[1].Index];
-    EXPECT_EQ(11.0f, element.Rect.Right);
-
-    const Canvas::GfxUIBox &c = drawList.Boxes[drawList.Primitives[2].Index];
+    const Canvas::GfxUIBox &c = drawList.Boxes[drawList.Primitives[1].Index];
     EXPECT_EQ(15.0f, c.Rect.Left);
     EXPECT_EQ(25.0f, c.Rect.Top);
     EXPECT_EQ(25.0f, c.Rect.Right);
@@ -3673,6 +3641,9 @@ TEST(CanvasInterfacesTest, UIGraphTextDrawList)
     Gem::TGemPtr<Canvas::XUINode> pNode;
     ASSERT_TRUE(Succeeded(pGraph->CreateNode(nullptr, &pNode)));
     pNode->SetLocalPosition(Canvas::Math::FloatVector2(10.0f, 20.0f));
+    pNode->SetSize(Canvas::Math::FloatVector2(40.0f, 20.0f));
+    pNode->SetBackgroundColor(Canvas::UIColor{ 0.0f, 0.0f, 0.0f, 1.0f });
+    pNode->SetOpacity(0.5f);
 
     Gem::TGemPtr<Canvas::XUITextElement> pText;
     ASSERT_TRUE(Succeeded(pEngine->CreateUITextElement(&pText)));
@@ -3684,7 +3655,7 @@ TEST(CanvasInterfacesTest, UIGraphTextDrawList)
 
     pText->SetFont(pFont);
     Canvas::TextLayoutConfig config;
-    config.Color = { 0.5f, 0.25f, 1.0f, 1.0f };
+    config.Color = Canvas::UIColor{ 0.5f, 0.25f, 1.0f, 1.0f };
     pText->SetLayoutConfig(config);
     ASSERT_TRUE(Succeeded(pGraph->Update()));
 
@@ -3693,11 +3664,15 @@ TEST(CanvasInterfacesTest, UIGraphTextDrawList)
     ASSERT_TRUE(Succeeded(pGraph->SubmitRenderables(pQueue)));
     ASSERT_EQ(1u, pQueue->DrawLists.size());
 
-    // One glyph run of two glyphs, in the text's color, right of and below the node's position,
-    // with each new glyph written to the run's atlas page
+    // The node's box, then one glyph run of two glyphs, in the text's color, right of and below
+    // the node's position, with each new glyph written to the run's atlas page.  Both draw at
+    // the node's opacity.
     const RecordedUIDrawList &first = pQueue->DrawLists[0];
-    ASSERT_EQ(1u, first.Primitives.size());
-    ASSERT_EQ(Canvas::GfxUIPrimitiveType::GlyphRun, first.Primitives[0].Type);
+    ASSERT_EQ(2u, first.Primitives.size());
+    ASSERT_EQ(Canvas::GfxUIPrimitiveType::Box, first.Primitives[0].Type);
+    ASSERT_EQ(Canvas::GfxUIPrimitiveType::GlyphRun, first.Primitives[1].Type);
+    EXPECT_EQ(0.5f, first.Primitives[0].Opacity);
+    EXPECT_EQ(0.5f, first.Primitives[1].Opacity);
     ASSERT_EQ(1u, first.GlyphRuns.size());
     const Canvas::GfxUIGlyphRun &run = first.GlyphRuns[0];
     ASSERT_NE(nullptr, run.pAtlasPage);
@@ -3735,6 +3710,30 @@ TEST(CanvasInterfacesTest, UIGraphTextDrawList)
     ASSERT_EQ(3u, pQueue->DrawLists.size());
     EXPECT_TRUE(pQueue->DrawLists[2].SurfaceWrites.empty());
     EXPECT_EQ(2u, pQueue->DrawLists[2].Glyphs.size());
+
+    // An element's local offset moves its glyphs by the offset
+    pText->SetLocalOffset(Canvas::Math::FloatVector2(5.0f, 7.0f));
+    ASSERT_TRUE(Succeeded(pGraph->Update()));
+    ASSERT_TRUE(Succeeded(pGraph->SubmitRenderables(pQueue)));
+    ASSERT_EQ(4u, pQueue->DrawLists.size());
+    const std::vector<Canvas::GfxUIGlyph> &unmoved = pQueue->DrawLists[2].Glyphs;
+    const std::vector<Canvas::GfxUIGlyph> &moved = pQueue->DrawLists[3].Glyphs;
+    ASSERT_EQ(unmoved.size(), moved.size());
+    for (size_t i = 0; i < moved.size(); ++i)
+    {
+        EXPECT_FLOAT_EQ(unmoved[i].Rect.Left + 5.0f, moved[i].Rect.Left);
+        EXPECT_FLOAT_EQ(unmoved[i].Rect.Top + 7.0f, moved[i].Rect.Top);
+        EXPECT_FLOAT_EQ(unmoved[i].Rect.Right + 5.0f, moved[i].Rect.Right);
+        EXPECT_FLOAT_EQ(unmoved[i].Rect.Bottom + 7.0f, moved[i].Rect.Bottom);
+    }
+
+    // A hidden element draws nothing, and its node's box still draws
+    pText->SetVisible(false);
+    ASSERT_TRUE(Succeeded(pGraph->Update()));
+    ASSERT_TRUE(Succeeded(pGraph->SubmitRenderables(pQueue)));
+    ASSERT_EQ(5u, pQueue->DrawLists.size());
+    ASSERT_EQ(1u, pQueue->DrawLists[4].Primitives.size());
+    EXPECT_EQ(Canvas::GfxUIPrimitiveType::Box, pQueue->DrawLists[4].Primitives[0].Type);
 }
 
 TEST(CanvasInterfacesTest, SceneNodeOperationsOnWorldObjects)

@@ -1,6 +1,6 @@
 # XUINode
 
-A node in a UI graph, the screen-space UI drawn over a [world](../../src/CanvasCore/README.md#worlds-and-world-objects) or shown on its own. A node has a position, a [box](#box), an ordered list of children, and the UI elements bound to it, such as text and rectangles. A node holds its children and its bound elements, and refers to its parent weakly. [CanvasUI](../CanvasUI.md) describes how UI graphs, nodes, and elements fit together.
+A node in a UI graph, the screen-space UI drawn over a [world](../../src/CanvasCore/README.md#worlds-and-world-objects) or shown on its own. A node has a position, a [box](#box), an ordered list of children, and the UI elements bound to it, such as text. A node holds its children and its bound elements, and refers to its parent weakly. [CanvasUI](../CanvasUI.md) describes how UI graphs, nodes, and elements fit together.
 
 Inherits `XObject`. Created by `XUIGraph::CreateNode`, which makes the new node the last child of the given parent, or of the graph's root node when the parent is `nullptr`. A node is an [event source](XEventSource.md), which `QueryInterface` returns. Its callback thread is its UI graph's, and an event of a type that bubbles reaches its ancestors, as [Routing](../Events.md#routing) describes.
 
@@ -154,7 +154,7 @@ Binds `pElement` to this node, after the elements already bound to it, and holds
 | Result        | When                                                     |
 |---------------|----------------------------------------------------------|
 | `BadPointer`  | `pElement` is `nullptr`                                  |
-| `InvalidArg`  | `pElement` was not created by [`XEngine`](XEngine.md#createuitextelement-createuirectelement); `pElement` is unchanged |
+| `InvalidArg`  | `pElement` was not created by [`XEngine`](XEngine.md#createuitextelement); `pElement` is unchanged |
 | `OutOfMemory` | The element list cannot grow; `pElement` is unchanged    |
 
 ### UnbindElement

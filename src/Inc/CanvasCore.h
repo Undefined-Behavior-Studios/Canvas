@@ -79,7 +79,6 @@ struct XUIGraph;
 struct XUINode;
 struct XUIElement;
 struct XUITextElement;
-struct XUIRectElement;
 struct GfxResourceAllocation;
 struct XGfxSurface;
 struct GfxBackgroundDesc;
@@ -297,7 +296,7 @@ struct EventState
 struct
 XEngine : public Gem::XGeneric
 {
-    GEM_INTERFACE_DECLARE(XEngine, 0x3F70A78DC1C76903);
+    GEM_INTERFACE_DECLARE(XEngine, 0xA1CF3A5BDFDE8CE1);
 
     GEMMETHOD(LoadPlugin)(const char * path, struct XCanvasPlugin **ppPlugin) = 0;
 
@@ -316,7 +315,6 @@ XEngine : public Gem::XGeneric
     GEMMETHOD(CreateFont)(const uint8_t* pTTFData, size_t dataSize, const char * name, XFont** ppFont) = 0;
     GEMMETHOD(CreateUIGraph)(XGfxDevice* pDevice, XUIGraph** ppGraph) = 0;
     GEMMETHOD(CreateUITextElement)(XUITextElement **ppElement, const char * name = nullptr) = 0;
-    GEMMETHOD(CreateUIRectElement)(XUIRectElement **ppElement, const char * name = nullptr) = 0;
 
     // Registers an event type and returns its id in pId, which may be nullptr.  Registering a
     // name again with the same desc returns the same id, and a desc that differs fails with
@@ -1304,7 +1302,6 @@ enum class UIElementType : uint32_t
 {
     Root = 0,
     Text,
-    Rect,
 };
 
 //================================================================================================
@@ -1314,7 +1311,7 @@ enum class UIElementType : uint32_t
 //------------------------------------------------------------------------------------------------
 struct XUIElement : public XObject
 {
-    GEM_INTERFACE_DECLARE(XUIElement, 0xAA147FFF3EB0BCF9);
+    GEM_INTERFACE_DECLARE(XUIElement, 0xB4C1EBDF6F17B9C9);
 
     GEMMETHOD_(UIElementType, GetType)() const = 0;
     GEMMETHOD_(bool, IsVisible)() const = 0;
@@ -1339,17 +1336,6 @@ struct XUITextElement : public XUIElement
     GEMMETHOD_(void, SetFont)(XFont* pFont) = 0;
     GEMMETHOD_(void, SetLayoutConfig)(const TextLayoutConfig& config) = 0;
     GEMMETHOD_(const TextLayoutConfig&, GetLayoutConfig)() const = 0;
-};
-
-//------------------------------------------------------------------------------------------------
-struct XUIRectElement : public XUIElement
-{
-    GEM_INTERFACE_DECLARE(XUIRectElement, 0x443617CDBF913F27);
-
-    GEMMETHOD_(void, SetSize)(const Math::FloatVector2& size) = 0;
-    GEMMETHOD_(const Math::FloatVector2&, GetSize)() const = 0;
-    GEMMETHOD_(void, SetFillColor)(const UIColor& color) = 0;
-    GEMMETHOD_(const UIColor&, GetFillColor)() const = 0;
 };
 
 //------------------------------------------------------------------------------------------------
