@@ -58,11 +58,13 @@ Gem::Result CUITextElement::AddToDrawList(CUIDrawBuilder &builder, const Math::F
     if (Gem::Failed(result))
         return result;
 
+    // The layout is in UI units; signed distance field glyphs stay sharp when scaled
+    const float scale = builder.GetScale();
     for (const UILaidOutGlyph &laidOut : m_Glyphs)
     {
         GfxUIGlyph &glyph = *pGlyphs++;
-        glyph.Rect = { position.X + laidOut.Left, position.Y + laidOut.Top,
-                       position.X + laidOut.Right, position.Y + laidOut.Bottom };
+        glyph.Rect = { position.X + laidOut.Left * scale, position.Y + laidOut.Top * scale,
+                       position.X + laidOut.Right * scale, position.Y + laidOut.Bottom * scale };
         glyph.AtlasRect = { laidOut.AtlasLeft, laidOut.AtlasTop, laidOut.AtlasRight, laidOut.AtlasBottom };
         glyph.Color = m_Config.Color;
     }

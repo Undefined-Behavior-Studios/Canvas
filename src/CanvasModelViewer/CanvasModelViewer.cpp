@@ -856,6 +856,9 @@ public:
             // Create the world's UI graph for the HUD
             Gem::TGemPtr<Canvas::XUIGraph> pUIGraph;
             Gem::ThrowGemError(pWorld->CreateUIGraph(&pUIGraph));
+            Gem::TGemPtr<Canvas::XGfxSurface> pBackBuffer;
+            Gem::ThrowGemError(pSwapChain->GetSurface(&pBackBuffer));
+            pUIGraph->SetSurface(pBackBuffer);
 
             // Single HUD node for all UI elements
             Gem::TGemPtr<Canvas::XUINode> pHudNode;

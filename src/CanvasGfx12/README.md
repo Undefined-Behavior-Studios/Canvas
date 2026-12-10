@@ -524,9 +524,11 @@ The shadow atlas itself is bound at `t7`. When no shadow casters exist in a fram
 
 ### UI Drawing
 
-The render queue draws UI from the draw lists that UI graphs submit with `SubmitUIDrawList` (see [CanvasUI](../../docs/CanvasUI.md#rendering)). A draw list holds boxes and glyph runs in draw order, each with a clip rectangle and an opacity, and the surface writes that add new glyphs to its atlas pages. The render queue needs no knowledge of nodes, layout, or text.
+The render queue draws UI from the draw lists that UI graphs submit with `SubmitUIDrawList` (see [CanvasUI](../../docs/CanvasUI.md#rendering)). A draw list holds its target surface, boxes and glyph runs in draw order, each with a clip rectangle and an opacity, and the surface writes that add new glyphs to its atlas pages. The render queue needs no knowledge of nodes, layout, or text.
 
-`SubmitUIDrawList` checks the draw list's indices, queues its surface writes as copy tasks on the UI task graph, and copies its primitives into `m_UIDrawOps`, premultiplying each color by its alpha and its primitive's opacity. Glyphs go into `m_UIGlyphs` as `HlslGlyphInstance`s, and each glyph run's atlas page is held until the frame draws it.
+`SubmitUIDrawList` checks the draw list's indices and target, queues its surface writes as copy tasks on the UI task graph, and copies its primitives into `m_UIDrawOps`, premultiplying each color by its alpha and its primitive's opacity. Glyphs go into `m_UIGlyphs` as `HlslGlyphInstance`s, and each glyph run's atlas page is held until the frame draws it.
+
+The render queue draws UI only into the back buffer of the frame's swap chain: a draw list with primitives whose target is any other surface, or that is submitted outside `BeginFrame` and `EndFrame`, is rejected with `InvalidArg`.
 
 During `EndFrame`, `DrawUI` writes the frame's glyphs to the upload ring once and inserts a single `DrawUI` task that draws every primitive in submission order: a box with the rect PSO, from per-draw constants, and a glyph run with the text PSO, from its atlas page. Each primitive's clip rectangle, clamped to the render target, becomes its scissor rectangle. The copy tasks come before the `DrawUI` task in the UI task graph, and the task declares each atlas page in the shader-resource layout, so the task graph emits the page's transition from the copies' COMMON layout.
 

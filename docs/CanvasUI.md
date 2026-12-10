@@ -27,7 +27,7 @@ A UI graph is created by `XWorld::CreateUIGraph`, which makes it one of the worl
 - **World UI graphs** are updated by `XWorld::Update`, after the world's world objects, and drawn over the rendered world, each over the UI graphs created before it. A world's HUD and menus are its UI graphs.
 - **Independent UI graphs** are updated and drawn by the app, such as a console drawn over every world, or the panels of a tool window.
 
-A UI graph draws into the surface the app gives it with `XUIGraph::SetSurface`. That surface is a window's back buffer or a texture, so a UI drawn into a texture can be shown on an object in a world, such as a screen on a wall. A UI shows a world in a view drawn in a node's box, such as an editor's 3D panel, or through an image element whose image is a surface a world is drawn into, such as a minimap.
+A UI graph draws into the surface the app gives it with `XUIGraph::SetSurface`. That surface is a window's back buffer or a texture, so a UI drawn into a texture can be shown on an object in a world, such as a screen on a wall. The graphics backend determines which surfaces its render queue draws into. A UI shows a world in a view drawn in a node's box, such as an editor's 3D panel, or through an image element whose image is a surface a world is drawn into, such as a minimap.
 
 ## Coordinates and Units
 
@@ -234,7 +234,7 @@ A **modal** popup, such as a dialog, blocks input to the nodes beneath it: while
 
 ## Rendering
 
-`XUIGraph::Update` produces the graph's **draw list**: the primitives that draw its nodes and elements, in draw order. `XUIGraph::SubmitRenderables` submits the draw list to a render queue, and the graph's update produces no draw list again until what it draws changes.
+`XUIGraph::Update` produces the graph's **draw list**: the primitives that draw its nodes and elements, in draw order, in pixels of the graph's surface, which the draw list names as its target. `XUIGraph::SubmitRenderables` submits the draw list to a render queue, or submits nothing for a graph with no surface, and the graph's update produces no draw list again until what it draws changes.
 
 A draw list holds:
 

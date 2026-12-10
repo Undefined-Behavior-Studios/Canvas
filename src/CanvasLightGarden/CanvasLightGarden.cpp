@@ -727,6 +727,9 @@ private:
         m_pFontMono = LoadFont(fontsDir / "JetBrainsMono-Regular.ttf", "JetBrainsMono");
 
         Gem::ThrowGemError(m_pWorld->CreateUIGraph(&m_pUIGraph));
+        Gem::TGemPtr<Canvas::XGfxSurface> pBackBuffer;
+        Gem::ThrowGemError(m_pSwapChain->GetSurface(&pBackBuffer));
+        m_pUIGraph->SetSurface(pBackBuffer);
 
         Gem::TGemPtr<Canvas::XUINode> pHud;
         Gem::ThrowGemError(m_pUIGraph->CreateNode(nullptr, &pHud));

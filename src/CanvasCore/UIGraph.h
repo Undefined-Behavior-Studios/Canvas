@@ -20,6 +20,9 @@ class CUIGraph : public TObject<XUIGraph>
 
     CUIGlyphAtlas m_GlyphAtlas;
 
+    Gem::TGemPtr<XGfxSurface> m_pSurface;
+    float m_Scale = 1.0f;
+
     // The draw list of the last successful update, and the one an update builds
     CUIDrawList m_DrawList;
     CUIDrawList m_NextDrawList;
@@ -46,6 +49,10 @@ public:
     GEMMETHOD(RemoveElement)(XUIElement* pElement) override;
     GEMMETHOD(CreateNode)(XUINode* pParent, XUINode** ppNode) override;
     GEMMETHOD_(XUINode*, GetRootNode)() override { return m_pRootNode.Get(); }
+    GEMMETHOD_(XGfxSurface*, GetSurface)() override { return m_pSurface.Get(); }
+    GEMMETHOD_(void, SetSurface)(XGfxSurface* pSurface) override;
+    GEMMETHOD_(float, GetScale)() override { return m_Scale; }
+    GEMMETHOD(SetScale)(float scale) override;
     GEMMETHOD(Update)() override;
     GEMMETHOD(SubmitRenderables)(XGfxRenderQueue* pRenderQueue) override;
 

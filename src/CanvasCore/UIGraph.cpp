@@ -18,15 +18,39 @@ std::atomic<uint64_t> s_NextGlyphCacheId = 1;
 // The clip rectangle of a primitive with no clipping ancestor
 constexpr GfxUIRect kNoClip = { -FLT_MAX, -FLT_MAX, FLT_MAX, FLT_MAX };
 
-// Adds the box of node, at its global position, unless it draws nothing: a box with no area, or
-// with a transparent background and no border edge that has both a width and an opaque part.
-Gem::Result AddNodeBox(CUIDrawBuilder &builder, XUINode &node, const Math::FloatVector2 &position)
+// A coordinate in UI units, scale pixels each, rounded to the nearest pixel edge
+float ToPixelEdge(float units, float scale)
+{
+    return std::floor(units * scale + 0.5f);
+}
+
+// The border box of a node at position, in UI units, in pixels of the graph's surface, with each
+// edge rounded to a whole pixel
+GfxUIRect PixelBorderBox(const XUINode &node, const Math::FloatVector2 &position, float scale)
 {
     const Math::FloatVector2 &size = node.GetSize();
-    if (!(size.X > 0.0f && size.Y > 0.0f))
+    return { ToPixelEdge(position.X, scale), ToPixelEdge(position.Y, scale),
+             ToPixelEdge(position.X + size.X, scale), ToPixelEdge(position.Y + size.Y, scale) };
+}
+
+// Adds the box of node, whose border box is rect in pixels of the graph's surface and at position
+// in UI units, unless it draws nothing: a box with no area, or with a transparent background and
+// no border edge that has both a width and an opaque part.  Each border's inner edge, an edge of
+// the padding box, is rounded to a whole pixel too, so each border is a whole number of pixels.
+Gem::Result AddNodeBox(CUIDrawBuilder &builder, XUINode &node, const GfxUIRect &rect, const Math::FloatVector2 &position)
+{
+    if (!(rect.Right > rect.Left && rect.Bottom > rect.Top))
         return Gem::Result::Success;
 
-    const UIEdges &widths = node.GetBorderWidths();
+    const float scale = builder.GetScale();
+    const Math::FloatVector2 &size = node.GetSize();
+    const UIEdges &units = node.GetBorderWidths();
+    UIEdges widths;
+    widths.Left = std::max(0.0f, ToPixelEdge(position.X + units.Left, scale) - rect.Left);
+    widths.Top = std::max(0.0f, ToPixelEdge(position.Y + units.Top, scale) - rect.Top);
+    widths.Right = std::max(0.0f, rect.Right - ToPixelEdge(position.X + size.X - units.Right, scale));
+    widths.Bottom = std::max(0.0f, rect.Bottom - ToPixelEdge(position.Y + size.Y - units.Bottom, scale));
+
     const UIBorderColors &colors = node.GetBorderColors();
     const UIColor &background = node.GetBackgroundColor();
     auto Shows = [](float width, const UIColor &color) { return width > 0.0f && color.RGBA[3] > 0.0f; };
@@ -36,13 +60,13 @@ Gem::Result AddNodeBox(CUIDrawBuilder &builder, XUINode &node, const Math::Float
 
     const UICornerRadii &radii = node.GetCornerRadii();
     GfxUIBox box;
-    box.Rect = { position.X, position.Y, position.X + size.X, position.Y + size.Y };
+    box.Rect = rect;
     box.FillColor = background;
     box.LeftBorder = { widths.Left, colors.Left };
     box.TopBorder = { widths.Top, colors.Top };
     box.RightBorder = { widths.Right, colors.Right };
     box.BottomBorder = { widths.Bottom, colors.Bottom };
-    box.CornerRadii = { radii.TopLeft, radii.TopRight, radii.BottomRight, radii.BottomLeft };
+    box.CornerRadii = { radii.TopLeft * scale, radii.TopRight * scale, radii.BottomRight * scale, radii.BottomLeft * scale };
     return builder.AddBox(box);
 }
 
@@ -145,6 +169,27 @@ Gem::Result CUIGraph::RemoveElement(XUIElement* pElement)
 }
 
 //------------------------------------------------------------------------------------------------
+void CUIGraph::SetSurface(XGfxSurface* pSurface)
+{
+    if (pSurface == m_pSurface.Get())
+        return;
+
+    // The last update's draw list is in the old surface's pixels: drop it until the next update
+    m_pSurface = pSurface;
+    m_DrawList.pTarget = nullptr;
+}
+
+//------------------------------------------------------------------------------------------------
+Gem::Result CUIGraph::SetScale(float scale)
+{
+    if (!(scale > 0.0f && scale <= FLT_MAX))
+        return Gem::Result::InvalidArg;
+
+    m_Scale = scale;
+    return Gem::Result::Success;
+}
+
+//------------------------------------------------------------------------------------------------
 Gem::Result CUIGraph::Update()
 {
     if (std::this_thread::get_id() != m_CallbackThread)
@@ -164,7 +209,17 @@ Gem::Result CUIGraph::Update()
 Gem::Result CUIGraph::UpdateNodes(CExpiredHandlerRelease &release)
 {
     m_NextDrawList.Clear();
-    CUIDrawBuilder builder(m_NextDrawList, m_GlyphAtlas, m_pDevice.Get());
+    CUIDrawBuilder builder(m_NextDrawList, m_GlyphAtlas, m_pDevice.Get(), m_Scale);
+
+    // The root node fills the surface
+    if (m_pSurface)
+    {
+        const Math::UIntVector2 size = m_pSurface->GetSize();
+        m_pRootNode->SetLocalPosition(Math::FloatVector2(0.0f, 0.0f));
+        m_pRootNode->SetSize(Math::FloatVector2(
+            static_cast<float>(size.X) / m_Scale,
+            static_cast<float>(size.Y) / m_Scale));
+    }
 
     try
     {
@@ -205,7 +260,9 @@ Gem::Result CUIGraph::UpdateNodes(CExpiredHandlerRelease &release)
             {
                 builder.SetOpacity(entry.Opacity);
 
-                Gem::Result result = AddNodeBox(builder, *pNode, entry.Position);
+                // The node's elements draw from its border box's rounded top-left corner
+                const GfxUIRect rect = PixelBorderBox(*pNode, entry.Position, m_Scale);
+                Gem::Result result = AddNodeBox(builder, *pNode, rect, entry.Position);
                 if (Gem::Failed(result))
                     return result;
 
@@ -214,7 +271,8 @@ Gem::Result CUIGraph::UpdateNodes(CExpiredHandlerRelease &release)
                     if (!pNode->GetBoundElement(i)->IsVisible())
                         continue;
 
-                    result = pNode->GetBoundElementInternal(i)->AddToDrawList(builder, entry.Position);
+                    result = pNode->GetBoundElementInternal(i)->AddToDrawList(builder,
+                        Math::FloatVector2(rect.Left, rect.Top));
                     if (Gem::Failed(result))
                         return result;
                 }
@@ -244,7 +302,10 @@ Gem::Result CUIGraph::UpdateNodes(CExpiredHandlerRelease &release)
         return Gem::Result::OutOfMemory;
     }
 
+    // Only the submitted draw list holds the surface, so setting another surface releases it
+    m_NextDrawList.pTarget = m_pSurface;
     std::swap(m_DrawList, m_NextDrawList);
+    m_NextDrawList.pTarget = nullptr;
     return Gem::Result::Success;
 }
 
@@ -255,6 +316,10 @@ Gem::Result CUIGraph::SubmitRenderables(XGfxRenderQueue* pRenderQueue)
         return Gem::Result::Success;
     if (!pRenderQueue)
         return Gem::Result::BadPointer;
+
+    // A draw list built with no surface draws nowhere, and its glyphs stay pending
+    if (!m_DrawList.pTarget)
+        return Gem::Result::Success;
 
     // The glyphs added to the atlas page since a draw list last wrote them.  An update that failed
     // may have added glyphs before it created the page.
@@ -282,6 +347,7 @@ Gem::Result CUIGraph::SubmitRenderables(XGfxRenderQueue* pRenderQueue)
     }
 
     GfxUIDrawList drawList;
+    drawList.pTarget = m_DrawList.pTarget.Get();
     drawList.pPrimitives = m_DrawList.Primitives.data();
     drawList.PrimitiveCount = static_cast<uint32_t>(m_DrawList.Primitives.size());
     drawList.pBoxes = m_DrawList.Boxes.data();
