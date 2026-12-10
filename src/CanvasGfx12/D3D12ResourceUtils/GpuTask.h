@@ -356,6 +356,12 @@ public:
     // completedFenceValue: the latest GPU-completed fence value.
     void Reset(UINT64 fenceValue, UINT64 completedFenceValue);
 
+    // Discard the tasks inserted since the last Reset without submitting them: close the open
+    // work CL and reset its allocator, which no submitted work uses. Committed layouts are
+    // unchanged, since only Dispatch updates them. The work CL is reopened before the next
+    // InsertTask, as after Reset.
+    void Discard();
+
     // Release all pooled memory (scene transitions, shutdown). Next use rebuilds pools.
     void ReleaseMemory();
 

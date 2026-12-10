@@ -284,10 +284,11 @@ float4 SampleMoonBillboard(float3 viewDir)
 
 float4 PSComposite(FSInput input) : SV_Target0
 {
-    // Sample G-buffers
-    float4 normalSample  = GBufferNormals.Sample(PointSampler, input.TexCoord);
-    float4 diffuseSample = GBufferDiffuseColor.Sample(PointSampler, input.TexCoord);
-    float4 worldPosSample = GBufferWorldPos.Sample(PointSampler, input.TexCoord);
+    // Sample the world's corner of the G-buffers
+    float2 gbufferUV = input.TexCoord * PerFrame.GBufferUVScale;
+    float4 normalSample  = GBufferNormals.Sample(PointSampler, gbufferUV);
+    float4 diffuseSample = GBufferDiffuseColor.Sample(PointSampler, gbufferUV);
+    float4 worldPosSample = GBufferWorldPos.Sample(PointSampler, gbufferUV);
 
     // No geometry at this pixel: emit the scene background (solid color
     // or skybox) plus the stars + procedural sun + moon billboard, then
@@ -315,15 +316,16 @@ float4 PSComposite(FSInput input) : SV_Target0
     // Accumulate lighting from all active lights
     float3 totalLight = float3(0.0, 0.0, 0.0);
 
-    // Forward+: find the screen tile owning this pixel, read its
+    // Forward+: find the view tile owning this pixel, read its
     // light-index count, and iterate only the lights the engine binned
     // into this tile.  Always-on lights (ambient / directional) are
     // already present in every tile's list, so this single loop covers
     // them too.  The clamp guards pixels that fall exactly on the
-    // right/bottom edge of the framebuffer (SV_Position.xy is the
-    // pixel center, so within-bounds pixels never trip it, but
-    // out-of-range framebuffer sizes or partial tiles might).
-    uint2 tileXY = uint2(input.Position.xy) / PerFrame.LightTileSizePixels;
+    // right/bottom edge of the view (SV_Position.xy is the pixel
+    // center, so within-bounds pixels never trip it, but out-of-range
+    // view sizes or partial tiles might).  The grid covers the view's
+    // rectangle, so the pixel is taken relative to its origin.
+    uint2 tileXY = uint2(input.Position.xy - PerFrame.ViewOrigin) / PerFrame.LightTileSizePixels;
     tileXY.x = min(tileXY.x, PerFrame.LightTileCountX - 1);
     tileXY.y = min(tileXY.y, PerFrame.LightTileCountY - 1);
     uint tileIdx  = tileXY.y * PerFrame.LightTileCountX + tileXY.x;

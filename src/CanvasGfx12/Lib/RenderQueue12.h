@@ -25,7 +25,7 @@ class CSwapChain12;
 class CBuffer12;
 
 // Private representation of one displaced patch-grid draw queued by
-// CRenderQueue12::DrawMesh during scene walk and drained at EndFrame.
+// CRenderQueue12::DrawMesh and drawn after the world's other mesh items.
 // Carries the GPU resources, the per-tile world transform applied to
 // CP positions, and the displacement decode scalars.  CP data (positions
 // and UVs) is sourced from the mesh's vertex buffers and bound at draw
@@ -43,6 +43,19 @@ struct DisplacedDrawDesc
     Canvas::Math::FloatMatrix4x4 World;
     float                        MapScale         = 0.0f;
     float                        MapBias          = 0.0f;
+};
+
+// The view a world or UI draw list draws into: its target, the target's render-target view and
+// format, and the view's rectangle of the target, in pixels.
+struct ViewTarget
+{
+    CSurface12                  *pTarget = nullptr;
+    D3D12_CPU_DESCRIPTOR_HANDLE  RTV     = {};
+    DXGI_FORMAT                  Format  = DXGI_FORMAT_UNKNOWN;
+    UINT                         Left    = 0;
+    UINT                         Top     = 0;
+    UINT                         Width   = 0;
+    UINT                         Height  = 0;
 };
 
 // Enable resource usage validation diagnostics (conflict detection, write exclusivity checking)
@@ -493,12 +506,18 @@ public:
     // first shadow-casting light submission.
     CComPtr<ID3D12RootSignature> m_pDisplacedShadowRootSig;
     CComPtr<ID3D12PipelineState> m_pDisplacedShadowPSO;
+    // The text, rect, and composite pipelines draw into views of any render-target format.  Each
+    // keeps one pipeline state per format it has drawn into, so none is released while recorded
+    // work may still use it, and m_p*PSO is the one for m_*PSOFormat.
+    using PipelineStateByFormat = std::vector<std::pair<DXGI_FORMAT, CComPtr<ID3D12PipelineState>>>;
     CComPtr<ID3D12RootSignature> m_pTextRootSig;
     CComPtr<ID3D12PipelineState> m_pTextPSO;
     DXGI_FORMAT m_TextPSOFormat = DXGI_FORMAT_UNKNOWN;
+    PipelineStateByFormat m_TextPSOs;
     CComPtr<ID3D12RootSignature> m_pRectRootSig;
     CComPtr<ID3D12PipelineState> m_pRectPSO;
     DXGI_FORMAT m_RectPSOFormat = DXGI_FORMAT_UNKNOWN;
+    PipelineStateByFormat m_RectPSOs;
     UINT64 m_FenceValue = 0;
     CComPtr<ID3D12Fence> m_pFence;
     Gem::TGemPtr<CDevice12> m_pDevice;  // ref-counted; device outlives render queue
@@ -537,8 +556,8 @@ public:
     //   m_ShadowAtlasDSV      - cached DSV referencing the whole atlas;
     //                           individual tiles select their region via
     //                           viewport / scissor / clear rect.
-    //   m_NextShadowTileIndex - per-frame allocator counter; reset to 0
-    //                           at EndFrame start.
+    //   m_NextShadowTileIndex - per-world allocator counter; reset to 0
+    //                           by ResetWorldState.
     Gem::TGemPtr<CSurface12>     m_pShadowAtlas;
     UINT                         m_ShadowAtlasSize         = 0;
     UINT                         m_ShadowAtlasTilesPerSide = 0;
@@ -580,44 +599,18 @@ public:
     // Composition pass PSO and root signature
     CComPtr<ID3D12PipelineState> m_pCompositePSO;
     CComPtr<ID3D12RootSignature> m_pCompositeRootSig;
+    DXGI_FORMAT m_CompositePSOFormat = DXGI_FORMAT_UNKNOWN;
+    PipelineStateByFormat m_CompositePSOs;
 
-    // Frame rendering state
-    CSwapChain12 *m_pCurrentSwapChain = nullptr;   // Set during BeginFrame..EndFrame
-    Canvas::XCamera *m_pActiveCamera = nullptr;     // Set by scene via SetActiveCamera during Update
-
-    // Scene background.  Populated by SetBackground (typically forwarded
-    // from XWorld at the start of each submission); the cubemap surfaces
-    // are held via strong refs that parallel the raw pointers in
-    // m_Background so the surfaces stay alive while bound.  When no
-    // background has been set the default is opaque black with no skybox.
-    Canvas::GfxBackgroundDesc m_Background;
-    Gem::TGemPtr<Canvas::XGfxSurface> m_pSkyCubeA;
-    Gem::TGemPtr<Canvas::XGfxSurface> m_pSkyCubeB;
-    Gem::TGemPtr<Canvas::XGfxSurface> m_pStarsCube;
-    Gem::TGemPtr<Canvas::XGfxSurface> m_pMoonTexture;
-    // Per-frame light table accumulated by SubmitLight and uploaded as
-    // a StructuredBuffer<HlslLight> at the composite root SRV slot.
-    // Reserved up-front so SubmitLight is push_back-only without
-    // routinely reallocating; reused (not freed) across frames via
-    // clear() in EndFrame.
+    // The world's light table, accumulated by AddLight and uploaded as a
+    // StructuredBuffer<HlslLight> at the composite root SRV slot.  Reused
+    // (not freed) across worlds via clear() in ResetWorldState.
     std::vector<HlslTypes::HlslLight> m_Lights;
     // Mirrors m_Lights.size() and indexes PendingShadowCaster::LightSlotIndex.
     uint32_t m_LightCount = 0;
 
-    // Optional per-frame light visibility filter installed via
-    // XGfxRenderQueue::SetVisibleLights and consulted by SubmitLight.
-    // When m_HasVisibleLightFilter is true, only XLight pointers
-    // present in m_VisibleLightFilter are accepted (an empty set with
-    // the flag true means "drop all"); when false (the default and
-    // post-EndFrame state) SubmitLight accepts every call up to the
-    // light cap.  The Scene installs this with the frustum-culled
-    // visible-light set so the GPU only sees lights that can affect
-    // visible pixels.
-    std::unordered_set<Canvas::XLight*> m_VisibleLightFilter;
-    bool                                m_HasVisibleLightFilter = false;
-
     // Forward+ tile binning state.  Built each frame by
-    // BuildTileLightLists() after SubmitLight has finished
+    // BuildTileLightLists() after AddLight has finished
     // accumulating m_Lights; uploaded as two structured buffers
     // (counts at t9, indices at t10) consumed by the composite PS.
     // Sizes scale with framebuffer dimensions: m_LightTileCountX/Y =
@@ -629,56 +622,68 @@ public:
     uint32_t              m_LightTileCountX = 0;
     uint32_t              m_LightTileCountY = 0;
 
-    // Shadow-caster intents recorded by SubmitLight (one per enabled
-    // directional light with LightFlags::CastsShadows).  Resolved at
-    // EndFrame, after scene traversal is complete and m_FrameWorldBounds
-    // is final.  Resolution allocates an atlas tile, fits a shadow
-    // matrix to the world bounds, fills in this struct's tile + matrix
-    // fields, and writes the shadow parameters back into m_Lights[].
-    // Entries whose scene-bounds aggregate is empty get dropped (no
-    // shadow rendered, HlslLight.ShadowFlags stays 0).
+    // Shadow-caster intents recorded by AddLight (one per directional
+    // light item with LightFlags::CastsShadows).  Resolved by
+    // ResolveShadowCasters, which allocates an atlas tile, fits a shadow
+    // matrix to the world's shadow bounds, fills in this struct's tile +
+    // matrix fields, and writes the shadow parameters back into
+    // m_Lights[].  Entries whose world has empty shadow bounds get
+    // dropped (no shadow rendered, HlslLight.ShadowFlags stays 0).
     struct PendingShadowCaster
     {
-        // Set by SubmitLight:
+        // Set by AddLight:
         uint32_t                     LightSlotIndex;  // index into m_Lights[]
-        Canvas::XLight*              pLight;          // for resolution-time queries
+        const Canvas::GfxLightItem*  pLightItem;      // the light, and its casters
 
-        // Filled at EndFrame resolution:
-        bool                         Resolved;        // false = drop, no shadow this frame
+        // Filled by ResolveShadowCasters:
+        bool                         Resolved;        // false = drop, no shadow for this world
         Canvas::Math::FloatMatrix4x4 ShadowViewProj;
         UINT                         TilePixelX;
         UINT                         TilePixelY;
         UINT                         TilePixelSize;
     };
     std::vector<PendingShadowCaster> m_PendingShadowCasters;
-    D3D12_CPU_DESCRIPTOR_HANDLE  m_CurrentRTV = {};
     D3D12_CPU_DESCRIPTOR_HANDLE  m_CurrentDSV = {};
     D3D12_CPU_DESCRIPTOR_HANDLE  m_GBufferRTVs[5] = {};
 
-    // Back-buffer viewport + scissor, captured at BeginFrame so passes
-    // that temporarily switch to a different render target (e.g. shadow
-    // atlas tiles) can restore them and keep downstream draws on the
-    // intended visible surface.
-    D3D12_VIEWPORT               m_BackBufferViewport = {};
-    D3D12_RECT                   m_BackBufferScissor  = {};
+    // The G-buffer region the current world draws into: its view's size, at the G-buffers'
+    // top-left corner.  Passes that switch to another render target (e.g. shadow atlas tiles)
+    // restore it, so the world's later geometry draws stay in its region.
+    D3D12_VIEWPORT               m_WorldViewport = {};
+    D3D12_RECT                   m_WorldScissor  = {};
 
-    // Renderable nodes enqueued during scene graph update, dispatched during EndFrame
-    std::vector<Canvas::XSceneNode*> m_RenderableQueue;
-
-    // World-space AABB of every spatial element submitted this frame.
-    // Accumulated in SubmitForRender by transforming each bound
-    // element's GetLocalBounds() through its node's global matrix.
-    // Empty when the scene contains no elements with valid geometry
-    // bounds; shadow-pass setup drops shadow casters in that case
-    // (the engine doesn't have enough information to choose a shadow
-    // region, so no shadows are rendered until a future scene-extent
-    // mechanism fills the gap).  Reset at EndFrame epilogue.
-    Canvas::Math::AABB m_FrameWorldBounds;
-
-    // Pending displaced-mesh submissions, drained during EndFrame.
+    // The current world's displaced-mesh draws, drawn after its other mesh items, and the index
+    // of each mesh item's displaced draw, or kNoDisplacedDraw, so the shadow pass can find a
+    // light's casters among them.
     std::vector<DisplacedDrawDesc> m_DisplacedDraws;
+    std::vector<uint32_t>          m_DisplacedDrawByItem;
+    static const uint32_t          kNoDisplacedDraw = UINT32_MAX;
 
-    // A primitive of a submitted UI draw list, drawn during EndFrame: a box's shader constants,
+    // The fence values of the last kMaxFramesInFlight frames ExecuteFrame submitted, oldest at
+    // m_NextFrameFence, or 0 for none
+    static const uint32_t          kMaxFramesInFlight = 3;
+    UINT64                         m_FrameFences[kMaxFramesInFlight] = {};
+    uint32_t                       m_NextFrameFence = 0;
+
+    //---------------------------------------------------------------------------------------------
+    // Frame state of BeginFrame through EndFrame, which build a frame description from scene
+    // nodes and per-frame setters (RenderQueue12Legacy.cpp)
+    //---------------------------------------------------------------------------------------------
+    CSwapChain12 *m_pCurrentSwapChain = nullptr;   // Set during BeginFrame..EndFrame
+    Canvas::XCamera *m_pActiveCamera = nullptr;    // Set by SetActiveCamera
+    Canvas::GfxBackgroundDesc m_Background;        // Set by SetBackground, with its surfaces held
+    Gem::TGemPtr<Canvas::XGfxSurface> m_pSkyCubeA;
+    Gem::TGemPtr<Canvas::XGfxSurface> m_pSkyCubeB;
+    Gem::TGemPtr<Canvas::XGfxSurface> m_pStarsCube;
+    Gem::TGemPtr<Canvas::XGfxSurface> m_pMoonTexture;
+    bool m_LegacyWireframe = false;                // Set by SetGeometryWireframe
+    std::unordered_set<Canvas::XLight*> m_VisibleLightFilter;   // Set by SetVisibleLights
+    bool                                m_HasVisibleLightFilter = false;
+    std::vector<Canvas::XSceneNode*> m_RenderableQueue;  // Nodes from SubmitForRender
+    std::vector<Canvas::XLight*> m_LegacyLights;         // Lights from SubmitForRender
+    Canvas::Math::AABB m_FrameWorldBounds;               // Bounds of SubmitForRender's elements
+
+    // A primitive of an added UI draw list, drawn by DrawUI: a box's shader constants,
     // all but the screen size, which carry the primitive's opacity, or a glyph run, whose glyphs
     // in m_UIGlyphs have their colors premultiplied by the primitive's opacity.
     struct UIDrawOp
@@ -691,7 +696,7 @@ public:
         uint32_t                     GlyphCount = 0;
     };
 
-    // The UI draw lists submitted this frame, in submission order, and the surfaces their
+    // The UI draw lists added since DrawUI last ran, in order, and the surfaces their
     // surface writes write and their glyph runs draw from.  The surfaces are held until the
     // frame's work that uses them is recorded, then released once the GPU finishes it.
     std::vector<UIDrawOp> m_UIDrawOps;
@@ -739,6 +744,8 @@ public:
     // XGfxRenderQueue methods
     GEMMETHOD(CreateSwapChain)(const Canvas::NativeWindow &window, bool Windowed, Canvas::XGfxSwapChain **ppSwapChain, Canvas::GfxFormat Format, UINT NumBuffers) final;
     GEMMETHOD(FlushAndPresent)(Canvas::XGfxSwapChain *pSwapChain) final;
+    GEMMETHOD(ExecuteFrame)(const Canvas::GfxFrameDesc &frame) final;
+    GEMMETHOD(Present)(Canvas::XGfxSwapChain *pSwapChain) final;
     GEMMETHOD(BeginFrame)(Canvas::XGfxSwapChain *pSwapChain) final;
     GEMMETHOD(SubmitForRender)(Canvas::XSceneNode *pNode) final;
     GEMMETHOD(SubmitUIDrawList)(const Canvas::GfxUIDrawList &drawList) final;
@@ -750,22 +757,40 @@ public:
     GEMMETHOD(FinalizeUploadAsShaderResource)(Canvas::XGfxSurface *pSurface) final;
     GEMMETHOD(EndFrame)() final;
 
-    // Internal: queue a displaced-mesh draw, called by DrawMesh when it
-    // detects a PatchList4CP mesh paired with a displacement-enabled
-    // material.  Not part of the public interface.
-    Gem::Result SubmitDisplacedDraw(const DisplacedDrawDesc &desc);
+    // Internal: queue a displaced-mesh draw for mesh item itemIndex, called by DrawMesh when it
+    // detects a PatchList4CP mesh paired with a displacement-enabled material.
+    Gem::Result SubmitDisplacedDraw(const DisplacedDrawDesc &desc, uint32_t itemIndex);
 
     // Internal functions
     CDevice12 *GetDevice() const { return m_pDevice; }
     ID3D12CommandQueue *GetD3DCommandQueue() { return m_pCommandQueue; }
     UINT64 GetFenceValue() const { return m_FenceValue; }
 
-    // Internal mesh drawing (called from EndFrame, not on any public interface)
-    Gem::Result DrawMesh(
-        Canvas::XGfxMeshData *pMeshData,
-        uint32_t materialGroupIndex,
-        const Canvas::Math::FloatMatrix4x4 &worldTransform,
-        Canvas::XMeshInstance *pMeshInstance = nullptr);
+    // Draws mesh item itemIndex of the current world into the G-buffers.  throw(Gem::GemError)
+    void DrawMesh(const Canvas::GfxMeshItem &item, uint32_t itemIndex);
+
+    // Checks a frame description before anything of it is recorded
+    Gem::Result ValidateFrame(const Canvas::GfxFrameDesc &frame) const;
+    static Gem::Result ValidateMeshItem(const Canvas::GfxMeshItem &item);
+    static Gem::Result ValidateUIDrawList(const Canvas::GfxUIDrawList &drawList, Canvas::XGfxSurface *pViewTarget);
+
+    // The view a GfxViewDesc names, with a render-target view of its target, which is held until
+    // the GPU finishes the frame.  throw(Gem::GemError)
+    ViewTarget BeginView(const Canvas::GfxViewDesc &view);
+
+    // Sizes the depth buffer and G-buffers to width by height and creates their views, for the
+    // worlds of a frame.  throw(Gem::GemError)
+    void PrepareWorldTargets(UINT width, UINT height);
+
+    // Records a world into a view: its geometry into the G-buffers, its shadows, and its
+    // composite into the view's rectangle.  throw(Gem::GemError)
+    void RecordWorld(const Canvas::GfxWorldDesc &world, const ViewTarget &view);
+
+    // Clears the state of the world being recorded
+    void ResetWorldState();
+
+    // Transitions the swap chain's back buffer for present and presents it.  throw(Gem::GemError)
+    void PresentBackBuffer(CSwapChain12 *pSwapChain);
 
     // Flush: compute final layouts, update committed state, close/submit CL
     void Flush();
@@ -845,7 +870,8 @@ public:
         return m_pDefaultPSO;
     }
 
-    // Create the composition PSO and root signature (lazily, on first use)
+    // Create the composition PSO and root signature (lazily, on first use, and again for each
+    // new render-target format)
     void EnsureCompositePSO(DXGI_FORMAT rtvFormat);
     
     // Create the text PSO and root signature (lazily, on first use)
@@ -858,9 +884,12 @@ public:
     void DeferRelease(Gem::XGeneric* pResource);
     Gem::Result UploadTextureRegion(Canvas::XGfxSurface *pDstSurface, uint32_t dstX, uint32_t dstY, uint32_t width, uint32_t height, const void *pData, uint32_t srcRowPitch);
 
-    // Draws the UI draw lists submitted this frame in one UI task, then clears them.  Called
-    // from EndFrame.  throw(Gem::GemError)
-    void DrawUI();
+    // Copies a checked UI draw list into the UI draw ops and records its surface writes.
+    Gem::Result AddUIDrawList(const Canvas::GfxUIDrawList &drawList);
+
+    // Draws the added UI draw lists into a view in one UI task, then clears them.
+    // throw(Gem::GemError)
+    void DrawUI(const ViewTarget &view);
 
     // Clears the UI draw lists submitted this frame, and releases their surfaces once the GPU
     // finishes the frame's work.
@@ -973,17 +1002,17 @@ private:
     // Ensure the task graph is active (lazy initialization)
     void EnsureTaskGraphActive();
 
-    // Accumulate a light for the current frame's deferred lighting pass
-    Gem::Result SubmitLight(Canvas::XLight *pLight);
+    // Accumulate a light item for the current world's deferred lighting pass
+    void AddLight(const Canvas::GfxLightItem &light);
 
     // Resolve every PendingShadowCaster: allocate an atlas tile, fit a
-    // shadow matrix to the current frame's world-bounds aggregate, and
-    // write the resulting parameters back into the corresponding
-    // m_Lights[] entry.  Casters whose aggregate is empty are dropped
-    // (Resolved=false) and produce no shadow output this frame.  Called
-    // from EndFrame after scene traversal has completed and before
-    // per-frame constants are uploaded.
-    void ResolveShadowCasters();
+    // shadow matrix to the world's shadow bounds, and write the
+    // resulting parameters back into the corresponding m_Lights[] entry.
+    // Casters of a world with empty shadow bounds are dropped
+    // (Resolved=false) and produce no shadow output.  Called by
+    // RecordWorld after its lights are added and before its constants
+    // are uploaded.
+    void ResolveShadowCasters(const Canvas::Math::AABB &shadowBounds);
 
     // Build the per-frame Forward+ tile light-index lists from the
     // accumulated m_Lights and the current framebuffer dimensions.

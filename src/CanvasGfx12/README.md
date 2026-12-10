@@ -31,47 +31,40 @@ The DLL exports a `CreateCanvasPlugin` factory. CanvasCore calls this after `Loa
 
 ## Life of a Frame
 
-Before diving into subsystems, here is the end-to-end sequence for rendering a single frame. The application drives the outer loop; everything below `BeginFrame` happens inside CanvasGfx12.
+Before diving into subsystems, here is the end-to-end sequence for rendering a single frame. The renderer in CanvasCore decides what the frame draws and describes it in a `GfxFrameDesc` (see [Rendering](../../docs/Rendering.md)); everything below `ExecuteFrame` happens inside CanvasGfx12.
 
 ```
-Application                      CanvasGfx12
------------                      -----------
-pWorld->Update(dt)               Scene graph propagates dirty transforms.
-                                 Each UI graph builds its draw list.
-                                 SubmitRenderables walks the tree, calling
-                                 SubmitForRender on the render queue for
-                                 each node with a bound element, then
-                                 SubmitUIDrawList for each UI graph.
-                                   Lights  --> accumulated into per-frame array
-                                   Meshes  --> queued in m_RenderableQueue
-                                   UI draw lists --> glyph atlas writes recorded
-                                     as copy tasks; primitives copied to
-                                     m_UIDrawOps
-
-pRenderQueue->BeginFrame(pSC)    Acquires the back buffer from the swap chain.
-                                 Creates/resizes the G-buffer and depth buffer.
-                                 Inserts the first GPU task: clear all G-buffer
-                                 targets and the depth buffer, set viewport and
-                                 scissor, bind the geometry PSO.
-
-pRenderQueue->EndFrame()         Uploads per-frame constants (camera, lights).
-                                 For each queued mesh instance:
-                                   Upload per-object constants to upload ring.
-                                   Allocate SRV descriptors for vertex streams
-                                   and material textures.
-                                   Insert a GPU task that declares buffer/texture
-                                   usages and records the draw call.
-                                 Insert the composition task:
-                                   Transition G-buffers to shader-resource layout.
-                                   Draw a fullscreen triangle with deferred lighting.
-                                 Insert one UI task that draws every
-                                 submitted UI primitive in order.
-
-pRenderQueue->FlushAndPresent()  Wait on copy-queue fence (if uploads pending).
+Renderer                         CanvasGfx12
+--------                         -----------
+pRenderQueue->ExecuteFrame(f)    Checks the whole description; a frame that
+                                 fails records nothing.
+                                 Creates/resizes the G-buffers and depth buffer
+                                 to the largest view that draws a world.
+                                 For each view, in order, and each of its
+                                 contents, in order:
+                                   World:
+                                     Clear the view's corner of the G-buffers
+                                     and depth buffer, bind the geometry PSO.
+                                     Pack lights, fit shadows, bin lights into
+                                     the view's tiles, upload per-world constants.
+                                     For each mesh item, insert a GPU task that
+                                     declares buffer/texture usages and records
+                                     the draw call.
+                                     Draw each light's shadow casters into the
+                                     shadow atlas.
+                                     Insert the composition task: draw the
+                                     view's rectangle with deferred lighting.
+                                   UI draw list:
+                                     Record glyph atlas writes as copy tasks.
+                                     Insert one UI task that draws its
+                                     primitives in order, in the view.
                                  Dispatch the frame graph:
+                                   Wait on copy-queue fence (if uploads pending).
                                    Compute fixup barriers (committed vs. assumed).
                                    Submit [FixupCL, WorkCL] via ECL.
                                  Signal the render fence.
+
+pRenderQueue->Present(pSC)       Dispatch work recorded since the frame, if any.
                                  Dispatch present task graph:
                                    Transition back buffer to COMMON.
                                  Signal the render fence again.
@@ -79,7 +72,6 @@ pRenderQueue->FlushAndPresent()  Wait on copy-queue fence (if uploads pending).
                                  Call IDXGISwapChain::Present.
                                  Reclaim completed upload ring space,
                                  retired buffers, and deferred GEM refs.
-                                 Reset both task graphs for the next frame.
 ```
 
 A complete bootstrap sequence showing device creation, scene setup, and the render loop can be found in the [top-level README](../../README.md#getting-started).
@@ -250,14 +242,15 @@ The graph lives in `D3D12ResourceUtils` and is specified in [GpuTaskGraph.md](D3
 ### Frame Flow
 
 ```
-BeginFrame        Set up G-buffer pass, clear targets
-  SubmitForRender   Enqueue scene nodes (meshes, lights)
-  SubmitUIDrawList  Enqueue a UI draw list (boxes, glyph runs)
-EndFrame          Draw geometry, compose lighting, draw UI
-FlushAndPresent   Dispatch task graphs, present, reclaim resources
+ExecuteFrame      Check the frame description; record and dispatch its views
+Present           Dispatch remaining work, present the swap chain, reclaim resources
 ```
 
-These methods must be called in this order. `BeginFrame` stores the current swap chain and opens the task graphs; calling `SubmitForRender` or `EndFrame` without a preceding `BeginFrame` will dereference a null swap chain pointer. `FlushAndPresent` expects `EndFrame` to have finalized the renderable queues. The single-threaded design means there is no locking on these paths; calling them from multiple threads causes undefined behavior.
+`ExecuteFrame` checks the whole frame description before recording anything, so a frame that fails changes nothing. The checks include each target's format, which must be a blendable render-target format, and its sample count, which must be one, so creating a view's pipeline states succeeds. Work recorded before the frame, such as texture uploads, is dispatched first, so the frame graph then holds only the frame's work; a failure while recording, such as running out of memory, discards the open graph unsubmitted (`CGpuTaskGraph::Discard`), its draw lists' surface writes included, along with the frame's world state and UI draw lists. Each view resolves its target's render-target view and rectangle once (`BeginView`), and its contents record in order into that rectangle. Every world of the frame draws into the same G-buffers and depth buffer, in their top-left corner at the size of its view.
+
+After dispatching, `ExecuteFrame` waits for the GPU to finish the frame three before it and reclaims completed resources, so a caller that renders without presenting stays as far ahead of the GPU, and holds as much, as one that presents. The single-threaded design means there is no locking on these paths; calling them from multiple threads causes undefined behavior.
+
+The calls from `BeginFrame` through `EndFrame` and `FlushAndPresent` build the same records from scene nodes and per-frame setters, in `RenderQueue12Legacy.cpp`: `EndFrame` makes one view of the whole back buffer of `BeginFrame`'s swap chain, records the submitted nodes' world into it as `ExecuteFrame` records a world, then draws the submitted UI draw lists. A directional light that casts shadows there casts the shadows of every mesh item.
 
 ### Task Graphs
 
@@ -306,7 +299,7 @@ The transient partition is owned by a **single render queue**, claimed via `CDev
 
 ### Root Signatures and Pipeline States
 
-All PSOs are created lazily on first use and cached for the lifetime of the render queue.
+All PSOs are created lazily on first use and cached for the lifetime of the render queue. The composition, text, and rect pipelines draw into views of any render-target format, so each keeps one pipeline state per format it has drawn into.
 
 **Geometry pass** (default PSO):
 - Slot 0: root CBV at b0 for per-frame constants.
@@ -324,7 +317,7 @@ All PSOs are created lazily on first use and cached for the lifetime of the rend
 - Slot 3: root SRV at t9 for `StructuredBuffer<uint>` - per-tile active light count (one uint per screen tile in row-major order).
 - Slot 4: root SRV at t10 for `StructuredBuffer<uint>` - packed per-tile light indices, `MAX_LIGHTS_PER_TILE` uints per tile (fixed stride). Indexed as `tile * MAX_LIGHTS_PER_TILE + i` for `i < TileLightCounts[tile]`. Both tile buffers are rebuilt by `BuildTileLightLists` each frame and uploaded into the ring; a one-element dummy is bound when the framebuffer has no tiles.
 - Static samplers: s0 = point/clamp (G-buffer texel fetch), s1 = linear/wrap (cubemap / stars sampling), s2 = linear/clamp (moon billboard), s3 = hardware PCF comparison sampler (GREATER_EQUAL reverse-Z, OPAQUE_WHITE border for shadow atlas).
-- Single render target at back-buffer format. No depth.
+- Single render target at the view's format. No depth.
 
 **Text pass** (glyph runs):
 - Slot 0: root CBV at b0 for `HlslTextConstants` (screen size).
@@ -352,11 +345,11 @@ The geometry pass writes to five render targets simultaneously:
 | 3 | R8G8B8A8_UNorm | Roughness (R), metallic (G), ambient occlusion (B) |
 | 4 | R11G11B10_Float | Linear emissive color |
 
-A D32_Float depth buffer uses reverse-Z with `GREATER_EQUAL` comparison. In reverse-Z the near plane maps to 1.0 and the far plane to 0.0, which distributes floating-point precision more evenly across the depth range and virtually eliminates z-fighting at large distances. G-buffers are created lazily and resized when the swap chain dimensions change.
+A D32_Float depth buffer uses reverse-Z with `GREATER_EQUAL` comparison. In reverse-Z the near plane maps to 1.0 and the far plane to 0.0, which distributes floating-point precision more evenly across the depth range and virtually eliminates z-fighting at large distances. G-buffers are created lazily and grow to the largest view of a frame that draws a world; they never shrink, so frames whose world views differ in size share them. A world draws into their top-left corner, the size of its view, and clears only that region. Their formats are fixed, so the pipeline states that draw into them last the life of the render queue.
 
 ### Geometry Drawing
 
-For each mesh instance the render queue:
+For each mesh item the render queue:
 
 1. Looks up the per-material-group vertex streams (position, normal, UV0, tangent).
 2. Resolves the material and gathers its textures by role.
@@ -369,7 +362,7 @@ Positions are bound as a root SRV at t0 by GPU virtual address. Remaining vertex
 
 ### Displaced Mesh Drawing (Tessellation Path)
 
-When a mesh instance has a material with a `GfxDisplacementDesc` attached (`XGfxMaterial::SetDisplacement`) and the mesh uses `PatchList4CP` topology, the render queue routes it through the displaced-mesh pipeline instead of the standard geometry PSO. This path uses a VS+HS+DS+PS quad-patch pipeline; the VS reads per-CP positions, UVs, and base normals from `StructuredBuffer<float4>`/`StructuredBuffer<float2>`/`StructuredBuffer<float4>` SRVs (t4 / t5 / t6) backed by the mesh's own vertex buffers - no IA bindings.
+When a mesh item's material group has a material with a `GfxDisplacementDesc` attached (`XGfxMaterial::SetDisplacement`) and the mesh uses `PatchList4CP` topology, the render queue routes it through the displaced-mesh pipeline instead of the standard geometry PSO. This path uses a VS+HS+DS+PS quad-patch pipeline; the VS reads per-CP positions, UVs, and base normals from `StructuredBuffer<float4>`/`StructuredBuffer<float2>`/`StructuredBuffer<float4>` SRVs (t4 / t5 / t6) backed by the mesh's own vertex buffers - no IA bindings.
 
 The displaced PSO root signature:
 - Slot 0: root CBV at b0 for per-frame constants.
@@ -389,25 +382,24 @@ The displaced shadow PSO shares the VS and HS bytecode (ensuring shadow tessella
 
 ### Light Submission
 
-Lights are accumulated during scene graph traversal (gated by the LightBVH-driven visibility filter that `XWorld::SubmitRenderables` installs via `XGfxRenderQueue::SetVisibleLights`). Each light's attenuation and cull distance are pre-computed on the CPU and packed into an `HlslLight` struct. The packed lights are uploaded each frame as a `StructuredBuffer<HlslLight>` (bound at root slot 2 / shader register `t8`), sized to the actual visible-light count - no fixed cap; the count scales with scene complexity the same way mesh-instance count does.
+A world's light items are packed in order by `AddLight`. Each light's attenuation and cull distance are pre-computed on the CPU and packed into an `HlslLight` struct. The packed lights are uploaded per world as a `StructuredBuffer<HlslLight>` (bound at root slot 2 / shader register `t8`), sized to the world's light count - no fixed cap; the count scales with scene complexity the same way mesh-item count does.
 
-After SubmitLight aggregation and `ResolveShadowCasters`, `BuildTileLightLists` divides the framebuffer into `LIGHT_TILE_SIZE_PIXELS` * `LIGHT_TILE_SIZE_PIXELS` (32x32) screen tiles, constructs each tile's sub-frustum by remapping the camera view-projection to the tile's NDC sub-rect, and bins each spatial light's influence AABB against it. Always-on lights (ambient / directional) are pre-baked into every tile's list. The resulting per-tile counts and packed indices are uploaded as two `StructuredBuffer<uint>`s (root slots 3 / 4 at `t9` / `t10`) capped at `MAX_LIGHTS_PER_TILE` (32) per tile. The composite shader picks the owning tile from `SV_Position`, reads its count, and iterates only those light indices - turning the per-pixel cost from O(visible lights) into O(tile lights).
+After the lights are added and `ResolveShadowCasters` has run, `BuildTileLightLists` divides the view's rectangle into `LIGHT_TILE_SIZE_PIXELS` * `LIGHT_TILE_SIZE_PIXELS` (32x32) tiles, constructs each tile's sub-frustum by remapping the world's view-projection to the tile's NDC sub-rect, and bins each spatial light's influence AABB against it. Always-on lights (ambient / directional) are pre-baked into every tile's list. The resulting per-tile counts and packed indices are uploaded as two `StructuredBuffer<uint>`s (root slots 3 / 4 at `t9` / `t10`) capped at `MAX_LIGHTS_PER_TILE` (32) per tile. The composite shader picks the owning tile from `SV_Position` less the view's origin, reads its count, and iterates only those light indices - turning the per-pixel cost from O(visible lights) into O(tile lights).
 
-For directional lights with `LightFlags::CastsShadows`, `SubmitLight` additionally:
+For a directional light item with `LightFlags::CastsShadows`, `AddLight` queues a `PendingShadowCaster` record, and `ResolveShadowCasters` then:
 
-1. Lazily allocates the shadow atlas (one `D32_Float` surface with both `DepthStencil` and `ShaderResource` usage, 4096 px per side, divided into a fixed 2x2 grid of 2048^2 tiles - up to four shadow casters per frame).
+1. Lazily allocates the shadow atlas (one `D32_Float` surface with both `DepthStencil` and `ShaderResource` usage, 4096 px per side, divided into a fixed 2x2 grid of 2048^2 tiles - up to four shadow casters per world).
 2. Picks the next free atlas tile.
-3. Builds a texel-snapped, reverse-Z orthographic `world -> shadow-clip` matrix via `BuildDirectionalShadowMatrix`, centring the frustum on the active camera so receivers near the viewer fall into the high-resolution slab. Snapping the focus point to the atlas texel grid removes shimmer when the camera moves.
+3. Builds a texel-snapped, reverse-Z orthographic `world -> shadow-clip` matrix via `BuildDirectionalShadowMatrix`, fitted to the world's `ShadowBounds`. Snapping the focus point to the atlas texel grid removes shimmer when the camera moves.
 4. Writes `ShadowAtlasRectUV`, `ShadowViewProj`, `ShadowFlags`, `ShadowDepthBias`, and `ShadowNormalOffsetTexels` into the light's `HlslLight` entry so the composite can sample without additional CPU plumbing.
-5. Queues a `PendingShadowCaster` record for `EndFrame` to drain.
 
-`EndFrame` then inserts one `ShadowPass_Displaced` `GpuTask` per (shadow caster * ready displaced tile), each declaring DSV-write usage on the atlas and SRV-read usage on the displacement map. The first task into a tile clears it with a scissor-restricted `ClearDepthStencilView(0.0f)` (reverse-Z far plane); subsequent tasks accumulate depth. The composite task downstream declares SRV usage on the atlas, so the `DEPTH_STENCIL_WRITE -> SHADER_RESOURCE` transition is emitted automatically by the task graph.
+The world then inserts one `ShadowPass_Displaced` `GpuTask` per (shadow caster * displaced draw among the light's casters), each declaring DSV-write usage on the atlas and SRV-read usage on the displacement map. A light's casters are the mesh items its `FirstShadowCaster` and `ShadowCasterCount` select from the world's `pShadowCasters`; only those drawn through the displaced path draw into the atlas. The first task into a tile clears it with a scissor-restricted `ClearDepthStencilView(0.0f)` (reverse-Z far plane); subsequent tasks accumulate depth. The composite task downstream declares SRV usage on the atlas, so the `DEPTH_STENCIL_WRITE -> SHADER_RESOURCE` transition is emitted automatically by the task graph.
 
-The shadow pass uses a dedicated depth-only PSO (`m_pDisplacedShadowPSO`) that reuses the existing `VSDisplaced` + `HSDisplaced` bytecode (so shadow tessellation tracks the camera and matches receiver LOD, preventing Peter Panning) and pairs them with `DSDisplacedShadow` (writes only `SV_Position` from a `b2` `HlslShadowConstants` matrix) with no pixel shader. Conservative caster-side `DepthBias` + `SlopeScaledDepthBias` are baked into the PSO; per-light caster bias values from `XLight::SetShadowDepthBias` are not honoured in v1 (only the receiver-side constant + normal-offset terms vary per light).
+The shadow pass uses a dedicated depth-only PSO (`m_pDisplacedShadowPSO`) that reuses the existing `VSDisplaced` + `HSDisplaced` bytecode (so shadow tessellation tracks the camera and matches receiver LOD, preventing Peter Panning) and pairs them with `DSDisplacedShadow` (writes only `SV_Position` from a `b2` `HlslShadowConstants` matrix) with no pixel shader. Conservative caster-side `DepthBias` + `SlopeScaledDepthBias` are baked into the PSO; a light item's `ShadowSlopeScaleBias` is unused, and only the receiver-side constant + normal-offset terms vary per light.
 
 ### Composition
 
-After all geometry tasks are inserted, the render queue transitions the G-buffer surfaces from render target to shader resource layout and inserts a composition task. The composition shader owns every output pixel on the back buffer: G-buffer pixels receive deferred lighting; pixels with no geometry (normal alpha == 0) are filled by the scene background.
+After a world's geometry tasks are inserted, the render queue inserts a composition task that reads the G-buffers in the shader-resource layout, so the task graph emits their transition from render target. The composition shader owns every pixel of the view's rectangle: G-buffer pixels receive deferred lighting; pixels with no geometry (normal alpha == 0) are filled by the world's background. Its viewport is the view's rectangle, and `GBufferUVScale` in the per-world constants maps the view's texture coordinates onto the world's corner of the G-buffers.
 
 Three of the five G-buffer targets are bound as SRVs for the lighting path:
 
@@ -419,20 +411,20 @@ Three of the five G-buffer targets are bound as SRVs for the lighting path:
 
 The PBR and emissive targets are written by the geometry pass but are not yet consumed by the composition shader. They are reserved for a future physically-based lighting pass that will incorporate roughness, metallic, AO, and emissive terms. The current composition shader performs Lambertian diffuse lighting only.
 
-The composition task binds the composition PSO, sets the back buffer as the single render target, and draws a fullscreen triangle. The pixel shader decodes normals, loops over the light array, accumulates contributions, applies an exposure multiplier, and writes the final color.
+The composition task binds the composition PSO for the view's format, sets the view's target as the single render target, and draws a fullscreen triangle over the view's rectangle. The pixel shader decodes normals, loops over the light array, accumulates contributions, applies an exposure multiplier, and writes the final color.
 
 ### Background and Skybox
 
-For pixels with no geometry, the composition shader falls back to the world background, configured per world via `XWorld::SetBackground` (which the render queue picks up via `XGfxRenderQueue::SetBackground`). The background is described by `GfxBackgroundDesc`:
+For pixels with no geometry, the composition shader falls back to the world's background, the `Background` of its `GfxWorldDesc`. The background's surfaces are held until the GPU finishes the frame. The background is described by `GfxBackgroundDesc`:
 
 - **Solid color fallback**: when no skybox is bound, the scene fills empty pixels with `SolidColor`. This is the default for newly created scenes (opaque black).
 - **Skybox cubemap**: when `pSkyboxCubemapA` is set, empty pixels are filled by sampling the cubemap in the world-space view direction, rotated by the inverse of `Orientation`. `Intensity` is a linear multiplier on the sample.
 - **Cubemap crossfade**: when both `pSkyboxCubemapA` and `pSkyboxCubemapB` are set, the result is `lerp(A, B, BlendFactor)`, enabling smooth transitions between authored sky presets (day -> dusk -> night) without per-frame CPU rebaking.
 - **Stars cubemap**: an optional RGBA cubemap (`pStarsCubemap`) is additively blended over the skybox, rotated independently by `StarsOrientation`. The lower hemisphere (view direction z < 0) is clipped so stars never appear below the ground. Apps drive sidereal motion by updating `StarsOrientation` each frame.
 - **Procedural sun disc**: rendered as a soft-edged disc in the composite shader, driven by `SunDirection` (the same unit vector the app uses for the sun's directional light, keeping a single source of truth for the sun's position). Enabled when `SunColor.a > 0`.
-- **Moon billboard**: an optional 2D texture (`pMoonTexture`) rendered as a billboard centred on `MoonDirection` within an angular disc of radius `MoonAngularRadius`. Both celestial bodies are naturally clipped below the horizon.
+- **Moon billboard**: an optional 2D texture (`pMoonTexture`) rendered as a billboard centered on `MoonDirection` within an angular disc of radius `MoonAngularRadius`. Both celestial bodies are naturally clipped below the horizon.
 
-All background parameters are packed into `HlslPerFrameConstants` and uploaded once per frame alongside the light array.
+All background parameters are packed into `HlslPerFrameConstants` and uploaded once per world alongside the light array.
 
 Shadow sampling lives in this same loop. The directional-light branch calls `SampleDirectionalShadow(light, P, N)` whenever `light.ShadowFlags & SHADOW_FLAG_HAS_SHADOW` is set. The helper:
 
@@ -441,17 +433,17 @@ Shadow sampling lives in this same loop. The directional-light branch calls `Sam
 3. Adds `ShadowDepthBias` to the projected NDC z (receiver-side bias in reverse-Z space).
 4. Does a 2x2 hardware PCF lookup with a `SamplerComparisonState` (s3) configured `GREATER_EQUAL` (reverse-Z) and `D3D12_STATIC_BORDER_COLOR_OPAQUE_WHITE` so receivers outside the shadow frustum read as fully lit.
 
-The shadow atlas itself is bound at `t7`. When no shadow casters exist in a frame, a null SRV is bound there and every light's `ShadowFlags == 0`, so the PCF path is short-circuited.
+The shadow atlas itself is bound at `t7`. When a world has no shadow casters, a null SRV is bound there and every light's `ShadowFlags == 0`, so the PCF path is short-circuited.
 
 ### UI Drawing
 
-The render queue draws UI from the draw lists that UI graphs submit with `SubmitUIDrawList` (see [CanvasUI](../../docs/CanvasUI.md#rendering)). A draw list holds its target surface, boxes and glyph runs in draw order, each with a clip rectangle and an opacity, and the surface writes that add new glyphs to its atlas pages. The render queue needs no knowledge of nodes, layout, or text.
+The render queue draws UI from the draw lists a frame description's views list as content (see [CanvasUI](../../docs/CanvasUI.md#rendering)). A draw list holds its target surface, boxes and glyph runs in draw order, each with a clip rectangle and an opacity, and the surface writes that add new glyphs to its atlas pages. The render queue needs no knowledge of nodes, layout, or text.
 
-`SubmitUIDrawList` checks the draw list's indices and target, records its surface writes as copy tasks on the frame graph, and copies its primitives into `m_UIDrawOps`, premultiplying each color by its alpha and its primitive's opacity. Glyphs go into `m_UIGlyphs` as `HlslGlyphInstance`s, and each glyph run's atlas page is held until the frame draws it.
+`ValidateUIDrawList` checks the draw list's indices and surface writes, and that a draw list with primitives targets its view's target. `AddUIDrawList` records its surface writes as copy tasks on the frame graph, and copies its primitives into `m_UIDrawOps`, premultiplying each color by its alpha and its primitive's opacity. Glyphs go into `m_UIGlyphs` as `HlslGlyphInstance`s, and each glyph run's atlas page is held until the frame draws it.
 
-The render queue draws UI only into the back buffer of the frame's swap chain: a draw list with primitives whose target is any other surface, or that is submitted outside `BeginFrame` and `EndFrame`, is rejected with `InvalidArg`.
+`DrawUI` then writes the glyphs to the upload ring once and inserts a single `DrawUI` task that draws every primitive in order: a box with the rect PSO, from per-draw constants, and a glyph run with the text PSO, from its atlas page. The draw list is in the view's pixels: the viewport is the view's rectangle, and each primitive's clip rectangle, clamped to the view, becomes its scissor rectangle. `VSRect` passes each pixel's position in the view to `PSRect`, which measures the box's coverage from it. The copy tasks come before the `DrawUI` task in the frame graph, and the task declares each atlas page in the shader-resource layout, so the task graph emits the page's transition from the copies' COMMON layout.
 
-During `EndFrame`, `DrawUI` writes the frame's glyphs to the upload ring once and inserts a single `DrawUI` task that draws every primitive in submission order: a box with the rect PSO, from per-draw constants, and a glyph run with the text PSO, from its atlas page. Each primitive's clip rectangle, clamped to the render target, becomes its scissor rectangle. The copy tasks come before the `DrawUI` task in the frame graph, and the task declares each atlas page in the shader-resource layout, so the task graph emits the page's transition from the copies' COMMON layout.
+`SubmitUIDrawList` checks a draw list against the back buffer of `BeginFrame`'s swap chain and adds it; `EndFrame` draws the frame's draw lists after its world.
 
 ### Frame Submission
 
@@ -463,7 +455,7 @@ During `EndFrame`, `DrawUI` writes the frame's glyphs to the upload ring once an
 4. Marks the upload ring submission boundary.
 5. Resets the frame graph for the next frame.
 
-`FlushAndPresent` calls `Flush`, then dispatches the present task graph to transition the back buffer to COMMON, waits on the DXGI frame latency waitable object, calls `IDXGISwapChain::Present`, and reclaims completed resources.
+`ExecuteFrame` calls `Flush` once its views are recorded. `Present` calls `Flush` when work was recorded since, such as texture uploads, then dispatches the present task graph to transition the back buffer to COMMON, waits on the DXGI frame latency waitable object, calls `IDXGISwapChain::Present`, and reclaims completed resources. `FlushAndPresent` does the same after `EndFrame`.
 
 ### Resource Reclamation
 
@@ -643,11 +635,11 @@ CanvasCore owns the scene graph and UI graph; CanvasGfx12 consumes them during r
 
 An `XWorld` holds a scene graph, a hierarchical transform graph. Each `XSceneNode` carries a local rotation (quaternion), translation, and scale. Global transforms are computed lazily with dirty-flag propagation, avoiding redundant matrix recomputation when only a few nodes change.
 
-During `Update`, the scene graph marks dirty transforms and propagates them down the hierarchy. `SubmitRenderables` then traverses the graph and calls `SubmitForRender` on the render queue for each node that carries a bound element. Lights are extracted and routed to `SubmitLight`. Mesh instances are queued for drawing in `EndFrame`.
+During `Update`, the scene graph marks dirty transforms and propagates them down the hierarchy. `SubmitRenderables` then traverses the graph and calls `SubmitForRender` on the render queue for each node that carries a bound element. `EndFrame` makes a light item of each enabled light and a mesh item of each material group of each mesh instance.
 
 ### UI Graph
 
-`XUIGraph` is a 2D overlay graph whose `Update` produces a draw list and whose `SubmitRenderables` submits it with `SubmitUIDrawList`. CanvasCore implements the UI elements; the render queue draws the draw list's primitives after the composition pass, blending them in premultiplied alpha over the back buffer (see [UI Drawing](#ui-drawing)).
+`XUIGraph` is a 2D overlay graph whose `Update` produces a draw list and whose `SubmitRenderables` submits it with `SubmitUIDrawList`. CanvasCore implements the UI elements; the render queue draws the draw list's primitives in its view, blending them in premultiplied alpha over what the view drew before (see [UI Drawing](#ui-drawing)).
 
 ## Source Layout
 
@@ -658,7 +650,8 @@ During `Update`, the scene graph marks dirty transforms and propagates them down
 | `Lib/ResourceManager.*` | Fence timelines, buffer pool, deferred release |
 | `Lib/Buffer12.*` | Buffer resource wrapper |
 | `Lib/Surface12.*` | Texture resource wrapper with layout tracking |
-| `Lib/RenderQueue12.*` | Frame orchestration, deferred rendering, descriptor heaps |
+| `Lib/RenderQueue12.*` | Frame descriptions, deferred rendering, descriptor heaps |
+| `Lib/RenderQueue12Legacy.cpp` | `BeginFrame` through `EndFrame`, building one view from scene nodes |
 | `Lib/CopyQueue.*` | Asynchronous upload pipeline |
 | `Lib/UploadRing.*` | Per-queue linear ring buffer |
 | `Lib/SwapChain12.*` | DXGI swap chain and frame pacing |

@@ -23,6 +23,31 @@
 
 namespace
 {
+    // The rectangle of its target a view draws into: the default, all-zero rectangle is the
+    // whole target.  Returns false when another rectangle holds no pixels or extends past the
+    // target.
+    bool ResolveViewRect(const Canvas::GfxRect &rect, UINT64 targetWidth, UINT targetHeight,
+                         UINT &left, UINT &top, UINT &width, UINT &height)
+    {
+        if (!rect.Left && !rect.Top && !rect.Right && !rect.Bottom)
+        {
+            left = 0;
+            top = 0;
+            width = static_cast<UINT>(targetWidth);
+            height = targetHeight;
+            return true;
+        }
+        if (rect.Right <= rect.Left || rect.Bottom <= rect.Top)
+            return false;
+        if (rect.Right > targetWidth || rect.Bottom > targetHeight)
+            return false;
+        left = rect.Left;
+        top = rect.Top;
+        width = rect.Right - rect.Left;
+        height = rect.Bottom - rect.Top;
+        return true;
+    }
+
     // Global light culling threshold.
     // 0 disables intensity-based culling until an explicit tuned value is provided.
     constexpr float kDefaultLightCullThreshold = 0.0f;
@@ -73,14 +98,6 @@ namespace
             cutoff = (std::min)(cutoff, range);
 
         return cutoff;
-    }
-
-    // A light's unit forward axis: row 0 of its node's world matrix, which scale above the node
-    // leaves off unit length. A degenerate axis falls back to +X, as LightBVH's bounds do.
-    Canvas::Math::FloatVector4 LightAxis(const Canvas::Math::FloatMatrix4x4 &world)
-    {
-        const Canvas::Math::FloatVector4 axis = Canvas::Math::FloatVector4(world[0][0], world[0][1], world[0][2], 0.0f).Normalize();
-        return axis.IsZero() ? Canvas::Math::FloatVector4(1.0f, 0.0f, 0.0f, 0.0f) : axis;
     }
 
     // A UI color premultiplied by its alpha and by a primitive's opacity
@@ -383,8 +400,8 @@ void CRenderQueue12::Flush()
     m_UploadRing.MarkSubmissionEnd(m_FenceValue);
 
     // Tag this frame's descriptor slots with the fence just signalled; they become
-    // reclaimable once the GPU passes it.  All RTV/DSV (BeginFrame) and SRV (EndFrame)
-    // allocations for this frame are consumed by the work signalled above.
+    // reclaimable once the GPU passes it.  All RTV/DSV and SRV allocations for this frame
+    // are consumed by the work signalled above.
     m_RTVRing.MarkSubmissionEnd(m_FenceValue);
     m_DSVRing.MarkSubmissionEnd(m_FenceValue);
     m_SRVRing.MarkSubmissionEnd(m_FenceValue);
@@ -393,58 +410,6 @@ void CRenderQueue12::Flush()
     m_GpuTaskGraph.Reset(m_FenceValue, m_pFence->GetCompletedValue());
 
     m_TaskGraphActive = false;
-}
-
-//------------------------------------------------------------------------------------------------
-GEMMETHODIMP CRenderQueue12::FlushAndPresent(Canvas::XGfxSwapChain *pSwapChain)
-{
-    try
-    {
-        CSwapChain12 *pIntSwapChain = static_cast<CSwapChain12 *>(pSwapChain);
-
-        // Dispatch the frame graph first
-        Flush();
-
-        // Back buffer -> COMMON for Present. Always dispatched last via the present graph.
-        if (pIntSwapChain->m_BackBufferModified)
-        {
-            CSurface12* pBackBuffer = pIntSwapChain->m_pSurface;
-
-            // Open present graph work CL and insert the transition task
-            m_PresentGpuTaskGraph.GetWorkCommandList()->Reset(
-                m_PresentGpuTaskGraph.GetWorkAllocator(), nullptr);
-            auto& presentTask = m_PresentGpuTaskGraph.CreateTask("PresentTransition");
-            m_PresentGpuTaskGraph.DeclareTextureUsage(presentTask, pBackBuffer,
-                D3D12_BARRIER_LAYOUT_COMMON,
-                D3D12_BARRIER_SYNC_NONE,
-                D3D12_BARRIER_ACCESS_NO_ACCESS);
-            m_PresentGpuTaskGraph.InsertTask(presentTask);
-            m_PresentGpuTaskGraph.Dispatch();
-            
-            pIntSwapChain->m_BackBufferModified = false;
-        }
-
-        // Signal fence after all graphs have been submitted
-        m_pCommandQueue->Signal(m_pFence, ++m_FenceValue);
-        m_PresentGpuTaskGraph.Reset(m_FenceValue, m_pFence->GetCompletedValue());
-
-        // Wait for frame latency and present
-        pIntSwapChain->WaitForFrameLatency();
-        pIntSwapChain->Present();
-
-        // Clean up completed work every frame
-        ProcessCompletedWork();
-    }
-    catch (Gem::GemError &e)
-    {
-        return e.Result();
-    }
-    catch (...)
-    {
-        return ResultFromCurrentException();
-    }
-
-    return Gem::Result::Success;
 }
 
 //------------------------------------------------------------------------------------------------
@@ -728,8 +693,8 @@ void CRenderQueue12::EnsureShadowAtlas()
     m_ShadowAtlasSize          = atlasSize;
     m_ShadowAtlasTilesPerSide  = kShadowAtlasTilesPerSide;
 
-    // Note: m_ShadowAtlasDSV is allocated PER FRAME (in EndFrame's shadow
-    // pass block), not here.  The DSV descriptor heap is round-robin and
+    // Note: m_ShadowAtlasDSV is allocated per world (in RecordWorld's
+    // shadow pass block), not here.  The DSV descriptor heap is round-robin and
     // would otherwise eventually wrap and overwrite our cached slot,
     // silently rebinding m_ShadowAtlasDSV to whatever resource came next.
 }
@@ -787,6 +752,8 @@ void CRenderQueue12::EnsureDepthBuffer(UINT width, UINT height)
     Gem::TGemPtr<CSurface12> pDepthSurface;
     pSurface->QueryInterface(&pDepthSurface);
     
+    // Work recorded before may still use the old depth buffer
+    DeferRelease(m_pDepthBuffer.Get());
     m_pDepthBuffer = pDepthSurface;
     m_DepthBufferWidth = width;
     m_DepthBufferHeight = height;
@@ -802,6 +769,13 @@ void CRenderQueue12::EnsureGBuffers(UINT width, UINT height)
 {
     if (m_pGBufferNormals && m_GBufferWidth == width && m_GBufferHeight == height)
         return;
+
+    // Work recorded before may still use the old G-buffers
+    DeferRelease(m_pGBufferNormals.Get());
+    DeferRelease(m_pGBufferDiffuseColor.Get());
+    DeferRelease(m_pGBufferWorldPos.Get());
+    DeferRelease(m_pGBufferPBR.Get());
+    DeferRelease(m_pGBufferEmissive.Get());
     
     auto flags = Canvas::GfxSurfaceFlags::RenderTarget | Canvas::GfxSurfaceFlags::ShaderResource;
     
@@ -872,10 +846,6 @@ void CRenderQueue12::EnsureGBuffers(UINT width, UINT height)
     
     m_GBufferWidth = width;
     m_GBufferHeight = height;
-    
-    // Invalidate PSOs and cached descriptors since G-buffer formats could have changed
-    m_pDefaultPSO.Release();
-    m_pCompositePSO.Release();
     m_GBufferDescriptorsDirty = true;
 }
 
@@ -958,16 +928,6 @@ void CRenderQueue12::EnsureDefaultPSOWireframe()
     SetD3D12DebugName(m_pDefaultPSOWireframe, GetName(), "DefaultPSO_Wireframe");
 
     Canvas::LogInfo(m_pDevice->GetLogger(), "Geometry pass wireframe PSO created");
-}
-
-GEMMETHODIMP_(void) CRenderQueue12::SetGeometryWireframe(bool wireframe)
-{
-    m_GeometryWireframe = wireframe;
-}
-
-GEMMETHODIMP_(bool) CRenderQueue12::GetGeometryWireframe() const
-{
-    return m_GeometryWireframe;
 }
 
 //------------------------------------------------------------------------------------------------
@@ -1360,6 +1320,15 @@ void CRenderQueue12::EnsureTextPSO(DXGI_FORMAT rtvFormat)
 {
     if (m_pTextPSO && m_TextPSOFormat == rtvFormat)
         return;
+    for (const auto& entry : m_TextPSOs)
+    {
+        if (entry.first == rtvFormat)
+        {
+            m_pTextPSO = entry.second;
+            m_TextPSOFormat = rtvFormat;
+            return;
+        }
+    }
 
     auto shaderDir = GetShaderDirectory();
     auto vsBytecode = LoadShaderBytecode(shaderDir / "VSText.cso");
@@ -1406,9 +1375,10 @@ void CRenderQueue12::EnsureTextPSO(DXGI_FORMAT rtvFormat)
 
     CComPtr<ID3DBlob> pRSBlob;
     ThrowFailedHResult(D3D12SerializeVersionedRootSignature(&textRootSigDesc, &pRSBlob, nullptr));
-    CComPtr<ID3D12RootSignature> pTextRootSig;
-    ThrowFailedHResult(pD3DDevice->CreateRootSignature(
-        1, pRSBlob->GetBufferPointer(), pRSBlob->GetBufferSize(), IID_PPV_ARGS(&pTextRootSig)));
+    CComPtr<ID3D12RootSignature> pTextRootSig = m_pTextRootSig;
+    if (!pTextRootSig)
+        ThrowFailedHResult(pD3DDevice->CreateRootSignature(
+            1, pRSBlob->GetBufferPointer(), pRSBlob->GetBufferSize(), IID_PPV_ARGS(&pTextRootSig)));
 
     // Premultiplied alpha blending: one / inv_src_alpha
     D3D12_RENDER_TARGET_BLEND_DESC rtBlend = {};
@@ -1442,9 +1412,10 @@ void CRenderQueue12::EnsureTextPSO(DXGI_FORMAT rtvFormat)
     CComPtr<ID3D12PipelineState> pTextPSO;
     ThrowFailedHResult(pD3DDevice->CreateGraphicsPipelineState(&psoDesc, IID_PPV_ARGS(&pTextPSO)));
 
-    m_pTextRootSig.Attach(pTextRootSig.Detach());
-    m_pTextPSO.Attach(pTextPSO.Detach());
+    m_pTextRootSig = pTextRootSig;
+    m_pTextPSO = pTextPSO;
     m_TextPSOFormat = rtvFormat;
+    m_TextPSOs.emplace_back(rtvFormat, pTextPSO);
 
     SetD3D12DebugName(m_pTextRootSig, GetName(), "TextRootSig");
     SetD3D12DebugName(m_pTextPSO, GetName(), "TextPSO");
@@ -1457,6 +1428,15 @@ void CRenderQueue12::EnsureRectPSO(DXGI_FORMAT rtvFormat)
 {
     if (m_pRectPSO && m_RectPSOFormat == rtvFormat)
         return;
+    for (const auto& entry : m_RectPSOs)
+    {
+        if (entry.first == rtvFormat)
+        {
+            m_pRectPSO = entry.second;
+            m_RectPSOFormat = rtvFormat;
+            return;
+        }
+    }
 
     auto shaderDir = GetShaderDirectory();
     auto vsBytecode = LoadShaderBytecode(shaderDir / "VSRect.cso");
@@ -1488,9 +1468,10 @@ void CRenderQueue12::EnsureRectPSO(DXGI_FORMAT rtvFormat)
 
     CComPtr<ID3DBlob> pRSBlob;
     ThrowFailedHResult(D3D12SerializeVersionedRootSignature(&rectRootSigDesc, &pRSBlob, nullptr));
-    CComPtr<ID3D12RootSignature> pRectRootSig;
-    ThrowFailedHResult(pD3DDevice->CreateRootSignature(
-        1, pRSBlob->GetBufferPointer(), pRSBlob->GetBufferSize(), IID_PPV_ARGS(&pRectRootSig)));
+    CComPtr<ID3D12RootSignature> pRectRootSig = m_pRectRootSig;
+    if (!pRectRootSig)
+        ThrowFailedHResult(pD3DDevice->CreateRootSignature(
+            1, pRSBlob->GetBufferPointer(), pRSBlob->GetBufferSize(), IID_PPV_ARGS(&pRectRootSig)));
 
     // Premultiplied alpha blending: one / inv_src_alpha (same as text PSO)
     D3D12_RENDER_TARGET_BLEND_DESC rtBlend = {};
@@ -1524,9 +1505,10 @@ void CRenderQueue12::EnsureRectPSO(DXGI_FORMAT rtvFormat)
     CComPtr<ID3D12PipelineState> pRectPSO;
     ThrowFailedHResult(pD3DDevice->CreateGraphicsPipelineState(&psoDesc, IID_PPV_ARGS(&pRectPSO)));
 
-    m_pRectRootSig.Attach(pRectRootSig.Detach());
-    m_pRectPSO.Attach(pRectPSO.Detach());
+    m_pRectRootSig = pRectRootSig;
+    m_pRectPSO = pRectPSO;
     m_RectPSOFormat = rtvFormat;
+    m_RectPSOs.emplace_back(rtvFormat, pRectPSO);
 
     SetD3D12DebugName(m_pRectRootSig, GetName(), "RectRootSig");
     SetD3D12DebugName(m_pRectPSO, GetName(), "RectPSO");
@@ -1537,8 +1519,17 @@ void CRenderQueue12::EnsureRectPSO(DXGI_FORMAT rtvFormat)
 //------------------------------------------------------------------------------------------------
 void CRenderQueue12::EnsureCompositePSO(DXGI_FORMAT rtvFormat)
 {
-    if (m_pCompositePSO)
+    if (m_pCompositePSO && m_CompositePSOFormat == rtvFormat)
         return;
+    for (const auto& entry : m_CompositePSOs)
+    {
+        if (entry.first == rtvFormat)
+        {
+            m_pCompositePSO = entry.second;
+            m_CompositePSOFormat = rtvFormat;
+            return;
+        }
+    }
 
     auto shaderDir = GetShaderDirectory();
     auto vsBytecode = LoadShaderBytecode(shaderDir / "VSFullscreen.cso");
@@ -1646,11 +1637,12 @@ void CRenderQueue12::EnsureCompositePSO(DXGI_FORMAT rtvFormat)
 
     CComPtr<ID3DBlob> pRSBlob;
     ThrowFailedHResult(D3D12SerializeVersionedRootSignature(&compositeRootSigDesc, &pRSBlob, nullptr));
-    CComPtr<ID3D12RootSignature> pCompositeRootSig;
-    ThrowFailedHResult(pD3DDevice->CreateRootSignature(
-        1, pRSBlob->GetBufferPointer(), pRSBlob->GetBufferSize(), IID_PPV_ARGS(&pCompositeRootSig)));
+    CComPtr<ID3D12RootSignature> pCompositeRootSig = m_pCompositeRootSig;
+    if (!pCompositeRootSig)
+        ThrowFailedHResult(pD3DDevice->CreateRootSignature(
+            1, pRSBlob->GetBufferPointer(), pRSBlob->GetBufferSize(), IID_PPV_ARGS(&pCompositeRootSig)));
 
-    // PSO: fullscreen pass, no depth, single render target (back buffer)
+    // PSO: fullscreen pass, no depth, single render target (the view's target)
     D3D12_GRAPHICS_PIPELINE_STATE_DESC psoDesc = {};
     psoDesc.pRootSignature = pCompositeRootSig;
     psoDesc.VS = { vsBytecode.data(), vsBytecode.size() };
@@ -1671,8 +1663,10 @@ void CRenderQueue12::EnsureCompositePSO(DXGI_FORMAT rtvFormat)
     CComPtr<ID3D12PipelineState> pCompositePSO;
     ThrowFailedHResult(pD3DDevice->CreateGraphicsPipelineState(&psoDesc, IID_PPV_ARGS(&pCompositePSO)));
 
-    m_pCompositeRootSig.Attach(pCompositeRootSig.Detach());
-    m_pCompositePSO.Attach(pCompositePSO.Detach());
+    m_pCompositeRootSig = pCompositeRootSig;
+    m_pCompositePSO = pCompositePSO;
+    m_CompositePSOFormat = rtvFormat;
+    m_CompositePSOs.emplace_back(rtvFormat, pCompositePSO);
 
     SetD3D12DebugName(m_pCompositeRootSig, GetName(), "CompositeRootSig");
     SetD3D12DebugName(m_pCompositePSO, GetName(), "CompositePSO");
@@ -1815,141 +1809,17 @@ GEMMETHODIMP CRenderQueue12::FinalizeUploadAsShaderResource(Canvas::XGfxSurface 
 }
 
 //------------------------------------------------------------------------------------------------
-GEMMETHODIMP CRenderQueue12::BeginFrame(
-    Canvas::XGfxSwapChain *pSwapChain)
+void CRenderQueue12::DrawMesh(const Canvas::GfxMeshItem &item, uint32_t itemIndex)
 {
-    try
+    // ValidateMeshItem has checked the item's mesh data, material group, and streams
     {
-        CSwapChain12 *pIntSwapChain = static_cast<CSwapChain12*>(pSwapChain);
-        CSurface12 *pBackBuffer = pIntSwapChain->m_pSurface;
-        ID3D12Resource *pBackBufferResource = pBackBuffer->GetD3DResource();
-        
-        // Get back buffer dimensions
-        D3D12_RESOURCE_DESC bbDesc = pBackBufferResource->GetDesc();
-        UINT width = static_cast<UINT>(bbDesc.Width);
-        UINT height = bbDesc.Height;
-        
-        // Ensure depth buffer matches back buffer size
-        EnsureDepthBuffer(width, height);
-        
-        // Ensure G-buffer render targets match back buffer size
-        EnsureGBuffers(width, height);
-        
-        // Ensure PSOs are created
-        EnsureDefaultPSO();
-        EnsureCompositePSO(bbDesc.Format);
-        
-        EnsureTaskGraphActive();
-        
-        // CPU work: create descriptors and compute viewport/scissor
-        m_GBufferRTVs[0] = CreateRenderTargetView(m_pGBufferNormals, 0, 0, 0);
-        m_GBufferRTVs[1] = CreateRenderTargetView(m_pGBufferDiffuseColor, 0, 0, 0);
-        m_GBufferRTVs[2] = CreateRenderTargetView(m_pGBufferWorldPos, 0, 0, 0);
-        m_GBufferRTVs[3] = CreateRenderTargetView(m_pGBufferPBR, 0, 0, 0);
-        m_GBufferRTVs[4] = CreateRenderTargetView(m_pGBufferEmissive, 0, 0, 0);
-        m_CurrentDSV = CreateDepthStencilView(m_pDepthBuffer);
-        m_CurrentRTV = CreateRenderTargetView(pBackBuffer, 0, 0, 0);
-
-        D3D12_VIEWPORT viewport = {};
-        viewport.TopLeftX = 0.0f;
-        viewport.TopLeftY = 0.0f;
-        viewport.Width = static_cast<float>(width);
-        viewport.Height = static_cast<float>(height);
-        viewport.MinDepth = 0.0f;
-        viewport.MaxDepth = 1.0f;
-
-        D3D12_RECT scissor = {};
-        scissor.left = 0;
-        scissor.top = 0;
-        scissor.right = static_cast<LONG>(width);
-        scissor.bottom = static_cast<LONG>(height);
-
-        // Cache so passes that temporarily switch viewport/scissor (e.g.
-        // shadow atlas tile draws) can restore the back-buffer state for
-        // downstream geometry + composite tasks.
-        m_BackBufferViewport = viewport;
-        m_BackBufferScissor  = scissor;
-
-        // Scene task: transition G-buffers + depth, then set up geometry pass state
-        auto& task = CreateGpuTask("BeginFrame_GBufferPass");
-        DeclareGpuTextureUsage(task, m_pGBufferNormals,
-            D3D12_BARRIER_LAYOUT_RENDER_TARGET,
-            D3D12_BARRIER_SYNC_RENDER_TARGET,
-            D3D12_BARRIER_ACCESS_RENDER_TARGET);
-        DeclareGpuTextureUsage(task, m_pGBufferDiffuseColor,
-            D3D12_BARRIER_LAYOUT_RENDER_TARGET,
-            D3D12_BARRIER_SYNC_RENDER_TARGET,
-            D3D12_BARRIER_ACCESS_RENDER_TARGET);
-        DeclareGpuTextureUsage(task, m_pGBufferWorldPos,
-            D3D12_BARRIER_LAYOUT_RENDER_TARGET,
-            D3D12_BARRIER_SYNC_RENDER_TARGET,
-            D3D12_BARRIER_ACCESS_RENDER_TARGET);
-        DeclareGpuTextureUsage(task, m_pGBufferPBR,
-            D3D12_BARRIER_LAYOUT_RENDER_TARGET,
-            D3D12_BARRIER_SYNC_RENDER_TARGET,
-            D3D12_BARRIER_ACCESS_RENDER_TARGET);
-        DeclareGpuTextureUsage(task, m_pGBufferEmissive,
-            D3D12_BARRIER_LAYOUT_RENDER_TARGET,
-            D3D12_BARRIER_SYNC_RENDER_TARGET,
-            D3D12_BARRIER_ACCESS_RENDER_TARGET);
-        DeclareGpuTextureUsage(task, m_pDepthBuffer,
-            D3D12_BARRIER_LAYOUT_DEPTH_STENCIL_WRITE,
-            D3D12_BARRIER_SYNC_DEPTH_STENCIL,
-            D3D12_BARRIER_ACCESS_DEPTH_STENCIL_WRITE);
-        task.RecordFunc = [&, this](ID3D12GraphicsCommandList* pCL)
-        {
-            const float clearColor[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
-            pCL->ClearRenderTargetView(m_GBufferRTVs[0], clearColor, 0, nullptr);
-            pCL->ClearRenderTargetView(m_GBufferRTVs[1], clearColor, 0, nullptr);
-            pCL->ClearRenderTargetView(m_GBufferRTVs[2], clearColor, 0, nullptr);
-            pCL->ClearRenderTargetView(m_GBufferRTVs[3], clearColor, 0, nullptr);
-            pCL->ClearRenderTargetView(m_GBufferRTVs[4], clearColor, 0, nullptr);
-            pCL->ClearDepthStencilView(m_CurrentDSV, D3D12_CLEAR_FLAG_DEPTH, 0.0f, 0, 0, nullptr);
-            pCL->OMSetRenderTargets(5, m_GBufferRTVs, FALSE, &m_CurrentDSV);
-            pCL->RSSetViewports(1, &viewport);
-            pCL->RSSetScissorRects(1, &scissor);
-            pCL->SetPipelineState(GetActiveDefaultPSO());
-            pCL->SetGraphicsRootSignature(m_pDefaultRootSig);
-            pCL->SetDescriptorHeaps(2, m_DescriptorHeapsArray);
-            pCL->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-        };
-        m_GpuTaskGraph.InsertTask(task);
-        
-        m_pCurrentSwapChain = pIntSwapChain;
-        pIntSwapChain->m_BackBufferModified = true;
-    }
-    catch (Gem::GemError &e)
-    {
-        return e.Result();
-    }
-    catch (_com_error &e)
-    {
-        return ResultFromHRESULT(e.Error());
-    }
-    catch (...)
-    {
-        return ResultFromCurrentException();
-    }
-    
-    return Gem::Result::Success;
-}
-
-//------------------------------------------------------------------------------------------------
-Gem::Result CRenderQueue12::DrawMesh(
-    Canvas::XGfxMeshData *pMeshData,
-    uint32_t materialGroupIndex,
-    const Canvas::Math::FloatMatrix4x4 &worldTransform,
-    Canvas::XMeshInstance *pMeshInstance)
-{
-    try
-    {
-        if (!pMeshData || !m_pCurrentSwapChain)
-            return Gem::Result::InvalidArg;
-        
+        Canvas::XGfxMeshData *pMeshData = item.pMeshData;
+        const uint32_t materialGroupIndex = item.MaterialGroup;
+        const Canvas::Math::FloatMatrix4x4 &worldTransform = item.World;
         auto pMesh = static_cast<CMeshData12*>(pMeshData);
 
-        if (materialGroupIndex >= pMesh->GetNumMaterialGroups())
-            return Gem::Result::InvalidArg;
+        // The mesh data is held until the GPU finishes the frame
+        DeferRelease(pMeshData);
 
         // PatchList4CP + displacement-equipped material -> displaced-mesh
         // draw path.  The mesh supplies CP positions (mesh-local) and UVs
@@ -1967,10 +1837,6 @@ Gem::Result CRenderQueue12::DrawMesh(
                 auto pPosEntry = pMesh->GetVertexBuffer(materialGroupIndex, Canvas::GfxVertexBufferType::Position);
                 auto pUVEntry  = pMesh->GetVertexBuffer(materialGroupIndex, Canvas::GfxVertexBufferType::UV0);
                 auto pNormEntry= pMesh->GetVertexBuffer(materialGroupIndex, Canvas::GfxVertexBufferType::Normal);
-                if (!pPosEntry  || !pPosEntry->pBuffer  ||
-                    !pUVEntry   || !pUVEntry->pBuffer   ||
-                    !pNormEntry || !pNormEntry->pBuffer)
-                    return Gem::Result::InvalidArg;
 
                 DisplacedDrawDesc tdesc = {};
                 memcpy(&tdesc.World, &worldTransform, sizeof(tdesc.World));
@@ -1985,7 +1851,8 @@ Gem::Result CRenderQueue12::DrawMesh(
                 tdesc.pNormals         = static_cast<CBuffer12*>(pNormEntry->pBuffer.Get());
                 tdesc.CPVertexCount    = pMesh->GetTotalVertexCount();
 
-                return SubmitDisplacedDraw(tdesc);
+                Gem::ThrowGemError(SubmitDisplacedDraw(tdesc, itemIndex));
+                return;
             }
         }
 
@@ -1997,9 +1864,6 @@ Gem::Result CRenderQueue12::DrawMesh(
         auto pTanEntry      = pMesh->GetVertexBuffer(materialGroupIndex, Canvas::GfxVertexBufferType::Tangent);
         auto pBoneWEntry    = pMesh->GetVertexBuffer(materialGroupIndex, Canvas::GfxVertexBufferType::BoneWeights);
         auto pBoneIEntry    = pMesh->GetVertexBuffer(materialGroupIndex, Canvas::GfxVertexBufferType::BoneIndices);
-
-        if (!pPosEntry || !pPosEntry->pBuffer)
-            return Gem::Result::InvalidArg;
 
         auto pPosBuf      = static_cast<CBuffer12*>(pPosEntry->pBuffer.Get());
         CBuffer12* pNormBuf  = (pNormEntry  && pNormEntry->pBuffer)  ? static_cast<CBuffer12*>(pNormEntry->pBuffer.Get())  : nullptr;
@@ -2044,7 +1908,7 @@ Gem::Result CRenderQueue12::DrawMesh(
         const bool hasUV      = (pUV0Buf  != nullptr);
         const bool hasTangent = (pTanBuf  != nullptr);
         const bool hasSkin    = (pBoneWBuf != nullptr) && (pBoneIBuf != nullptr) &&
-                                 (pMeshInstance != nullptr) && (pMeshInstance->GetSkinBoneCount() > 0);
+                                 (item.pSkinPalette != nullptr) && (item.SkinBoneCount > 0);
         uint32_t materialFlags = 0;
         if (hasUV)      materialFlags |= MATERIAL_FLAG_HAS_UV;
         if (hasTangent) materialFlags |= MATERIAL_FLAG_HAS_TANGENT;
@@ -2056,18 +1920,15 @@ Gem::Result CRenderQueue12::DrawMesh(
         if (hasUV && pTextures[4])               materialFlags |= MATERIAL_FLAG_HAS_METAL_TEX;
         if (hasUV && pTextures[5])               materialFlags |= MATERIAL_FLAG_HAS_AO_TEX;
 
-        // Compute and upload bone matrices when skinning is active.  The mesh instance writes
-        // its skin palette, which maps bind-pose geometry space directly to world space for
-        // the skeleton's current pose.
+        // Upload the item's skin palette when skinning is active.  The palette maps bind-pose
+        // geometry space directly to world space for the skeleton's current pose.
         D3D12_GPU_VIRTUAL_ADDRESS boneMatricesGpuAddr = pPosBuf->GetD3DResource()->GetGPUVirtualAddress();
         if (hasSkin)
         {
-            const uint32_t boneCount = pMeshInstance->GetSkinBoneCount();
-            const uint64_t boneMatSize = static_cast<uint64_t>(boneCount) * sizeof(Canvas::Math::FloatMatrix4x4);
+            const uint64_t boneMatSize = static_cast<uint64_t>(item.SkinBoneCount) * sizeof(Canvas::Math::FloatMatrix4x4);
             HostWriteAllocation boneHw;
             Gem::ThrowGemError(m_UploadRing.AllocateFromRing(boneMatSize, boneHw));
-            auto* pMats = static_cast<Canvas::Math::FloatMatrix4x4*>(boneHw.pMapped);
-            Gem::ThrowGemError(pMeshInstance->ComputeSkinMatrices(pMats, boneCount));
+            memcpy(boneHw.pMapped, item.pSkinPalette, boneMatSize);
             boneMatricesGpuAddr = boneHw.GpuAddress;
         }
 
@@ -2155,12 +2016,6 @@ Gem::Result CRenderQueue12::DrawMesh(
         };
         m_GpuTaskGraph.InsertTask(drawTask);
     }
-    catch (...)
-    {
-        return ResultFromCurrentException();
-    }
-    
-    return Gem::Result::Success;
 }
 
 //------------------------------------------------------------------------------------------------
@@ -2183,7 +2038,7 @@ void CRenderQueue12::DeferRelease(Gem::XGeneric* pResource)
 }
 
 //------------------------------------------------------------------------------------------------
-void CRenderQueue12::DrawUI()
+void CRenderQueue12::DrawUI(const ViewTarget &view)
 {
     // Surface writes may still have been submitted, so their surfaces are released either way
     if (m_UIDrawOps.empty())
@@ -2192,10 +2047,15 @@ void CRenderQueue12::DrawUI()
         return;
     }
 
-    DXGI_FORMAT rtvFormat = m_pCurrentSwapChain->m_pSurface->GetD3DResource()->GetDesc().Format;
-    CSurface12* pBackBuffer = m_pCurrentSwapChain->m_pSurface;
-    const float screenWidth = static_cast<float>(m_DepthBufferWidth);
-    const float screenHeight = static_cast<float>(m_DepthBufferHeight);
+    // The draw list is in the view's pixels: the viewport is the view's rectangle, and the
+    // shaders map the rectangle's size onto it
+    const DXGI_FORMAT rtvFormat = view.Format;
+    CSurface12* pTarget = view.pTarget;
+    const float screenWidth = static_cast<float>(view.Width);
+    const float screenHeight = static_cast<float>(view.Height);
+    const D3D12_CPU_DESCRIPTOR_HANDLE targetRTV = view.RTV;
+    const D3D12_VIEWPORT viewViewport = {
+        static_cast<float>(view.Left), static_cast<float>(view.Top), screenWidth, screenHeight, 0.0f, 1.0f };
 
     // One draw of a primitive, recorded by the UI task.  The task's RecordFunc runs inside
     // InsertTask, so it reads these from this stack frame.
@@ -2255,14 +2115,16 @@ void CRenderQueue12::DrawUI()
         return static_cast<D3D12_GPU_DESCRIPTOR_HANDLE>(gpuHandle);
     };
 
-    // The clip rectangle within the render target, in whole pixels
+    // The clip rectangle within the view's rectangle, in whole pixels of the target
+    const LONG viewLeft = static_cast<LONG>(view.Left);
+    const LONG viewTop = static_cast<LONG>(view.Top);
     auto ClipToScissor = [&](const Canvas::GfxUIRect& clip)
     {
         D3D12_RECT scissor;
-        scissor.left   = static_cast<LONG>(std::floor(std::clamp(clip.Left,   0.0f, screenWidth)));
-        scissor.top    = static_cast<LONG>(std::floor(std::clamp(clip.Top,    0.0f, screenHeight)));
-        scissor.right  = static_cast<LONG>(std::ceil (std::clamp(clip.Right,  0.0f, screenWidth)));
-        scissor.bottom = static_cast<LONG>(std::ceil (std::clamp(clip.Bottom, 0.0f, screenHeight)));
+        scissor.left   = viewLeft + static_cast<LONG>(std::floor(std::clamp(clip.Left,   0.0f, screenWidth)));
+        scissor.top    = viewTop  + static_cast<LONG>(std::floor(std::clamp(clip.Top,    0.0f, screenHeight)));
+        scissor.right  = viewLeft + static_cast<LONG>(std::ceil (std::clamp(clip.Right,  0.0f, screenWidth)));
+        scissor.bottom = viewTop  + static_cast<LONG>(std::ceil (std::clamp(clip.Bottom, 0.0f, screenHeight)));
         return scissor;
     };
 
@@ -2299,7 +2161,7 @@ void CRenderQueue12::DrawUI()
     }
 
     auto& drawTask = CreateGpuTask("DrawUI");
-    DeclareGpuTextureUsage(drawTask, pBackBuffer,
+    DeclareGpuTextureUsage(drawTask, pTarget,
         D3D12_BARRIER_LAYOUT_RENDER_TARGET,
         D3D12_BARRIER_SYNC_RENDER_TARGET,
         D3D12_BARRIER_ACCESS_RENDER_TARGET);
@@ -2312,10 +2174,10 @@ void CRenderQueue12::DrawUI()
     }
 
     const std::vector<UIRecordOp>* pRecordOps = &recordOps;
-    drawTask.RecordFunc = [pRecordOps, glyphsAddr, this](ID3D12GraphicsCommandList* pCL)
+    drawTask.RecordFunc = [pRecordOps, glyphsAddr, targetRTV, viewViewport, this](ID3D12GraphicsCommandList* pCL)
     {
-        pCL->OMSetRenderTargets(1, &m_CurrentRTV, FALSE, nullptr);
-        pCL->RSSetViewports(1, &m_BackBufferViewport);
+        pCL->OMSetRenderTargets(1, &targetRTV, FALSE, nullptr);
+        pCL->RSSetViewports(1, &viewViewport);
         pCL->SetDescriptorHeaps(2, m_DescriptorHeapsArray);
         pCL->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 
@@ -2348,7 +2210,6 @@ void CRenderQueue12::DrawUI()
             pCL->RSSetScissorRects(1, &record.Scissor);
             pCL->DrawInstanced(record.VertexCount, 1, record.StartVertex, 0);
         }
-        pCL->RSSetScissorRects(1, &m_BackBufferScissor);
     };
     m_GpuTaskGraph.InsertTask(drawTask);
 
@@ -2370,45 +2231,7 @@ void CRenderQueue12::ReleaseUIDrawLists()
 }
 
 //------------------------------------------------------------------------------------------------
-GEMMETHODIMP CRenderQueue12::SubmitForRender(Canvas::XSceneNode *pNode)
-{
-    if (!pNode)
-        return Gem::Result::InvalidArg;
-
-    try
-    {
-        // Route lights directly to SubmitLight -- they don't go in the renderable
-        // queue.  At the same time, accumulate every spatial element's world AABB
-        // into the per-frame scene bounds (consumed by the shadow pass).
-        const uint32_t elementCount = pNode->GetBoundElementCount();
-        if (elementCount > 0)
-        {
-            const Canvas::Math::FloatMatrix4x4 nodeWorld = pNode->GetGlobalMatrix();
-            for (uint32_t i = 0; i < elementCount; ++i)
-            {
-                Canvas::XSceneElement* pElement = pNode->GetBoundElement(i);
-
-                Gem::TGemPtr<Canvas::XLight> pLight;
-                if (SUCCEEDED(pElement->QueryInterface(&pLight)))
-                    Gem::ThrowGemError(SubmitLight(pLight));
-
-                const Canvas::Math::AABB localBounds = pElement->GetLocalBounds();
-                if (!localBounds.IsEmpty())
-                    m_FrameWorldBounds.ExpandToInclude(localBounds.Transform(nodeWorld));
-            }
-        }
-
-        m_RenderableQueue.push_back(pNode);
-    }
-    catch (...)
-    {
-        return ResultFromCurrentException();
-    }
-    return Gem::Result::Success;
-}
-
-//------------------------------------------------------------------------------------------------
-GEMMETHODIMP CRenderQueue12::SubmitUIDrawList(const Canvas::GfxUIDrawList &drawList)
+Gem::Result CRenderQueue12::ValidateUIDrawList(const Canvas::GfxUIDrawList &drawList, Canvas::XGfxSurface *pViewTarget)
 {
     if ((drawList.PrimitiveCount && !drawList.pPrimitives) ||
         (drawList.BoxCount && !drawList.pBoxes) ||
@@ -2417,10 +2240,9 @@ GEMMETHODIMP CRenderQueue12::SubmitUIDrawList(const Canvas::GfxUIDrawList &drawL
         (drawList.SurfaceWriteCount && !drawList.pSurfaceWrites))
         return Gem::Result::BadPointer;
 
-    // Checked before anything is written, so a draw list that fails submits nothing.  UI draws
-    // only into the back buffer of the frame's swap chain.
-    if (drawList.PrimitiveCount &&
-        (!m_pCurrentSwapChain || drawList.pTarget != static_cast<Canvas::XGfxSurface*>(m_pCurrentSwapChain->m_pSurface.Get())))
+    // Checked before anything is written, so a draw list that fails draws nothing.  A draw list
+    // with primitives draws into its view's target.
+    if (drawList.PrimitiveCount && (!pViewTarget || drawList.pTarget != pViewTarget))
         return Gem::Result::InvalidArg;
     for (uint32_t i = 0; i < drawList.PrimitiveCount; ++i)
     {
@@ -2459,7 +2281,12 @@ GEMMETHODIMP CRenderQueue12::SubmitUIDrawList(const Canvas::GfxUIDrawList &drawL
         if (FAILED(pSurface->GetCopyRowSize(write.Width, rowSize)) || write.RowPitch < rowSize)
             return Gem::Result::InvalidArg;
     }
+    return Gem::Result::Success;
+}
 
+//------------------------------------------------------------------------------------------------
+Gem::Result CRenderQueue12::AddUIDrawList(const Canvas::GfxUIDrawList &drawList)
+{
     const size_t drawOpCount = m_UIDrawOps.size();
     const size_t glyphCount = m_UIGlyphs.size();
     size_t heldSurfaceCount = m_UIHeldSurfaces.size();
@@ -2522,68 +2349,7 @@ GEMMETHODIMP CRenderQueue12::SubmitUIDrawList(const Canvas::GfxUIDrawList &drawL
 }
 
 //------------------------------------------------------------------------------------------------
-GEMMETHODIMP_(void) CRenderQueue12::SetActiveCamera(Canvas::XCamera *pCamera)
-{
-    m_pActiveCamera = pCamera;
-}
-
-//------------------------------------------------------------------------------------------------
-GEMMETHODIMP CRenderQueue12::SetVisibleLights(Canvas::XLight* const* ppLights, size_t count)
-{
-    // The filter is ALWAYS installed by this call -- including when
-    // count == 0, which expresses "no light is visible this frame,
-    // drop every SubmitLight."  Callers that never invoke
-    // SetVisibleLights leave the filter inactive (the default), in
-    // which case SubmitLight accepts every enabled light in
-    // submission order up to the cap.  EndFrame restores the
-    // inactive state so each frame starts clean.
-    m_VisibleLightFilter.clear();
-    m_HasVisibleLightFilter = true;
-
-    if (ppLights == nullptr || count == 0)
-        return Gem::Result::Success;
-
-    try
-    {
-        m_VisibleLightFilter.reserve(count);
-        for (size_t i = 0; i < count; ++i)
-        {
-            if (ppLights[i])
-                m_VisibleLightFilter.insert(ppLights[i]);
-        }
-    }
-    catch (...)
-    {
-        // An empty filter drops every light, so no light outside the view gets through.
-        m_VisibleLightFilter.clear();
-        return ResultFromCurrentException();
-    }
-    return Gem::Result::Success;
-}
-
-//------------------------------------------------------------------------------------------------
-GEMMETHODIMP_(void) CRenderQueue12::SetBackground(const Canvas::GfxBackgroundDesc *pDesc)
-{
-    if (pDesc)
-    {
-        m_Background    = *pDesc;
-        m_pSkyCubeA     = pDesc->pSkyboxCubemapA;
-        m_pSkyCubeB     = pDesc->pSkyboxCubemapB;
-        m_pStarsCube    = pDesc->pStarsCubemap;
-        m_pMoonTexture  = pDesc->pMoonTexture;
-    }
-    else
-    {
-        m_Background    = {};
-        m_pSkyCubeA     = nullptr;
-        m_pSkyCubeB     = nullptr;
-        m_pStarsCube    = nullptr;
-        m_pMoonTexture  = nullptr;
-    }
-}
-
-//------------------------------------------------------------------------------------------------
-Gem::Result CRenderQueue12::SubmitDisplacedDraw(const DisplacedDrawDesc &desc)
+Gem::Result CRenderQueue12::SubmitDisplacedDraw(const DisplacedDrawDesc &desc, uint32_t itemIndex)
 {
     if (!desc.pDisplacementMap || !desc.pAlbedo || !desc.pAOMap || !desc.pRoughnessMap)
         return Gem::Result::InvalidArg;
@@ -2593,6 +2359,7 @@ Gem::Result CRenderQueue12::SubmitDisplacedDraw(const DisplacedDrawDesc &desc)
         return Gem::Result::InvalidArg;
 
     m_DisplacedDraws.push_back(desc);
+    m_DisplacedDrawByItem[itemIndex] = static_cast<uint32_t>(m_DisplacedDraws.size() - 1);
     return Gem::Result::Success;
 }
 
@@ -2679,23 +2446,8 @@ Canvas::Math::FloatMatrix4x4 CRenderQueue12::BuildDirectionalShadowMatrixFromBou
 }
 
 //------------------------------------------------------------------------------------------------
-Gem::Result CRenderQueue12::SubmitLight(Canvas::XLight *pLight)
+void CRenderQueue12::AddLight(const Canvas::GfxLightItem &light)
 {
-    if (!pLight)
-        return Gem::Result::Success;
-
-    // Skip disabled lights
-    if (!Canvas::HasAnyFlag(pLight->GetFlags(), Canvas::LightFlags::Enabled))
-        return Gem::Result::Success;
-
-    // Per-frame visibility filter (installed by Scene from the
-    // LightBVH frustum cull).  When active, only lights present in
-    // the allowlist consume a slot; the rest are silently dropped.
-    // Inactive filter -> every enabled light passes through in
-    // submission order.
-    if (m_HasVisibleLightFilter && m_VisibleLightFilter.find(pLight) == m_VisibleLightFilter.end())
-        return Gem::Result::Success;
-
     // Reserve to a reasonable capacity on first push so typical scenes
     // hit at most one allocation per process lifetime.
     if (m_Lights.empty())
@@ -2705,14 +2457,13 @@ Gem::Result CRenderQueue12::SubmitLight(Canvas::XLight *pLight)
     HlslTypes::HlslLight& gpu = m_Lights.back();
     ++m_LightCount;
     gpu = {};
-    gpu.Type = static_cast<uint32_t>(pLight->GetType());
+    gpu.Type = static_cast<uint32_t>(light.Type);
 
-    float attenConstant = 1.0f;
-    float attenLinear = 0.0f;
-    float attenQuadratic = 0.0f;
-    pLight->GetAttenuation(&attenConstant, &attenLinear, &attenQuadratic);
+    float attenConstant = light.AttenuationConstant;
+    float attenLinear = light.AttenuationLinear;
+    float attenQuadratic = light.AttenuationQuadratic;
 
-    float range = pLight->GetRange();
+    float range = light.Range;
     if (range < 0.0f)
         range = 0.0f;
 
@@ -2724,34 +2475,28 @@ Gem::Result CRenderQueue12::SubmitLight(Canvas::XLight *pLight)
     gpu.AttenuationAndRange = { attenConstant, attenLinear, attenQuadratic, range };
 
     // Pre-multiply color by intensity
-    auto color = pLight->GetColor();
-    float intensity = pLight->GetIntensity();
+    const auto& color = light.Color;
+    const float intensity = light.Intensity;
     gpu.Color = { color[0] * intensity, color[1] * intensity, color[2] * intensity, 0.0f };
 
-    // Extract direction/position from the attached scene node
-    auto *pNode = pLight->GetAttachedNode();
-    if (pNode)
     {
-        auto world = pNode->GetGlobalMatrix();
-        if (pLight->GetType() == Canvas::LightType::Directional)
+        const Canvas::Math::FloatVector4& pos = light.Position;
+        const Canvas::Math::FloatVector4& dir = light.Direction;
+        if (light.Type == Canvas::LightType::Directional)
         {
-            const Canvas::Math::FloatVector4 dir = LightAxis(world);
             gpu.DirectionOrPosition = { dir[0], dir[1], dir[2], 0.0f };
         }
-        else if (pLight->GetType() == Canvas::LightType::Spot)
+        else if (light.Type == Canvas::LightType::Spot)
         {
             // Spot lights need both the world-space apex (consumed as
             // DirectionOrPosition by the shader's `toLight = pos - P`
             // computation) and a unit forward axis for the cone test.
             // The axis goes into DirectionAndSpot below; the position
             // belongs here.
-            gpu.DirectionOrPosition = { world[3][0], world[3][1], world[3][2], 1.0f };
+            gpu.DirectionOrPosition = { pos[0], pos[1], pos[2], 1.0f };
 
-            const Canvas::Math::FloatVector4 dir = LightAxis(world);
-
-            float innerAngle = 0.785398f;
-            float outerAngle = 1.047198f;
-            pLight->GetSpotAngles(&innerAngle, &outerAngle);
+            float innerAngle = light.SpotInnerAngle;
+            float outerAngle = light.SpotOuterAngle;
             if (innerAngle > outerAngle)
                 std::swap(innerAngle, outerAngle);
 
@@ -2765,27 +2510,20 @@ Gem::Result CRenderQueue12::SubmitLight(Canvas::XLight *pLight)
         }
         else
         {
-            gpu.DirectionOrPosition = { world[3][0], world[3][1], world[3][2], 1.0f };
+            gpu.DirectionOrPosition = { pos[0], pos[1], pos[2], 1.0f };
         }
     }
-    else
-    {
-        if (pLight->GetType() == Canvas::LightType::Directional)
-            gpu.DirectionOrPosition = { 0.0f, 1.0f, 0.0f, 0.0f };
-        else if (pLight->GetType() == Canvas::LightType::Spot)
-            gpu.DirectionOrPosition = { 0.0f, 0.0f, 0.0f, 1.0f };
-    }
 
-    if (pLight->GetType() == Canvas::LightType::Directional)
+    if (light.Type == Canvas::LightType::Directional)
     {
         gpu.DirectionAndSpot = { gpu.DirectionOrPosition.x, gpu.DirectionOrPosition.y, gpu.DirectionOrPosition.z, -1.0f };
         gpu.AttenuationAndRange = { 1.0f, 0.0f, 0.0f, 0.0f };
     }
-    else if (pLight->GetType() == Canvas::LightType::Point)
+    else if (light.Type == Canvas::LightType::Point)
     {
         gpu.DirectionAndSpot = { 0.0f, 0.0f, 0.0f, -1.0f };
     }
-    else if (pLight->GetType() == Canvas::LightType::Ambient)
+    else if (light.Type == Canvas::LightType::Ambient)
     {
         gpu.DirectionAndSpot = { 0.0f, 0.0f, 0.0f, -1.0f };
         gpu.AttenuationAndRange = { 1.0f, 0.0f, 0.0f, 0.0f };
@@ -2794,7 +2532,7 @@ Gem::Result CRenderQueue12::SubmitLight(Canvas::XLight *pLight)
     // Precompute cutoff distance on CPU for point/spot lights so the shader can
     // skip the per-pixel quadratic solve.  Stored in AttenuationAndRange.w,
     // replacing the raw authored range (which was only used to clamp this value).
-    if (pLight->GetType() == Canvas::LightType::Point || pLight->GetType() == Canvas::LightType::Spot)
+    if (light.Type == Canvas::LightType::Point || light.Type == Canvas::LightType::Spot)
     {
         float peakIntensity = (std::max)(gpu.Color.x, (std::max)(gpu.Color.y, gpu.Color.z));
         gpu.AttenuationAndRange.w = ComputeLightCutoffDistance(
@@ -2803,24 +2541,17 @@ Gem::Result CRenderQueue12::SubmitLight(Canvas::XLight *pLight)
     }
 
     // Shadow casting: directional lights with LightFlags::CastsShadows
-    // record an intent here; the actual atlas allocation and shadow-
-    // matrix derivation happens in ResolveShadowCasters at EndFrame,
-    // after scene traversal has completed and m_FrameWorldBounds is
-    // final.  Deferring is necessary because lights and meshes can be
-    // visited in any order during scene traversal -- computing the
-    // shadow region here would use a partial bounds aggregate.
-    if (Canvas::HasAnyFlag(pLight->GetFlags(), Canvas::LightFlags::CastsShadows) &&
-        pLight->GetType() == Canvas::LightType::Directional &&
-        pNode != nullptr)
+    // record an intent here; ResolveShadowCasters allocates its atlas tile
+    // and fits its shadow matrix once every light is added.
+    if (Canvas::HasAnyFlag(light.Flags, Canvas::LightFlags::CastsShadows) &&
+        light.Type == Canvas::LightType::Directional)
     {
         PendingShadowCaster caster = {};
         caster.LightSlotIndex = m_LightCount - 1;  // we incremented above
-        caster.pLight         = pLight;
+        caster.pLightItem     = &light;
         caster.Resolved       = false;
         m_PendingShadowCasters.push_back(caster);
     }
-
-    return Gem::Result::Success;
 }
 
 //------------------------------------------------------------------------------------------------
@@ -2973,12 +2704,12 @@ void CRenderQueue12::BuildTileLightLists(uint32_t framebufferWidth,
 }
 
 //------------------------------------------------------------------------------------------------
-void CRenderQueue12::ResolveShadowCasters()
+void CRenderQueue12::ResolveShadowCasters(const Canvas::Math::AABB &shadowBounds)
 {
-    // No geometry bounds -> no shadow region this frame.  Casters
+    // No shadow bounds -> no shadow region for this world.  Casters
     // stay unresolved and produce no shadow output; the corresponding
     // HlslLight.ShadowFlags is left at 0 so the composite skips PCF.
-    if (m_FrameWorldBounds.IsEmpty() || m_PendingShadowCasters.empty())
+    if (shadowBounds.IsEmpty() || m_PendingShadowCasters.empty())
         return;
 
     EnsureShadowAtlas();
@@ -2987,11 +2718,9 @@ void CRenderQueue12::ResolveShadowCasters()
 
     for (auto& caster : m_PendingShadowCasters)
     {
-        Canvas::XLight* pLight = caster.pLight;
-        if (!pLight)
-            continue;
+        const Canvas::GfxLightItem& light = *caster.pLightItem;
 
-        UINT resolution = pLight->GetShadowResolution();
+        UINT resolution = light.ShadowResolution;
         if (resolution == 0u)
             resolution = kShadowAtlasDefaultSize / kShadowAtlasTilesPerSide;
 
@@ -3009,10 +2738,10 @@ void CRenderQueue12::ResolveShadowCasters()
 
         const Canvas::Math::FloatMatrix4x4 shadowViewProj =
             BuildDirectionalShadowMatrixFromBounds(
-                lightDir, worldUp, m_FrameWorldBounds, tile.PixelSize);
+                lightDir, worldUp, shadowBounds, tile.PixelSize);
 
-        float constantBias = 0.0f, slopeScaleBias = 0.0f, normalOffset = 0.0f;
-        pLight->GetShadowDepthBias(&constantBias, &slopeScaleBias, &normalOffset);
+        const float constantBias = light.ShadowConstantBias;
+        const float normalOffset = light.ShadowNormalOffset;
 
         gpu.ShadowFlags              = SHADOW_FLAG_HAS_SHADOW;
         gpu.ShadowDepthBias          = constantBias;
@@ -3034,77 +2763,120 @@ void CRenderQueue12::ResolveShadowCasters()
 
 //------------------------------------------------------------------------------------------------
 //------------------------------------------------------------------------------------------------
-GEMMETHODIMP CRenderQueue12::EndFrame()
+void CRenderQueue12::RecordWorld(const Canvas::GfxWorldDesc &world, const ViewTarget &view)
 {
-    try
     {
-        // Resolve shadow-caster intents recorded during scene submission.
-        // This must run before the per-frame CB is built so each light's
-        // HlslLight entry carries its final ShadowFlags / atlas tile / view-
-        // proj.
-        ResolveShadowCasters();
+        ResetWorldState();
+        m_GeometryWireframe = Canvas::HasAnyFlag(world.Flags, Canvas::GfxWorldFlags::Wireframe);
+        m_DisplacedDrawByItem.assign(world.MeshItemCount, kNoDisplacedDraw);
 
-        // Build per-frame constants from the active camera + accumulated lights
-        // (lights were accumulated during SubmitForRender via SubmitLight)
-        HlslTypes::HlslPerFrameConstants frameConstants = {};
-        // Default exposure of 1.0x (0 stops) when no camera is active.
-        frameConstants.Exposure = 1.0f;
+        // The world draws into the G-buffers' top-left corner, the size of its view
+        m_WorldViewport = { 0.0f, 0.0f, static_cast<float>(view.Width), static_cast<float>(view.Height), 0.0f, 1.0f };
+        m_WorldScissor  = { 0, 0, static_cast<LONG>(view.Width), static_cast<LONG>(view.Height) };
 
-        if (m_pActiveCamera)
+        // Geometry pass setup: clear the world's region of the G-buffers and depth buffer, then
+        // set up the geometry pass state
         {
-            auto viewProj = m_pActiveCamera->GetViewProjectionMatrix();
-            memcpy(&frameConstants.ViewProj, &viewProj, sizeof(frameConstants.ViewProj));
-
-            auto *pCameraNode = m_pActiveCamera->GetAttachedNode();
-            if (pCameraNode)
+            auto& task = CreateGpuTask("GBufferPass");
+            CSurface12* gbuffers[] = { m_pGBufferNormals, m_pGBufferDiffuseColor, m_pGBufferWorldPos, m_pGBufferPBR, m_pGBufferEmissive };
+            for (CSurface12* pGBuffer : gbuffers)
             {
-                auto camPos = pCameraNode->GetGlobalTranslation();
-                memcpy(&frameConstants.CameraWorldPos, &camPos, sizeof(frameConstants.CameraWorldPos));
-
-                // Camera basis from the view matrix, whose 3x3 columns are the
-                // orthonormalized world-space (right, up, forward), so the
-                // composite rays match the rasterized view.
-                auto view = m_pActiveCamera->GetViewMatrix();
-                const float tanHalfFov = std::tan(0.5f * m_pActiveCamera->GetFovAngle());
-                const float aspect     = m_pActiveCamera->GetAspectRatio();
-                frameConstants.CamForwardAndTanHalfFov = { view[0][2], view[1][2], view[2][2], tanHalfFov };
-                frameConstants.CamRightAndAspect       = { view[0][0], view[1][0], view[2][0], aspect };
-                frameConstants.CamUp                   = { view[0][1], view[1][1], view[2][1], 0.0f };
+                DeclareGpuTextureUsage(task, pGBuffer,
+                    D3D12_BARRIER_LAYOUT_RENDER_TARGET,
+                    D3D12_BARRIER_SYNC_RENDER_TARGET,
+                    D3D12_BARRIER_ACCESS_RENDER_TARGET);
             }
-
-            frameConstants.Exposure = std::exp2(m_pActiveCamera->GetExposureStops());
+            DeclareGpuTextureUsage(task, m_pDepthBuffer,
+                D3D12_BARRIER_LAYOUT_DEPTH_STENCIL_WRITE,
+                D3D12_BARRIER_SYNC_DEPTH_STENCIL,
+                D3D12_BARRIER_ACCESS_DEPTH_STENCIL_WRITE);
+            task.RecordFunc = [this](ID3D12GraphicsCommandList* pCL)
+            {
+                const float clearColor[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+                for (const auto& rtv : m_GBufferRTVs)
+                    pCL->ClearRenderTargetView(rtv, clearColor, 1, &m_WorldScissor);
+                pCL->ClearDepthStencilView(m_CurrentDSV, D3D12_CLEAR_FLAG_DEPTH, 0.0f, 0, 1, &m_WorldScissor);
+                pCL->OMSetRenderTargets(5, m_GBufferRTVs, FALSE, &m_CurrentDSV);
+                pCL->RSSetViewports(1, &m_WorldViewport);
+                pCL->RSSetScissorRects(1, &m_WorldScissor);
+                pCL->SetPipelineState(GetActiveDefaultPSO());
+                pCL->SetGraphicsRootSignature(m_pDefaultRootSig);
+                pCL->SetDescriptorHeaps(2, m_DescriptorHeapsArray);
+                pCL->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+            };
+            m_GpuTaskGraph.InsertTask(task);
         }
+
+        for (uint32_t i = 0; i < world.LightItemCount; ++i)
+            AddLight(world.pLightItems[i]);
+
+        // Resolve shadow-caster intents.  This must run before the per-frame CB
+        // is built so each light's HlslLight entry carries its final
+        // ShadowFlags / atlas tile / view-proj.
+        ResolveShadowCasters(world.ShadowBounds);
+
+        // Per-frame constants from the world's camera and lights
+        HlslTypes::HlslPerFrameConstants frameConstants = {};
+        const Canvas::Math::FloatMatrix4x4 viewProj = world.View * world.Projection;
+        memcpy(&frameConstants.ViewProj, &viewProj, sizeof(frameConstants.ViewProj));
+        {
+            // Camera basis from the view matrix, whose 3x3 columns are the
+            // orthonormalized world-space (right, up, forward), so the
+            // composite rays match the rasterized view.  The camera's
+            // position p satisfies p * R + t = 0, so p = -t * transpose(R).
+            const auto& v = world.View;
+            const Canvas::Math::FloatVector4 camPos(
+                -(v[3][0] * v[0][0] + v[3][1] * v[0][1] + v[3][2] * v[0][2]),
+                -(v[3][0] * v[1][0] + v[3][1] * v[1][1] + v[3][2] * v[1][2]),
+                -(v[3][0] * v[2][0] + v[3][1] * v[2][1] + v[3][2] * v[2][2]),
+                1.0f);
+            memcpy(&frameConstants.CameraWorldPos, &camPos, sizeof(frameConstants.CameraWorldPos));
+            const float tanHalfFov = std::tan(0.5f * world.FovAngle);
+            const float aspect     = static_cast<float>(view.Width) / static_cast<float>(view.Height);
+            frameConstants.CamForwardAndTanHalfFov = { v[0][2], v[1][2], v[2][2], tanHalfFov };
+            frameConstants.CamRightAndAspect       = { v[0][0], v[1][0], v[2][0], aspect };
+            frameConstants.CamUp                   = { v[0][1], v[1][1], v[2][1], 0.0f };
+        }
+        frameConstants.Exposure = std::exp2(world.ExposureStops);
+
+        // The composite maps its view's pixels onto the world's region of the G-buffers
+        frameConstants.ViewOrigin     = { static_cast<float>(view.Left), static_cast<float>(view.Top) };
+        frameConstants.GBufferUVScale = {
+            static_cast<float>(view.Width)  / static_cast<float>(m_GBufferWidth),
+            static_cast<float>(view.Height) / static_cast<float>(m_GBufferHeight) };
 
         frameConstants.LightCount = m_LightCount;
         frameConstants.LightCullThreshold = kDefaultLightCullThreshold;
 
-        // Forward+ tile binning.  Must run after SubmitLight has
-        // finished populating m_Lights (so spatial lights have valid
-        // positions) and after ResolveShadowCasters has written its
-        // bookkeeping back into m_Lights[].  The resulting tile grid
-        // is uploaded below alongside the per-frame light table.
-        {
-            Canvas::Math::FloatMatrix4x4 vp{};
-            if (m_pActiveCamera)
-                vp = m_pActiveCamera->GetViewProjectionMatrix();
-            const uint32_t fbW = static_cast<uint32_t>(m_BackBufferViewport.Width);
-            const uint32_t fbH = static_cast<uint32_t>(m_BackBufferViewport.Height);
-            BuildTileLightLists(fbW, fbH, vp);
-        }
+        // Forward+ tile binning over the view's rectangle.  Must run after
+        // AddLight has finished populating m_Lights (so spatial lights have
+        // valid positions) and after ResolveShadowCasters has written its
+        // bookkeeping back into m_Lights[].  The resulting tile grid is
+        // uploaded below alongside the per-frame light table.
+        BuildTileLightLists(view.Width, view.Height, viewProj);
         frameConstants.LightTileCountX     = m_LightTileCountX;
         frameConstants.LightTileCountY     = m_LightTileCountY;
         frameConstants.LightTileSizePixels = LIGHT_TILE_SIZE_PIXELS;
 
         // Scene background -> per-frame constants.  The cube SRVs themselves
-        // are bound below as part of the composite descriptor table.
+        // are bound below as part of the composite descriptor table, and the
+        // surfaces are held until the GPU finishes the frame.
+        const Canvas::GfxBackgroundDesc &bg = world.Background;
+        DeferRelease(bg.pSkyboxCubemapA);
+        DeferRelease(bg.pSkyboxCubemapB);
+        DeferRelease(bg.pStarsCubemap);
+        DeferRelease(bg.pMoonTexture);
+        auto* pSkyCubeA   = bg.pSkyboxCubemapA;
+        auto* pSkyCubeB   = bg.pSkyboxCubemapB;
+        auto* pStarsCube  = bg.pStarsCubemap;
+        auto* pMoonTexture = bg.pMoonTexture;
         {
-            const auto &bg = m_Background;
             frameConstants.SkySolidColor = { bg.SolidColor.X, bg.SolidColor.Y,
                                              bg.SolidColor.Z, bg.SolidColor.W };
             frameConstants.SkyOrientationQuat = { bg.Orientation.X, bg.Orientation.Y,
                                                   bg.Orientation.Z, bg.Orientation.W };
-            frameConstants.SkyHasCubemap   = m_pSkyCubeA ? 1u : 0u;
-            frameConstants.SkyHasCubemapB  = (m_pSkyCubeA && m_pSkyCubeB) ? 1u : 0u;
+            frameConstants.SkyHasCubemap   = pSkyCubeA ? 1u : 0u;
+            frameConstants.SkyHasCubemapB  = (pSkyCubeA && pSkyCubeB) ? 1u : 0u;
             frameConstants.SkyBlendFactor  = bg.BlendFactor;
             frameConstants.SkyIntensity    = bg.Intensity;
 
@@ -3112,7 +2884,7 @@ GEMMETHODIMP CRenderQueue12::EndFrame()
             frameConstants.StarsOrientationQuat =
                 { bg.StarsOrientation.X, bg.StarsOrientation.Y,
                   bg.StarsOrientation.Z, bg.StarsOrientation.W };
-            frameConstants.HasStars       = m_pStarsCube ? 1u : 0u;
+            frameConstants.HasStars       = pStarsCube ? 1u : 0u;
             frameConstants.StarsIntensity = bg.StarsIntensity;
 
             // Sun procedural disc.  The engine precomputes cos(angularRadius)
@@ -3131,7 +2903,7 @@ GEMMETHODIMP CRenderQueue12::EndFrame()
                   bg.MoonDirection.Z, cosMoonRadius };
             frameConstants.MoonColorAndIntensity =
                 { bg.MoonColor.X, bg.MoonColor.Y, bg.MoonColor.Z, bg.MoonColor.W };
-            frameConstants.HasMoon = m_pMoonTexture ? 1u : 0u;
+            frameConstants.HasMoon = pMoonTexture ? 1u : 0u;
         }
 
         // Add shadow-atlas global constants - composite needs the atlas
@@ -3212,35 +2984,9 @@ GEMMETHODIMP CRenderQueue12::EndFrame()
         };
         m_GpuTaskGraph.InsertTask(frameConstTask);
 
-        // Drain the renderable queue - process nodes inline
-        for (auto *pNode : m_RenderableQueue)
-        {
-            uint32_t elementCount = pNode->GetBoundElementCount();
-            for (uint32_t i = 0; i < elementCount; ++i)
-            {
-                auto *pElement = pNode->GetBoundElement(i);
-
-                // Mesh instances: build per-object constants from node transform, draw internally
-                Gem::TGemPtr<Canvas::XMeshInstance> pMeshInstance;
-                if (SUCCEEDED(pElement->QueryInterface(&pMeshInstance)))
-                {
-                    auto *pMeshData = pMeshInstance->GetMeshData();
-                    if (pMeshData)
-                    {
-                        const uint32_t groupCount = pMeshData->GetNumMaterialGroups();
-                        const auto& worldMatrix = pNode->GetGlobalMatrix();
-                        for (uint32_t g = 0; g < groupCount; ++g)
-                        {
-                            Gem::ThrowGemError(DrawMesh(pMeshData, g, worldMatrix, pMeshInstance.Get()));
-                        }
-                    }
-                    continue;
-                }
-
-                // Lights were already accumulated during SubmitForRender - skip here
-            }
-        }
-        m_RenderableQueue.clear();
+        // The world's mesh items, in order
+        for (uint32_t i = 0; i < world.MeshItemCount; ++i)
+            DrawMesh(world.pMeshItems[i], i);
 
         //==========================================================================================
         // Shadow pass: depth-only displaced-mesh draws into per-light atlas
@@ -3310,8 +3056,14 @@ GEMMETHODIMP CRenderQueue12::EndFrame()
 
                 bool firstDrawInTile = true;
 
-                for (const auto& sub : m_DisplacedDraws)
+                // The light's casters that are displaced draws
+                const Canvas::GfxLightItem& light = *caster.pLightItem;
+                for (uint32_t c = light.FirstShadowCaster; c < light.FirstShadowCaster + light.ShadowCasterCount; ++c)
                 {
+                    const uint32_t drawIndex = m_DisplacedDrawByItem[world.pShadowCasters[c]];
+                    if (drawIndex == kNoDisplacedDraw)
+                        continue;
+                    const DisplacedDrawDesc& sub = m_DisplacedDraws[drawIndex];
                     auto* pMapSurf = static_cast<CSurface12*>(sub.pDisplacementMap);
                     if (!isReady(pMapSurf))
                         continue;
@@ -3417,12 +3169,12 @@ GEMMETHODIMP CRenderQueue12::EndFrame()
                         pCL->SetGraphicsRootDescriptorTable(4, cpGpu);
                         pCL->DrawInstanced(cpVertexCount, 1, 0, 0);
 
-                        // Restore the back-buffer viewport + scissor so
-                        // downstream geometry + composite tasks render into
-                        // the intended visible region; without this they
-                        // inherit the atlas tile rect.
-                        pCL->RSSetViewports(1, &m_BackBufferViewport);
-                        pCL->RSSetScissorRects(1, &m_BackBufferScissor);
+                        // Restore the world's viewport + scissor so later
+                        // geometry tasks draw into the world's G-buffer
+                        // region; without this they inherit the atlas tile
+                        // rect.
+                        pCL->RSSetViewports(1, &m_WorldViewport);
+                        pCL->RSSetScissorRects(1, &m_WorldScissor);
                     };
                     m_GpuTaskGraph.InsertTask(shadowTask);
                 }
@@ -3594,15 +3346,22 @@ GEMMETHODIMP CRenderQueue12::EndFrame()
                 m_GpuTaskGraph.InsertTask(drawTask);
             }
         }
-        m_DisplacedDraws.clear();
 
         //==========================================================================================
         // Composition pass: read G-buffers + scene background, perform deferred lighting,
-        // write to back buffer.  The composite owns every output pixel (background fills
-        // empty G-buffer pixels), so the render-target clear is no longer required.
+        // write to the view's rectangle of its target.  The composite owns every pixel of the
+        // rectangle (background fills empty G-buffer pixels), so the target needs no clear.
         //==========================================================================================
         {
-            CSurface12* pBackBuffer = m_pCurrentSwapChain->m_pSurface;
+            EnsureCompositePSO(view.Format);
+            CSurface12* pTarget = view.pTarget;
+            const D3D12_CPU_DESCRIPTOR_HANDLE targetRTV = view.RTV;
+            const D3D12_VIEWPORT viewViewport = {
+                static_cast<float>(view.Left), static_cast<float>(view.Top),
+                static_cast<float>(view.Width), static_cast<float>(view.Height), 0.0f, 1.0f };
+            const D3D12_RECT viewScissor = {
+                static_cast<LONG>(view.Left), static_cast<LONG>(view.Top),
+                static_cast<LONG>(view.Left + view.Width), static_cast<LONG>(view.Top + view.Height) };
 
             // CPU work: allocate SRV descriptors and create SRVs.  Slots 0-2 are the
             // G-buffer Texture2D SRVs (always present); slots 3-4 are skybox cube
@@ -3656,9 +3415,9 @@ GEMMETHODIMP CRenderQueue12::EndFrame()
                 CD3DX12_CPU_DESCRIPTOR_HANDLE cpu(baseCpuHandle, slotOffset, incSize);
                 pD3DDevice->CreateShaderResourceView(pRes, &srv, cpu);
             };
-            createCubeSRV(m_pSkyCubeA.Get(), 3);
-            createCubeSRV(m_pSkyCubeB.Get(), 4);
-            createCubeSRV(m_pStarsCube.Get(), 5);
+            createCubeSRV(pSkyCubeA, 3);
+            createCubeSRV(pSkyCubeB, 4);
+            createCubeSRV(pStarsCube, 5);
 
             // Moon 2D billboard SRV at t6.  Same null-with-explicit-desc
             // approach as the cubes above.
@@ -3667,9 +3426,9 @@ GEMMETHODIMP CRenderQueue12::EndFrame()
                 srv.ViewDimension           = D3D12_SRV_DIMENSION_TEXTURE2D;
                 srv.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
                 ID3D12Resource* pRes = nullptr;
-                if (m_pMoonTexture)
+                if (pMoonTexture)
                 {
-                    auto* pTex = static_cast<CSurface12*>(m_pMoonTexture.Get());
+                    auto* pTex = static_cast<CSurface12*>(pMoonTexture);
                     pRes = pTex->GetD3DResource();
                     D3D12_RESOURCE_DESC rd = pRes->GetDesc();
                     srv.Format                          = rd.Format;
@@ -3712,7 +3471,7 @@ GEMMETHODIMP CRenderQueue12::EndFrame()
                 pD3DDevice->CreateShaderResourceView(pRes, &srv, cpu);
             }
 
-            // Composite task: transition G-buffers + skybox cubes to SR, back buffer to RT, then draw
+            // Composite task: transition G-buffers + skybox cubes to SR, the view's target to RT, then draw
             auto& compositeTask = CreateGpuTask("CompositePass");
             DeclareGpuTextureUsage(compositeTask, m_pGBufferNormals,
                 D3D12_BARRIER_LAYOUT_SHADER_RESOURCE,
@@ -3726,30 +3485,30 @@ GEMMETHODIMP CRenderQueue12::EndFrame()
                 D3D12_BARRIER_LAYOUT_SHADER_RESOURCE,
                 D3D12_BARRIER_SYNC_PIXEL_SHADING,
                 D3D12_BARRIER_ACCESS_SHADER_RESOURCE);
-            if (m_pSkyCubeA)
+            if (pSkyCubeA)
             {
-                DeclareGpuTextureUsage(compositeTask, static_cast<CSurface12*>(m_pSkyCubeA.Get()),
+                DeclareGpuTextureUsage(compositeTask, static_cast<CSurface12*>(pSkyCubeA),
                     D3D12_BARRIER_LAYOUT_SHADER_RESOURCE,
                     D3D12_BARRIER_SYNC_PIXEL_SHADING,
                     D3D12_BARRIER_ACCESS_SHADER_RESOURCE);
             }
-            if (m_pSkyCubeB)
+            if (pSkyCubeB)
             {
-                DeclareGpuTextureUsage(compositeTask, static_cast<CSurface12*>(m_pSkyCubeB.Get()),
+                DeclareGpuTextureUsage(compositeTask, static_cast<CSurface12*>(pSkyCubeB),
                     D3D12_BARRIER_LAYOUT_SHADER_RESOURCE,
                     D3D12_BARRIER_SYNC_PIXEL_SHADING,
                     D3D12_BARRIER_ACCESS_SHADER_RESOURCE);
             }
-            if (m_pStarsCube)
+            if (pStarsCube)
             {
-                DeclareGpuTextureUsage(compositeTask, static_cast<CSurface12*>(m_pStarsCube.Get()),
+                DeclareGpuTextureUsage(compositeTask, static_cast<CSurface12*>(pStarsCube),
                     D3D12_BARRIER_LAYOUT_SHADER_RESOURCE,
                     D3D12_BARRIER_SYNC_PIXEL_SHADING,
                     D3D12_BARRIER_ACCESS_SHADER_RESOURCE);
             }
-            if (m_pMoonTexture)
+            if (pMoonTexture)
             {
-                DeclareGpuTextureUsage(compositeTask, static_cast<CSurface12*>(m_pMoonTexture.Get()),
+                DeclareGpuTextureUsage(compositeTask, static_cast<CSurface12*>(pMoonTexture),
                     D3D12_BARRIER_LAYOUT_SHADER_RESOURCE,
                     D3D12_BARRIER_SYNC_PIXEL_SHADING,
                     D3D12_BARRIER_ACCESS_SHADER_RESOURCE);
@@ -3765,15 +3524,17 @@ GEMMETHODIMP CRenderQueue12::EndFrame()
                     D3D12_BARRIER_SYNC_PIXEL_SHADING,
                     D3D12_BARRIER_ACCESS_SHADER_RESOURCE);
             }
-            DeclareGpuTextureUsage(compositeTask, pBackBuffer,
+            DeclareGpuTextureUsage(compositeTask, pTarget,
                 D3D12_BARRIER_LAYOUT_RENDER_TARGET,
                 D3D12_BARRIER_SYNC_RENDER_TARGET,
                 D3D12_BARRIER_ACCESS_RENDER_TARGET);
-            compositeTask.RecordFunc = [frameCBVAddress, lightsSRVAddress, tileCountsSRVAddress, tileIndicesSRVAddress, baseGpuHandle, this](ID3D12GraphicsCommandList* pCL)
+            compositeTask.RecordFunc = [frameCBVAddress, lightsSRVAddress, tileCountsSRVAddress, tileIndicesSRVAddress, baseGpuHandle, targetRTV, viewViewport, viewScissor, this](ID3D12GraphicsCommandList* pCL)
             {
-                // No clear: every back-buffer pixel is written by the composite PS
-                // (background fills empty G-buffer pixels).
-                pCL->OMSetRenderTargets(1, &m_CurrentRTV, FALSE, nullptr);
+                // No clear: every pixel of the view's rectangle is written by the
+                // composite PS (background fills empty G-buffer pixels).
+                pCL->OMSetRenderTargets(1, &targetRTV, FALSE, nullptr);
+                pCL->RSSetViewports(1, &viewViewport);
+                pCL->RSSetScissorRects(1, &viewScissor);
                 pCL->SetGraphicsRootSignature(m_pCompositeRootSig);
                 pCL->SetPipelineState(m_pCompositePSO);
                 // Explicit topology: prior draws (e.g. displaced) may have left
@@ -3789,55 +3550,352 @@ GEMMETHODIMP CRenderQueue12::EndFrame()
             };
             m_GpuTaskGraph.InsertTask(compositeTask);
         }
-
-        DrawUI();
     }
-    catch (...)
+
+    ResetWorldState();
+}
+
+
+//================================================================================================
+// Frames
+//================================================================================================
+
+//------------------------------------------------------------------------------------------------
+Gem::Result CRenderQueue12::ValidateMeshItem(const Canvas::GfxMeshItem &item)
+{
+    if (!item.pMeshData)
+        return Gem::Result::InvalidArg;
+    if (item.SkinBoneCount && !item.pSkinPalette)
+        return Gem::Result::BadPointer;
+
+    auto pMesh = static_cast<CMeshData12*>(item.pMeshData);
+    const uint32_t group = item.MaterialGroup;
+    if (group >= pMesh->GetNumMaterialGroups())
+        return Gem::Result::InvalidArg;
+
+    // A skin palette has an entry for every bone index of the group's vertices
+    if (item.SkinBoneCount && item.SkinBoneCount < pMesh->GetSkinBoneCount(group))
+        return Gem::Result::InvalidArg;
+
+    auto HasStream = [&](Canvas::GfxVertexBufferType type)
     {
-        const Gem::Result result = ResultFromCurrentException();
-        m_RenderableQueue.clear();
-        try
+        auto pEntry = pMesh->GetVertexBuffer(group, type);
+        return pEntry && pEntry->pBuffer;
+    };
+    if (!HasStream(Canvas::GfxVertexBufferType::Position))
+        return Gem::Result::InvalidArg;
+
+    // A displaced draw needs its control points' UVs and normals, its material's textures, and
+    // whole patches
+    if (pMesh->GetTopology() == Canvas::GfxPrimitiveTopology::PatchList4CP)
+    {
+        Canvas::XGfxMaterial *pMaterial = pMesh->GetMaterial(group);
+        const Canvas::GfxDisplacementDesc *pDisp = pMaterial ? pMaterial->GetDisplacement() : nullptr;
+        if (pDisp && pDisp->pDisplacementMap)
         {
-            // The frame graph may hold surface writes to the held surfaces
-            ReleaseUIDrawLists();
+            if (!HasStream(Canvas::GfxVertexBufferType::UV0) || !HasStream(Canvas::GfxVertexBufferType::Normal))
+                return Gem::Result::InvalidArg;
+            if (!pMaterial->GetTexture(Canvas::MaterialLayerRole::Albedo) ||
+                !pMaterial->GetTexture(Canvas::MaterialLayerRole::AmbientOcclusion) ||
+                !pMaterial->GetTexture(Canvas::MaterialLayerRole::Roughness))
+                return Gem::Result::InvalidArg;
+            const uint32_t cpCount = pMesh->GetTotalVertexCount();
+            if (cpCount == 0 || cpCount % 4u != 0)
+                return Gem::Result::InvalidArg;
         }
-        catch (...)
+    }
+    return Gem::Result::Success;
+}
+
+//------------------------------------------------------------------------------------------------
+Gem::Result CRenderQueue12::ValidateFrame(const Canvas::GfxFrameDesc &frame) const
+{
+    if ((frame.ViewCount && !frame.pViews) ||
+        (frame.WorldCount && !frame.pWorlds) ||
+        (frame.UIDrawListCount && !frame.pUIDrawLists))
+        return Gem::Result::BadPointer;
+
+    for (uint32_t w = 0; w < frame.WorldCount; ++w)
+    {
+        const Canvas::GfxWorldDesc &world = frame.pWorlds[w];
+        if ((world.MeshItemCount && !world.pMeshItems) ||
+            (world.LightItemCount && !world.pLightItems) ||
+            (world.ShadowCasterCount && !world.pShadowCasters))
+            return Gem::Result::BadPointer;
+        for (uint32_t i = 0; i < world.MeshItemCount; ++i)
         {
-            // ReleaseUIDrawLists cleared the primitives and kept the surfaces held
+            const Gem::Result result = ValidateMeshItem(world.pMeshItems[i]);
+            if (Gem::Failed(result))
+                return result;
         }
-        m_DisplacedDraws.clear();
-        m_PendingShadowCasters.clear();
-        m_FrameWorldBounds.Reset();
-        m_VisibleLightFilter.clear();
-        m_HasVisibleLightFilter = false;
-        m_Lights.clear();
-        m_LightCount = 0;
-        m_TileLightCounts.clear();
-        m_TileLightIndices.clear();
-        m_LightTileCountX = 0;
-        m_LightTileCountY = 0;
-        m_NextShadowTileIndex = 0;
-        m_pCurrentSwapChain = nullptr;
-        m_pActiveCamera = nullptr;
-        return result;
+        for (uint32_t i = 0; i < world.LightItemCount; ++i)
+        {
+            const Canvas::GfxLightItem &light = world.pLightItems[i];
+            if (light.FirstShadowCaster > world.ShadowCasterCount ||
+                light.ShadowCasterCount > world.ShadowCasterCount - light.FirstShadowCaster)
+                return Gem::Result::InvalidArg;
+        }
+        for (uint32_t i = 0; i < world.ShadowCasterCount; ++i)
+        {
+            if (world.pShadowCasters[i] >= world.MeshItemCount)
+                return Gem::Result::InvalidArg;
+        }
     }
 
-    m_pCurrentSwapChain = nullptr;
-    m_pActiveCamera = nullptr;
-    m_LightCount = 0;
+    for (uint32_t v = 0; v < frame.ViewCount; ++v)
+    {
+        const Canvas::GfxFrameView &frameView = frame.pViews[v];
+        if (frameView.ContentCount && !frameView.pContents)
+            return Gem::Result::BadPointer;
+
+        // The target is a 2D render target, and the rectangle lies within it
+        if (!frameView.View.pTarget)
+            return Gem::Result::InvalidArg;
+        auto *pTarget = static_cast<CSurface12*>(frameView.View.pTarget);
+        ID3D12Resource *pResource = pTarget->GetD3DResource();
+        if (!pResource)
+            return Gem::Result::InvalidArg;
+        const D3D12_RESOURCE_DESC desc = pResource->GetDesc();
+        if (desc.Dimension != D3D12_RESOURCE_DIMENSION_TEXTURE2D ||
+            !(desc.Flags & D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET) ||
+            desc.SampleDesc.Count != 1)
+            return Gem::Result::InvalidArg;
+
+        // Views draw with blending, so the target's format is a blendable render-target format
+        D3D12_FEATURE_DATA_FORMAT_SUPPORT formatSupport = { desc.Format };
+        if (FAILED(m_pDevice->GetD3DDevice()->CheckFeatureSupport(
+                D3D12_FEATURE_FORMAT_SUPPORT, &formatSupport, sizeof(formatSupport))) ||
+            !(formatSupport.Support1 & D3D12_FORMAT_SUPPORT1_RENDER_TARGET) ||
+            !(formatSupport.Support1 & D3D12_FORMAT_SUPPORT1_BLENDABLE))
+            return Gem::Result::InvalidArg;
+        UINT left, top, width, height;
+        if (!ResolveViewRect(frameView.View.Rect, desc.Width, desc.Height, left, top, width, height))
+            return Gem::Result::InvalidArg;
+
+        for (uint32_t c = 0; c < frameView.ContentCount; ++c)
+        {
+            const Canvas::GfxViewContent &content = frameView.pContents[c];
+            if (content.Type == Canvas::GfxViewContentType::World)
+            {
+                if (content.Index >= frame.WorldCount)
+                    return Gem::Result::InvalidArg;
+            }
+            else if (content.Type == Canvas::GfxViewContentType::UIDrawList)
+            {
+                if (content.Index >= frame.UIDrawListCount)
+                    return Gem::Result::InvalidArg;
+                const Gem::Result result = ValidateUIDrawList(frame.pUIDrawLists[content.Index], frameView.View.pTarget);
+                if (Gem::Failed(result))
+                    return result;
+            }
+            else
+            {
+                return Gem::Result::InvalidArg;
+            }
+        }
+    }
+    return Gem::Result::Success;
+}
+
+//------------------------------------------------------------------------------------------------
+ViewTarget CRenderQueue12::BeginView(const Canvas::GfxViewDesc &view)
+{
+    ViewTarget target;
+    target.pTarget = static_cast<CSurface12*>(view.pTarget);
+    const D3D12_RESOURCE_DESC desc = target.pTarget->GetD3DResource()->GetDesc();
+    target.Format = desc.Format;
+    ResolveViewRect(view.Rect, desc.Width, desc.Height, target.Left, target.Top, target.Width, target.Height);
+    target.RTV = CreateRenderTargetView(target.pTarget, 0, 0, 0);
+
+    // The target is held until the GPU finishes the frame
+    DeferRelease(view.pTarget);
+    return target;
+}
+
+//------------------------------------------------------------------------------------------------
+void CRenderQueue12::PrepareWorldTargets(UINT width, UINT height)
+{
+    // The targets only grow, so frames whose largest world view differs in size share them
+    if (m_pGBufferNormals)
+    {
+        width = (std::max)(width, m_GBufferWidth);
+        height = (std::max)(height, m_GBufferHeight);
+    }
+    EnsureDepthBuffer(width, height);
+    EnsureGBuffers(width, height);
+    EnsureDefaultPSO();
+
+    m_GBufferRTVs[0] = CreateRenderTargetView(m_pGBufferNormals, 0, 0, 0);
+    m_GBufferRTVs[1] = CreateRenderTargetView(m_pGBufferDiffuseColor, 0, 0, 0);
+    m_GBufferRTVs[2] = CreateRenderTargetView(m_pGBufferWorldPos, 0, 0, 0);
+    m_GBufferRTVs[3] = CreateRenderTargetView(m_pGBufferPBR, 0, 0, 0);
+    m_GBufferRTVs[4] = CreateRenderTargetView(m_pGBufferEmissive, 0, 0, 0);
+    m_CurrentDSV = CreateDepthStencilView(m_pDepthBuffer);
+}
+
+//------------------------------------------------------------------------------------------------
+void CRenderQueue12::ResetWorldState()
+{
     m_Lights.clear();
+    m_LightCount = 0;
     m_TileLightCounts.clear();
     m_TileLightIndices.clear();
     m_LightTileCountX = 0;
     m_LightTileCountY = 0;
     m_NextShadowTileIndex = 0;
     m_PendingShadowCasters.clear();
-    m_FrameWorldBounds.Reset();
-    // Light visibility filter is per-frame: clear here so the next
-    // frame starts in "no filter" mode unless Scene installs one
-    // again.  Matches the contract documented on SetVisibleLights.
-    m_VisibleLightFilter.clear();
-    m_HasVisibleLightFilter = false;
+    m_DisplacedDraws.clear();
+    m_DisplacedDrawByItem.clear();
+}
+
+//------------------------------------------------------------------------------------------------
+GEMMETHODIMP CRenderQueue12::ExecuteFrame(const Canvas::GfxFrameDesc &frame)
+{
+    if (m_pCurrentSwapChain)
+        return Gem::Result::Unavailable;
+
+    const Gem::Result result = ValidateFrame(frame);
+    if (Gem::Failed(result))
+        return result;
+
+    try
+    {
+        // Work recorded before the frame, such as texture uploads, is submitted on its own, so a
+        // frame that fails while recording discards only its own work
+        if (m_TaskGraphActive)
+            Flush();
+    }
+    catch (...)
+    {
+        return ResultFromCurrentException();
+    }
+
+    try
+    {
+        EnsureTaskGraphActive();
+
+        // Every world of the frame draws into one depth buffer and one set of G-buffers, sized
+        // to the largest view that draws a world
+        UINT worldWidth = 0;
+        UINT worldHeight = 0;
+        for (uint32_t v = 0; v < frame.ViewCount; ++v)
+        {
+            const Canvas::GfxFrameView &frameView = frame.pViews[v];
+            bool drawsWorld = false;
+            for (uint32_t c = 0; c < frameView.ContentCount; ++c)
+                drawsWorld = drawsWorld || frameView.pContents[c].Type == Canvas::GfxViewContentType::World;
+            if (!drawsWorld)
+                continue;
+            const D3D12_RESOURCE_DESC desc = static_cast<CSurface12*>(frameView.View.pTarget)->GetD3DResource()->GetDesc();
+            UINT left, top, width, height;
+            ResolveViewRect(frameView.View.Rect, desc.Width, desc.Height, left, top, width, height);
+            worldWidth = (std::max)(worldWidth, width);
+            worldHeight = (std::max)(worldHeight, height);
+        }
+        if (worldWidth && worldHeight)
+            PrepareWorldTargets(worldWidth, worldHeight);
+
+        for (uint32_t v = 0; v < frame.ViewCount; ++v)
+        {
+            const Canvas::GfxFrameView &frameView = frame.pViews[v];
+            const ViewTarget view = BeginView(frameView.View);
+            for (uint32_t c = 0; c < frameView.ContentCount; ++c)
+            {
+                const Canvas::GfxViewContent &content = frameView.pContents[c];
+                if (content.Type == Canvas::GfxViewContentType::World)
+                {
+                    RecordWorld(frame.pWorlds[content.Index], view);
+                }
+                else
+                {
+                    Gem::ThrowGemError(AddUIDrawList(frame.pUIDrawLists[content.Index]));
+                    DrawUI(view);
+                }
+            }
+        }
+
+        Flush();
+
+        // A frame waits for the GPU to finish the frame kMaxFramesInFlight before it, so a
+        // caller that never presents stays as far ahead of the GPU as one that does, then
+        // reclaims what the GPU has finished with
+        UINT64 &oldestFence = m_FrameFences[m_NextFrameFence];
+        if (oldestFence)
+            WaitForGpuFence(oldestFence);
+        oldestFence = m_FenceValue;
+        m_NextFrameFence = (m_NextFrameFence + 1) % kMaxFramesInFlight;
+        ProcessCompletedWork();
+    }
+    catch (...)
+    {
+        // The frame records nothing: its work, its draw lists' surface writes included, is
+        // discarded unsubmitted
+        const Gem::Result failure = ResultFromCurrentException();
+        ResetWorldState();
+        if (m_TaskGraphActive)
+        {
+            m_GpuTaskGraph.Discard();
+            m_TaskGraphActive = false;
+        }
+        try
+        {
+            ReleaseUIDrawLists();
+        }
+        catch (...)
+        {
+            // ReleaseUIDrawLists cleared the primitives and kept the surfaces held
+        }
+        return failure;
+    }
     return Gem::Result::Success;
 }
 
+//------------------------------------------------------------------------------------------------
+void CRenderQueue12::PresentBackBuffer(CSwapChain12 *pSwapChain)
+{
+    // Back buffer -> COMMON for Present, dispatched after the frame graph
+    CSurface12* pBackBuffer = pSwapChain->m_pSurface;
+    m_PresentGpuTaskGraph.GetWorkCommandList()->Reset(
+        m_PresentGpuTaskGraph.GetWorkAllocator(), nullptr);
+    auto& presentTask = m_PresentGpuTaskGraph.CreateTask("PresentTransition");
+    m_PresentGpuTaskGraph.DeclareTextureUsage(presentTask, pBackBuffer,
+        D3D12_BARRIER_LAYOUT_COMMON,
+        D3D12_BARRIER_SYNC_NONE,
+        D3D12_BARRIER_ACCESS_NO_ACCESS);
+    m_PresentGpuTaskGraph.InsertTask(presentTask);
+    m_PresentGpuTaskGraph.Dispatch();
+    pSwapChain->m_BackBufferModified = false;
+
+    // Signal fence after all graphs have been submitted
+    m_pCommandQueue->Signal(m_pFence, ++m_FenceValue);
+    m_PresentGpuTaskGraph.Reset(m_FenceValue, m_pFence->GetCompletedValue());
+
+    // Wait for frame latency and present
+    pSwapChain->WaitForFrameLatency();
+    Gem::ThrowGemError(pSwapChain->Present());
+
+    // Clean up completed work every frame
+    ProcessCompletedWork();
+}
+
+//------------------------------------------------------------------------------------------------
+GEMMETHODIMP CRenderQueue12::Present(Canvas::XGfxSwapChain *pSwapChain)
+{
+    if (!pSwapChain)
+        return Gem::Result::BadPointer;
+    if (m_pCurrentSwapChain)
+        return Gem::Result::Unavailable;
+
+    try
+    {
+        // Work recorded since the last frame, such as texture uploads, comes first
+        if (m_TaskGraphActive)
+            Flush();
+        PresentBackBuffer(static_cast<CSwapChain12*>(pSwapChain));
+    }
+    catch (...)
+    {
+        return ResultFromCurrentException();
+    }
+    return Gem::Result::Success;
+}

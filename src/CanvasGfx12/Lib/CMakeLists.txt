@@ -9,6 +9,7 @@ add_library(CanvasGfx12 SHARED
     DescriptorRing.cpp
     Device12.cpp
     RenderQueue12.cpp
+    RenderQueue12Legacy.cpp
     Buffer12.cpp
     Surface12.cpp
     SwapChain12.cpp

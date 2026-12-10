@@ -125,6 +125,8 @@ public:
 
     GEMMETHOD(CreateSwapChain)(const Canvas::NativeWindow &, bool, Canvas::XGfxSwapChain **, Canvas::GfxFormat, uint32_t) final { return Gem::Result::NotImplemented; }
     GEMMETHOD(FlushAndPresent)(Canvas::XGfxSwapChain *) final { return Gem::Result::NotImplemented; }
+    GEMMETHOD(ExecuteFrame)(const Canvas::GfxFrameDesc &) final { return Gem::Result::NotImplemented; }
+    GEMMETHOD(Present)(Canvas::XGfxSwapChain *) final { return Gem::Result::NotImplemented; }
     GEMMETHOD(BeginFrame)(Canvas::XGfxSwapChain *) final { return Gem::Result::NotImplemented; }
     GEMMETHOD(EndFrame)() final { return Gem::Result::NotImplemented; }
     GEMMETHOD(SubmitForRender)(Canvas::XSceneNode *) final { return Gem::Result::NotImplemented; }
@@ -3496,6 +3498,229 @@ TEST(CanvasInterfacesTest, SubmitUIDrawListChecksSurfaceWrites)
     EXPECT_EQ(Gem::Result::Success, Submit(0, 0, 64, 32, 64 * 4));
     // A pitch that overflows 32-bit alignment math; one row, so pData is read for one row only
     EXPECT_EQ(Gem::Result::Success, Submit(0, 0, 8, 1, UINT32_MAX));
+}
+
+// A frame with two views side by side in one render target, each drawing a world and then a UI
+// draw list, and the frames that fail the frame description's checks
+TEST(CanvasInterfacesTest, ExecuteFrameViews)
+{
+    Gem::TGemPtr<XEngine> pEngine;
+    Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
+    CreateTestEngineAndDevice(pEngine, pDevice);
+
+    Gem::TGemPtr<Canvas::XGfxRenderQueue> pQueue;
+    ASSERT_TRUE(Succeeded(pDevice->CreateRenderQueue(&pQueue)));
+
+    Gem::TGemPtr<Canvas::XGfxSurface> pTarget;
+    ASSERT_TRUE(Succeeded(pDevice->CreateSurface(Canvas::GfxSurfaceDesc::SurfaceDesc2D(
+        Canvas::GfxFormat::R8G8B8A8_UNorm, 128, 64,
+        Canvas::GfxSurfaceFlags::RenderTarget | Canvas::GfxSurfaceFlags::ShaderResource, 1), &pTarget)));
+    Gem::TGemPtr<Canvas::XGfxSurface> pTexture;
+    ASSERT_TRUE(Succeeded(pDevice->CreateSurface(Canvas::GfxSurfaceDesc::SurfaceDesc2D(
+        Canvas::GfxFormat::R8G8B8A8_UNorm, 128, 64, Canvas::GfxSurfaceFlags::ShaderResource, 1), &pTexture)));
+
+    const Canvas::Math::FloatVector4 positions[] = {
+        Canvas::Math::FloatVector4(0.0f, 0.0f, 0.0f, 1.0f),
+        Canvas::Math::FloatVector4(1.0f, 0.0f, 0.0f, 1.0f),
+        Canvas::Math::FloatVector4(0.0f, 1.0f, 0.0f, 1.0f),
+    };
+    const Canvas::Math::FloatVector4 normals[] = {
+        Canvas::Math::FloatVector4(0.0f, 0.0f, 1.0f, 0.0f),
+        Canvas::Math::FloatVector4(0.0f, 0.0f, 1.0f, 0.0f),
+        Canvas::Math::FloatVector4(0.0f, 0.0f, 1.0f, 0.0f),
+    };
+    Gem::TGemPtr<Canvas::XGfxMeshData> pMeshData;
+    ASSERT_TRUE(Succeeded(pDevice->CreateMeshData(3, positions, normals, &pMeshData)));
+
+    Canvas::GfxMeshItem mesh;
+    mesh.pMeshData = pMeshData;
+    mesh.World = Canvas::Math::FloatMatrix4x4::Identity();
+    mesh.Bounds = Canvas::Math::AABB(
+        Canvas::Math::FloatVector4(0.0f, 0.0f, 0.0f, 1.0f), Canvas::Math::FloatVector4(1.0f, 1.0f, 0.0f, 1.0f));
+
+    // A point light, and a directional light that casts the mesh's shadow
+    Canvas::GfxLightItem lights[2];
+    lights[0].Type = Canvas::LightType::Point;
+    lights[0].Color = Canvas::Math::FloatVector4(1.0f, 1.0f, 1.0f, 1.0f);
+    lights[0].Intensity = 1.0f;
+    lights[0].Position = Canvas::Math::FloatVector4(0.0f, 0.0f, 2.0f, 1.0f);
+    lights[0].Range = 10.0f;
+    lights[1].Type = Canvas::LightType::Directional;
+    lights[1].Flags = Canvas::LightFlags::CastsShadows;
+    lights[1].Color = Canvas::Math::FloatVector4(1.0f, 1.0f, 1.0f, 1.0f);
+    lights[1].Intensity = 1.0f;
+    lights[1].Direction = Canvas::Math::FloatVector4(0.0f, 0.0f, -1.0f, 0.0f);
+    lights[1].ShadowResolution = 256;
+    lights[1].FirstShadowCaster = 0;
+    lights[1].ShadowCasterCount = 1;
+    const uint32_t casters[] = { 0 };
+
+    Canvas::GfxWorldDesc world;
+    world.View = Canvas::Math::FloatMatrix4x4::Identity();
+    world.Projection = Canvas::Math::FloatMatrix4x4::Identity();
+    world.FovAngle = 1.0f;
+    world.pMeshItems = &mesh;
+    world.MeshItemCount = 1;
+    world.pLightItems = lights;
+    world.LightItemCount = 2;
+    world.pShadowCasters = casters;
+    world.ShadowCasterCount = 1;
+    world.ShadowBounds = mesh.Bounds;
+
+    // A box drawn into each view
+    Canvas::GfxUIBox box = {};
+    box.Rect = { 2.0f, 2.0f, 10.0f, 10.0f };
+    const Canvas::GfxUIPrimitive primitive = { Canvas::GfxUIPrimitiveType::Box, 0,
+        { 0.0f, 0.0f, 64.0f, 64.0f }, 1.0f };
+    Canvas::GfxUIDrawList ui;
+    ui.pTarget = pTarget;
+    ui.pPrimitives = &primitive;
+    ui.PrimitiveCount = 1;
+    ui.pBoxes = &box;
+    ui.BoxCount = 1;
+
+    const Canvas::GfxViewContent contents[] = {
+        { Canvas::GfxViewContentType::World, 0 },
+        { Canvas::GfxViewContentType::UIDrawList, 0 },
+    };
+    Canvas::GfxFrameView views[2];
+    views[0].View = { pTarget, { 0, 0, 64, 64 } };
+    views[0].pContents = contents;
+    views[0].ContentCount = 2;
+    views[1].View = { pTarget, { 64, 0, 128, 64 } };
+    views[1].pContents = contents;
+    views[1].ContentCount = 2;
+
+    Canvas::GfxFrameDesc frame;
+    frame.pViews = views;
+    frame.ViewCount = 2;
+    frame.pWorlds = &world;
+    frame.WorldCount = 1;
+    frame.pUIDrawLists = &ui;
+    frame.UIDrawListCount = 1;
+    EXPECT_EQ(Gem::Result::Success, pQueue->ExecuteFrame(frame));
+
+    // An empty frame, and one view of the whole target
+    EXPECT_EQ(Gem::Result::Success, pQueue->ExecuteFrame(Canvas::GfxFrameDesc{}));
+    views[0].View.Rect = {};
+    frame.ViewCount = 1;
+    EXPECT_EQ(Gem::Result::Success, pQueue->ExecuteFrame(frame));
+    views[0].View.Rect = { 0, 0, 64, 64 };
+    frame.ViewCount = 2;
+
+    // Each check, then the frame restored
+    auto Expect = [&](Gem::Result expected, const char *what)
+    {
+        EXPECT_EQ(expected, pQueue->ExecuteFrame(frame)) << what;
+    };
+
+    frame.pViews = nullptr;
+    Expect(Gem::Result::BadPointer, "views missing");
+    frame.pViews = views;
+
+    views[1].View.Rect = { 64, 0, 129, 64 };
+    Expect(Gem::Result::InvalidArg, "rectangle past the target");
+    views[1].View.Rect = { 64, 64, 128, 0 };
+    Expect(Gem::Result::InvalidArg, "inverted rectangle");
+    views[1].View.Rect = { 64, 0, 128, 64 };
+
+    views[1].View.Rect = { 64, 0, 64, 64 };
+    Expect(Gem::Result::InvalidArg, "rectangle with no pixels");
+    views[1].View.Rect = { 64, 0, 128, 64 };
+
+    Gem::TGemPtr<Canvas::XGfxSurface> pIntegerTarget;
+    ASSERT_TRUE(Succeeded(pDevice->CreateSurface(Canvas::GfxSurfaceDesc::SurfaceDesc2D(
+        Canvas::GfxFormat::R32_UInt, 128, 64, Canvas::GfxSurfaceFlags::RenderTarget, 1), &pIntegerTarget)));
+    views[1].View.pTarget = pIntegerTarget;
+    views[1].ContentCount = 1;
+    Expect(Gem::Result::InvalidArg, "target format that does not blend");
+    views[1].ContentCount = 2;
+
+    views[1].View.pTarget = pTexture;
+    Expect(Gem::Result::InvalidArg, "target that is not a render target");
+    views[1].View.pTarget = nullptr;
+    Expect(Gem::Result::InvalidArg, "no target");
+    views[1].View.pTarget = pTarget;
+
+    const Canvas::GfxViewContent badWorld[] = { { Canvas::GfxViewContentType::World, 1 } };
+    views[1].pContents = badWorld;
+    views[1].ContentCount = 1;
+    Expect(Gem::Result::InvalidArg, "world index out of range");
+    const Canvas::GfxViewContent badUI[] = { { Canvas::GfxViewContentType::UIDrawList, 1 } };
+    views[1].pContents = badUI;
+    Expect(Gem::Result::InvalidArg, "UI draw list index out of range");
+    views[1].pContents = contents;
+    views[1].ContentCount = 2;
+
+    ui.pTarget = pTexture;
+    Expect(Gem::Result::InvalidArg, "UI draw list for another target");
+    ui.pTarget = pTarget;
+
+    mesh.MaterialGroup = 1;
+    Expect(Gem::Result::InvalidArg, "material group out of range");
+    mesh.MaterialGroup = 0;
+    mesh.pMeshData = nullptr;
+    Expect(Gem::Result::InvalidArg, "mesh item without mesh data");
+    mesh.pMeshData = pMeshData;
+    mesh.SkinBoneCount = 2;
+    Expect(Gem::Result::BadPointer, "bone count without a skin palette");
+    mesh.SkinBoneCount = 0;
+
+    lights[1].ShadowCasterCount = 2;
+    Expect(Gem::Result::InvalidArg, "light's casters past the caster list");
+    lights[1].ShadowCasterCount = 1;
+    const uint32_t badCasters[] = { 1 };
+    world.pShadowCasters = badCasters;
+    Expect(Gem::Result::InvalidArg, "caster index out of range");
+    world.pShadowCasters = casters;
+
+    // A skinned mesh whose vertices name bones 0 through 3 needs a palette of four or more
+    const Canvas::Math::UIntVector4 boneIndices[] = {
+        Canvas::Math::UIntVector4(0, 1, 0, 0),
+        Canvas::Math::UIntVector4(2, 0, 0, 0),
+        Canvas::Math::UIntVector4(0, 0, 0, 3),
+    };
+    const Canvas::Math::FloatVector4 boneWeights[] = {
+        Canvas::Math::FloatVector4(0.5f, 0.5f, 0.0f, 0.0f),
+        Canvas::Math::FloatVector4(1.0f, 0.0f, 0.0f, 0.0f),
+        Canvas::Math::FloatVector4(1.0f, 0.0f, 0.0f, 0.0f),
+    };
+    Canvas::MeshDataGroupDesc skinnedGroup;
+    skinnedGroup.VertexCount = 3;
+    skinnedGroup.pPositions = positions;
+    skinnedGroup.pNormals = normals;
+    skinnedGroup.pBoneIndices = boneIndices;
+    skinnedGroup.pBoneWeights = boneWeights;
+    Canvas::MeshDataDesc skinnedDesc;
+    skinnedDesc.pGroups = &skinnedGroup;
+    skinnedDesc.GroupCount = 1;
+    Gem::TGemPtr<Canvas::XGfxMeshData> pSkinnedMeshData;
+    ASSERT_TRUE(Succeeded(pDevice->CreateMeshData(skinnedDesc, &pSkinnedMeshData)));
+    const Canvas::Math::FloatMatrix4x4 palette[4] = {
+        Canvas::Math::FloatMatrix4x4::Identity(), Canvas::Math::FloatMatrix4x4::Identity(),
+        Canvas::Math::FloatMatrix4x4::Identity(), Canvas::Math::FloatMatrix4x4::Identity() };
+    mesh.pMeshData = pSkinnedMeshData;
+    mesh.pSkinPalette = palette;
+    mesh.SkinBoneCount = 3;
+    Expect(Gem::Result::InvalidArg, "skin palette short of a bone index");
+    mesh.SkinBoneCount = 4;
+    EXPECT_EQ(Gem::Result::Success, pQueue->ExecuteFrame(frame)) << "skin palette covering every bone index";
+
+    // The frame succeeds again after each failure
+    mesh.pMeshData = pMeshData;
+    mesh.pSkinPalette = nullptr;
+    mesh.SkinBoneCount = 0;
+    EXPECT_EQ(Gem::Result::Success, pQueue->ExecuteFrame(frame));
+
+    // Frames that never present, with world views of alternating sizes, so the queue waits for
+    // the GPU and reclaims what it finished with, and keeps its G-buffers
+    for (uint32_t i = 0; i < 8; ++i)
+    {
+        views[0].View.Rect = (i % 2) ? Canvas::GfxRect{ 0, 0, 32, 16 } : Canvas::GfxRect{ 0, 0, 64, 64 };
+        EXPECT_EQ(Gem::Result::Success, pQueue->ExecuteFrame(frame)) << "frame " << i;
+    }
+
+    EXPECT_EQ(Gem::Result::BadPointer, pQueue->Present(nullptr));
 }
 
 TEST(CanvasInterfacesTest, UIGraphSubmitOrder)
