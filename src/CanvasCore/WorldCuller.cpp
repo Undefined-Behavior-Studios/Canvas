@@ -250,6 +250,41 @@ void CWorldCuller::QueryFrustum(const Math::Frustum& frustum,
 }
 
 //------------------------------------------------------------------------------------------------
+void CWorldCuller::QueryDirectionalCasters(const Math::Frustum& frustum,
+                                           const Math::FloatVector4& direction,
+                                           std::vector<XMeshInstance*>& outMeshes)
+{
+    ApplyChanges();
+    outMeshes.clear();
+
+    // A caster's shadow falls on mesh instances, which all lie within the tree's bounds, so a
+    // sweep the length of their diagonal reaches every receiver
+    const Math::AABB all = m_MeshTree.GetRootBounds();
+    if (all.IsEmpty())
+        return;
+    const Math::FloatVector4 extent = all.Max - all.Min;
+    const float reach = std::sqrt(extent[0] * extent[0] + extent[1] * extent[1] + extent[2] * extent[2]);
+    const Math::FloatVector4 sweep(direction[0] * reach, direction[1] * reach, direction[2] * reach, 0.0f);
+
+    // The bounds of a box swept along the light hold the sweep of each box within it, so the
+    // test holds for the tree's nodes as for its entries
+    auto intersects = [&](const Math::AABB& bounds)
+    {
+        Math::AABB swept = bounds;
+        swept.ExpandToInclude(bounds.Min + sweep);
+        swept.ExpandToInclude(bounds.Max + sweep);
+        return frustum.IntersectsAABB(swept);
+    };
+
+    m_MeshTree.Query(intersects, [&](uint32_t index)
+    {
+        const Entry& entry = m_Entries[index];
+        if (intersects(entry.Bounds))
+            outMeshes.push_back(entry.pMesh);
+    });
+}
+
+//------------------------------------------------------------------------------------------------
 bool CWorldCuller::IsRenderableNode(XSceneNode* pNode) const
 {
     const uint32_t elementCount = pNode->GetBoundElementCount();
