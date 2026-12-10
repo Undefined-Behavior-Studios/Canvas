@@ -168,16 +168,13 @@ CRenderQueue12::CRenderQueue12(Canvas::XEngine* pEngine, CDevice12 *pDevice, con
 
     // Initialize task graphs - all start with work CLs closed
     m_GpuTaskGraph.Init(pD3DDevice, pCQ, &m_AllocatorPool);
-    m_UIGpuTaskGraph.Init(pD3DDevice, pCQ, &m_AllocatorPool);
     m_PresentGpuTaskGraph.Init(pD3DDevice, pCQ, &m_AllocatorPool);
 
     // Name the task graph command lists for D3D12 debug tools
     if (name)
     {
-        SetD3D12DebugName(m_GpuTaskGraph.GetWorkCommandList(),        name, "Scene_WorkCL");
-        SetD3D12DebugName(m_GpuTaskGraph.GetFixupCommandList(),       name, "Scene_FixupCL");
-        SetD3D12DebugName(m_UIGpuTaskGraph.GetWorkCommandList(),      name, "UI_WorkCL");
-        SetD3D12DebugName(m_UIGpuTaskGraph.GetFixupCommandList(),     name, "UI_FixupCL");
+        SetD3D12DebugName(m_GpuTaskGraph.GetWorkCommandList(),        name, "Frame_WorkCL");
+        SetD3D12DebugName(m_GpuTaskGraph.GetFixupCommandList(),       name, "Frame_FixupCL");
         SetD3D12DebugName(m_PresentGpuTaskGraph.GetWorkCommandList(), name, "Present_WorkCL");
         SetD3D12DebugName(m_PresentGpuTaskGraph.GetFixupCommandList(),name, "Present_FixupCL");
     }
@@ -376,17 +373,10 @@ void CRenderQueue12::Flush()
             m_pCommandQueue->Wait(pFence, token->Value);
     }
 
-    // Dispatch order: scene -> UI
     if (m_TaskGraphActive)
         m_GpuTaskGraph.Dispatch();
 
-    if (m_UICommandListOpen)
-    {
-        m_UICommandListOpen = false;
-        m_UIGpuTaskGraph.Dispatch();
-    }
-    
-    // Signal fence for scene + UI work (allocator rotation depends on this)
+    // Signal fence for the frame's work (allocator rotation depends on this)
     m_pCommandQueue->Signal(m_pFence, ++m_FenceValue);
 
     // Record ring buffer usage for this frame
@@ -394,15 +384,13 @@ void CRenderQueue12::Flush()
 
     // Tag this frame's descriptor slots with the fence just signalled; they become
     // reclaimable once the GPU passes it.  All RTV/DSV (BeginFrame) and SRV (EndFrame)
-    // allocations for this frame are consumed by the scene + UI work signalled above.
+    // allocations for this frame are consumed by the work signalled above.
     m_RTVRing.MarkSubmissionEnd(m_FenceValue);
     m_DSVRing.MarkSubmissionEnd(m_FenceValue);
     m_SRVRing.MarkSubmissionEnd(m_FenceValue);
 
-    // Reset scene and UI graphs for next frame
-    UINT64 completedFenceValue = m_pFence->GetCompletedValue();
-    m_GpuTaskGraph.Reset(m_FenceValue, completedFenceValue);
-    m_UIGpuTaskGraph.Reset(m_FenceValue, completedFenceValue);
+    // Reset the frame graph for the next frame
+    m_GpuTaskGraph.Reset(m_FenceValue, m_pFence->GetCompletedValue());
 
     m_TaskGraphActive = false;
 }
@@ -414,7 +402,7 @@ GEMMETHODIMP CRenderQueue12::FlushAndPresent(Canvas::XGfxSwapChain *pSwapChain)
     {
         CSwapChain12 *pIntSwapChain = static_cast<CSwapChain12 *>(pSwapChain);
 
-        // Dispatch scene and UI graphs first
+        // Dispatch the frame graph first
         Flush();
 
         // Back buffer -> COMMON for Present. Always dispatched last via the present graph.
@@ -1752,7 +1740,8 @@ Gem::Result CRenderQueue12::UploadTextureRegion(
 
         D3D12_BOX srcBox = { 0, 0, 0, width, height, 1 };
 
-        auto& taskGraph = m_UICommandListOpen ? m_UIGpuTaskGraph : m_GpuTaskGraph;
+        EnsureTaskGraphActive();
+        auto& taskGraph = m_GpuTaskGraph;
         auto& copyTask = taskGraph.CreateTask("UploadTextureRegion");
         taskGraph.DeclareTextureUsage(copyTask, pDst,
             D3D12_BARRIER_LAYOUT_COMMON,
@@ -1797,9 +1786,8 @@ GEMMETHODIMP CRenderQueue12::FinalizeUploadAsShaderResource(Canvas::XGfxSurface 
         // Cross-queue synchronization with the device's copy queue is handled
         // by Flush() (it issues a Wait against the copy queue fence before
         // dispatching this graph).
-        if (!m_UICommandListOpen)
-            EnsureTaskGraphActive();
-        auto& taskGraph = m_UICommandListOpen ? m_UIGpuTaskGraph : m_GpuTaskGraph;
+        EnsureTaskGraphActive();
+        auto& taskGraph = m_GpuTaskGraph;
         auto& fixupTask = taskGraph.CreateTask("FinalizeUploadAsShaderResource");
         taskGraph.DeclareTextureUsage(fixupTask, pDst,
             D3D12_BARRIER_LAYOUT_SHADER_RESOURCE,
@@ -1929,27 +1917,6 @@ GEMMETHODIMP CRenderQueue12::BeginFrame(
         
         m_pCurrentSwapChain = pIntSwapChain;
         pIntSwapChain->m_BackBufferModified = true;
-
-        // Open UI graph work CL for text/HUD recording
-        m_UIGpuTaskGraph.GetWorkCommandList()->Reset(
-            m_UIGpuTaskGraph.GetWorkAllocator(), nullptr);
-        m_UICommandListOpen = true;
-
-        // UI task: set up back buffer as render target for UI draws
-        auto& uiBeginTask = m_UIGpuTaskGraph.CreateTask("UIBeginFrame");
-        m_UIGpuTaskGraph.DeclareTextureUsage(uiBeginTask, pBackBuffer,
-            D3D12_BARRIER_LAYOUT_RENDER_TARGET,
-            D3D12_BARRIER_SYNC_RENDER_TARGET,
-            D3D12_BARRIER_ACCESS_RENDER_TARGET);
-        uiBeginTask.RecordFunc = [&, this](ID3D12GraphicsCommandList* pCL)
-        {
-            pCL->OMSetRenderTargets(1, &m_CurrentRTV, FALSE, nullptr);
-            pCL->RSSetViewports(1, &viewport);
-            pCL->RSSetScissorRects(1, &scissor);
-            pCL->SetDescriptorHeaps(2, m_DescriptorHeapsArray);
-            pCL->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-        };
-        m_UIGpuTaskGraph.InsertTask(uiBeginTask);
     }
     catch (Gem::GemError &e)
     {
@@ -2331,14 +2298,14 @@ void CRenderQueue12::DrawUI()
         recordOps.push_back(record);
     }
 
-    auto& drawTask = m_UIGpuTaskGraph.CreateTask("DrawUI");
-    m_UIGpuTaskGraph.DeclareTextureUsage(drawTask, pBackBuffer,
+    auto& drawTask = CreateGpuTask("DrawUI");
+    DeclareGpuTextureUsage(drawTask, pBackBuffer,
         D3D12_BARRIER_LAYOUT_RENDER_TARGET,
         D3D12_BARRIER_SYNC_RENDER_TARGET,
         D3D12_BARRIER_ACCESS_RENDER_TARGET);
     for (const auto& entry : atlasPageSRVs)
     {
-        m_UIGpuTaskGraph.DeclareTextureUsage(drawTask, entry.first,
+        DeclareGpuTextureUsage(drawTask, entry.first,
             D3D12_BARRIER_LAYOUT_SHADER_RESOURCE,
             D3D12_BARRIER_SYNC_PIXEL_SHADING,
             D3D12_BARRIER_ACCESS_SHADER_RESOURCE);
@@ -2348,6 +2315,7 @@ void CRenderQueue12::DrawUI()
     drawTask.RecordFunc = [pRecordOps, glyphsAddr, this](ID3D12GraphicsCommandList* pCL)
     {
         pCL->OMSetRenderTargets(1, &m_CurrentRTV, FALSE, nullptr);
+        pCL->RSSetViewports(1, &m_BackBufferViewport);
         pCL->SetDescriptorHeaps(2, m_DescriptorHeapsArray);
         pCL->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 
@@ -2382,7 +2350,7 @@ void CRenderQueue12::DrawUI()
         }
         pCL->RSSetScissorRects(1, &m_BackBufferScissor);
     };
-    m_UIGpuTaskGraph.InsertTask(drawTask);
+    m_GpuTaskGraph.InsertTask(drawTask);
 
     ReleaseUIDrawLists();
 }
@@ -3830,7 +3798,7 @@ GEMMETHODIMP CRenderQueue12::EndFrame()
         m_RenderableQueue.clear();
         try
         {
-            // The UI task graph may hold surface writes to the held surfaces
+            // The frame graph may hold surface writes to the held surfaces
             ReleaseUIDrawLists();
         }
         catch (...)

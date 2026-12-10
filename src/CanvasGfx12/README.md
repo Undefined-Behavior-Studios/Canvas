@@ -44,7 +44,7 @@ pWorld->Update(dt)               Scene graph propagates dirty transforms.
                                  SubmitUIDrawList for each UI graph.
                                    Lights  --> accumulated into per-frame array
                                    Meshes  --> queued in m_RenderableQueue
-                                   UI draw lists --> glyph atlas writes queued
+                                   UI draw lists --> glyph atlas writes recorded
                                      as copy tasks; primitives copied to
                                      m_UIDrawOps
 
@@ -68,10 +68,9 @@ pRenderQueue->EndFrame()         Uploads per-frame constants (camera, lights).
                                  submitted UI primitive in order.
 
 pRenderQueue->FlushAndPresent()  Wait on copy-queue fence (if uploads pending).
-                                 Dispatch scene task graph:
+                                 Dispatch the frame graph:
                                    Compute fixup barriers (committed vs. assumed).
                                    Submit [FixupCL, WorkCL] via ECL.
-                                 Dispatch UI task graph.
                                  Signal the render fence.
                                  Dispatch present task graph:
                                    Transition back buffer to COMMON.
@@ -80,7 +79,7 @@ pRenderQueue->FlushAndPresent()  Wait on copy-queue fence (if uploads pending).
                                  Call IDXGISwapChain::Present.
                                  Reclaim completed upload ring space,
                                  retired buffers, and deferred GEM refs.
-                                 Reset all three task graphs for the next frame.
+                                 Reset both task graphs for the next frame.
 ```
 
 A complete bootstrap sequence showing device creation, scene setup, and the render loop can be found in the [top-level README](../../README.md#getting-started).
@@ -251,7 +250,7 @@ The graph lives in `D3D12ResourceUtils` and is specified in [GpuTaskGraph.md](D3
 ### Frame Flow
 
 ```
-BeginFrame        Set up G-buffer pass, clear targets, open UI graph
+BeginFrame        Set up G-buffer pass, clear targets
   SubmitForRender   Enqueue scene nodes (meshes, lights)
   SubmitUIDrawList  Enqueue a UI draw list (boxes, glyph runs)
 EndFrame          Draw geometry, compose lighting, draw UI
@@ -262,17 +261,16 @@ These methods must be called in this order. `BeginFrame` stores the current swap
 
 ### Task Graphs
 
-The render queue owns three independent `CGpuTaskGraph` instances:
+The render queue owns two `CGpuTaskGraph` instances:
 
 | Graph | Purpose |
 |---|---|
-| **Scene** | Geometry pass, per-object draws, deferred composition |
-| **UI** | Glyph atlas writes and the UI draw lists' primitives |
+| **Frame** | The frame's work in the order it is recorded: uploads, the geometry pass, per-object draws, deferred composition, glyph atlas writes, and the UI draw lists' primitives |
 | **Present** | Back buffer transition to COMMON for DXGI presentation |
 
-Each graph has its own work and fixup command lists and pulls allocators from a shared `CCommandAllocatorPool`.
+Each graph has its own work and fixup command lists and pulls allocators from a shared `CCommandAllocatorPool`. Each graph maps to one `ExecuteCommandLists` call, and ECL submissions on the same queue execute in order.
 
-The split into three graphs is a design choice, not a correctness requirement. Each graph maps to one `ExecuteCommandLists` call, and the D3D12 spec guarantees that ECL submissions on the same queue execute in order. Separating them keeps each graph's barrier-resolution scope small and allows the scene and UI graphs to be dispatched independently. The present graph exists only to emit the back-buffer transition to COMMON, which must happen after UI drawing is complete.
+A task records its commands when it is inserted, so the frame graph's command list holds the frame's work in insertion order. Each task sets the pipeline state, render targets, viewport, and scissor it draws with, and the graph places the barriers between tasks from their declared usage, so work drawn into a surface is complete before a later task samples it. The present graph exists only to emit the back-buffer transition to COMMON, after the frame's work.
 
 ### Descriptor Heap Management
 
@@ -449,22 +447,21 @@ The shadow atlas itself is bound at `t7`. When no shadow casters exist in a fram
 
 The render queue draws UI from the draw lists that UI graphs submit with `SubmitUIDrawList` (see [CanvasUI](../../docs/CanvasUI.md#rendering)). A draw list holds its target surface, boxes and glyph runs in draw order, each with a clip rectangle and an opacity, and the surface writes that add new glyphs to its atlas pages. The render queue needs no knowledge of nodes, layout, or text.
 
-`SubmitUIDrawList` checks the draw list's indices and target, queues its surface writes as copy tasks on the UI task graph, and copies its primitives into `m_UIDrawOps`, premultiplying each color by its alpha and its primitive's opacity. Glyphs go into `m_UIGlyphs` as `HlslGlyphInstance`s, and each glyph run's atlas page is held until the frame draws it.
+`SubmitUIDrawList` checks the draw list's indices and target, records its surface writes as copy tasks on the frame graph, and copies its primitives into `m_UIDrawOps`, premultiplying each color by its alpha and its primitive's opacity. Glyphs go into `m_UIGlyphs` as `HlslGlyphInstance`s, and each glyph run's atlas page is held until the frame draws it.
 
 The render queue draws UI only into the back buffer of the frame's swap chain: a draw list with primitives whose target is any other surface, or that is submitted outside `BeginFrame` and `EndFrame`, is rejected with `InvalidArg`.
 
-During `EndFrame`, `DrawUI` writes the frame's glyphs to the upload ring once and inserts a single `DrawUI` task that draws every primitive in submission order: a box with the rect PSO, from per-draw constants, and a glyph run with the text PSO, from its atlas page. Each primitive's clip rectangle, clamped to the render target, becomes its scissor rectangle. The copy tasks come before the `DrawUI` task in the UI task graph, and the task declares each atlas page in the shader-resource layout, so the task graph emits the page's transition from the copies' COMMON layout.
+During `EndFrame`, `DrawUI` writes the frame's glyphs to the upload ring once and inserts a single `DrawUI` task that draws every primitive in submission order: a box with the rect PSO, from per-draw constants, and a glyph run with the text PSO, from its atlas page. Each primitive's clip rectangle, clamped to the render target, becomes its scissor rectangle. The copy tasks come before the `DrawUI` task in the frame graph, and the task declares each atlas page in the shader-resource layout, so the task graph emits the page's transition from the copies' COMMON layout.
 
 ### Frame Submission
 
 `Flush` performs the following steps:
 
 1. Waits on any pending copy-queue fence token so uploads are visible.
-2. Dispatches the scene task graph.
-3. Dispatches the UI task graph.
-4. Signals the render fence.
-5. Marks the upload ring submission boundary.
-6. Resets both task graphs for the next frame.
+2. Dispatches the frame graph.
+3. Signals the render fence.
+4. Marks the upload ring submission boundary.
+5. Resets the frame graph for the next frame.
 
 `FlushAndPresent` calls `Flush`, then dispatches the present task graph to transition the back buffer to COMMON, waits on the DXGI frame latency waitable object, calls `IDXGISwapChain::Present`, and reclaims completed resources.
 
