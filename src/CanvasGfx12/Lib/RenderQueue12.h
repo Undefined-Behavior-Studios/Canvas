@@ -475,7 +475,6 @@ public:
 
     // Shared allocator pool for all task graphs
     CCommandAllocatorPool m_AllocatorPool;
-    bool m_UICommandListOpen = false;
     CComPtr<ID3D12DescriptorHeap> m_pShaderResourceDescriptorHeap;
     CComPtr<ID3D12DescriptorHeap> m_pSamplerDescriptorHeap;
     CComPtr<ID3D12DescriptorHeap> m_pRTVDescriptorHeap;
@@ -1009,9 +1008,9 @@ private:
         const Canvas::Math::AABB&         sceneBounds,
         UINT                              resolution);
     
-    // GPU Task Graphs - three graphs dispatched in order: scene -> UI -> present
-    Canvas::CGpuTaskGraph m_GpuTaskGraph;        // Scene: geometry, composite
-    Canvas::CGpuTaskGraph m_UIGpuTaskGraph;       // UI: text, HUD overlays
+    // GPU task graphs, dispatched in order: the frame's work, in the order it is recorded, then
+    // the back buffer's transition for present
+    Canvas::CGpuTaskGraph m_GpuTaskGraph;         // Frame: uploads, passes, and UI, in order
     Canvas::CGpuTaskGraph m_PresentGpuTaskGraph;  // Present: back buffer -> COMMON
     bool m_TaskGraphActive = false;
 };
