@@ -16,7 +16,7 @@
 //      SubmitForRender at node granularity.
 //
 // Refit cannot follow structure changes -- nodes added or removed, or
-// elements bound -- so the caller rebuilds after one (CWorld does, from
+// elements bound -- so the caller rebuilds after one (CWorldCuller does, from
 // SceneChangeTracker::HasStructureChanged).
 //
 // This class does NOT:

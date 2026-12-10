@@ -24,6 +24,7 @@ add_library(CanvasCore SHARED
     BVH.cpp
     WorldBVH.cpp
     LightBVH.cpp
+    WorldCuller.cpp
 
     # Header files (for IDE organization)
     ../Inc/CanvasCore.h
@@ -56,6 +57,7 @@ add_library(CanvasCore SHARED
     BVH.h
     WorldBVH.h
     LightBVH.h
+    WorldCuller.h
     pch.h
     targetver.h
 )

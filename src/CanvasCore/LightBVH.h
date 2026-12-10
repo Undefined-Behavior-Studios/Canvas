@@ -26,7 +26,7 @@
 // the world's SceneChangeTracker reports as moved or as having a light
 // change its range or spot angles.  It cannot follow structure changes
 // -- nodes added or removed, or elements bound -- so the caller
-// rebuilds after one (CWorld does, from
+// rebuilds after one (CWorldCuller does, from
 // SceneChangeTracker::HasStructureChanged); until then, a light added
 // since Build is in neither list, and a consumer filtering by
 // visibility drops it.
