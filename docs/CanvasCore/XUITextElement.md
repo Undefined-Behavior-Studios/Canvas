@@ -38,7 +38,7 @@ struct TextLayoutConfig
 | Field            | Description                                                                             |
 |------------------|-----------------------------------------------------------------------------------------|
 | `Color`          | The text [color](XUIElement.md#colors)                                                  |
-| `FontSize`       | The size of one em, in pixels                                                           |
+| `FontSize`       | The size of one em, in [UI units](../CanvasUI.md#coordinates-and-units) |
 | `LineHeight`     | A multiplier on the distance between lines, which is the font's [line height](XFont.md#getascender-getdescender-getlinegap) at `FontSize` |
 | `DisableKerning` | Reserved for kerning; the layout applies no kerning, so the field changes nothing      |
 

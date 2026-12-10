@@ -1,6 +1,6 @@
 # XUIElement
 
-Something a [UI node](XUINode.md) draws, such as text, after the node's [box](XUINode.md#box). An element draws at its node's global position plus its own local offset, in pixels of the render target. A node holds the elements bound to it, and an element refers to its node weakly. [CanvasUI](../CanvasUI.md) describes how UI graphs, nodes, and elements fit together.
+Something a [UI node](XUINode.md) draws, such as text, after the node's [box](XUINode.md#box). An element draws at its node's global position plus its own local offset, in [UI units](../CanvasUI.md#coordinates-and-units). A node holds the elements bound to it, and an element refers to its node weakly. [CanvasUI](../CanvasUI.md) describes how UI graphs, nodes, and elements fit together.
 
 Inherits [`XObject`](XObject.md). The UI element is [`XUITextElement`](XUITextElement.md), which the engine creates with [`XEngine::CreateUITextElement`](XEngine.md#createuitextelement). [`XUINode::BindElement`](XUINode.md#bindelement) binds an element to a node. An element belongs to no UI graph or graphics device: [`XUIGraph::Update`](XUIGraph.md#update) draws the elements bound to the graph's nodes.
 
@@ -65,4 +65,4 @@ const Math::FloatVector2 &GetLocalOffset() const;
 void SetLocalOffset(const Math::FloatVector2 &offset);
 ```
 
-Get and set the element's offset from its node's global position, in pixels. The offset starts at (0, 0).
+Get and set the element's offset from its node's global position, in UI units. The offset starts at (0, 0).

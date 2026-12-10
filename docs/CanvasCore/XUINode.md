@@ -6,7 +6,7 @@ Inherits `XObject`. Created by `XUIGraph::CreateNode`, which makes the new node 
 
 ## Positions
 
-Positions are in pixels of the render target, with the origin at its top-left corner and y increasing downward. A node's global position is its local position plus its parent's global position, or its local position when it has no parent. An element draws at its node's global position plus its own local offset (`XUIElement::GetLocalOffset`).
+Positions are in [UI units](../CanvasUI.md#coordinates-and-units), with the origin at the top-left corner of the graph's surface and y increasing downward. A node's global position is its local position plus its parent's global position, or its local position when it has no parent. An element draws at its node's global position plus its own local offset (`XUIElement::GetLocalOffset`).
 
 ### GetLocalPosition, SetLocalPosition
 
@@ -23,13 +23,13 @@ Get or set this node's position relative to its parent.
 Math::FloatVector2 GetGlobalPosition();
 ```
 
-Returns this node's position in the render target.
+Returns this node's position in the graph.
 
 ## Box
 
 A node's box is a rectangle at its global position, of its size, which draws before the node's elements and its children: a background color, a border with a width and color per edge, and a radius per corner, anti-aliased. The background fills the whole box, rounded at its corners, and the border draws over it, inside the box. A rounded corner between edges of different widths tapers from one width to the other. Around a rounded corner, the border's color blends from one edge's color to the other's, across the whole arc when the radius is at least the wider edge's width and over less of it as the radius shrinks. A square corner divides between its edges' colors along the line from its outer to its inner corner. An edge with no width gives a corner none of its color. A node whose width or height is 0 or less draws no box.
 
-Lengths are in pixels of the render target, colors are [UI colors](XUIElement.md#colors), and each property's default draws nothing: a size of 0, transparent colors, and widths and radii of 0. A negative, infinite, or NaN width or radius counts as 0, and when the radii of the two corners of a side add up to more than the side, every radius is scaled down by the same factor until they fit.
+Lengths are in UI units, colors are [UI colors](XUIElement.md#colors), and each property's default draws nothing: a size of 0, transparent colors, and widths and radii of 0. A negative, infinite, or NaN width or radius counts as 0, and when the radii of the two corners of a side add up to more than the side, every radius is scaled down by the same factor until they fit.
 
 ### GetSize, SetSize
 

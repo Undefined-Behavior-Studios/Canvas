@@ -1260,7 +1260,7 @@ struct UIColor
 struct TextLayoutConfig
 {
     UIColor Color = { 1.0f, 1.0f, 1.0f, 1.0f };
-    float FontSize;              // Size in pixels
+    float FontSize;              // Size in UI units
     float LineHeight;            // Multiplier of font's line gap
     bool DisableKerning;
 
@@ -1270,7 +1270,7 @@ struct TextLayoutConfig
 };
 
 //------------------------------------------------------------------------------------------------
-// A length for each edge of a UI node's box, in pixels, such as its border widths
+// A length for each edge of a UI node's box, in UI units, such as its border widths
 struct UIEdges
 {
     float Left = 0.0f;
@@ -1288,7 +1288,7 @@ struct UIBorderColors
     UIColor Bottom;
 };
 
-// A radius for each corner of a UI node's box, in pixels
+// A radius for each corner of a UI node's box, in UI units
 struct UICornerRadii
 {
     float TopLeft = 0.0f;
@@ -1377,15 +1377,32 @@ struct XUINode : public XObject
 //------------------------------------------------------------------------------------------------
 struct XUIGraph : public XObject
 {
-    GEM_INTERFACE_DECLARE(XUIGraph, 0xD4E5F60718293041);
+    GEM_INTERFACE_DECLARE(XUIGraph, 0x081294E41F28B06B);
 
     GEMMETHOD_(XGfxDevice *, GetDevice)() = 0;
     GEMMETHOD(RemoveElement)(XUIElement* pElement) = 0;
     GEMMETHOD(CreateNode)(XUINode* pParent, XUINode** ppNode) = 0;
     GEMMETHOD_(XUINode*, GetRootNode)() = 0;
+
+    // The surface the graph draws into, such as a swap chain's surface, or nullptr, the default,
+    // when the graph draws nowhere.  Each update sizes the root node to fill the surface.  The
+    // graphics backend determines which surfaces its render queue draws into.  Setting a
+    // different surface discards the last update's draw list until the next update.
+    GEMMETHOD_(XGfxSurface *, GetSurface)() = 0;
+    GEMMETHOD_(void, SetSurface)(XGfxSurface *pSurface) = 0;
+
+    // The pixels of the graph's surface in one UI unit, 1 by default.  Every UI length is in UI
+    // units.  Returns Gem::Result::InvalidArg, and keeps the scale, unless scale is finite and
+    // greater than 0.
+    GEMMETHOD_(float, GetScale)() = 0;
+    GEMMETHOD(SetScale)(float scale) = 0;
+
     // Returns Gem::Result::WrongThread when called from a thread other than the UI graph's
     // callback thread.
     GEMMETHOD(Update)() = 0;
+
+    // Submits the draw list of the last update, drawn into the graph's surface.  A graph with
+    // no surface submits nothing.
     GEMMETHOD(SubmitRenderables)(XGfxRenderQueue* pRenderQueue) = 0;
 };
 

@@ -2457,7 +2457,11 @@ GEMMETHODIMP CRenderQueue12::SubmitUIDrawList(const Canvas::GfxUIDrawList &drawL
         (drawList.SurfaceWriteCount && !drawList.pSurfaceWrites))
         return Gem::Result::BadPointer;
 
-    // Checked before anything is written, so a draw list that fails submits nothing
+    // Checked before anything is written, so a draw list that fails submits nothing.  UI draws
+    // only into the back buffer of the frame's swap chain.
+    if (drawList.PrimitiveCount &&
+        (!m_pCurrentSwapChain || drawList.pTarget != static_cast<Canvas::XGfxSurface*>(m_pCurrentSwapChain->m_pSurface.Get())))
+        return Gem::Result::InvalidArg;
     for (uint32_t i = 0; i < drawList.PrimitiveCount; ++i)
     {
         const Canvas::GfxUIPrimitive& primitive = drawList.pPrimitives[i];

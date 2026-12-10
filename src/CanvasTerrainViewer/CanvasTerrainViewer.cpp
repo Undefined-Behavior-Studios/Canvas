@@ -981,6 +981,9 @@ public:
 
             initStep = "create_ui";
             Gem::ThrowGemError(pWorld->CreateUIGraph(&m_pUIGraph));
+            Gem::TGemPtr<Canvas::XGfxSurface> pBackBuffer;
+            Gem::ThrowGemError(m_pGfxSwapChain->GetSurface(&pBackBuffer));
+            m_pUIGraph->SetSurface(pBackBuffer);
 
             Gem::TGemPtr<Canvas::XUINode> pHudNode;
             Gem::ThrowGemError(m_pUIGraph->CreateNode(nullptr, &pHudNode));

@@ -29,7 +29,11 @@ namespace Canvas
     // Buffer resource
     struct XGfxSurface : public XObject
     {
-        GEM_INTERFACE_DECLARE(XGfxSurface, 0x2F05FEAC7133843B);
+        GEM_INTERFACE_DECLARE(XGfxSurface, 0xE84218F4EDF55D26);
+
+        // The width (X) and height (Y) of the surface's top mip level, in texels, read together.  A
+        // swap chain's surface takes the size of its back buffers when they are resized.
+        GEMMETHOD_(Math::UIntVector2, GetSize)() = 0;
     };
 
     //------------------------------------------------------------------------------------------------
@@ -470,8 +474,10 @@ namespace Canvas
         const void  *pData;
     };
 
+    // A draw list's primitives draw into pTarget, the surface whose pixels its rectangles are in.
     struct GfxUIDrawList
     {
+        XGfxSurface             *pTarget        = nullptr;
         const GfxUIPrimitive    *pPrimitives    = nullptr;
         uint32_t                 PrimitiveCount = 0;
         const GfxUIBox          *pBoxes         = nullptr;
@@ -504,7 +510,8 @@ namespace Canvas
         // Copies drawList, writes its surface writes, and at EndFrame draws its primitives in
         // order over the frame and the draw lists submitted before it, blending in premultiplied
         // alpha.  A glyph run with no glyphs draws nothing.  Submits nothing, and returns
-        // BadPointer when an array with a nonzero count is nullptr, or InvalidArg when a
+        // BadPointer when an array with a nonzero count is nullptr, or InvalidArg when the draw
+        // list has primitives and its target is not a surface the queue can draw into, a
         // primitive's index or a glyph run's glyphs lie outside the draw list, a glyph run or
         // surface write has no surface, a surface write has no pixels or area, its rectangle
         // lies partly outside its surface, or its RowPitch is less than one row of its pixels or

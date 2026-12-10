@@ -10,6 +10,7 @@
 #include "Engine.h"
 #include "Object.h"
 #include "EventSource.h"
+#include "UIDrawList.h"
 
 namespace Canvas
 {
@@ -17,8 +18,6 @@ namespace Canvas
 //================================================================================================
 // TUIElement - the XUIElement methods every UI element shares
 //================================================================================================
-
-class CUIDrawBuilder;
 
 // What a UI node and graph ask of a UI element.  CanvasCore's UI elements contain it as an
 // aggregate, so only they answer QueryInterface for it.
@@ -30,7 +29,8 @@ struct XUIElementInternal : public Gem::XGeneric
     GEMMETHOD_(XUINode*, GetNode)() = 0;
     GEMMETHOD_(void, SetNode)(XUINode* pNode) = 0;
 
-    // Adds the primitives that draw the element, bound to a node at nodePosition, to builder.
+    // Adds the primitives that draw the element, bound to a node at nodePosition, in pixels of
+    // the graph's surface, to builder.
     GEMMETHOD(AddToDrawList)(CUIDrawBuilder &builder, const Math::FloatVector2 &nodePosition) = 0;
 };
 
@@ -50,8 +50,9 @@ class TUIElement : public TObject<TInterface>
         GEMMETHOD(AddToDrawList)(CUIDrawBuilder &builder, const Math::FloatVector2 &nodePosition) final
         {
             const Math::FloatVector2 &offset = m_pElement->m_LocalOffset;
+            const float scale = builder.GetScale();
             return m_pElement->AddToDrawList(builder,
-                Math::FloatVector2(nodePosition.X + offset.X, nodePosition.Y + offset.Y));
+                Math::FloatVector2(nodePosition.X + offset.X * scale, nodePosition.Y + offset.Y * scale));
         }
     };
 
@@ -64,7 +65,8 @@ protected:
     XUIElementInternal *GetInternal() { return &m_Internal; }
 
     // Adds the primitives that draw the element at position, its node's global position plus
-    // its local offset, to builder.
+    // its local offset, in pixels of the graph's surface, to builder.  The element's own
+    // lengths are UI units, builder.GetScale() pixels each.
     virtual Gem::Result AddToDrawList(CUIDrawBuilder &builder, const Math::FloatVector2 &position) = 0;
 
 public:

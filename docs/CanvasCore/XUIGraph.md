@@ -39,6 +39,32 @@ Unbinds `pElement` from its node, as [`XUIElement::Detach`](XUIElement.md#detach
 |--------------|--------------------------|
 | `BadPointer` | `pElement` is `nullptr`  |
 
+## Surface and Scale
+
+### GetSurface, SetSurface
+
+```cpp
+XGfxSurface *GetSurface();
+void SetSurface(XGfxSurface *pSurface);
+```
+
+The surface the graph draws into, such as a swap chain's surface, or `nullptr`, the default, when the graph draws nowhere. `GetSurface` returns a weak pointer; the graph holds a strong pointer to the surface it is given. Each [`Update`](#update) sizes the root node to fill the surface. The graphics backend determines which surfaces its render queue draws into: [CanvasGfx12](../../src/CanvasGfx12/README.md#ui-drawing) draws only into the back buffer of the frame's swap chain.
+
+Setting a different surface discards the draw list of the last update, so the graph submits nothing until its next `Update`.
+
+### GetScale, SetScale
+
+```cpp
+float GetScale();
+Gem::Result SetScale(float scale);
+```
+
+The pixels of the graph's surface in one UI unit, 1 by default. Every UI length, such as a node's position and size, a box's border widths and corner radii, and a text element's size, is in UI units. The scale applies from the next [`Update`](#update).
+
+| Result       | When                                                                   |
+|--------------|------------------------------------------------------------------------|
+| `InvalidArg` | `scale` is not finite and greater than 0; the graph keeps its scale    |
+
 ## Frame
 
 ### Update
@@ -47,7 +73,7 @@ Unbinds `pElement` from its node, as [`XUIElement::Detach`](XUIElement.md#detach
 Gem::Result Update();
 ```
 
-Builds the graph's **draw list**, the primitives that draw its visible elements, and releases each node's expired [handlers](../Events.md#handlers). The draw list holds each node's elements in binding order, a node's before its children's, and the children in order, so a later sibling and its subtree draw over an earlier sibling and its subtree. An element draws at its node's global position plus its local offset, as each stands when `Update` is called. A [text element](XUITextElement.md#layout-and-drawing) is laid out against the graph's glyph atlas, and the glyphs it adds are written to the atlas by the next draw list submitted.
+Builds the graph's **draw list**, the primitives that draw its visible elements, and releases each node's expired [handlers](../Events.md#handlers). The draw list holds each node's elements in binding order, a node's before its children's, and the children in order, so a later sibling and its subtree draw over an earlier sibling and its subtree. When the graph has a surface, `Update` first sizes the root node to fill it: the surface's width and height divided by the [scale](#getscale-setscale). The draw list is in pixels of the surface: each UI length is multiplied by the scale, and a node's box edges are rounded to the nearest whole pixel, so its border widths are whole pixels. An element draws at its node's rounded global position plus its local offset times the scale, as each stands when `Update` is called. A [text element](XUITextElement.md#layout-and-drawing) is laid out against the graph's glyph atlas, and the glyphs it adds are written to the atlas by the next draw list submitted.
 
 Stops at the first element that cannot be laid out, and returns its result; the graph keeps the draw list of its last successful update.
 
@@ -63,7 +89,7 @@ Stops at the first element that cannot be laid out, and returns its result; the 
 Gem::Result SubmitRenderables(XGfxRenderQueue *pRenderQueue);
 ```
 
-Submits the draw list of the graph's last successful [`Update`](#update) to `pRenderQueue`, which draws it over what the queue has drawn before, with the glyphs added to the graph's glyph atlas since a draw list was last submitted. A graph that has not been updated submits an empty draw list. A graph's draw lists go to one render queue: a draw list submitted to another queue carries none of the glyphs a submission to the first queue has written.
+Submits the draw list of the graph's last successful [`Update`](#update) to `pRenderQueue`, which draws it over what the queue has drawn before, with the glyphs added to the graph's glyph atlas since a draw list was last submitted. The draw list draws into the surface the graph had at that update. A graph that has not been updated since it was created or given a different surface, or that has no surface, submits nothing. A graph's draw lists go to one render queue: a draw list submitted to another queue carries none of the glyphs a submission to the first queue has written.
 
 | Result        | When                                    |
 |---------------|-----------------------------------------|
