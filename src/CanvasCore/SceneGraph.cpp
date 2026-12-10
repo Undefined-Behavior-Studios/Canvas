@@ -140,6 +140,19 @@ Gem::Result CSceneNode::MoveChild(XSceneNode *pChild, ChildNode *pBefore)
     if (pChildNode->m_pRootedObject)
         pChildNode->m_pRootedObject->SetReleasePending(false);
 
+    // A child that moves between graphs leaves the one it was in and joins this one.  A move
+    // within one graph is no structure change: the transform change reaches the change tracker.
+    SceneStructureListener *pOldListener = nullptr;
+    SceneStructureListener *pNewListener = nullptr;
+    if (pChildNode->m_pParent != this)
+    {
+        pNewListener = FindStructureListener();
+        if (pChildNode->m_pParent)
+            pOldListener = pChildNode->m_pParent->FindStructureListener();
+        if (pOldListener == pNewListener)
+            pOldListener = pNewListener = nullptr;
+    }
+
     ChildNode *pWrapper = nullptr;
     if (pChildNode->m_pParent == this)
     {
@@ -164,7 +177,7 @@ Gem::Result CSceneNode::MoveChild(XSceneNode *pChild, ChildNode *pBefore)
         }
 
         if (pChildNode->m_pParent)
-            pChildNode->m_pParent->ReleaseChild(pChildNode);
+            pChildNode->m_pParent->ReleaseChild(pChildNode, pOldListener);
     }
 
     // Link before pBefore, or last
@@ -179,20 +192,20 @@ Gem::Result CSceneNode::MoveChild(XSceneNode *pChild, ChildNode *pBefore)
     else
         m_pLastChild = pWrapper;
 
-    const bool parentChanged = pChildNode->m_pParent != this;
     pChildNode->m_pParent = this;
     pChildNode->InvalidateTransforms(TransformDirtyFlags::GlobalMatrix | TransformDirtyFlags::GlobalRotation);
-    if (parentChanged)
-        NotifyStructureChanged();
+    if (pNewListener)
+        pNewListener->OnSubtreeAdded(pChildNode);
     return Gem::Result::Success;
 }
 
 //------------------------------------------------------------------------------------------------
 // Takes pChild, one of this node's children, out of its child list.  Its world transform is
 // then its local transform.  Releasing the wrapper may destroy pChild.
-void CSceneNode::ReleaseChild(CSceneNode *pChild)
+void CSceneNode::ReleaseChild(CSceneNode *pChild, SceneStructureListener *pListener)
 {
-    NotifyStructureChanged();
+    if (pListener)
+        pListener->OnSubtreeRemoving(pChild);
 
     auto it = m_ChildMap.find(pChild);
     ChildNode *pWrapper = it->second;
@@ -219,7 +232,7 @@ GEMMETHODIMP CSceneNode::RemoveChild(_In_ XSceneNode* pChild)
 {
     if (!pChild || m_ChildMap.find(pChild) == m_ChildMap.end())
         return Gem::Result::InvalidArg;
-    ReleaseChild(static_cast<CSceneNode *>(pChild));
+    ReleaseChild(static_cast<CSceneNode *>(pChild), FindStructureListener());
     return Gem::Result::Success;
 }
 
@@ -341,7 +354,8 @@ GEMMETHODIMP CSceneNode::BindElement(_In_ XSceneElement *pElement)
 
     const Gem::Result result = pElement->NotifyNodeContextChanged(this);
     NotifyChangeTracker();
-    NotifyStructureChanged();
+    if (SceneStructureListener *pListener = FindStructureListener())
+        pListener->OnElementBound(this, pElement);
     return result;
 }
 
@@ -353,18 +367,18 @@ void CSceneNode::UnbindElement(XSceneElement *pElement)
     if (it == m_Elements.end())
         return;
 
+    if (SceneStructureListener *pListener = FindStructureListener())
+        pListener->OnElementUnbinding(this, pElement);
     m_Elements.erase(it);
-    NotifyStructureChanged();
 }
 
 //------------------------------------------------------------------------------------------------
-void CSceneNode::NotifyStructureChanged()
+SceneStructureListener *CSceneNode::FindStructureListener() const
 {
-    CSceneNode *pRoot = this;
+    const CSceneNode *pRoot = this;
     while (pRoot->m_pParent)
         pRoot = pRoot->m_pParent;
-    if (pRoot->m_pStructureTracker)
-        pRoot->m_pStructureTracker->NotifyStructureChanged();
+    return pRoot->m_pStructureListener;
 }
 
 //------------------------------------------------------------------------------------------------

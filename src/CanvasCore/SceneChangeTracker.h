@@ -4,18 +4,12 @@
 // Collects the scene nodes whose world-space extent may have changed: a node's global matrix
 // changed, an element was bound to it, or one of its bound elements changed its bounds (e.g. a
 // mesh instance given new mesh data, a light given a new range).  Only tracked nodes are
-// collected, so consumers that cache per-node world-space data (WorldBVH, LightBVH) track the
-// nodes they cache and update just the ones reported, rather than rereading every node every
+// collected, so a consumer that caches per-node world-space data (the world culler) tracks the
+// nodes it caches and updates just the ones reported, rather than rereading every node every
 // frame.
 //
-// It also reports structure changes under a watched root: a node added or removed anywhere
-// under it, an element bound to one or unbound, or an element's bounds changing between empty
-// and non-empty.  Consumers rebuild their per-node data then, because the tracked set itself is
-// out of date.
-//
-// One tracker serves every consumer in a world.  A node is tracked while any consumer tracks
-// it; Track and Untrack nest.  Every consumer reads GetChangedNodes and HasStructureChanged,
-// then the owner calls ClearChanges once they all have.
+// SceneStructureListener receives the structure changes of a graph as they happen: subtrees
+// joining and leaving it, and elements bound and unbound.
 //================================================================================================
 
 #pragma once
@@ -26,6 +20,7 @@ namespace Canvas
 {
 
 class CSceneNode;
+struct XSceneElement;
 struct XSceneNode;
 
 class SceneChangeTracker
@@ -48,16 +43,7 @@ public:
     // order.
     const std::vector<XSceneNode*>& GetChangedNodes() const { return m_ChangedNodes; }
 
-    // Report structure changes anywhere under `root` (see HasStructureChanged) until this
-    // tracker is destroyed.  Holds a reference on `root`.  A root is watched by at most one
-    // tracker, and a tracker watches at most one root.
-    CANVAS_API void WatchStructure(XSceneNode* root);
-
-    // Whether, since the last ClearChanges, a node was added or removed anywhere under the
-    // watched root, or an element was bound to one.
-    bool HasStructureChanged() const { return m_StructureChanged; }
-
-    // Empties the changed list and clears HasStructureChanged.  Brings each listed node's global matrix up to date first, so
+    // Empties the changed list.  Brings each listed node's global matrix up to date first, so
     // its next transform change reaches it again: a node whose global matrix is already stale
     // does not pass a change on to its subtree, whose matrices are stale too and which are
     // still listed.
@@ -66,16 +52,36 @@ public:
     // Called by a tracked node when it changes.
     void NotifyChanged(CSceneNode* node);
 
-    // Called by a node under the watched root when its structure changes.
-    void NotifyStructureChanged() { m_StructureChanged = true; }
-
 private:
     void RemoveChanged(CSceneNode* node);
 
     std::vector<XSceneNode*> m_ChangedNodes;
     size_t m_TrackedNodeCount = 0;
-    Gem::TGemPtr<XSceneNode> m_pWatchedRoot;
-    bool m_StructureChanged = false;
+};
+
+//------------------------------------------------------------------------------------------------
+// Receives the structure changes of the graph under a root node, as they happen (see
+// CSceneNode::SetStructureListener).  Moving a node within the graph, or reordering children,
+// is no structure change.  A node or element that leaves the graph is reported while it is still
+// in it, so the listener can read it before it may be destroyed.  The calls are noexcept: the
+// change they report has already been made, or is certain to be.
+class SceneStructureListener
+{
+public:
+    // `pNode` and its subtree joined the graph.
+    virtual void OnSubtreeAdded(XSceneNode* pNode) noexcept = 0;
+
+    // `pNode` and its subtree are about to leave the graph.
+    virtual void OnSubtreeRemoving(XSceneNode* pNode) noexcept = 0;
+
+    // `pElement` was bound to `pNode`, a node of the graph.
+    virtual void OnElementBound(XSceneNode* pNode, XSceneElement* pElement) noexcept = 0;
+
+    // `pElement` is about to be unbound from `pNode`, a node of the graph.
+    virtual void OnElementUnbinding(XSceneNode* pNode, XSceneElement* pElement) noexcept = 0;
+
+protected:
+    ~SceneStructureListener() = default;
 };
 
 } // namespace Canvas

@@ -23,8 +23,6 @@ add_library(CanvasCore SHARED
     UITextElement.cpp
     BVH.cpp
     DynamicAABBTree.cpp
-    WorldBVH.cpp
-    LightBVH.cpp
     WorldCuller.cpp
 
     # Header files (for IDE organization)
@@ -57,8 +55,6 @@ add_library(CanvasCore SHARED
     Timer.h
     BVH.h
     DynamicAABBTree.h
-    WorldBVH.h
-    LightBVH.h
     WorldCuller.h
     pch.h
     targetver.h
