@@ -39,7 +39,20 @@ Unbinds `pElement` from its node, as [`XUIElement::Detach`](XUIElement.md#detach
 |--------------|--------------------------|
 | `BadPointer` | `pElement` is `nullptr`  |
 
-## Surface and Scale
+## Bounds, Surface, and Scale
+
+### GetBounds, SetBounds
+
+```cpp
+UIPixelRect GetBounds();
+Gem::Result SetBounds(const UIPixelRect &bounds);
+```
+
+The graph's bounds: a rectangle in whole pixels of the view the graph is rendered into (see [Rendering](../Rendering.md#coordinates)), empty by default. From the next [`Update`](#update), the root node fills the bounds, and the draw list is in the view's pixels with the graph's origin at the bounds' top-left corner. The bounds may extend past the view's rectangle, which clips what lies outside it. Whatever sets a view's rectangle sets the bounds of the UI graphs rendered into it, such as a HUD's bounds when its window resizes.
+
+| Result       | When                                                                                   |
+|--------------|----------------------------------------------------------------------------------------|
+| `InvalidArg` | `bounds.Right` is less than `bounds.Left`, or `bounds.Bottom` less than `bounds.Top`; the graph keeps its bounds |
 
 ### GetSurface, SetSurface
 
@@ -48,7 +61,7 @@ XGfxSurface *GetSurface();
 void SetSurface(XGfxSurface *pSurface);
 ```
 
-The surface the graph draws into, such as a swap chain's surface, or `nullptr`, the default, when the graph draws nowhere. `GetSurface` returns a weak pointer; the graph holds a strong pointer to the surface it is given. Each [`Update`](#update) sizes the root node to fill the surface. The graphics backend determines which surfaces its render queue draws into: [CanvasGfx12](../../src/CanvasGfx12/README.md#ui-drawing) draws only into the back buffer of the frame's swap chain.
+The surface the graph draws into, such as a swap chain's surface, or `nullptr`, the default, when the graph draws nowhere. `GetSurface` returns a weak pointer; the graph holds a strong pointer to the surface it is given. Each [`Update`](#update) of a graph with empty bounds sizes the root node to fill the surface. The graphics backend determines which surfaces its render queue draws into: [CanvasGfx12](../../src/CanvasGfx12/README.md#ui-drawing) draws only into the back buffer of the frame's swap chain.
 
 Setting a different surface discards the draw list of the last update, so the graph submits nothing until its next `Update`.
 
@@ -73,7 +86,7 @@ The pixels of the graph's surface in one UI unit, 1 by default. Every UI length,
 Gem::Result Update();
 ```
 
-Builds the graph's **draw list**, the primitives that draw its visible elements, and releases each node's expired [handlers](../Events.md#handlers). The draw list holds each node's elements in binding order, a node's before its children's, and the children in order, so a later sibling and its subtree draw over an earlier sibling and its subtree. When the graph has a surface, `Update` first sizes the root node to fill it: the surface's width and height divided by the [scale](#getscale-setscale). The draw list is in pixels of the surface: each UI length is multiplied by the scale, and a node's box edges are rounded to the nearest whole pixel, so its border widths are whole pixels. An element draws at its node's rounded global position plus its local offset times the scale, as each stands when `Update` is called. A [text element](XUITextElement.md#layout-and-drawing) is laid out against the graph's glyph atlas, and the glyphs it adds are written to the atlas by the next draw list submitted.
+Builds the graph's **draw list**, the primitives that draw its visible elements, and releases each node's expired [handlers](../Events.md#handlers). The draw list holds each node's elements in binding order, a node's before its children's, and the children in order, so a later sibling and its subtree draw over an earlier sibling and its subtree. `Update` first sizes the root node to fill the graph's [bounds](#getbounds-setbounds), or the surface of a graph with empty bounds: their width and height divided by the [scale](#getscale-setscale). The draw list is in pixels of the view, with the graph's origin at the top-left corner of bounds that hold pixels: each UI length is multiplied by the scale, and a node's box edges are rounded to the nearest whole pixel, so its border widths are whole pixels. An element draws at its node's rounded global position plus its local offset times the scale, as each stands when `Update` is called. A [text element](XUITextElement.md#layout-and-drawing) is laid out against the graph's glyph atlas, and the glyphs it adds are written to the atlas by the next draw list submitted.
 
 Stops at the first element that cannot be laid out, and returns its result; the graph keeps the draw list of its last successful update.
 

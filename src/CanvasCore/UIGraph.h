@@ -22,6 +22,7 @@ class CUIGraph : public TObject<XUIGraph>
 
     Gem::TGemPtr<XGfxSurface> m_pSurface;
     float m_Scale = 1.0f;
+    UIPixelRect m_Bounds;
 
     // The draw list of the last successful update, and the one an update builds
     CUIDrawList m_DrawList;
@@ -51,6 +52,8 @@ public:
     GEMMETHOD_(XUINode*, GetRootNode)() override { return m_pRootNode.Get(); }
     GEMMETHOD_(XGfxSurface*, GetSurface)() override { return m_pSurface.Get(); }
     GEMMETHOD_(void, SetSurface)(XGfxSurface* pSurface) override;
+    GEMMETHOD_(UIPixelRect, GetBounds)() override { return m_Bounds; }
+    GEMMETHOD(SetBounds)(const UIPixelRect &bounds) override;
     GEMMETHOD_(float, GetScale)() override { return m_Scale; }
     GEMMETHOD(SetScale)(float scale) override;
     GEMMETHOD(Update)() override;

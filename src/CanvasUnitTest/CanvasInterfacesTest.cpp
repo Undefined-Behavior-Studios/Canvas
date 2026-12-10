@@ -4089,6 +4089,69 @@ TEST(CanvasInterfacesTest, UIGraphScaleAndSurface)
     EXPECT_EQ(3.0f, box.CornerRadii.BottomLeft);
 }
 
+// A graph's root node fills its bounds, and its draw list is in the pixels of the view, with the
+// graph's origin at the bounds' top-left corner
+TEST(CanvasInterfacesTest, UIGraphBounds)
+{
+    Gem::TGemPtr<XEngine> pEngine;
+    Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
+    CreateTestEngineAndDevice(pEngine, pDevice);
+
+    Gem::TGemPtr<Canvas::XUIGraph> pGraph;
+    ASSERT_TRUE(Succeeded(pEngine->CreateUIGraph(pDevice, &pGraph)));
+
+    // Empty by default; inverted bounds are rejected and change nothing
+    const Canvas::UIPixelRect initial = pGraph->GetBounds();
+    EXPECT_EQ(0, initial.Left);
+    EXPECT_EQ(0, initial.Right);
+    EXPECT_EQ(Gem::Result::InvalidArg, pGraph->SetBounds({ 10, 0, 5, 10 }));
+    EXPECT_EQ(Gem::Result::InvalidArg, pGraph->SetBounds({ 0, 10, 10, 5 }));
+    EXPECT_EQ(0, pGraph->GetBounds().Right);
+
+    // Bounds starting left of the view, at 2 pixels a unit
+    ASSERT_TRUE(Succeeded(pGraph->SetBounds({ -20, 50, 380, 250 })));
+    ASSERT_TRUE(Succeeded(pGraph->SetScale(2.0f)));
+    EXPECT_EQ(-20, pGraph->GetBounds().Left);
+    EXPECT_EQ(250, pGraph->GetBounds().Bottom);
+
+    Gem::TGemPtr<Canvas::XUINode> pNode;
+    ASSERT_TRUE(Succeeded(pGraph->CreateNode(nullptr, &pNode)));
+    pNode->SetLocalPosition(Canvas::Math::FloatVector2(10.0f, 20.0f));
+    pNode->SetSize(Canvas::Math::FloatVector2(15.0f, 5.0f));
+    pNode->SetBackgroundColor(Canvas::UIColor{ 1.0f, 1.0f, 1.0f, 1.0f });
+
+    // The graph names a target for the render queue that records its draw list
+    ASSERT_TRUE(Succeeded(SetUITarget(pDevice, pGraph, 640, 480)));
+    ASSERT_TRUE(Succeeded(pGraph->Update()));
+    EXPECT_EQ(200.0f, pGraph->GetRootNode()->GetSize().X) << "The bounds, not the surface, size the root";
+    EXPECT_EQ(100.0f, pGraph->GetRootNode()->GetSize().Y);
+
+    Gem::TGemPtr<UISubmitRecorder> pQueue;
+    ASSERT_TRUE(Succeeded(Gem::TGenericImpl<UISubmitRecorder>::Create(&pQueue)));
+    ASSERT_TRUE(Succeeded(pGraph->SubmitRenderables(pQueue)));
+    ASSERT_EQ(1u, pQueue->DrawLists.size());
+    const RecordedUIDrawList &drawList = pQueue->DrawLists[0];
+    ASSERT_EQ(1u, drawList.Boxes.size());
+
+    // (10, 20) units at 2 pixels a unit, from the bounds' corner at (-20, 50)
+    const Canvas::GfxUIRect &rect = drawList.Boxes[0].Rect;
+    EXPECT_EQ(0.0f, rect.Left);
+    EXPECT_EQ(90.0f, rect.Top);
+    EXPECT_EQ(30.0f, rect.Right);
+    EXPECT_EQ(100.0f, rect.Bottom);
+
+    // Empty bounds away from the origin leave the graph filling its surface, unmoved
+    ASSERT_TRUE(Succeeded(pGraph->SetBounds({ 10, 10, 10, 10 })));
+    ASSERT_TRUE(Succeeded(pGraph->Update()));
+    EXPECT_EQ(320.0f, pGraph->GetRootNode()->GetSize().X);
+    pQueue->DrawLists.clear();
+    ASSERT_TRUE(Succeeded(pGraph->SubmitRenderables(pQueue)));
+    ASSERT_EQ(1u, pQueue->DrawLists.size());
+    ASSERT_EQ(1u, pQueue->DrawLists[0].Boxes.size());
+    EXPECT_EQ(20.0f, pQueue->DrawLists[0].Boxes[0].Rect.Left);
+    EXPECT_EQ(40.0f, pQueue->DrawLists[0].Boxes[0].Rect.Top);
+}
+
 TEST(CanvasInterfacesTest, UIGraphReleasesReplacedSurface)
 {
     Gem::TGemPtr<XEngine> pEngine;

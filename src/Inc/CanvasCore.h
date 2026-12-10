@@ -1270,6 +1270,18 @@ struct TextLayoutConfig
 };
 
 //------------------------------------------------------------------------------------------------
+// A rectangle in whole pixels, with the origin at the top-left corner of the surface or view it
+// lies in and y increasing downward.  Right and Bottom are one past the last column and row.
+struct UIPixelRect
+{
+    int32_t Left = 0;
+    int32_t Top = 0;
+    int32_t Right = 0;
+    int32_t Bottom = 0;
+};
+
+//------------------------------------------------------------------------------------------------
+
 // A length for each edge of a UI node's box, in UI units, such as its border widths
 struct UIEdges
 {
@@ -1377,7 +1389,7 @@ struct XUINode : public XObject
 //------------------------------------------------------------------------------------------------
 struct XUIGraph : public XObject
 {
-    GEM_INTERFACE_DECLARE(XUIGraph, 0x081294E41F28B06B);
+    GEM_INTERFACE_DECLARE(XUIGraph, 0xD096F274299CA294);
 
     GEMMETHOD_(XGfxDevice *, GetDevice)() = 0;
     GEMMETHOD(RemoveElement)(XUIElement* pElement) = 0;
@@ -1390,6 +1402,13 @@ struct XUIGraph : public XObject
     // different surface discards the last update's draw list until the next update.
     GEMMETHOD_(XGfxSurface *, GetSurface)() = 0;
     GEMMETHOD_(void, SetSurface)(XGfxSurface *pSurface) = 0;
+
+    // The graph's bounds: a rectangle in the pixels of the view it renders into, which the root
+    // node fills from the next update, and which may extend past the view.  Empty by default.
+    // Returns Gem::Result::InvalidArg, and keeps the bounds, when Right is less than Left or
+    // Bottom is less than Top.
+    GEMMETHOD_(UIPixelRect, GetBounds)() = 0;
+    GEMMETHOD(SetBounds)(const UIPixelRect &bounds) = 0;
 
     // The pixels of the graph's surface in one UI unit, 1 by default.  Every UI length is in UI
     // units.  Returns Gem::Result::InvalidArg, and keeps the scale, unless scale is finite and
