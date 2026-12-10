@@ -14,6 +14,7 @@ namespace Canvas
 CWorld::CWorld(XEngine *pEngine, XGfxDevice *pDevice) :
     TObject(pEngine),
     m_pDevice(pDevice),
+    m_Culler(pDevice),
     m_EventSource(this, this, pEngine)
 {
 }
@@ -25,7 +26,7 @@ void CWorld::Initialize()
     Gem::ThrowGemError(m_pEngine->CreateSceneNode(&pRoot, "SceneRoot")); // throw(Gem::GemError)
     m_pRoot = pRoot;
     static_cast<CSceneNode *>(pRoot.Get())->SetWorldRoot();
-    m_ChangeTracker.WatchStructure(pRoot);
+    m_Culler.Initialize(pRoot);
 }
 
 //------------------------------------------------------------------------------------------------
@@ -593,52 +594,20 @@ GEMMETHODIMP CWorld::SubmitRenderables(XGfxRenderQueue *pRenderQueue)
 
         pRenderQueue->SetBackground(&m_Background);
 
-        // Build on the first frame, or if nodes were added or removed
-        // or elements bound or unbound since the last frame.
-        // Otherwise refit, so nodes and lights that changed since the
-        // last frame are culled where they are now.  Both BVHs read
-        // the same changes, so they are cleared after both.
-        const uint64_t meshBoundsGeneration = m_pDevice->GetMeshBoundsGeneration();
-        if (meshBoundsGeneration != m_MeshBoundsGeneration)
+        // Renderable nodes are culled to the camera's frustum; non-renderable nodes (lights,
+        // cameras) pass through.  With no active camera, nothing renderable or lit is submitted.
+        if (m_pActiveCamera)
         {
-            m_WorldBVH.InvalidateAllBounds();
-            m_MeshBoundsGeneration = meshBoundsGeneration;
+            const Math::Frustum frustum = Math::Frustum::FromViewProjection(
+                m_pActiveCamera->GetViewProjectionMatrix(), /*reverseZ*/ true);
+            m_Culler.QueryFrustum(frustum, m_VisibleNodeScratch, m_VisibleLightsScratch);
         }
-        const bool structureChanged = m_ChangeTracker.HasStructureChanged();
-        if (m_WorldBVH.IsBuilt() && !structureChanged)
-            m_WorldBVH.Refit();
         else
-            m_WorldBVH.Build(m_pRoot.Get());
-        if (m_LightBVH.IsBuilt() && !structureChanged)
-            m_LightBVH.Refit();
-        else
-            m_LightBVH.Build(m_pRoot.Get());
-        m_ChangeTracker.ClearChanges();
-
-        // Visibility filter: renderable nodes are gated by frustum
-        // visibility; non-renderable nodes (lights, cameras) always
-        // pass through.  No active camera => empty visible set =>
-        // nothing renderable is submitted.
-        m_VisibleNodeScratch.clear();
-        if (m_pActiveCamera)
-            m_WorldBVH.QueryFrustum(m_pActiveCamera.Get(), m_VisibleNodeScratch);
-
-        // Light visibility: union of untracked lights (ambient /
-        // directional / area -- always relevant) and frustum-culled
-        // tracked lights.  Order within the list is unspecified; the
-        // renderer's filter is set-membership, not rank-keyed.
-        m_VisibleLightsScratch.clear();
-        const std::vector<XLight*>& untracked = m_LightBVH.GetUntrackedLights();
-        m_VisibleLightsScratch.insert(m_VisibleLightsScratch.end(),
-                                      untracked.begin(), untracked.end());
-
-        m_VisibleTrackedLightsScratch.clear();
-        if (m_pActiveCamera)
-            m_LightBVH.QueryFrustum(m_pActiveCamera.Get(), m_VisibleTrackedLightsScratch);
-
-        m_VisibleLightsScratch.insert(m_VisibleLightsScratch.end(),
-                                      m_VisibleTrackedLightsScratch.begin(),
-                                      m_VisibleTrackedLightsScratch.end());
+        {
+            m_Culler.ApplyChanges();
+            m_VisibleNodeScratch.clear();
+            m_VisibleLightsScratch.clear();
+        }
 
         // Always install the filter, even when the visible-lights
         // list is empty -- the renderer's contract treats an empty
@@ -663,7 +632,7 @@ GEMMETHODIMP CWorld::SubmitRenderables(XGfxRenderQueue *pRenderQueue)
             // visible set.  Non-renderable nodes pass through.
             if (pNode->GetBoundElementCount() > 0)
             {
-                const bool renderable = m_WorldBVH.IsRenderableNode(pNode);
+                const bool renderable = m_Culler.IsRenderableNode(pNode);
                 const bool visible    = !renderable || m_VisibleNodeScratch.count(pNode) > 0;
                 if (visible)
                     Gem::ThrowGemError(pRenderQueue->SubmitForRender(pNode));
