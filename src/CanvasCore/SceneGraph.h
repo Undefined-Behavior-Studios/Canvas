@@ -42,11 +42,6 @@ protected:
     // derives a world-space extent from (e.g. a light's range).
     void NotifyBoundsChanged();
 
-    // Reports a structure change to the tracker watching the root of the attached node's
-    // graph.  Elements call this when their bounds change between empty and non-empty, which
-    // changes whether their node is renderable.
-    void NotifyStructureChanged();
-
 public:
     // Default returns an empty AABB.  Renderable elements (CMeshInstance, ...)
     // override with their node-local vertex envelope.
@@ -276,10 +271,12 @@ public: // XSceneNode methods
             m_pChangeTracker->NotifyChanged(this);
     }
 
-    // Reports a structure change -- a child added or removed, an element bound or unbound, or an
-    // element's bounds changing between empty and non-empty -- to the tracker watching the root
-    // of this node's graph, if any.
-    void NotifyStructureChanged();
+    // Makes pListener, or nobody when it is null, receive the structure changes of the graph
+    // under this node, which has no parent.  A graph has at most one listener.
+    void SetStructureListener(SceneStructureListener *pListener) { m_pStructureListener = pListener; }
+
+    // The listener of the graph this node is in, or nullptr when it has none.
+    SceneStructureListener *FindStructureListener() const;
 
     // Removes pElement from this node's bound elements, releasing this node's reference to it,
     // which may destroy it.  Leaves the element's own node pointer to the caller.  Does nothing
@@ -300,16 +297,19 @@ private:
     uint32_t m_ChangeTrackCount = 0;
     uint32_t m_ChangedIndex = kNotChanged;
 
-    // The tracker watching this node's structure changes and its subtree's, when this node is a
-    // watched root (see SceneChangeTracker::WatchStructure).
-    SceneChangeTracker *m_pStructureTracker = nullptr; // Weak pointer
+    // The listener receiving the structure changes of the graph under this node, when this node
+    // is a root (see SetStructureListener).
+    SceneStructureListener *m_pStructureListener = nullptr; // Weak pointer
 
     // Helper to invalidate transforms on this node and propagate to children
     void InvalidateTransforms(TransformDirtyFlags flags);
 
     void UnlinkWrapper(ChildNode *pWrapper);
     Gem::Result MoveChild(XSceneNode *pChild, ChildNode *pBefore);
-    void ReleaseChild(CSceneNode *pChild);
+
+    // Takes pChild out of this node's children.  pListener, when not null, is told first that
+    // pChild's subtree is leaving its graph.
+    void ReleaseChild(CSceneNode *pChild, SceneStructureListener *pListener);
 };
 
 //------------------------------------------------------------------------------------------------
@@ -343,13 +343,6 @@ void TSceneElement<_Base>::NotifyBoundsChanged()
 {
     if (m_pNode)
         static_cast<CSceneNode *>(m_pNode)->NotifyChangeTracker();
-}
-
-template<class _Base>
-void TSceneElement<_Base>::NotifyStructureChanged()
-{
-    if (m_pNode)
-        static_cast<CSceneNode *>(m_pNode)->NotifyStructureChanged();
 }
 
 }

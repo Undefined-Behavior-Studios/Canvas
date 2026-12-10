@@ -5,6 +5,7 @@
 
 #include "pch.h"
 #include "SceneChangeTracker.h"
+#include "SceneGraph.h"
 
 #include <algorithm>
 
@@ -163,60 +164,90 @@ TEST(SceneChangeTrackerTest, TrackNests)
     EXPECT_TRUE(tracker.GetChangedNodes().empty());
 }
 
-// Adding or removing a node anywhere under the watched root, or binding an element to one,
-// reports a structure change.  Reordering children, moving nodes, and changes to a graph the
-// root does not contain do not.
-TEST(SceneChangeTrackerTest, ReportsStructureChanges)
+// Records the structure changes a SceneStructureListener receives
+class RecordingListener : public SceneStructureListener
+{
+public:
+    std::vector<std::string> Calls;
+
+    void OnSubtreeAdded(XSceneNode* pNode) noexcept override { Calls.push_back(std::string("Added ") + pNode->GetName()); }
+    void OnSubtreeRemoving(XSceneNode* pNode) noexcept override { Calls.push_back(std::string("Removing ") + pNode->GetName()); }
+    void OnElementBound(XSceneNode* pNode, XSceneElement*) noexcept override { Calls.push_back(std::string("Bound to ") + pNode->GetName()); }
+    void OnElementUnbinding(XSceneNode* pNode, XSceneElement*) noexcept override { Calls.push_back(std::string("Unbinding from ") + pNode->GetName()); }
+
+    std::vector<std::string> Take() { return std::exchange(Calls, {}); }
+};
+
+Gem::TGemPtr<XSceneNode> MakeNamedChild(XEngine* engine, XSceneNode* parent, const char* name)
+{
+    Gem::TGemPtr<XSceneNode> pNode;
+    EXPECT_TRUE(Succeeded(engine->CreateSceneNode(&pNode, name)));
+    if (parent)
+        EXPECT_TRUE(Succeeded(parent->AddChild(pNode)));
+    return pNode;
+}
+
+using Calls = std::vector<std::string>;
+
+// A graph's listener hears of subtrees joining and leaving it, naming the subtree's top node,
+// and of elements bound and unbound anywhere in it.  Moves and reorders within the graph, and
+// changes to other graphs, it does not hear of.
+TEST(SceneStructureListenerTest, ReportsStructureChanges)
 {
     Gem::TGemPtr<XEngine> pEngine;
     Gem::TGemPtr<XGfxDevice> pDevice;
     CreateTestEngineAndDevice(pEngine, pDevice);
 
-    auto pRoot = MakeChild(pEngine, nullptr);
-    auto pBranch = MakeChild(pEngine, pRoot);
-    auto pLeafA = MakeChild(pEngine, pBranch);
-    auto pLeafB = MakeChild(pEngine, pBranch);
+    auto pRoot = MakeNamedChild(pEngine, nullptr, "Root");
+    auto pBranch = MakeNamedChild(pEngine, pRoot, "Branch");
+    auto pLeafA = MakeNamedChild(pEngine, pBranch, "LeafA");
+    auto pLeafB = MakeNamedChild(pEngine, pBranch, "LeafB");
 
-    // A separate graph, built up before it joins the watched one.
-    auto pSubtree = MakeChild(pEngine, nullptr);
-    auto pSubtreeChild = MakeChild(pEngine, pSubtree);
+    // A separate graph, built up before it joins the listened-to one
+    auto pSubtree = MakeNamedChild(pEngine, nullptr, "Subtree");
+    auto pSubtreeChild = MakeNamedChild(pEngine, pSubtree, "SubtreeChild");
 
-    SceneChangeTracker tracker;
-    tracker.WatchStructure(pRoot);
-    EXPECT_FALSE(tracker.HasStructureChanged());
+    RecordingListener listener;
+    static_cast<CSceneNode*>(pRoot.Get())->SetStructureListener(&listener);
 
     Gem::TGemPtr<XLight> pLight;
     EXPECT_TRUE(Succeeded(pEngine->CreateLight(LightType::Point, &pLight)));
     EXPECT_TRUE(Succeeded(pSubtreeChild->BindElement(pLight)));
     pLeafA->SetLocalTranslation(kOffset);
     EXPECT_TRUE(Succeeded(pBranch->InsertChildBefore(pLeafB, pLeafA)));
-    EXPECT_FALSE(tracker.HasStructureChanged()) << "Unwatched graph, a move, and a reorder";
+    EXPECT_EQ(listener.Take(), Calls{}) << "Another graph, a move, and a reorder";
 
     EXPECT_TRUE(Succeeded(pLeafA->AddChild(pSubtree)));
-    EXPECT_TRUE(tracker.HasStructureChanged()) << "AddChild";
-    tracker.ClearChanges();
-    EXPECT_FALSE(tracker.HasStructureChanged());
+    EXPECT_EQ(listener.Take(), Calls{ "Added Subtree" });
 
     Gem::TGemPtr<XMeshInstance> pMesh;
     EXPECT_TRUE(Succeeded(pEngine->CreateMeshInstance(&pMesh)));
     EXPECT_TRUE(Succeeded(pSubtreeChild->BindElement(pMesh)));
-    EXPECT_TRUE(tracker.HasStructureChanged()) << "BindElement deep under the root";
-    tracker.ClearChanges();
+    EXPECT_EQ(listener.Take(), Calls{ "Bound to SubtreeChild" });
+
+    EXPECT_TRUE(Succeeded(pLeafB->BindElement(pMesh)));
+    EXPECT_EQ(listener.Take(), (Calls{ "Unbinding from SubtreeChild", "Bound to LeafB" })) << "Rebinding";
 
     EXPECT_TRUE(Succeeded(pMesh->Detach()));
-    EXPECT_TRUE(tracker.HasStructureChanged()) << "Detach";
-    tracker.ClearChanges();
+    EXPECT_EQ(listener.Take(), Calls{ "Unbinding from LeafB" });
 
     EXPECT_TRUE(Succeeded(pLeafB->AddChild(pSubtreeChild)));
-    EXPECT_TRUE(tracker.HasStructureChanged()) << "Reparenting within the graph";
-    tracker.ClearChanges();
+    EXPECT_EQ(listener.Take(), Calls{}) << "Reparenting within the graph";
 
     EXPECT_TRUE(Succeeded(pBranch->RemoveChild(pLeafA)));
-    EXPECT_TRUE(tracker.HasStructureChanged()) << "RemoveChild";
-    tracker.ClearChanges();
+    EXPECT_EQ(listener.Take(), Calls{ "Removing LeafA" });
 
-    EXPECT_TRUE(Succeeded(pLeafA->AddChild(MakeChild(pEngine, nullptr))));
-    EXPECT_FALSE(tracker.HasStructureChanged()) << "Under a node removed from the graph";
+    EXPECT_TRUE(Succeeded(pLeafA->AddChild(MakeNamedChild(pEngine, nullptr, "Orphan"))));
+    EXPECT_EQ(listener.Take(), Calls{}) << "Under a node removed from the graph";
+
+    // Moving a node from another graph into this one, and back out
+    EXPECT_TRUE(Succeeded(pBranch->AddChild(pLeafA)));
+    EXPECT_EQ(listener.Take(), Calls{ "Added LeafA" });
+    auto pElsewhere = MakeNamedChild(pEngine, nullptr, "Elsewhere");
+    EXPECT_TRUE(Succeeded(pElsewhere->AddChild(pLeafA)));
+    EXPECT_EQ(listener.Take(), Calls{ "Removing LeafA" });
+
+    static_cast<CSceneNode*>(pRoot.Get())->SetStructureListener(nullptr);
 }
 
 } // namespace CanvasUnitTest

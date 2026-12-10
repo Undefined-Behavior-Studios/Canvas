@@ -5,53 +5,515 @@
 #include "pch.h"
 #include "WorldCuller.h"
 #include "CanvasGfx.h"
+#include "SceneGraph.h"
 
 namespace Canvas
 {
 
+namespace
+{
+
+// Exact AABB of the spot light's influence region: the spherical sector of radius `range` around
+// `apex`, containing every direction within `outerHalfAngleRadians` of the unit `axis`.  This
+// matches the shader, which lights a point when its distance is within the cutoff (never more
+// than `range`) and its angle from the axis is inside the outer cone.
+//
+// The extreme of the sector along each world direction +/-e is one of:
+//   - the apex;
+//   - the sphere point apex + range * e, if e lies inside the cone;
+//   - the extreme of the rim circle (center apex + axis * range*cos, radius range*sin, normal
+//     axis).  Along world axis i a circle of radius r with unit normal n extends
+//     r * sqrt(1 - n_i^2) from its center.
+// Valid for any half-angle in [0, pi], including cones wider than a hemisphere.
+Math::AABB ComputeSpotInfluenceAABB(const Math::FloatVector4& apex,
+                                    const Math::FloatVector4& axis,
+                                    float range,
+                                    float outerHalfAngleRadians)
+{
+    Math::AABB box;
+    box.ExpandToInclude(apex);
+
+    if (range <= 0.0f)
+        return box;
+
+    const float halfAngle = std::clamp(outerHalfAngleRadians, 0.0f, Math::PiF);
+    const float cosHalf = std::cos(halfAngle);
+    const float rimRadius = range * std::sin(halfAngle);
+    const float rimOffset = range * cosHalf;
+
+    Math::FloatVector4 lo(apex.V[0], apex.V[1], apex.V[2], 0.0f);
+    Math::FloatVector4 hi = lo;
+    for (int i = 0; i < 3; ++i)
+    {
+        const float a = axis.V[i];
+        const float rimCenter = apex.V[i] + a * rimOffset;
+        const float rimExtent = rimRadius * std::sqrt((std::max)(0.0f, 1.0f - a * a));
+        lo.V[i] = (std::min)(lo.V[i], rimCenter - rimExtent);
+        hi.V[i] = (std::max)(hi.V[i], rimCenter + rimExtent);
+
+        // dot(+e_i, axis) = a; dot(-e_i, axis) = -a.
+        if (a >= cosHalf)
+            hi.V[i] = apex.V[i] + range;
+        if (-a >= cosHalf)
+            lo.V[i] = apex.V[i] - range;
+    }
+    box.ExpandToInclude(lo);
+    box.ExpandToInclude(hi);
+    return box;
+}
+
+// AABB of the point-light influence sphere: the bounding box of the sphere of radius `range`
+// centered at `position`.
+Math::AABB ComputePointInfluenceAABB(const Math::FloatVector4& position, float range)
+{
+    if (range <= 0.0f)
+        return Math::AABB{};
+    return Math::AABB(
+        Math::FloatVector4(position.V[0] - range, position.V[1] - range, position.V[2] - range, 0.0f),
+        Math::FloatVector4(position.V[0] + range, position.V[1] + range, position.V[2] + range, 0.0f));
+}
+
+// The light's influence AABB with `world` as its node's global matrix, or the empty AABB when
+// the light reaches everywhere: directional, ambient and area lights, and point lights with zero
+// range.
+Math::AABB ComputeInfluence(XLight* light, const Math::FloatMatrix4x4& world)
+{
+    const LightType type = light->GetType();
+    if (type != LightType::Point && type != LightType::Spot)
+        return Math::AABB{};
+
+    // Position is row 3; the spot "forward" is row 0, the local forward axis.
+    const Math::FloatVector4 worldPos = world[3];
+    const Math::FloatVector4 forward = world[0];
+    const float range = light->GetRange();
+
+    if (type == LightType::Point)
+        return ComputePointInfluenceAABB(worldPos, range);
+
+    // Full cone angles.  The renderer lights out to the larger of the two, swapping them when
+    // inner exceeds outer, and its cone half-angle is half of that.  GetSpotAngles always writes
+    // both.
+    float innerAngle = 0.0f;
+    float outerAngle = 0.0f;
+    light->GetSpotAngles(&innerAngle, &outerAngle);
+    const float outerHalfAngle = 0.5f * (std::max)(innerAngle, outerAngle);
+
+    // Scale anywhere above the light's node leaves the basis row off unit length.  Normalize as
+    // the renderer does, so a degenerate axis falls back to the same direction it lights: +X.
+    Math::FloatVector4 axis = forward.Normalize();
+    if (axis.IsZero())
+        axis = Math::FloatVector4(1.0f, 0.0f, 0.0f, 0.0f);
+    return ComputeSpotInfluenceAABB(worldPos, axis, range, outerHalfAngle);
+}
+
+// Calls visit(node) for `pRoot` and every node under it, depth first, without allocating.
+template <typename Visit>
+void ForEachNode(XSceneNode* pRoot, Visit&& visit)
+{
+    XSceneNode* pNode = pRoot;
+    for (;;)
+    {
+        visit(pNode);
+        if (XSceneNode* pChild = pNode->GetFirstChild())
+        {
+            pNode = pChild;
+            continue;
+        }
+
+        // Up to the nearest ancestor with a next sibling, stopping at pRoot
+        for (;;)
+        {
+            if (pNode == pRoot)
+                return;
+            XSceneNode* pParent = pNode->GetParent();
+            if (XSceneNode* pNext = pParent->GetNextChild(pNode))
+            {
+                pNode = pNext;
+                break;
+            }
+            pNode = pParent;
+        }
+    }
+}
+
+} // anonymous namespace
+
+//------------------------------------------------------------------------------------------------
+CWorldCuller::CWorldCuller(XGfxDevice* pDevice) :
+    m_pDevice(pDevice),
+    m_MeshBoundsGeneration(pDevice->GetMeshBoundsGeneration())
+{
+}
+
+//------------------------------------------------------------------------------------------------
+CWorldCuller::~CWorldCuller()
+{
+    if (m_pRoot)
+        static_cast<CSceneNode*>(m_pRoot.Get())->SetStructureListener(nullptr);
+    RemoveAll();
+}
+
 //------------------------------------------------------------------------------------------------
 void CWorldCuller::Initialize(XSceneNode* pRoot)
 {
+    CSceneNode* pRootNode = static_cast<CSceneNode*>(pRoot);
+    assert(!pRootNode->GetParentNode() && !pRootNode->FindStructureListener());
     m_pRoot = pRoot;
-    m_ChangeTracker.WatchStructure(pRoot);
+    pRootNode->SetStructureListener(this);
+    try
+    {
+        AddSubtree(pRoot); // throw(std::bad_alloc)
+    }
+    catch (...)
+    {
+        m_RebuildNeeded = true;
+        throw;
+    }
 }
 
 //------------------------------------------------------------------------------------------------
 void CWorldCuller::ApplyChanges()
 {
-    const uint64_t meshBoundsGeneration = m_pDevice->GetMeshBoundsGeneration();
-    if (meshBoundsGeneration != m_MeshBoundsGeneration)
+    try
     {
-        m_WorldBVH.InvalidateAllBounds();
-        m_MeshBoundsGeneration = meshBoundsGeneration;
-    }
+        if (m_RebuildNeeded)
+            Rebuild();
 
-    // Both trees read the same changes, so they are cleared after both
-    const bool structureChanged = m_ChangeTracker.HasStructureChanged();
-    if (m_WorldBVH.IsBuilt() && !structureChanged)
-        m_WorldBVH.Refit();
-    else
-        m_WorldBVH.Build(m_pRoot.Get());
-    if (m_LightBVH.IsBuilt() && !structureChanged)
-        m_LightBVH.Refit();
-    else
-        m_LightBVH.Build(m_pRoot.Get());
-    m_ChangeTracker.ClearChanges();
+        const uint64_t meshBoundsGeneration = m_pDevice->GetMeshBoundsGeneration();
+        if (meshBoundsGeneration != m_MeshBoundsGeneration)
+        {
+            for (uint32_t index = 0; index < m_Entries.size(); ++index)
+            {
+                if (m_Entries[index].Type == EntryType::Mesh)
+                    MarkDirty(index);
+            }
+            m_MeshBoundsGeneration = meshBoundsGeneration;
+        }
+
+        for (XSceneNode* pNode : m_ChangeTracker.GetChangedNodes())
+        {
+            const uint32_t elementCount = pNode->GetBoundElementCount();
+            for (uint32_t i = 0; i < elementCount; ++i)
+            {
+                auto it = m_EntryByElement.find(pNode->GetBoundElement(i));
+                if (it != m_EntryByElement.end())
+                    MarkDirty(it->second);
+            }
+        }
+        m_ChangeTracker.ClearChanges();
+
+        for (uint32_t index : m_DirtyEntries)
+        {
+            Entry& entry = m_Entries[index];
+            if (entry.Type == EntryType::Free || !entry.Dirty)
+                continue; // Removed since it was marked, or listed twice
+            Refresh(index);
+            entry.Dirty = false;
+        }
+        m_DirtyEntries.clear();
+    }
+    catch (...)
+    {
+        m_RebuildNeeded = true;
+        throw;
+    }
 }
 
 //------------------------------------------------------------------------------------------------
 void CWorldCuller::QueryFrustum(const Math::Frustum& frustum,
-                                std::unordered_set<XSceneNode*>& outVisibleNodes,
-                                std::vector<XLight*>& outVisibleLights)
+                                std::vector<XMeshInstance*>& outMeshes,
+                                std::vector<XLight*>& outLights)
 {
     ApplyChanges();
 
-    m_WorldBVH.QueryFrustum(frustum, outVisibleNodes);
+    // The trees hold fat bounds, so each entry found is tested by its own bounds too
+    auto intersects = [&](const Math::AABB& bounds) { return frustum.IntersectsAABB(bounds); };
 
-    // The tracked lights the frustum reaches, then the lights that reach everywhere
-    m_LightBVH.QueryFrustum(frustum, outVisibleLights);
-    const std::vector<XLight*>& untracked = m_LightBVH.GetUntrackedLights();
-    outVisibleLights.insert(outVisibleLights.end(), untracked.begin(), untracked.end());
+    outMeshes.clear();
+    m_MeshTree.Query(intersects, [&](uint32_t index)
+    {
+        const Entry& entry = m_Entries[index];
+        if (intersects(entry.Bounds))
+            outMeshes.push_back(entry.pMesh);
+    });
+
+    outLights.clear();
+    m_LightTree.Query(intersects, [&](uint32_t index)
+    {
+        const Entry& entry = m_Entries[index];
+        if (intersects(entry.Bounds))
+            outLights.push_back(entry.pLight);
+    });
+    for (uint32_t index : m_UnboundedLights)
+        outLights.push_back(m_Entries[index].pLight);
+}
+
+//------------------------------------------------------------------------------------------------
+bool CWorldCuller::IsRenderableNode(XSceneNode* pNode) const
+{
+    const uint32_t elementCount = pNode->GetBoundElementCount();
+    for (uint32_t i = 0; i < elementCount; ++i)
+    {
+        auto it = m_EntryByElement.find(pNode->GetBoundElement(i));
+        if (it == m_EntryByElement.end())
+            continue;
+        const Entry& entry = m_Entries[it->second];
+        if (entry.Type == EntryType::Mesh && !entry.Bounds.IsEmpty())
+            return true;
+    }
+    return false;
+}
+
+//------------------------------------------------------------------------------------------------
+void CWorldCuller::OnSubtreeAdded(XSceneNode* pNode) noexcept
+{
+    try
+    {
+        AddSubtree(pNode);
+    }
+    catch (...)
+    {
+        m_RebuildNeeded = true;
+    }
+}
+
+//------------------------------------------------------------------------------------------------
+void CWorldCuller::OnSubtreeRemoving(XSceneNode* pNode) noexcept
+{
+    RemoveSubtree(pNode);
+}
+
+//------------------------------------------------------------------------------------------------
+void CWorldCuller::OnElementBound(XSceneNode* pNode, XSceneElement* pElement) noexcept
+{
+    try
+    {
+        AddElement(pNode, pElement);
+    }
+    catch (...)
+    {
+        m_RebuildNeeded = true;
+    }
+}
+
+//------------------------------------------------------------------------------------------------
+void CWorldCuller::OnElementUnbinding(XSceneNode*, XSceneElement* pElement) noexcept
+{
+    RemoveElement(pElement);
+}
+
+//------------------------------------------------------------------------------------------------
+void CWorldCuller::AddSubtree(XSceneNode* pNode)
+{
+    ForEachNode(pNode, [this](XSceneNode* pVisited)
+    {
+        const uint32_t elementCount = pVisited->GetBoundElementCount();
+        for (uint32_t i = 0; i < elementCount; ++i)
+            AddElement(pVisited, pVisited->GetBoundElement(i)); // throw(std::bad_alloc)
+    });
+}
+
+//------------------------------------------------------------------------------------------------
+void CWorldCuller::AddElement(XSceneNode* pNode, XSceneElement* pElement)
+{
+    if (m_EntryByElement.find(pElement) != m_EntryByElement.end())
+        return;
+
+    Gem::TGemPtr<XMeshInstance> pMesh;
+    Gem::TGemPtr<XLight> pLight;
+    if (Gem::Failed(pElement->QueryInterface(&pMesh)) && Gem::Failed(pElement->QueryInterface(&pLight)))
+        return; // Neither drawn nor lighting
+
+    // Everything that can fail comes before the entry is filled in, and is undone on failure
+    uint32_t index = m_FreeEntry;
+    if (index == kNotListed)
+    {
+        m_Entries.emplace_back(); // throw(std::bad_alloc)
+        index = static_cast<uint32_t>(m_Entries.size() - 1);
+    }
+    else
+    {
+        m_FreeEntry = m_Entries[index].Link;
+    }
+
+    auto releaseEntry = [&]()
+    {
+        m_Entries[index] = Entry{};
+        m_Entries[index].Link = m_FreeEntry;
+        m_FreeEntry = index;
+    };
+    try
+    {
+        m_EntryByElement.emplace(pElement, index); // throw(std::bad_alloc)
+        try
+        {
+            m_DirtyEntries.push_back(index);  // throw(std::bad_alloc)
+            m_ChangeTracker.Track(pNode);     // throw(std::bad_alloc)
+        }
+        catch (...)
+        {
+            m_EntryByElement.erase(pElement);
+            throw;
+        }
+    }
+    catch (...)
+    {
+        releaseEntry();
+        throw;
+    }
+
+    Entry& entry = m_Entries[index];
+    entry = Entry{};
+    entry.pElement = pElement;
+    entry.pNode = pNode;
+    entry.Dirty = true;
+    if (pMesh)
+    {
+        entry.Type = EntryType::Mesh;
+        entry.pMesh = pMesh.Get();
+        ++m_MeshCount;
+    }
+    else
+    {
+        entry.Type = EntryType::Light;
+        entry.pLight = pLight.Get();
+        ++m_LightCount;
+    }
+}
+
+//------------------------------------------------------------------------------------------------
+void CWorldCuller::RemoveSubtree(XSceneNode* pNode) noexcept
+{
+    ForEachNode(pNode, [this](XSceneNode* pVisited)
+    {
+        const uint32_t elementCount = pVisited->GetBoundElementCount();
+        for (uint32_t i = 0; i < elementCount; ++i)
+            RemoveElement(pVisited->GetBoundElement(i));
+    });
+}
+
+//------------------------------------------------------------------------------------------------
+void CWorldCuller::RemoveElement(XSceneElement* pElement) noexcept
+{
+    auto it = m_EntryByElement.find(pElement);
+    if (it == m_EntryByElement.end())
+        return;
+    const uint32_t index = it->second;
+    m_EntryByElement.erase(it);
+
+    Entry& entry = m_Entries[index];
+    if (entry.Type == EntryType::Mesh)
+    {
+        if (entry.Leaf != DynamicAABBTree::kNull)
+            m_MeshTree.Remove(entry.Leaf);
+        --m_MeshCount;
+    }
+    else
+    {
+        if (entry.Leaf != DynamicAABBTree::kNull)
+            m_LightTree.Remove(entry.Leaf);
+        UnlistUnbounded(index);
+        --m_LightCount;
+    }
+    m_ChangeTracker.Untrack(entry.pNode);
+
+    // A listing in m_DirtyEntries stays, and ApplyChanges skips it
+    entry = Entry{};
+    entry.Link = m_FreeEntry;
+    m_FreeEntry = index;
+}
+
+//------------------------------------------------------------------------------------------------
+void CWorldCuller::RemoveAll() noexcept
+{
+    for (Entry& entry : m_Entries)
+    {
+        if (entry.Type == EntryType::Free)
+            continue;
+        if (entry.Leaf != DynamicAABBTree::kNull)
+            (entry.Type == EntryType::Mesh ? m_MeshTree : m_LightTree).Remove(entry.Leaf);
+        m_ChangeTracker.Untrack(entry.pNode);
+    }
+    m_Entries.clear();
+    m_FreeEntry = kNotListed;
+    m_EntryByElement.clear();
+    m_DirtyEntries.clear();
+    m_UnboundedLights.clear();
+    m_MeshCount = 0;
+    m_LightCount = 0;
+}
+
+//------------------------------------------------------------------------------------------------
+void CWorldCuller::Rebuild()
+{
+    RemoveAll();
+    AddSubtree(m_pRoot); // throw(std::bad_alloc)
+    m_RebuildNeeded = false;
+}
+
+//------------------------------------------------------------------------------------------------
+void CWorldCuller::MarkDirty(uint32_t index)
+{
+    Entry& entry = m_Entries[index];
+    if (entry.Dirty)
+        return;
+    m_DirtyEntries.push_back(index); // throw(std::bad_alloc)
+    entry.Dirty = true;
+}
+
+//------------------------------------------------------------------------------------------------
+// Brings the entry's bounds up to date, and its place in its tree, or among the lights that
+// reach everywhere.
+void CWorldCuller::Refresh(uint32_t index)
+{
+    Entry& entry = m_Entries[index];
+    const Math::FloatMatrix4x4 world = entry.pNode->GetGlobalMatrix();
+    const bool isMesh = entry.Type == EntryType::Mesh;
+    entry.Bounds = isMesh ? entry.pMesh->GetLocalBounds().Transform(world)
+                          : ComputeInfluence(entry.pLight, world);
+    DynamicAABBTree& tree = isMesh ? m_MeshTree : m_LightTree;
+
+    if (entry.Bounds.IsEmpty())
+    {
+        if (entry.Leaf != DynamicAABBTree::kNull)
+        {
+            tree.Remove(entry.Leaf);
+            entry.Leaf = DynamicAABBTree::kNull;
+        }
+        if (!isMesh)
+            ListUnbounded(index); // throw(std::bad_alloc)
+        return;
+    }
+
+    if (!isMesh)
+        UnlistUnbounded(index);
+    if (entry.Leaf == DynamicAABBTree::kNull)
+        entry.Leaf = tree.Insert(entry.Bounds, index); // throw(std::bad_alloc)
+    else
+        tree.Move(entry.Leaf, entry.Bounds);
+}
+
+//------------------------------------------------------------------------------------------------
+void CWorldCuller::ListUnbounded(uint32_t index)
+{
+    Entry& entry = m_Entries[index];
+    if (entry.Link != kNotListed)
+        return;
+    m_UnboundedLights.push_back(index); // throw(std::bad_alloc)
+    entry.Link = static_cast<uint32_t>(m_UnboundedLights.size() - 1);
+}
+
+//------------------------------------------------------------------------------------------------
+void CWorldCuller::UnlistUnbounded(uint32_t index) noexcept
+{
+    Entry& entry = m_Entries[index];
+    if (entry.Link == kNotListed)
+        return;
+    const uint32_t last = m_UnboundedLights.back();
+    m_UnboundedLights[entry.Link] = last;
+    m_Entries[last].Link = entry.Link;
+    m_UnboundedLights.pop_back();
+    entry.Link = kNotListed;
 }
 
 } // namespace Canvas

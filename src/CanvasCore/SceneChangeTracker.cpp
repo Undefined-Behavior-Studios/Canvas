@@ -16,17 +16,6 @@ SceneChangeTracker::~SceneChangeTracker()
     // Consumers untrack their nodes before the tracker goes away; a node still pointing here
     // would notify a destroyed tracker.
     assert(m_TrackedNodeCount == 0);
-
-    if (m_pWatchedRoot)
-        static_cast<CSceneNode*>(m_pWatchedRoot.Get())->m_pStructureTracker = nullptr;
-}
-
-void SceneChangeTracker::WatchStructure(XSceneNode* root)
-{
-    CSceneNode* pRoot = static_cast<CSceneNode*>(root);
-    assert(!m_pWatchedRoot && !pRoot->m_pStructureTracker);
-    pRoot->m_pStructureTracker = this;
-    m_pWatchedRoot = root;
 }
 
 void SceneChangeTracker::Track(XSceneNode* node)
@@ -69,7 +58,6 @@ void SceneChangeTracker::ClearChanges()
         static_cast<CSceneNode*>(node)->m_ChangedIndex = CSceneNode::kNotChanged;
     }
     m_ChangedNodes.clear();
-    m_StructureChanged = false;
 }
 
 void SceneChangeTracker::RemoveChanged(CSceneNode* node)

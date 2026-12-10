@@ -40,9 +40,8 @@ add_executable(CanvasUnitTest
     SchemaCheck.h
     BVHTest.cpp
     DynamicAABBTreeTest.cpp
-    LightBVHTest.cpp
-    WorldBVHTest.cpp
     SceneChangeTrackerTest.cpp
+    WorldCullerTest.cpp
     pch.h
     targetver.h
 )

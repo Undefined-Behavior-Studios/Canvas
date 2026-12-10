@@ -600,14 +600,17 @@ GEMMETHODIMP CWorld::SubmitRenderables(XGfxRenderQueue *pRenderQueue)
         {
             const Math::Frustum frustum = Math::Frustum::FromViewProjection(
                 m_pActiveCamera->GetViewProjectionMatrix(), /*reverseZ*/ true);
-            m_Culler.QueryFrustum(frustum, m_VisibleNodeScratch, m_VisibleLightsScratch);
+            m_Culler.QueryFrustum(frustum, m_VisibleMeshesScratch, m_VisibleLightsScratch);
         }
         else
         {
             m_Culler.ApplyChanges();
-            m_VisibleNodeScratch.clear();
+            m_VisibleMeshesScratch.clear();
             m_VisibleLightsScratch.clear();
         }
+        m_VisibleNodeScratch.clear();
+        for (XMeshInstance *pMesh : m_VisibleMeshesScratch)
+            m_VisibleNodeScratch.insert(pMesh->GetAttachedNode());
 
         // Always install the filter, even when the visible-lights
         // list is empty -- the renderer's contract treats an empty
