@@ -14,6 +14,7 @@ ConstantBuffer<HlslRectConstants> RectCB : register(b0);
 struct VSOutput
 {
     float4 Position : SV_POSITION;
+    float2 Pixel    : TEXCOORD0;    // In the view's pixels
 };
 
 // Corner i's vertical edge, left (0) or right (2), and horizontal edge, top (1) or bottom (3),
@@ -121,7 +122,7 @@ float4 BorderColor(float2 p, float4 rect, float4 radii, float4 widths)
 
 float4 main(VSOutput input) : SV_TARGET
 {
-    float2 p = input.Position.xy;
+    float2 p = input.Pixel;
     float4 rect = RectCB.Rect;
     float4 radii = RectCB.CornerRadii;
     float4 widths = RectCB.BorderWidths;

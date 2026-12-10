@@ -744,6 +744,22 @@ void CGpuTaskGraph::Reset(UINT64 fenceValue, UINT64 completedFenceValue)
     m_Dispatched = false;
 }
 
+void CGpuTaskGraph::Discard()
+{
+    for (uint32_t i = 0; i < m_TaskCount; ++i)
+        m_Tasks[i].RecordFunc = nullptr;
+
+    m_TaskCount = 0;
+    m_Surfaces.clear();
+    m_ExpectedInitialLayouts.clear();
+    m_LastError.clear();
+
+    if (m_pWorkCL)
+        m_pWorkCL->Close();
+    if (m_pWorkAllocator)
+        m_pWorkAllocator->Reset();
+}
+
 void CGpuTaskGraph::ReleaseMemory()
 {
     m_TaskCount = 0;

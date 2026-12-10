@@ -653,6 +653,16 @@ GEMMETHODIMP CDevice12::CreateMeshData(
             {
                 streams.push_back({ gi, Canvas::GfxVertexBufferType::BoneIndices, g.pBoneIndices, ui4Size, stagingTotal });
                 stagingTotal += ui4Size;
+
+                // The vertex shader reads all four of a vertex's bone indices
+                uint64_t boneCount = 0;
+                for (uint32_t v = 0; v < g.VertexCount; ++v)
+                {
+                    const Canvas::Math::UIntVector4 &indices = g.pBoneIndices[v];
+                    for (uint32_t k = 0; k < 4; ++k)
+                        boneCount = (std::max)(boneCount, static_cast<uint64_t>(indices[k]) + 1);
+                }
+                groups[gi].SkinBoneCount = static_cast<uint32_t>((std::min)(boneCount, static_cast<uint64_t>(UINT32_MAX)));
             }
         }
 

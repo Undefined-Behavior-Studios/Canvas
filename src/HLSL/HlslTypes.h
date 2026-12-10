@@ -147,6 +147,14 @@ struct ALIGN16 HlslPerFrameConstants
     uint   LightTileSizePixels;
     uint   _LightTilePad0;
 
+    // The view the composite draws into.  ViewOrigin is the top-left of
+    // the view's rectangle in target pixels, so SV_Position less it is a
+    // pixel of the view.  The world draws into the G-buffers' top-left
+    // corner, the size of the view, and GBufferUVScale maps the view's
+    // [0,1] texture coordinates onto that corner.
+    float2 ViewOrigin;
+    float2 GBufferUVScale;
+
     // Per-frame lights live in a separate StructuredBuffer<HlslLight>
     // bound at t8, sized to LightCount.  Kept out of this CB so the
     // per-frame constants stay small and LightCount can scale beyond

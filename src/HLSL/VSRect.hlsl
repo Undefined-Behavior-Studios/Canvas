@@ -16,9 +16,12 @@ static const float2 kQuadUV[6] =
     float2(0, 1), float2(1, 1), float2(1, 0)
 };
 
+// Pixel is the position in the pixels of the view the box draws into, which SV_POSITION, in the
+// target's pixels, is offset from by the view's origin
 struct VSOutput
 {
     float4 Position : SV_POSITION;
+    float2 Pixel    : TEXCOORD0;
 };
 
 VSOutput main(uint vertexId : SV_VertexID)
@@ -32,5 +35,6 @@ VSOutput main(uint vertexId : SV_VertexID)
 
     VSOutput output;
     output.Position = float4(ndcX, ndcY, 0.0f, 1.0f);
+    output.Pixel = pos;
     return output;
 }

@@ -118,14 +118,17 @@ A render queue belongs to a graphics device. It draws a frame from the frame's d
 
 | Data | Describes |
 |---|---|
-| `GfxFrameDesc` | A frame: its views, in the order they draw |
+| `GfxFrameDesc` | A frame: its views, in the order they draw, and the world descriptions and draw lists they draw |
+| `GfxFrameView` | One view of a frame: its view, and its contents in the order they draw |
+| `GfxViewContent` | One of a view's contents: a world description or a draw list, by its index in the frame |
 | `GfxViewDesc` | A view: its target and rectangle |
+| `GfxRect` | A rectangle of a target, in pixels; an empty rectangle is the whole target |
 | `GfxWorldDesc` | A scene graph drawn into a view: the camera's view and projection matrices and lens, the world's background, options such as wireframe geometry, its mesh and light items, the shadow casters of each light, and the view's shadow bounds |
 | `GfxMeshItem` | One draw of a mesh: its mesh data, material group, world matrix, bounds, and per-instance data such as a skinning palette |
 | `GfxLightItem` | One light: its kind, color, intensity, position or direction, range, and shadow settings |
 | `GfxUIDrawList` | A UI graph's primitives, in the view's pixels |
 
-Each view of a frame description holds its target and rectangle, then what it draws, in order: world descriptions and draw lists.
+Each view of a frame description holds its target and rectangle, then what it draws, in order: world descriptions and draw lists. A world description or draw list can be drawn by more than one view.
 
 ```cpp
 Gem::Result XGfxRenderQueue::ExecuteFrame(const GfxFrameDesc &frame);

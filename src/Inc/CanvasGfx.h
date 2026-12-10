@@ -491,14 +491,161 @@ namespace Canvas
     };
 
     //------------------------------------------------------------------------------------------------
+    // Frame descriptions.  A frame description is plain data describing one frame: its views, in
+    // the order they draw, and what each draws.  It describes a frame completely, so the render
+    // queue needs no scene graph, camera, or light objects to draw it.  Matrices use row vectors.
+
+    // A rectangle of a surface, in whole pixels, with the origin at the surface's top-left
+    // corner and y increasing downward.  Right and Bottom are one past the last column and row.
+    struct GfxRect
+    {
+        uint32_t Left   = 0;
+        uint32_t Top    = 0;
+        uint32_t Right  = 0;
+        uint32_t Bottom = 0;
+    };
+
+    // A view: a single-sampled surface created with GfxSurfaceFlags::RenderTarget, in a format
+    // that supports blending, and the rectangle of it that the view draws into.  The default
+    // rectangle, all zeros, is the whole target; any other rectangle holds at least one pixel.
+    struct GfxViewDesc
+    {
+        XGfxSurface *pTarget = nullptr;
+        GfxRect      Rect;
+    };
+
+    // One draw of one material group of a mesh.  World places the mesh in world space; Bounds
+    // are the draw's world-space bounds.  A skinned mesh's palette holds one matrix per bone of
+    // its skin, mapping bind-pose geometry space to world space for the current pose; a mesh
+    // without one draws unskinned.
+    struct GfxMeshItem
+    {
+        XGfxMeshData                *pMeshData     = nullptr;
+        uint32_t                     MaterialGroup = 0;
+        Math::FloatMatrix4x4         World         = {};
+        Math::AABB                   Bounds;
+        const Math::FloatMatrix4x4  *pSkinPalette  = nullptr;
+        uint32_t                     SkinBoneCount = 0;
+    };
+
+    // One light.  Position is used by point and spot lights, and Direction, the unit vector the
+    // light travels along, by directional and spot lights, both in world space.  Range, the
+    // attenuation coefficients, and the spot angles, full cone angles in radians, mean what they
+    // do on XLight.  Of its flags, only LightFlags::CastsShadows applies: such a light casts the
+    // shadows of ShadowCasterCount mesh items, listed in its world description's pShadowCasters
+    // from FirstShadowCaster.
+    struct GfxLightItem
+    {
+        LightType           Type                  = LightType::Point;
+        LightFlags          Flags                 = LightFlags::None;
+        Math::FloatVector4  Color                 = { 1.0f, 1.0f, 1.0f, 1.0f };
+        float               Intensity             = 1.0f;
+        Math::FloatVector4  Position              = { 0.0f, 0.0f, 0.0f, 1.0f };
+        Math::FloatVector4  Direction             = { 1.0f, 0.0f, 0.0f, 0.0f };
+        float               Range                 = 0.0f;
+        float               AttenuationConstant   = 1.0f;
+        float               AttenuationLinear     = 0.0f;
+        float               AttenuationQuadratic  = 0.0f;
+        float               SpotInnerAngle        = 0.0f;
+        float               SpotOuterAngle        = 0.0f;
+        uint32_t            ShadowResolution      = 0;
+        float               ShadowConstantBias    = 0.0f;
+        float               ShadowSlopeScaleBias  = 0.0f;
+        float               ShadowNormalOffset    = 0.0f;
+        uint32_t            FirstShadowCaster     = 0;
+        uint32_t            ShadowCasterCount     = 0;
+    };
+
+    enum class GfxWorldFlags : uint32_t
+    {
+        None      = 0,
+        Wireframe = 1 << 0,     // Draw the world's geometry as wireframe
+    };
+    CANVAS_ENUM_FLAG_OPERATORS(GfxWorldFlags)
+
+    // A world's scene graph as one camera sees it, drawn into a view.  View and Projection are
+    // the camera's matrices, with the projection's aspect ratio taken from the view's rectangle;
+    // FovAngle is its vertical field of view in radians, and ExposureStops its exposure.  The
+    // world's lights light only its own mesh items.  pShadowCasters holds indices into
+    // pMeshItems, and ShadowBounds is the world-space region whose shadows the view shows.
+    struct GfxWorldDesc
+    {
+        Math::FloatMatrix4x4  View              = {};
+        Math::FloatMatrix4x4  Projection        = {};
+        float                 FovAngle          = 0.0f;
+        float                 ExposureStops     = 0.0f;
+        GfxBackgroundDesc     Background;
+        GfxWorldFlags         Flags             = GfxWorldFlags::None;
+        const GfxMeshItem    *pMeshItems        = nullptr;
+        uint32_t              MeshItemCount     = 0;
+        const GfxLightItem   *pLightItems       = nullptr;
+        uint32_t              LightItemCount    = 0;
+        const uint32_t       *pShadowCasters    = nullptr;
+        uint32_t              ShadowCasterCount = 0;
+        Math::AABB            ShadowBounds;
+    };
+
+    enum class GfxViewContentType : uint32_t
+    {
+        World,
+        UIDrawList,
+    };
+
+    // One thing a view draws: a world description or a UI draw list of the frame description
+    struct GfxViewContent
+    {
+        GfxViewContentType Type;
+        uint32_t           Index;       // Into the frame's worlds or UI draw lists, by Type
+    };
+
+    // A view of a frame, and what it draws, in order.  A world draws every pixel of the view's
+    // rectangle, and a UI draw list blends over what is beneath it.
+    struct GfxFrameView
+    {
+        GfxViewDesc           View;
+        const GfxViewContent *pContents    = nullptr;
+        uint32_t              ContentCount = 0;
+    };
+
+    // A frame: its views, in the order they draw, and the world descriptions and UI draw lists
+    // its views draw.  A view sees what the views before it drew into the surfaces it samples.
+    struct GfxFrameDesc
+    {
+        const GfxFrameView  *pViews          = nullptr;
+        uint32_t             ViewCount       = 0;
+        const GfxWorldDesc  *pWorlds         = nullptr;
+        uint32_t             WorldCount      = 0;
+        const GfxUIDrawList *pUIDrawLists    = nullptr;
+        uint32_t             UIDrawListCount = 0;
+    };
+
+    //------------------------------------------------------------------------------------------------
     // Render queue - submits and executes rendering work.
     //------------------------------------------------------------------------------------------------
     struct XGfxRenderQueue : public XObject
     {
-        GEM_INTERFACE_DECLARE(XGfxRenderQueue, 0x5C3ADDB6A36A2D8A);
+        GEM_INTERFACE_DECLARE(XGfxRenderQueue, 0x7E1B93D45A08C2F6);
 
         GEMMETHOD(CreateSwapChain)(const NativeWindow &window, bool Windowed, XGfxSwapChain **ppSwapChain, GfxFormat Format, uint32_t NumBuffers) = 0;
         GEMMETHOD(FlushAndPresent)(XGfxSwapChain *pSwapChain) = 0;
+
+        // Records the frame and submits it to the GPU.  The frame description is valid for the
+        // call: the queue copies what it keeps, and holds the device resources it refers to until
+        // the GPU has finished with them.  Records nothing, and returns BadPointer when an array
+        // with a nonzero count is nullptr or a mesh item has a bone count and no skin palette, or
+        // InvalidArg when a view's target is not a view's surface as GfxViewDesc describes it,
+        // its rectangle holds no pixels or extends past its target, a content's index lies
+        // outside the frame's worlds or draw lists, a mesh item has no mesh data, names a
+        // material group outside it, or has a skin palette short of a bone index of the group's
+        // vertices, a light's shadow casters lie outside its world's, a shadow caster's index
+        // lies outside its world's mesh items, or a UI draw list fails the checks of
+        // SubmitUIDrawList or has primitives and a target other than its view's.  Returns
+        // Unavailable between BeginFrame and EndFrame.  A frame that fails while recording, such
+        // as for want of memory, also records nothing, its draw lists' surface writes included.
+        GEMMETHOD(ExecuteFrame)(const GfxFrameDesc &frame) = 0;
+
+        // Presents the swap chain, showing what the frames before it drew into its back buffer.
+        GEMMETHOD(Present)(XGfxSwapChain *pSwapChain) = 0;
 
         // Frame rendering
         GEMMETHOD(BeginFrame)(XGfxSwapChain *pSwapChain) = 0;

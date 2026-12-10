@@ -31,6 +31,10 @@ public:
         Canvas::GfxResourceAllocation       BoneIndicesVB;  // empty when not skinned
         Gem::TGemPtr<Canvas::XGfxMaterial>  pMaterial;      // may be null
 
+        // The skin palette entries the group's vertices read: one more than their highest bone
+        // index, weighted or not, or 0 without bone indices
+        uint32_t                            SkinBoneCount = 0;
+
         // Base slot of this group's persistent mesh-stream descriptor block in the device's shared
         // heap (kMeshStreamDescriptorCount SRVs; CDevice12::CreateMeshData defines the
         // slot-to-stream mapping).  kInvalidSlot until populated by CDevice12::CreateMeshData.
@@ -64,6 +68,12 @@ public:
 
     // Internal: replace the group table wholesale (used by CDevice12::CreateMeshData).
     void SetGroups(std::vector<GroupResources> &&groups) { m_Groups = std::move(groups); }
+
+    // The skin palette entries group materialIndex's vertices read, or 0 for none
+    uint32_t GetSkinBoneCount(uint32_t materialIndex) const
+    {
+        return materialIndex < m_Groups.size() ? m_Groups[materialIndex].SkinBoneCount : 0;
+    }
     void SetTopology(Canvas::GfxPrimitiveTopology t) { m_Topology = t; }
     void SetTotalVertexCount(uint32_t n) { m_TotalVertexCount = n; }
     void SetLocalBounds(const Canvas::Math::AABB &b) { m_LocalBounds = b; }
