@@ -55,6 +55,15 @@ public:
                                  std::vector<XMeshInstance*>& outMeshes,
                                  std::vector<XLight*>& outLights);
 
+    // Applies the pending changes, then finds in outMeshes the mesh instances that can cast a
+    // shadow into `frustum` from a light whose rays travel along the unit vector `direction`:
+    // those whose bounds, swept along `direction` as far as every mesh instance's bounds
+    // reach, intersect it.  outMeshes is cleared first, and is in no particular order.  Throws
+    // as ApplyChanges does.
+    CANVAS_API void QueryDirectionalCasters(const Math::Frustum& frustum,
+                                            const Math::FloatVector4& direction,
+                                            std::vector<XMeshInstance*>& outMeshes);
+
     // True when a mesh instance bound to `pNode` had non-empty bounds when the culler last
     // applied changes.
     CANVAS_API bool IsRenderableNode(XSceneNode* pNode) const;

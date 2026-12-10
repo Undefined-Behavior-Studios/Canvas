@@ -148,6 +148,30 @@ struct CullerFixture
 
 } // anonymous namespace
 
+// A directional light's casters are the mesh instances whose shadows can fall in the frustum:
+// those in it, and those outside it that the light's rays carry into it.
+TEST(WorldCullerTest, DirectionalCastersReachTheFrustumAlongTheLight)
+{
+    CullerFixture f;
+    auto pReceiver = MakeMesh(f.pEngine, MakeTriangle(f.pDevice, kOrigin));
+    auto pAbove = MakeMesh(f.pEngine, MakeTriangle(f.pDevice, kOrigin));
+    auto pBehind = MakeMesh(f.pEngine, MakeTriangle(f.pDevice, kOrigin));
+    MakeNode(f.pEngine, f.pRoot, kInView, pReceiver);
+    MakeNode(f.pEngine, f.pRoot, FloatVector4(10.0f, 0.0f, 40.0f, 1.0f), pAbove);
+    MakeNode(f.pEngine, f.pRoot, kBehind, pBehind);
+    EXPECT_FALSE(Contains(Query(*f.pCuller).Meshes, pAbove.Get())) << "Above the frustum";
+
+    std::vector<XMeshInstance*> casters;
+    f.pCuller->QueryDirectionalCasters(FrustumLookingAlongX(), FloatVector4(0.0f, 0.0f, -1.0f, 0.0f), casters);
+    EXPECT_TRUE(Contains(casters, pReceiver.Get())) << "In the frustum";
+    EXPECT_TRUE(Contains(casters, pAbove.Get())) << "Light shining down carries its shadow into the frustum";
+    EXPECT_FALSE(Contains(casters, pBehind.Get())) << "Its shadow falls behind the camera";
+
+    f.pCuller->QueryDirectionalCasters(FrustumLookingAlongX(), FloatVector4(0.0f, 0.0f, 1.0f, 0.0f), casters);
+    EXPECT_TRUE(Contains(casters, pReceiver.Get()));
+    EXPECT_FALSE(Contains(casters, pAbove.Get())) << "Light shining up carries its shadow away";
+}
+
 // A node that moves, by its own transform or its parent's, is culled where it is now.
 TEST(WorldCullerTest, MovedNodesAreCulledWhereTheyAre)
 {

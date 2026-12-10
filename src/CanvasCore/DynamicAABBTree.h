@@ -77,6 +77,9 @@ public:
     uint32_t GetValue(uint32_t id) const { return m_Nodes[id].Value; }
 
     bool IsEmpty() const { return m_Root == kNull; }
+
+    // The fat bounds of every leaf together; empty when the tree is
+    Math::AABB GetRootBounds() const { return m_Root == kNull ? Math::AABB{} : m_Nodes[m_Root].Bounds; }
     size_t GetLeafCount() const { return m_LeafCount; }
 
     // The number of edges on the longest path from the root to a leaf; 0 for a tree of one leaf

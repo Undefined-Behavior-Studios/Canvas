@@ -95,7 +95,7 @@ Gem::Result XEngine::CreateRenderer(XGfxDevice *pDevice, XRenderer **ppRenderer)
 Between `BeginFrame` and `EndFrame`, the renderer builds the frame's description:
 
 - `BeginView` starts a view.
-- `RenderSceneGraph(pCamera)` queries the culler of the camera's world with the camera's frustum, using the aspect ratio of the current view's rectangle, and adds to the view the world's background, the camera, and render items for the mesh instances and lights the frustum reaches. For each light that casts shadows, it queries the light's volume for the mesh instances that cast into it, and it derives the view's shadow bounds from the view's items.
+- `RenderSceneGraph(pCamera)` queries the culler of the camera's world with the camera's frustum, using the aspect ratio of the current view's rectangle, and adds to the view the world's background, the camera, and render items for the mesh instances and lights the frustum reaches. For each directional light that casts shadows, it queries the culler for the mesh instances whose shadows the light carries into the frustum, and the view's shadow bounds hold the view's mesh items and those casters.
 - `RenderUIGraph(pUIGraph)` adds to the view the draw list the graph's last update produced.
 - `EndView` ends the view.
 
@@ -110,7 +110,7 @@ The scene graph reports its changes to the culler as they happen, as nodes move,
 A culler answers queries by shape. It keeps its bounds between queries, and hands each query's caller the renderable elements and lights that the shape intersects:
 
 - **A camera's frustum**: the mesh instances and lights a view of the camera draws.
-- **A light's volume**: the mesh instances that cast shadows into it.
+- **A camera's frustum and a directional light's direction**: the mesh instances whose shadows can fall in the frustum, those whose bounds, swept along the light's direction as far as the world's mesh instances reach, intersect it.
 
 ## Render Queue
 
