@@ -18,6 +18,26 @@ std::atomic<uint64_t> s_NextGlyphCacheId = 1;
 // The clip rectangle of a primitive with no clipping ancestor
 constexpr GfxUIRect kNoClip = { -FLT_MAX, -FLT_MAX, FLT_MAX, FLT_MAX };
 
+// Moves every rectangle of drawList by (dx, dy) pixels
+void OffsetDrawList(CUIDrawList &drawList, float dx, float dy)
+{
+    if (dx == 0.0f && dy == 0.0f)
+        return;
+    auto Offset = [dx, dy](GfxUIRect &rect)
+    {
+        rect.Left += dx;
+        rect.Top += dy;
+        rect.Right += dx;
+        rect.Bottom += dy;
+    };
+    for (GfxUIPrimitive &primitive : drawList.Primitives)
+        Offset(primitive.ClipRect);
+    for (GfxUIBox &box : drawList.Boxes)
+        Offset(box.Rect);
+    for (GfxUIGlyph &glyph : drawList.Glyphs)
+        Offset(glyph.Rect);
+}
+
 // A coordinate in UI units, scale pixels each, rounded to the nearest pixel edge
 float ToPixelEdge(float units, float scale)
 {
@@ -180,6 +200,16 @@ void CUIGraph::SetSurface(XGfxSurface* pSurface)
 }
 
 //------------------------------------------------------------------------------------------------
+Gem::Result CUIGraph::SetBounds(const UIPixelRect &bounds)
+{
+    if (bounds.Right < bounds.Left || bounds.Bottom < bounds.Top)
+        return Gem::Result::InvalidArg;
+
+    m_Bounds = bounds;
+    return Gem::Result::Success;
+}
+
+//------------------------------------------------------------------------------------------------
 Gem::Result CUIGraph::SetScale(float scale)
 {
     if (!(scale > 0.0f && scale <= FLT_MAX))
@@ -211,8 +241,16 @@ Gem::Result CUIGraph::UpdateNodes(CExpiredHandlerRelease &release)
     m_NextDrawList.Clear();
     CUIDrawBuilder builder(m_NextDrawList, m_GlyphAtlas, m_pDevice.Get(), m_Scale);
 
-    // The root node fills the surface
-    if (m_pSurface)
+    // The root node fills the bounds, or the surface of a graph without bounds
+    const bool hasBounds = m_Bounds.Right > m_Bounds.Left && m_Bounds.Bottom > m_Bounds.Top;
+    if (hasBounds)
+    {
+        m_pRootNode->SetLocalPosition(Math::FloatVector2(0.0f, 0.0f));
+        m_pRootNode->SetSize(Math::FloatVector2(
+            static_cast<float>(int64_t(m_Bounds.Right) - m_Bounds.Left) / m_Scale,
+            static_cast<float>(int64_t(m_Bounds.Bottom) - m_Bounds.Top) / m_Scale));
+    }
+    else if (m_pSurface)
     {
         const Math::UIntVector2 size = m_pSurface->GetSize();
         m_pRootNode->SetLocalPosition(Math::FloatVector2(0.0f, 0.0f));
@@ -301,6 +339,12 @@ Gem::Result CUIGraph::UpdateNodes(CExpiredHandlerRelease &release)
     {
         return Gem::Result::OutOfMemory;
     }
+
+    // The graph lays out from its own origin; the draw list is in the view's pixels, which put
+    // that origin at the corner of bounds that hold pixels, a whole-pixel move that keeps box
+    // edges on pixels
+    if (hasBounds)
+        OffsetDrawList(m_NextDrawList, static_cast<float>(m_Bounds.Left), static_cast<float>(m_Bounds.Top));
 
     // Only the submitted draw list holds the surface, so setting another surface releases it
     m_NextDrawList.pTarget = m_pSurface;

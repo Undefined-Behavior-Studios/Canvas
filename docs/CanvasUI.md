@@ -8,7 +8,7 @@ CanvasUI is part of the Canvas engine core. [CanvasCore](../src/CanvasCore/READM
 
 | Concept | Interface | What it is |
 |---|---|---|
-| **UI graph** | `XUIGraph` | A tree of nodes shown on one surface, such as a world's HUD, a console, or a tool window |
+| **UI graph** | `XUIGraph` | A tree of nodes rendered into a view, such as a world's HUD, a console, or a tool window |
 | **Node** | `XUINode` | A rectangle in the graph: it has a layout, a box it draws (background, border, corners), the elements bound to it, and its children |
 | **Element** | `XUIElement` | Content drawn in a node's box, text (`XUITextElement`) or an image (`XUIImageElement`), or a [control](#controls) |
 | **Font** | `XFont` | A font face, read from font data |
@@ -16,7 +16,7 @@ CanvasUI is part of the Canvas engine core. [CanvasCore](../src/CanvasCore/READM
 | **Control** | `XUIButtonElement`, `XUISliderElement`, ... | An element that gives its node interaction, such as a button or a list, and raises control events |
 | **Item source** | `XUIItemSource` | An interface the app implements to supply the items of a list or tree |
 
-A UI graph has a **root node**, which fills the surface, and a **popup root**, whose subtree draws over the root node's subtree and receives input first (see [Popups](#popups)). The graph holds both roots, and each node holds its children and its bound elements.
+A UI graph has a **root node**, which fills the graph's bounds, and a **popup root**, whose subtree draws over the root node's subtree and receives input first (see [Popups](#popups)). The graph holds both roots, and each node holds its children and its bound elements.
 
 A node is an [event source](Events.md#event-sources), which raises the [input and control events](#events) of its subtree, and a [behavior host](Behaviors.md#ui-graph-nodes), which holds the game's behavior bindings for it. Elements, controls included, do their own work: a button raises `Clicked` with no handler or behavior on its node. Handlers and behaviors add what the game does with it.
 
@@ -27,11 +27,11 @@ A UI graph is created by `XWorld::CreateUIGraph`, which makes it one of the worl
 - **World UI graphs** are updated by `XWorld::Update`, after the world's world objects, and drawn over the rendered world, each over the UI graphs created before it. A world's HUD and menus are its UI graphs.
 - **Independent UI graphs** are updated and drawn by the app, such as a console drawn over every world, or the panels of a tool window.
 
-A UI graph draws into the surface the app gives it with `XUIGraph::SetSurface`. That surface is a window's back buffer or a texture, so a UI drawn into a texture can be shown on an object in a world, such as a screen on a wall. The graphics backend determines which surfaces its render queue draws into. A UI shows a world in a view drawn in a node's box, such as an editor's 3D panel, or through an image element whose image is a surface a world is drawn into, such as a minimap.
+A UI graph is rendered into a view, a rectangle of a target surface (see [Rendering](Rendering.md#views)), with `XRenderer::RenderUIGraph`. Its **bounds**, set with `XUIGraph::SetBounds`, are a rectangle in whole pixels of that view, which the root node fills; what lies outside the view's rectangle is clipped. The target is a window's back buffer or a texture, so a UI drawn into a texture can be shown on an object in a world, such as a screen on a wall. A UI shows a world in a view drawn in a node's box, such as an editor's 3D panel, or through an image element whose image is a surface a world is drawn into, such as a minimap.
 
 ## Coordinates and Units
 
-Every UI length is in **UI units**. One UI unit is `XUIGraph::GetScale` pixels of the graph's surface, so a UI keeps its size on screens of different pixel density when the app sets the scale from the window's density. The origin of a graph is the top-left corner of its surface, and y increases downward.
+Every UI length is in **UI units**. One UI unit is `XUIGraph::GetScale` pixels of the view, so a UI keeps its size on screens of different pixel density when the app sets the scale from the window's density. The origin of a graph is the top-left corner of its bounds, and y increases downward.
 
 A node's **border box** is the rectangle layout gives it. Its **padding box** lies inside its border, and its **content box** lies inside its padding. Each box is in the graph's coordinates, and layout rounds box edges to whole pixels, so lines and text are crisp.
 
@@ -132,7 +132,7 @@ A **theme** is a style sheet a tool or game uses for its whole UI, so a creator 
 
 ## Input
 
-The app passes input to a UI graph as **input messages**, CanvasPlatform's [`InputMessage`](../src/CanvasPlatform/README.md#input-messages), with `XUIGraph::SendInput`: pointer moves and leaves, button presses and releases, wheel scrolls, key presses and releases, text input, text composition, and the window's focus. `SendInput` copies each message and its text, and converts its position from pixels of the graph's surface to the graph's UI units. A window's client-area pixels are the pixels of its back buffer; for a graph drawn into a texture, the app maps each position from the window that shows the texture into the texture's pixels before it sends the message. The graph queues the messages and processes them in order during `XUIGraph::Update`, raising the [input events](#events) each one causes from the node it targets.
+The app passes input to a UI graph as **input messages**, CanvasPlatform's [`InputMessage`](../src/CanvasPlatform/README.md#input-messages), with `XUIGraph::SendInput`: pointer moves and leaves, button presses and releases, wheel scrolls, key presses and releases, text input, text composition, and the window's focus. `SendInput` copies each message and its text, and converts its position from the pixels of the graph's view to the graph's UI units, from the top-left corner of its bounds. A window's client-area pixels are the pixels of its back buffer, which are the pixels of a view of the whole back buffer; for another view, the app maps each position into the view's pixels before it sends the message, such as from the window that shows a texture into the texture's view. The graph queues the messages and processes them in order during `XUIGraph::Update`, raising the [input events](#events) each one causes from the node it targets.
 
 **Hit testing.** A pointer message targets the topmost node under the pointer: the last in draw order among the visible, hit-testable nodes whose border box holds the point and whose clipping ancestors' padding boxes hold it too. The popup root's descendants are tested before the root node's subtree, and the popup root itself is passed over.
 
@@ -151,7 +151,7 @@ The app passes input to a UI graph as **input messages**, CanvasPlatform's [`Inp
 
 **Window focus.** A window that loses focus receives no release for the buttons and keys still held, so a focus-lost message releases pointer capture and ends the pressed state. The graph keeps its focused node while the window lacks focus: the node raises `FocusLost` when the window loses focus and `FocusGained` when the window gains it again.
 
-**Text composition.** An input method that composes text, such as one that builds a character from several keystrokes, sends composition messages with the text being composed. The focused text box shows that text at its caret, and the app places the input method's candidate window with `XWindow::SetCompositionRect`, at the rectangle `XUIGraph::GetCompositionRect` returns in pixels of the graph's surface, which are the window's client-area pixels when the surface is the window's back buffer; for a graph drawn into a texture, the app maps the rectangle into the window that shows the texture.
+**Text composition.** An input method that composes text, such as one that builds a character from several keystrokes, sends composition messages with the text being composed. The focused text box shows that text at its caret, and the app places the input method's candidate window with `XWindow::SetCompositionRect`, at the rectangle `XUIGraph::GetCompositionRect` returns in pixels of the view the graph renders into, which are the window's client-area pixels for a view of the whole back buffer; for another view, the app maps the rectangle into the window that shows it.
 
 ## Events
 
@@ -228,13 +228,13 @@ A list creates rows only for the items in view, plus a few beyond each edge, and
 
 ## Popups
 
-A **popup** is a node under the graph's popup root, such as a menu, a tooltip, or a dialog. A popup is placed at a point, or next to an **anchor** node, on the side that fits within the graph's surface. A popup closes when the user clicks outside it or presses Escape.
+A **popup** is a node under the graph's popup root, such as a menu, a tooltip, or a dialog. A popup is placed at a point, or next to an **anchor** node, on the side that fits within the graph's bounds. A popup closes when the user clicks outside it or presses Escape.
 
 A **modal** popup, such as a dialog, blocks input to the nodes beneath it: while it is open, pointer events outside it are delivered to no node, and focus stays within it. A modal popup draws a dimming layer over the nodes beneath it.
 
 ## Rendering
 
-`XUIGraph::Update` produces the graph's **draw list**: the primitives that draw its nodes and elements, in draw order, in pixels of the graph's surface, which the draw list names as its target. `XUIGraph::SubmitRenderables` submits the draw list to a render queue, or submits nothing for a graph with no surface, and the graph's update produces no draw list again until what it draws changes.
+`XUIGraph::Update` produces the graph's **draw list**: the primitives that draw its nodes and elements, in draw order, in pixels of the view, offset by its bounds' top-left corner. `XRenderer::RenderUIGraph` adds the draw list of the graph's last update to the current view of a frame.
 
 A draw list holds:
 
@@ -246,7 +246,7 @@ A draw list holds:
 
 Each primitive has a **clip rectangle**, the intersection of the padding boxes of its clipping ancestors, and an opacity, the product of its node's and its ancestors' opacities. A graphics backend draws a draw list in order, blending each primitive over the ones before it in premultiplied alpha, and needs no knowledge of nodes, layout, or text.
 
-Glyph atlas pages are surfaces of the graph's graphics device. A glyph is added to an atlas page the first time it is drawn, and the next draw list the graph submits carries the glyph's pixels as a write to the page, which the graphics backend makes before it draws the draw list.
+Glyph atlas pages are surfaces of the graph's graphics device. A glyph is added to an atlas page the first time it is drawn, and the next frame that draws the graph's draw list carries the glyph's pixels as a write to the page, which the graphics backend makes before it draws the draw list.
 
 ## Threads
 
