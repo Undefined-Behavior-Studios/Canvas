@@ -1,0 +1,187 @@
+# Rendering
+
+Rendering is how Canvas draws scene graphs and UI graphs into surfaces. Everything is drawn into a **view**, a rectangle of a surface. A frame is a sequence of views, and each view shows the graphs rendered into it, in order: a scene graph as one of its cameras sees it, UI graphs over it, or both. Each view's pixels feed forward, through the views that sample them, until they reach a window's back buffer, which is presented. Apps render through `XRenderer`, in `src/Inc/CanvasCore.h`; the graphics backend's render queue and the data it receives are in `src/Inc/CanvasGfx.h`.
+
+Rendering is split by responsibility:
+
+| Part | Responsibility |
+|---|---|
+| **World** | Content: its scene graph, its world objects, its background, and its UI graphs, kept up to date by `XWorld::Update` |
+| **Frame sequence** | Composition: the views of a frame, in order, and the graphs rendered into each. Written by an app, or by a game from its content. |
+| **Renderer** | What to draw: CanvasCore's `XRenderer` checks the frame sequence, culls each scene graph for its camera, and turns the graphs into plain data describing the frame |
+| **Culler** | Visibility: for each world, the bounds of the renderable elements and lights of its scene graph, and the ones a camera or light can reach. Internal to CanvasCore. |
+| **Render queue** | How to draw: the graphics backend's `XGfxRenderQueue` records a frame from its description, with the backend's passes, resources, and barriers, and presents swap chains |
+
+## Concepts
+
+| Concept | Type | What it is |
+|---|---|---|
+| **View** | `GfxViewDesc` | A target surface and a rectangle of it, which the graphs rendered after it draw into |
+| **Target** | `XGfxSurface` | The surface a view draws into: a swap chain's back buffer or a texture created as a render target |
+| **Frame** | `XRenderer` | The work from `BeginFrame` to `EndFrame`: its views, drawn in order |
+| **Frame description** | `GfxFrameDesc` | Plain data describing a frame: its views, in order, and what each draws |
+| **Render item** | `GfxMeshItem`, `GfxLightItem` | Plain data describing one draw of a mesh, or one light, in a view |
+| **Draw list** | `GfxUIDrawList` | The primitives a UI graph draws, in order (see [CanvasUI](CanvasUI.md#rendering)) |
+
+"View" names a target and a rectangle. A camera's **view matrix** and **view space** name the camera's own coordinate frame.
+
+## Views
+
+A view is data: a target and a rectangle of it, in the target's pixels. An empty rectangle is the whole target. A rectangle lies within its target.
+
+Two kinds of graph render into a view, each mapped onto the view's pixels by one thing:
+
+| Graph | Mapped onto the view by | Rendered with |
+|---|---|---|
+| A world's scene graph | A camera in the scene graph: its position, direction, and lens, with its aspect ratio taken from the view's rectangle | `XRenderer::RenderSceneGraph` |
+| A UI graph | Its bounds, a rectangle in the view's pixels | `XRenderer::RenderUIGraph` |
+
+A scene graph draws every pixel of the view's rectangle. A UI graph blends over what is beneath it. Graphs draw in the order they are rendered, and everything a view draws stays within its rectangle. A view with UI graphs alone draws them over what its target already holds.
+
+A camera belongs to one world, so the camera a frame sequence renders with chooses the world: views in one frame can show different worlds, or one world through different cameras. A UI graph renders the same way whether a world holds it or the engine does.
+
+Examples of frame sequences:
+
+- **A game.** One view of the whole back buffer: the player's camera, then the world's HUD.
+- **Split screen.** Two views of one back buffer, each a rectangle of it: each player's camera in the same world, then that player's HUD.
+- **An editor.** A view of the whole window with the editor's UI, then a view of a 3D panel's rectangle with a camera in the edited world.
+- **A material preview.** A view of a panel's rectangle with a camera in a small world of its own, holding a material ball and studio lights.
+- **A minimap.** A view of a texture with an overhead camera, before the view that shows the texture.
+- **A console.** A view of the whole back buffer with the console's UI graph, after the frame's other views, so it draws over every world.
+
+## Coordinates
+
+A view's rectangle is in pixels of its target, with the origin at the target's top-left corner and y increasing downward. Graphs draw in the view's own pixels, with the origin at the rectangle's top-left corner:
+
+- **Scene graph.** The camera's projection maps onto the rectangle.
+- **UI graph.** A UI graph's **bounds** are a rectangle in the pixels of the view it is rendered into, set with `XUIGraph::SetBounds`. Its root node fills its bounds, and its draw list is in the view's pixels. Bounds may differ from the view's rectangle: what lies outside the view's rectangle is clipped. Whatever sets a view's rectangle sets the bounds of the UI graphs rendered into it, such as a HUD's bounds when its window resizes.
+
+A view's rectangle has whole-pixel edges, so the edges of UI boxes, which layout rounds to whole pixels, fall on pixels of the target.
+
+## Frame Sequence
+
+A frame sequence renders a frame through a renderer. It begins each view, renders the graphs drawn into it, and ends it:
+
+```cpp
+pRenderer->BeginFrame();
+
+pRenderer->BeginView({ pBackBuffer, {} });            // the whole back buffer
+pRenderer->RenderSceneGraph(pPlayerCamera);
+pRenderer->RenderUIGraph(pHud);
+pRenderer->EndView();
+
+pRenderer->BeginView({ pBackBuffer, previewRect });   // a material preview
+pRenderer->RenderSceneGraph(pPreviewCamera);          // in the preview's own world
+pRenderer->EndView();
+
+pRenderer->EndFrame();
+pRenderer->Present(pSwapChain);                       // each swap chain drawn into
+```
+
+Graphs are updated before they are rendered, by `XWorld::Update` for a world's scene graph and UI graphs and by `XUIGraph::Update` for a UI graph the engine holds, and are rendered as they stand.
+
+The frame's views draw in the order they began. A view that samples a surface sees what the views before it in the frame drew into that surface, so a minimap's view comes before the view that shows the minimap, in the same frame. After the frame, each texture it drew into is ready to sample. `Present` presents a swap chain, showing what the frame drew into its back buffer.
+
+The same frame sequence describes a frame whether an app makes its calls or a game makes them from its content (see CanvasCore's [Future Directions](../src/CanvasCore/README.md#future-directions)).
+
+## Renderer
+
+A renderer belongs to the engine and draws frames with one graphics device's render queue:
+
+```cpp
+Gem::Result XEngine::CreateRenderer(XGfxDevice *pDevice, XRenderer **ppRenderer);
+```
+
+Between `BeginFrame` and `EndFrame`, the renderer builds the frame's description:
+
+- `BeginView` starts a view.
+- `RenderSceneGraph(pCamera)` queries the culler of the camera's world with the camera's frustum, using the aspect ratio of the current view's rectangle, and adds to the view the world's background, the camera, and render items for the mesh instances and lights the frustum reaches. For each light that casts shadows, it queries the light's volume for the mesh instances that cast into it, and it derives the view's shadow bounds from the view's items.
+- `RenderUIGraph(pUIGraph)` adds to the view the draw list the graph's last update produced.
+- `EndView` ends the view.
+
+`EndFrame` hands the frame's description to the render queue, which records it and submits it to the GPU.
+
+## Culler
+
+Each world has a culler. It keeps the world-space bounds of the renderable elements of the world's scene graph, and of the volume each light reaches, in dynamic bounding volume trees: an element or light enters its tree when it is added to the scene graph and leaves when it is removed, and each holds bounds enlarged slightly beyond its own, so small moves leave the tree as it is. Lights that reach everywhere, such as directional and ambient lights, reach every query.
+
+The scene graph reports its changes to the culler as they happen, as nodes move, nodes and elements are added and removed, and meshes and lights change. The culler applies them when it is next queried, so each query sees the scene graph as it stands, including changes made after `XWorld::Update`, such as a camera that follows its target.
+
+A culler answers queries by shape. It keeps its bounds between queries, and hands each query's caller the renderable elements and lights that the shape intersects:
+
+- **A camera's frustum**: the mesh instances and lights a view of the camera draws.
+- **A light's volume**: the mesh instances that cast shadows into it.
+
+## Render Queue
+
+A render queue belongs to a graphics device. It draws a frame from the frame's description, plain data described by CanvasGfx types:
+
+| Data | Describes |
+|---|---|
+| `GfxFrameDesc` | A frame: its views, in the order they draw |
+| `GfxViewDesc` | A view: its target and rectangle |
+| `GfxWorldDesc` | A scene graph drawn into a view: the camera's view and projection matrices and lens, the world's background, options such as wireframe geometry, its mesh and light items, the shadow casters of each light, and the view's shadow bounds |
+| `GfxMeshItem` | One draw of a mesh: its mesh data, material group, world matrix, bounds, and per-instance data such as a skinning palette |
+| `GfxLightItem` | One light: its kind, color, intensity, position or direction, range, and shadow settings |
+| `GfxUIDrawList` | A UI graph's primitives, in the view's pixels |
+
+Each view of a frame description holds its target and rectangle, then what it draws, in order: world descriptions and draw lists.
+
+```cpp
+Gem::Result XGfxRenderQueue::ExecuteFrame(const GfxFrameDesc &frame);
+Gem::Result XGfxRenderQueue::Present(XGfxSwapChain *pSwapChain);
+```
+
+`ExecuteFrame` records the frame and submits it to the GPU. The frame description is valid for the call: the queue copies what it keeps, and holds the device resources it refers to, such as mesh data, materials, and surfaces, until the GPU has finished with them.
+
+Drawing a view is the same for every view, whatever is drawn into it: the target becomes a render target, and the viewport and scissor are set to the rectangle. Then each of the view's world descriptions and draw lists draws in order: a world's passes write the rectangle, and each draw list blends over it. A world's items belong to its view: their lights light that view, and their shadows fall in it. How a backend draws a world, with which passes and intermediate surfaces, is described by the backend: [CanvasGfx12](../src/CanvasGfx12/README.md#render-queue).
+
+## Errors
+
+| Call | Result | When |
+|---|---|---|
+| `XRenderer::BeginFrame` | `Unavailable` | A frame has begun and has yet to end |
+| `XRenderer::BeginView` | `InvalidArg` | The target was created without `GfxSurfaceFlags::RenderTarget`, or the rectangle extends past the target; the frame is unchanged |
+| `XRenderer::BeginView` | `Unavailable` | Called outside a frame, or a view has begun and has yet to end |
+| `XRenderer::EndView`, `RenderSceneGraph`, `RenderUIGraph` | `Unavailable` | Called between views |
+| `XRenderer::RenderSceneGraph` | `Unavailable` | The camera's node is outside its world's scene graph; the view is unchanged |
+| `XRenderer::EndFrame` | `Unavailable` | Called outside a frame, or a view has begun and has yet to end |
+| `XRenderer::EndFrame`, `XRenderer::Present` | Other | The render queue's failure |
+
+## Threads
+
+Rendering follows CanvasCore's [thread rules](../src/CanvasCore/README.md#threads). A renderer is called from one thread at a time. `RenderSceneGraph` is also a call on its camera's world's exclusion group, and `RenderUIGraph` on its UI graph's, so each is kept from overlapping the updates of what it renders. The render queue is called by its renderer.
+
+## Where Each Part Is Specified
+
+| Part | Spec |
+|---|---|
+| Worlds, world objects, cameras, and the scene graph | [CanvasCore](../src/CanvasCore/README.md) |
+| UI graphs, their layout, and their draw lists | [CanvasUI](CanvasUI.md) |
+| Views, frame sequences, the renderer, the culler, and the frame description | This spec |
+| How the D3D12 backend draws a frame | [CanvasGfx12](../src/CanvasGfx12/README.md) |
+
+## Future Directions
+
+Directions the current design leaves room for. None are committed plans:
+
+- **Techniques in CanvasCore.** The renderer owns the passes, such as shadows, the G-buffer, Forward+ lighting, and the composite, over a thin interface for each graphics API that creates resources and pipelines, places barriers, and records commands. Each new graphics backend then implements that thin interface, and every backend shares one set of techniques.
+- **View masks.** Content of one scene graph shown in some views and hidden in others, such as a player's own first-person arms, or editor gizmos drawn in an editor's view of a world and hidden in the game's. Renderable elements and lights carry a mask, `RenderSceneGraph` takes the view's mask, and the culler skips what lies outside it.
+- **Culling in the backend.** A graphics backend can keep render items between frames and cull each view itself, on the GPU or on a render thread, in place of the culler. The frame sequence is unchanged.
+- **Ordering by dependency.** A frame sequence can order its views by what they sample, in place of listing them in order.
+- **Per-view effects.** Post-processing, and effects that keep history between frames, such as temporal anti-aliasing and exposure adaptation, belong to a view, which then needs an identity that lasts between frames, held by the renderer.
+- **3D panels.** A UI element can place a view in its node's box, setting the view's rectangle and the bounds of the UI around it from the box.
+
+## API Reference
+
+The [API reference](CanvasCore/CanvasCore.md) describes each public interface and function: what each method does and the results it returns.
+
+## Source Layout
+
+| Path | Description |
+|---|---|
+| `docs/Rendering.md` | This spec |
+| `src/Inc/CanvasCore.h` | The renderer, cameras, and UI graphs |
+| `src/Inc/CanvasGfx.h` | The render queue and the frame description |
+| `src/CanvasCore/Renderer.*` | The renderer, part of CanvasCore |
+| `src/CanvasCore/WorldCuller.*` | The culler, part of CanvasCore |
