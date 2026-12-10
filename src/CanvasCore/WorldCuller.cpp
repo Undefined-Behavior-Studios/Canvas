@@ -30,11 +30,12 @@ Math::AABB ComputeSpotInfluenceAABB(const Math::FloatVector4& apex,
                                     float range,
                                     float outerHalfAngleRadians)
 {
+    // A spot light without a range reaches everywhere, as the renderer lights it, so its bounds
+    // are empty, which lists it among the lights that reach every query
     Math::AABB box;
-    box.ExpandToInclude(apex);
-
     if (range <= 0.0f)
         return box;
+    box.ExpandToInclude(apex);
 
     const float halfAngle = std::clamp(outerHalfAngleRadians, 0.0f, Math::PiF);
     const float cosHalf = std::cos(halfAngle);
@@ -74,8 +75,8 @@ Math::AABB ComputePointInfluenceAABB(const Math::FloatVector4& position, float r
 }
 
 // The light's influence AABB with `world` as its node's global matrix, or the empty AABB when
-// the light reaches everywhere: directional, ambient and area lights, and point lights with zero
-// range.
+// the light reaches everywhere: directional, ambient and area lights, and point and spot lights
+// with zero range.
 Math::AABB ComputeInfluence(XLight* light, const Math::FloatMatrix4x4& world)
 {
     const LightType type = light->GetType();
