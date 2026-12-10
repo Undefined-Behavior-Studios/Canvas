@@ -455,6 +455,10 @@ TEST(WorldCullerTest, LightsFollowMovesAndRangeChanges)
 
     pPoint->SetRange(2.0f);
     EXPECT_FALSE(Contains(Query(*f.pCuller).Lights, pPoint.Get())) << "Culled again";
+
+    pSpot->SetRange(0.0f);
+    EXPECT_TRUE(Contains(Query(*f.pCuller, HalfSpaceAboveY(1000.0f)).Lights, pSpot.Get()))
+        << "Spot light with no range: reaches everywhere";
 }
 
 } // namespace CanvasUnitTest
