@@ -22,6 +22,7 @@ add_library(CanvasCore SHARED
     UIGraph.cpp
     UITextElement.cpp
     BVH.cpp
+    DynamicAABBTree.cpp
     WorldBVH.cpp
     LightBVH.cpp
     WorldCuller.cpp
@@ -55,6 +56,7 @@ add_library(CanvasCore SHARED
     Timeline.h
     Timer.h
     BVH.h
+    DynamicAABBTree.h
     WorldBVH.h
     LightBVH.h
     WorldCuller.h
