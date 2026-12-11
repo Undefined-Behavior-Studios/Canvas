@@ -250,8 +250,6 @@ Present           Dispatch remaining work, present the swap chain, reclaim resou
 
 After dispatching, `ExecuteFrame` waits for the GPU to finish the frame three before it and reclaims completed resources, so a caller that renders without presenting stays as far ahead of the GPU, and holds as much, as one that presents. The single-threaded design means there is no locking on these paths; calling them from multiple threads causes undefined behavior.
 
-The calls from `BeginFrame` through `EndFrame` and `FlushAndPresent` build the same records from scene nodes and per-frame setters, in `RenderQueue12Legacy.cpp`: `EndFrame` makes one view of the whole back buffer of `BeginFrame`'s swap chain, records the submitted nodes' world into it as `ExecuteFrame` records a world, then draws the submitted UI draw lists. A directional light that casts shadows there casts the shadows of every mesh item.
-
 ### Task Graphs
 
 The render queue owns two `CGpuTaskGraph` instances:
@@ -442,8 +440,6 @@ The render queue draws UI from the draw lists a frame description's views list a
 `ValidateUIDrawList` checks the draw list's indices and surface writes, and that a draw list with primitives targets its view's target. `AddUIDrawList` records its surface writes as copy tasks on the frame graph, and copies its primitives into `m_UIDrawOps`, premultiplying each color by its alpha and its primitive's opacity. Glyphs go into `m_UIGlyphs` as `HlslGlyphInstance`s, and each glyph run's atlas page is held until the frame draws it.
 
 `DrawUI` then writes the glyphs to the upload ring once and inserts a single `DrawUI` task that draws every primitive in order: a box with the rect PSO, from per-draw constants, and a glyph run with the text PSO, from its atlas page. The draw list is in the view's pixels: the viewport is the view's rectangle, and each primitive's clip rectangle, clamped to the view, becomes its scissor rectangle. `VSRect` passes each pixel's position in the view to `PSRect`, which measures the box's coverage from it. The copy tasks come before the `DrawUI` task in the frame graph, and the task declares each atlas page in the shader-resource layout, so the task graph emits the page's transition from the copies' COMMON layout.
-
-`SubmitUIDrawList` checks a draw list against the back buffer of `BeginFrame`'s swap chain and adds it; `EndFrame` draws the frame's draw lists after its world.
 
 ### Frame Submission
 
@@ -651,7 +647,6 @@ During `Update`, the scene graph marks dirty transforms and propagates them down
 | `Lib/Buffer12.*` | Buffer resource wrapper |
 | `Lib/Surface12.*` | Texture resource wrapper with layout tracking |
 | `Lib/RenderQueue12.*` | Frame descriptions, deferred rendering, descriptor heaps |
-| `Lib/RenderQueue12Legacy.cpp` | `BeginFrame` through `EndFrame`, building one view from scene nodes |
 | `Lib/CopyQueue.*` | Asynchronous upload pipeline |
 | `Lib/UploadRing.*` | Per-queue linear ring buffer |
 | `Lib/SwapChain12.*` | DXGI swap chain and frame pacing |

@@ -666,24 +666,6 @@ public:
     UINT64                         m_FrameFences[kMaxFramesInFlight] = {};
     uint32_t                       m_NextFrameFence = 0;
 
-    //---------------------------------------------------------------------------------------------
-    // Frame state of BeginFrame through EndFrame, which build a frame description from scene
-    // nodes and per-frame setters (RenderQueue12Legacy.cpp)
-    //---------------------------------------------------------------------------------------------
-    CSwapChain12 *m_pCurrentSwapChain = nullptr;   // Set during BeginFrame..EndFrame
-    Canvas::XCamera *m_pActiveCamera = nullptr;    // Set by SetActiveCamera
-    Canvas::GfxBackgroundDesc m_Background;        // Set by SetBackground, with its surfaces held
-    Gem::TGemPtr<Canvas::XGfxSurface> m_pSkyCubeA;
-    Gem::TGemPtr<Canvas::XGfxSurface> m_pSkyCubeB;
-    Gem::TGemPtr<Canvas::XGfxSurface> m_pStarsCube;
-    Gem::TGemPtr<Canvas::XGfxSurface> m_pMoonTexture;
-    bool m_LegacyWireframe = false;                // Set by SetGeometryWireframe
-    std::unordered_set<Canvas::XLight*> m_VisibleLightFilter;   // Set by SetVisibleLights
-    bool                                m_HasVisibleLightFilter = false;
-    std::vector<Canvas::XSceneNode*> m_RenderableQueue;  // Nodes from SubmitForRender
-    std::vector<Canvas::XLight*> m_LegacyLights;         // Lights from SubmitForRender
-    Canvas::Math::AABB m_FrameWorldBounds;               // Bounds of SubmitForRender's elements
-
     // A primitive of an added UI draw list, drawn by DrawUI: a box's shader constants,
     // all but the screen size, which carry the primitive's opacity, or a glyph run, whose glyphs
     // in m_UIGlyphs have their colors premultiplied by the primitive's opacity.
@@ -743,19 +725,9 @@ public:
     void Uninitialize();
 
     // XGfxRenderQueue methods
-    GEMMETHOD(FlushAndPresent)(Canvas::XGfxSwapChain *pSwapChain) final;
     GEMMETHOD(ExecuteFrame)(const Canvas::GfxFrameDesc &frame) final;
     GEMMETHOD(Present)(Canvas::XGfxSwapChain *pSwapChain) final;
-    GEMMETHOD(BeginFrame)(Canvas::XGfxSwapChain *pSwapChain) final;
-    GEMMETHOD(SubmitForRender)(Canvas::XSceneNode *pNode) final;
-    GEMMETHOD(SubmitUIDrawList)(const Canvas::GfxUIDrawList &drawList) final;
-    GEMMETHOD_(void, SetActiveCamera)(Canvas::XCamera *pCamera) final;
-    GEMMETHOD(SetVisibleLights)(Canvas::XLight* const* ppLights, size_t count) final;
-    GEMMETHOD_(void, SetBackground)(const Canvas::GfxBackgroundDesc *pDesc) final;
-    GEMMETHOD_(void, SetGeometryWireframe)(bool wireframe) final;
-    GEMMETHOD_(bool, GetGeometryWireframe)() const final;
     GEMMETHOD(FinalizeUploadAsShaderResource)(Canvas::XGfxSurface *pSurface) final;
-    GEMMETHOD(EndFrame)() final;
 
     // Internal: queue a displaced-mesh draw for mesh item itemIndex, called by DrawMesh when it
     // detects a PatchList4CP mesh paired with a displacement-enabled material.

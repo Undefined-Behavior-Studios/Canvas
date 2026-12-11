@@ -3299,7 +3299,7 @@ TEST(CanvasInterfacesTest, DeviceHoldsItsRenderQueue)
     EXPECT_EQ(nullptr, pSwapChain);
 }
 
-TEST(CanvasInterfacesTest, SubmitUIDrawListChecksSurfaceWrites)
+TEST(CanvasInterfacesTest, ExecuteFrameChecksUIDrawLists)
 {
     Gem::TGemPtr<XEngine> pEngine;
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
@@ -3320,7 +3320,27 @@ TEST(CanvasInterfacesTest, SubmitUIDrawListChecksSurfaceWrites)
     EXPECT_EQ(32u, surfaceDesc.Height);
     EXPECT_EQ(1u, surfaceDesc.MipLevels);
 
-    // Primitives drawn into a surface that is not the frame's back buffer, here outside any frame
+    // A frame of one view of a render target, drawing one UI draw list
+    Gem::TGemPtr<Canvas::XGfxSurface> pTarget;
+    ASSERT_TRUE(Succeeded(pDevice->CreateSurface(Canvas::GfxSurfaceDesc::SurfaceDesc2D(
+        Canvas::GfxFormat::R8G8B8A8_UNorm, 64, 32,
+        Canvas::GfxSurfaceFlags::RenderTarget | Canvas::GfxSurfaceFlags::ShaderResource, 1), &pTarget)));
+    const Canvas::GfxViewContent content = { Canvas::GfxViewContentType::UIDrawList, 0 };
+    Canvas::GfxFrameView view;
+    view.View = { pTarget, {} };
+    view.pContents = &content;
+    view.ContentCount = 1;
+    auto Execute = [&](const Canvas::GfxUIDrawList &drawList)
+    {
+        Canvas::GfxFrameDesc frame;
+        frame.pViews = &view;
+        frame.ViewCount = 1;
+        frame.pUIDrawLists = &drawList;
+        frame.UIDrawListCount = 1;
+        return pQueue->ExecuteFrame(frame);
+    };
+
+    // Primitives drawn into no surface, or into a surface that is not the view's target
     Canvas::GfxUIBox box = {};
     box.Rect = { 0.0f, 0.0f, 8.0f, 8.0f };
     const Canvas::GfxUIPrimitive primitive = { Canvas::GfxUIPrimitiveType::Box, 0,
@@ -3330,9 +3350,11 @@ TEST(CanvasInterfacesTest, SubmitUIDrawListChecksSurfaceWrites)
     boxList.PrimitiveCount = 1;
     boxList.pBoxes = &box;
     boxList.BoxCount = 1;
-    EXPECT_EQ(Gem::Result::InvalidArg, pQueue->SubmitUIDrawList(boxList));
+    EXPECT_EQ(Gem::Result::InvalidArg, Execute(boxList));
     boxList.pTarget = pSurface;
-    EXPECT_EQ(Gem::Result::InvalidArg, pQueue->SubmitUIDrawList(boxList));
+    EXPECT_EQ(Gem::Result::InvalidArg, Execute(boxList));
+    boxList.pTarget = pTarget;
+    EXPECT_EQ(Gem::Result::Success, Execute(boxList));
 
     std::vector<uint8_t> pixels(64 * 32 * 4);
     auto Submit = [&](uint32_t x, uint32_t y, uint32_t width, uint32_t height, uint32_t rowPitch)
@@ -3341,7 +3363,7 @@ TEST(CanvasInterfacesTest, SubmitUIDrawListChecksSurfaceWrites)
         Canvas::GfxUIDrawList drawList;
         drawList.pSurfaceWrites = &write;
         drawList.SurfaceWriteCount = 1;
-        return pQueue->SubmitUIDrawList(drawList);
+        return Execute(drawList);
     };
 
     // Past the right or bottom edge

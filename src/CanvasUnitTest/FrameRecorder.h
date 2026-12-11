@@ -100,17 +100,6 @@ public:
         return FrameResult;
     }
     GEMMETHOD(Present)(Canvas::XGfxSwapChain *) final { return Gem::Result::Success; }
-
-    GEMMETHOD(FlushAndPresent)(Canvas::XGfxSwapChain *) final { return Gem::Result::NotImplemented; }
-    GEMMETHOD(BeginFrame)(Canvas::XGfxSwapChain *) final { return Gem::Result::NotImplemented; }
-    GEMMETHOD(EndFrame)() final { return Gem::Result::NotImplemented; }
-    GEMMETHOD(SubmitForRender)(Canvas::XSceneNode *) final { return Gem::Result::NotImplemented; }
-    GEMMETHOD(SubmitUIDrawList)(const Canvas::GfxUIDrawList &) final { return Gem::Result::NotImplemented; }
-    GEMMETHOD_(void, SetActiveCamera)(Canvas::XCamera *) final {}
-    GEMMETHOD(SetVisibleLights)(Canvas::XLight *const *, size_t) final { return Gem::Result::NotImplemented; }
-    GEMMETHOD_(void, SetBackground)(const Canvas::GfxBackgroundDesc *) final {}
-    GEMMETHOD_(void, SetGeometryWireframe)(bool) final {}
-    GEMMETHOD_(bool, GetGeometryWireframe)() const final { return false; }
     GEMMETHOD(FinalizeUploadAsShaderResource)(Canvas::XGfxSurface *) final { return Gem::Result::NotImplemented; }
 };
 

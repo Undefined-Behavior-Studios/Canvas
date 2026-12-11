@@ -22,9 +22,6 @@ class CSwapChain12 :
     // DXGI frame pacing
     HANDLE m_hFrameLatencyWaitableObject = nullptr;
     bool m_TearingSupported = false;
-    
-    // Frame state tracking
-    bool m_BackBufferModified = false;          // True if back buffer received any GPU writes this recording phase
 
 public:
 

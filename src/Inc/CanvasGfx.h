@@ -464,6 +464,8 @@ namespace Canvas
     };
 
     // A draw list's primitives draw into pTarget, the surface whose pixels its rectangles are in.
+    // Drawing a draw list writes its surface writes, then draws its primitives in order over what
+    // is beneath them, blending in premultiplied alpha.  A glyph run with no glyphs draws nothing.
     struct GfxUIDrawList
     {
         XGfxSurface             *pTarget        = nullptr;
@@ -622,9 +624,7 @@ namespace Canvas
     //------------------------------------------------------------------------------------------------
     struct XGfxRenderQueue : public XObject
     {
-        GEM_INTERFACE_DECLARE(XGfxRenderQueue, 0x8B928B9D5AD548AB);
-
-        GEMMETHOD(FlushAndPresent)(XGfxSwapChain *pSwapChain) = 0;
+        GEM_INTERFACE_DECLARE(XGfxRenderQueue, 0xB73B4FC4D4E30702);
 
         // Records the frame and submits it to the GPU.  The frame description is valid for the
         // call: the queue copies what it keeps, and holds the device resources it refers to until
@@ -635,74 +635,16 @@ namespace Canvas
         // outside the frame's worlds or draw lists, a mesh item has no mesh data, names a
         // material group outside it, or has a skin palette short of a bone index of the group's
         // vertices, a light's shadow casters lie outside its world's, a shadow caster's index
-        // lies outside its world's mesh items, or a UI draw list fails the checks of
-        // SubmitUIDrawList or has primitives and a target other than its view's.  Returns
-        // Unavailable between BeginFrame and EndFrame.  A frame that fails while recording, such
-        // as for want of memory, also records nothing, its draw lists' surface writes included.
+        // lies outside its world's mesh items, a UI draw list has primitives and a target other
+        // than its view's, a primitive's index or a glyph run's glyphs lie outside its draw list,
+        // a glyph run or surface write has no surface, a surface write has no pixels or area, its
+        // rectangle lies partly outside its surface, or its RowPitch is less than one row of its
+        // pixels or blocks.  A frame that fails while recording, such as for want of memory, also
+        // records nothing, its draw lists' surface writes included.
         GEMMETHOD(ExecuteFrame)(const GfxFrameDesc &frame) = 0;
 
         // Presents the swap chain, showing what the frames before it drew into its back buffer.
         GEMMETHOD(Present)(XGfxSwapChain *pSwapChain) = 0;
-
-        // Frame rendering
-        GEMMETHOD(BeginFrame)(XGfxSwapChain *pSwapChain) = 0;
-        GEMMETHOD(EndFrame)() = 0;
-
-        // Scene graph submission
-        GEMMETHOD(SubmitForRender)(XSceneNode *pNode) = 0;
-
-        // Copies drawList, writes its surface writes, and at EndFrame draws its primitives in
-        // order over the frame and the draw lists submitted before it, blending in premultiplied
-        // alpha.  A glyph run with no glyphs draws nothing.  Submits nothing, and returns
-        // BadPointer when an array with a nonzero count is nullptr, or InvalidArg when the draw
-        // list has primitives and its target is not a surface the queue can draw into, a
-        // primitive's index or a glyph run's glyphs lie outside the draw list, a glyph run or
-        // surface write has no surface, a surface write has no pixels or area, its rectangle
-        // lies partly outside its surface, or its RowPitch is less than one row of its pixels or
-        // blocks.
-        GEMMETHOD(SubmitUIDrawList)(const GfxUIDrawList &drawList) = 0;
-        GEMMETHOD_(void, SetActiveCamera)(XCamera *pCamera) = 0;
-
-        // Per-frame light visibility allowlist.  Once called, SubmitLight
-        // accepts only XLight pointers present in the supplied array
-        // and silently drops every other call; the engine still
-        // applies its own per-frame light cap on top.  count == 0 is a
-        // valid "drop every light this frame" state -- the filter is
-        // installed even when the array is empty, so a scene with no
-        // visible lights does not accidentally pass unculled lights
-        // through.
-        //
-        // Callers that never call SetVisibleLights see the no-filter
-        // default: SubmitLight accepts every call up to the engine cap
-        // in submission order.
-        //
-        // The render queue takes no reference on the supplied lights;
-        // pointers are observer references valid for the current frame
-        // only (typically the scene graph holds the strong refs).  The
-        // filter is auto-cleared at EndFrame back to the no-filter
-        // state, so the next frame's defaults apply automatically.
-        //
-        // Pointer comparison is by raw XLight*.  Two light objects with
-        // identical state but different addresses are distinct here.
-        //
-        // Returns OutOfMemory when the filter cannot be stored; the filter
-        // is then installed and empty, so it drops every light.
-        GEMMETHOD(SetVisibleLights)(XLight* const* ppLights, size_t count) = 0;
-
-        // Set the scene background used by the composite pass to fill
-        // pixels with no geometry.  Pass nullptr to clear back to opaque
-        // black with no skybox.  The render queue takes its own strong
-        // references to any surfaces referenced by the desc (sky cubes)
-        // for the life of the binding.  XWorld::SubmitRenderables
-        // forwards the scene's background here at the start of each
-        // submission so apps only set background once on the scene.
-        GEMMETHOD_(void, SetBackground)(const GfxBackgroundDesc *pDesc) = 0;
-
-        // Debug: force the geometry pass to render as wireframe. UI / composite
-        // passes are unaffected. Default false. The PSO variant is created
-        // lazily on first enable so the cost is zero until used.
-        GEMMETHOD_(void, SetGeometryWireframe)(bool wireframe) = 0;
-        GEMMETHOD_(bool, GetGeometryWireframe)() const = 0;
 
         // Finalize a one-shot texture upload by scheduling a direct-queue
         // barrier that transitions the surface from LAYOUT_COMMON to
@@ -903,9 +845,8 @@ namespace Canvas
         GEMMETHOD(FlushUploads)() = 0;
 
         // Upload CPU data into a sub-region of a single subresource of a GPU
-        // surface via a staging copy on the device's copy queue.  Safe to call
-        // before the first BeginFrame; the next render submit gates on the
-        // copy fence.  subresourceIndex selects the destination subresource
+        // surface via a staging copy on the device's copy queue.  The next
+        // render submit gates on the copy fence.  subresourceIndex selects the destination subresource
         // (for cube/array textures: arraySlice * MipLevels + mipSlice; cube
         // face order is posX=0, negX=1, posY=2, negY=3, posZ=4, negZ=5).
         GEMMETHOD(UploadTextureRegion)(
