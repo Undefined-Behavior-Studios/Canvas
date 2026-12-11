@@ -43,6 +43,7 @@ struct DisplacedDrawDesc
     Canvas::Math::FloatMatrix4x4 World;
     float                        MapScale         = 0.0f;
     float                        MapBias          = 0.0f;
+    bool                         ShadowsOnly      = false;  // Only casts shadows, drawing nothing in the G-buffers
 };
 
 // The view a world or UI draw list draws into: its target, the target's render-target view and

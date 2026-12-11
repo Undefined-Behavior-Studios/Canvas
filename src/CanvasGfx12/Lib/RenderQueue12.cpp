@@ -1816,11 +1816,17 @@ void CRenderQueue12::DrawMesh(const Canvas::GfxMeshItem &item, uint32_t itemInde
                 tdesc.pUV0s            = static_cast<CBuffer12*>(pUVEntry  ->pBuffer.Get());
                 tdesc.pNormals         = static_cast<CBuffer12*>(pNormEntry->pBuffer.Get());
                 tdesc.CPVertexCount    = pMesh->GetTotalVertexCount();
+                tdesc.ShadowsOnly      = Canvas::HasAnyFlag(item.Flags, Canvas::GfxMeshItemFlags::ShadowsOnly);
 
                 Gem::ThrowGemError(SubmitDisplacedDraw(tdesc, itemIndex));
                 return;
             }
         }
+
+        // The shadow passes draw only displaced meshes, so an item that only casts shadows
+        // draws nothing here
+        if (Canvas::HasAnyFlag(item.Flags, Canvas::GfxMeshItemFlags::ShadowsOnly))
+            return;
 
         // Fetch all per-group vertex streams. Position is required; the rest
         // are optional and gated by MATERIAL_FLAG_HAS_* bits in the per-object CB.
@@ -3163,6 +3169,9 @@ void CRenderQueue12::RecordWorld(const Canvas::GfxWorldDesc &world, const ViewTa
 
             for (const auto& sub : m_DisplacedDraws)
             {
+                if (sub.ShadowsOnly)
+                    continue;
+
                 // Don't bind the displacement map until its upload + COMMON->SHADER_RESOURCE
                 // fixup CL has fully retired on the GPU. The displaced root sig
                 // declares the map SRV range as DATA_STATIC, which forbids

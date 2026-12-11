@@ -503,13 +503,22 @@ namespace Canvas
         GfxRect      Rect;
     };
 
+    enum class GfxMeshItemFlags : uint32_t
+    {
+        None       = 0,
+        ShadowsOnly = 1 << 0,   // Only casts the shadows its lights list, drawing nothing in its world's view
+    };
+    CANVAS_ENUM_FLAG_OPERATORS(GfxMeshItemFlags)
+
     // One draw of one material group of a mesh.  World places the mesh in world space; Bounds
     // are the draw's world-space bounds.  A skinned mesh's palette holds one matrix per bone of
     // its skin, mapping bind-pose geometry space to world space for the current pose; a mesh
-    // without one draws unskinned.
+    // without one draws unskinned.  An item with GfxMeshItemFlags::ShadowsOnly only casts
+    // shadows, for the lights that list it as a shadow caster.
     struct GfxMeshItem
     {
         XGfxMeshData                *pMeshData     = nullptr;
+        GfxMeshItemFlags             Flags         = GfxMeshItemFlags::None;
         uint32_t                     MaterialGroup = 0;
         Math::FloatMatrix4x4         World         = {};
         Math::AABB                   Bounds;
