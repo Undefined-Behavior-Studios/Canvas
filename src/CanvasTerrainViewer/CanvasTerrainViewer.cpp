@@ -352,6 +352,7 @@ class CTerrainApp
     Gem::TGemPtr<Canvas::XGfxDevice>        m_pGfxDevice;
     Gem::TGemPtr<Canvas::XGfxSwapChain>     m_pGfxSwapChain;
     Gem::TGemPtr<Canvas::XGfxRenderQueue>   m_pGfxRenderQueue;
+    Gem::TGemPtr<Canvas::XRenderer>         m_pRenderer;
     Gem::TGemPtr<Canvas::XGfxSurface>       m_pHeightmapSurface;
     Gem::TGemPtr<Canvas::XGfxSurface>       m_pSkyCubeDay;
     Gem::TGemPtr<Canvas::XGfxSurface>       m_pSkyCubeDusk;
@@ -865,6 +866,32 @@ public:
     {
     }
 
+    // Draws one view of the whole back buffer: the active camera's view of the world, then the
+    // HUD.  Returns false, having logged why, when the frame fails.
+    bool RenderFrame()
+    {
+        try
+        {
+            Gem::TGemPtr<Canvas::XGfxSurface> pBackBuffer;
+            Gem::ThrowGemError(m_pGfxSwapChain->GetSurface(&pBackBuffer));
+
+            Gem::ThrowGemError(m_pRenderer->BeginFrame());
+            Gem::ThrowGemError(m_pRenderer->BeginView({ pBackBuffer, {} }));
+            if (Canvas::XCamera *pCamera = m_pWorld->GetActiveCamera())
+                Gem::ThrowGemError(m_pRenderer->RenderSceneGraph(pCamera));
+            Gem::ThrowGemError(m_pRenderer->RenderUIGraph(m_pUIGraph));
+            Gem::ThrowGemError(m_pRenderer->EndView());
+            Gem::ThrowGemError(m_pRenderer->EndFrame());
+            Gem::ThrowGemError(m_pRenderer->Present(m_pGfxSwapChain));
+        }
+        catch (const Gem::GemError &e)
+        {
+            Canvas::LogError(m_pLogger.Get(), "Rendering failed: %s", Gem::GemResultString(e.Result()));
+            return false;
+        }
+        return true;
+    }
+
     bool Initialize()
     {
         Canvas::CFunctionSentinel sentinel("CTerrainApp::Initialize", m_pLogger.Get());
@@ -911,6 +938,9 @@ public:
             Gem::ThrowGemError(pEngine->CreateWorld(pDevice, &pWorld, "TerrainWorld"));
 
             Canvas::XGfxRenderQueue *pRq = pDevice->GetRenderQueue();
+
+            initStep = "create_renderer";
+            Gem::ThrowGemError(pEngine->CreateRenderer(pDevice, &m_pRenderer));
 
             initStep = "create_swap_chain";
             Gem::TGemPtr<Canvas::XGfxSwapChain> pSwap;
@@ -979,9 +1009,6 @@ public:
 
             initStep = "create_ui";
             Gem::ThrowGemError(pWorld->CreateUIGraph(&m_pUIGraph));
-            Gem::TGemPtr<Canvas::XGfxSurface> pBackBuffer;
-            Gem::ThrowGemError(m_pGfxSwapChain->GetSurface(&pBackBuffer));
-            m_pUIGraph->SetSurface(pBackBuffer);
 
             Gem::TGemPtr<Canvas::XUINode> pHudNode;
             Gem::ThrowGemError(m_pUIGraph->CreateNode(nullptr, &pHudNode));
@@ -1094,7 +1121,7 @@ public:
             ++fpsCounter;
             ++frameCount;
 
-            // Keep swap-chain back buffers + camera aspect in sync with the
+            // Keep swap-chain back buffers + the HUD's bounds in sync with the
             // window client area (manual resize and Alt+Enter / --fullscreen).
             {
                 int cw = 0, ch = 0;
@@ -1102,8 +1129,8 @@ public:
                 if (cw > 0 && ch > 0 && (cw != m_lastClientW || ch != m_lastClientH))
                 {
                     m_pGfxSwapChain->ResizeBuffers(static_cast<uint32_t>(cw), static_cast<uint32_t>(ch));
-                    if (m_pCamera.Get())
-                        m_pCamera->SetAspectRatio(static_cast<float>(cw) / static_cast<float>(ch));
+                    if (m_pUIGraph.Get())
+                        m_pUIGraph->SetBounds({ 0, 0, cw, ch });
                     m_lastClientW = cw;
                     m_lastClientH = ch;
                 }
@@ -1193,8 +1220,8 @@ public:
                 if (m_pInput->IsKeyPressed(Key::Backslash))    m_DayNight.TogglePaused();
                 if (m_pInput->IsKeyPressed(Key::G))            // wireframe toggle
                 {
-                    const bool newState = !m_pGfxRenderQueue->GetGeometryWireframe();
-                    m_pGfxRenderQueue->SetGeometryWireframe(newState);
+                    const bool newState = !m_pRenderer->GetGeometryWireframe();
+                    m_pRenderer->SetGeometryWireframe(newState);
                     Canvas::LogInfo(m_pLogger.Get(), "Wireframe %s", newState ? "ON" : "OFF");
                 }
             }
@@ -1232,13 +1259,12 @@ public:
                 }
             }
 
-            // Frame submit.
-            m_pGfxRenderQueue->BeginFrame(m_pGfxSwapChain);
             m_pWorld->Update(dtime);
-            m_pWorld->SubmitRenderables(m_pGfxRenderQueue);
-
-            m_pGfxRenderQueue->EndFrame();
-            m_pGfxRenderQueue->FlushAndPresent(m_pGfxSwapChain);
+            if (!RenderFrame())
+            {
+                running = false;
+                continue;
+            }
 
             if (m_exitFrameCount > 0 && frameCount >= m_exitFrameCount)
             {
