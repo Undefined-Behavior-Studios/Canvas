@@ -492,15 +492,11 @@ void CGpuTaskGraph::ValidateDependencyConflicts(const CGpuTask& task)
 }
 
 //------------------------------------------------------------------------------------------------
-// Dispatch - Finalize graph, compute fixup barriers, close CLs
+// Fixup barriers - bridge committed layouts to the layouts the work CL was recorded against
 //------------------------------------------------------------------------------------------------
 
-void CGpuTaskGraph::Dispatch()
+std::vector<D3D12_TEXTURE_BARRIER> CGpuTaskGraph::ComputeFixupBarriers()
 {
-    if (m_pWorkCL)
-        m_pWorkCL->Close();
-
-    // Compute fixup barriers FIRST - before ComputeFinalLayouts overwrites committed state.
     // The fixup CL bridges the gap between actual committed layout (on the texture resource) and the
     // assumed initial layout that the work CL was recorded against.
     std::vector<D3D12_TEXTURE_BARRIER> d3dBarriers;
@@ -574,6 +570,21 @@ void CGpuTaskGraph::Dispatch()
             }
         }
     }
+
+    return d3dBarriers;
+}
+
+//------------------------------------------------------------------------------------------------
+// Dispatch - Finalize graph, compute fixup barriers, close CLs
+//------------------------------------------------------------------------------------------------
+
+void CGpuTaskGraph::Dispatch()
+{
+    if (m_pWorkCL)
+        m_pWorkCL->Close();
+
+    // Compute fixup barriers FIRST - before ComputeFinalLayouts overwrites committed state.
+    const std::vector<D3D12_TEXTURE_BARRIER> d3dBarriers = ComputeFixupBarriers();
 
     bool hasFixups = !d3dBarriers.empty();
 

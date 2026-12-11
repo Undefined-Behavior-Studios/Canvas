@@ -303,6 +303,11 @@ public:
     // Dispatch
     //---------------------------------------------------------------------------------------------
 
+    // The fixup barriers Dispatch records ahead of the work CL: one per subresource whose
+    // committed layout differs from the layout its first task in the graph requires.
+    // Reads committed layouts, so call before Dispatch updates them.
+    std::vector<D3D12_TEXTURE_BARRIER> ComputeFixupBarriers();
+
     // Finalize the graph: close the work CL, compute fixup barriers into the owned
     // fixup CL, close the fixup CL, submit [fixup CL, work CL] via ExecuteCommandLists,
     // and update committed layouts on texture resources.
