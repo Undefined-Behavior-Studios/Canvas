@@ -150,7 +150,7 @@ Gem::Result CreateUIGraph(XUIGraph **ppGraph);
 Gem::Result RemoveUIGraph(XUIGraph *pGraph);
 ```
 
-`CreateUIGraph` creates a UI graph for the world's screen-space UI, such as its HUD and menus, and holds it until `RemoveUIGraph` or the world's release. `*ppGraph` receives the UI graph. The world updates and submits its UI graphs after its scene content, in the order they were created, so each draws over the world and over the UI graphs created before it. A UI graph shown independently of every world is created with `XEngine::CreateUIGraph`.
+`CreateUIGraph` creates a UI graph for the world's screen-space UI, such as its HUD and menus, and holds it until `RemoveUIGraph` or the world's release. `*ppGraph` receives the UI graph. The world updates its UI graphs after its scene content, in the order they were created; [`XRenderer::RenderUIGraph`](XRenderer.md#renderuigraph) renders each into a view. A UI graph shown independently of every world is created with `XEngine::CreateUIGraph`.
 
 | Result        | When                                                     |
 |---------------|----------------------------------------------------------|
@@ -181,12 +181,3 @@ Returns the first failure, and updates nothing after it.
 | `Unavailable` | `Update` is called from inside `Update`, such as from a handler of the world's events |
 | `WrongThread` | `Update` is called from a thread other than the world's [callback thread](../../src/CanvasCore/README.md#callback-threads); it changes nothing |
 
-### SubmitRenderables
-
-```cpp
-Gem::Result SubmitRenderables(XGfxRenderQueue *pRenderQueue);
-```
-
-Submits the world to `pRenderQueue`: its active camera and background, the lights and renderable nodes of its scene graph that the active camera can see, then its UI graphs. Returns the first failure from `pRenderQueue`.
-
-The first call builds the bounding volume hierarchies that find what the active camera can see, over the renderable elements and lights in the scene graph, so it takes longer than later calls. Later calls keep them current: they rebuild them after nodes have been added to or removed from the scene graph, elements bound or unbound, or meshes given their first mesh data or left with none, since the previous call, and otherwise update the bounds of the nodes that moved and the elements whose bounds changed, such as a light given a new range.

@@ -14,11 +14,9 @@
 namespace Canvas
 {
 
-// The primitives that draw a UI graph, in draw order, with what they refer to, and the surface
-// they draw into
+// The primitives that draw a UI graph, in draw order, with what they refer to
 struct CUIDrawList
 {
-    Gem::TGemPtr<XGfxSurface> pTarget;
     std::vector<GfxUIPrimitive> Primitives;
     std::vector<GfxUIBox> Boxes;
     std::vector<GfxUIGlyphRun> GlyphRuns;
@@ -26,7 +24,6 @@ struct CUIDrawList
 
     void Clear()
     {
-        pTarget = nullptr;
         Primitives.clear();
         Boxes.clear();
         GlyphRuns.clear();
@@ -73,7 +70,7 @@ struct CUIDrawListCopy
 
 // A UI graph's glyphs, in one atlas page.  CacheId tells text elements, which may move between
 // graphs, which glyph cache they were laid out in.  The cache's pending uploads are the glyphs no
-// submitted draw list has written to the page yet.
+// draw list copied for a frame has written to the page yet.
 struct CUIGlyphAtlas
 {
     CGlyphCache Cache;
@@ -87,7 +84,7 @@ struct CUIGlyphAtlas
 // What a UI element adds the primitives that draw it to: a UI graph's next draw list, and the
 // graph's glyph atlas, which text is laid out against.  Each primitive added takes the builder's
 // opacity, which the graph sets to the product of the opacities of the node being drawn and its
-// ancestors.  Primitives are in pixels of the graph's surface, at the builder's scale of pixels
+// ancestors.  Primitives are in pixels from the graph's origin, at the builder's scale of pixels
 // to a UI unit.
 class CUIDrawBuilder
 {
@@ -104,7 +101,7 @@ public:
     CGlyphCache &GetGlyphCache() { return m_GlyphAtlas.Cache; }
     uint64_t GetGlyphCacheId() const { return m_GlyphAtlas.CacheId; }
 
-    // The pixels of the graph's surface in one UI unit
+    // The pixels in one UI unit
     float GetScale() const { return m_Scale; }
 
     void SetOpacity(float opacity) { m_Opacity = opacity; }

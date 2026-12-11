@@ -841,7 +841,7 @@ XLight : public XSceneElement
 struct
 XWorld : public XObject
 {
-    GEM_INTERFACE_DECLARE(XWorld, 0xD29869DF1545FA56);
+    GEM_INTERFACE_DECLARE(XWorld, 0x664BBF242EABA52E);
 
     GEMMETHOD_(XGfxDevice *, GetDevice)() = 0;
     GEMMETHOD_(XSceneNode *, GetRootNode)() = 0;
@@ -895,11 +895,10 @@ XWorld : public XObject
 
     // UI graphs of the world's screen-space UI, such as its HUD and menus.
     // The world holds each UI graph it creates until RemoveUIGraph or the
-    // world's release.  Update updates them after the scene graph, and
-    // SubmitRenderables submits them after the world's scene content, in
-    // the order they were created, so each draws over the world and over
-    // the UI graphs created before it.  A UI graph shown independently of
-    // every world is created with XEngine::CreateUIGraph.
+    // world's release.  Update updates them after the scene graph, in the
+    // order they were created; XRenderer::RenderUIGraph renders each into
+    // a view.  A UI graph shown independently of every world is created
+    // with XEngine::CreateUIGraph.
     GEMMETHOD(CreateUIGraph)(XUIGraph **ppGraph) = 0;
     // Returns Gem::Result::NotFound when pGraph is not one of this world's
     // UI graphs.
@@ -911,8 +910,6 @@ XWorld : public XObject
     // the world's events, and
     // Gem::Result::WrongThread when called from a thread other than the world's callback thread.
     GEMMETHOD(Update)(float dtime) = 0;
-    // Submits the world's scene content, then its UI graphs.
-    GEMMETHOD(SubmitRenderables)(XGfxRenderQueue *pRenderQueue) = 0;
 };
 
 //------------------------------------------------------------------------------------------------
@@ -1395,19 +1392,12 @@ struct XUINode : public XObject
 //------------------------------------------------------------------------------------------------
 struct XUIGraph : public XObject
 {
-    GEM_INTERFACE_DECLARE(XUIGraph, 0xD096F274299CA294);
+    GEM_INTERFACE_DECLARE(XUIGraph, 0x29E4EEBC2E184F12);
 
     GEMMETHOD_(XGfxDevice *, GetDevice)() = 0;
     GEMMETHOD(RemoveElement)(XUIElement* pElement) = 0;
     GEMMETHOD(CreateNode)(XUINode* pParent, XUINode** ppNode) = 0;
     GEMMETHOD_(XUINode*, GetRootNode)() = 0;
-
-    // The surface the graph draws into, such as a swap chain's surface, or nullptr, the default,
-    // when the graph draws nowhere.  Each update sizes the root node to fill the surface.  The
-    // graphics backend determines which surfaces its render queue draws into.  Setting a
-    // different surface discards the last update's draw list until the next update.
-    GEMMETHOD_(XGfxSurface *, GetSurface)() = 0;
-    GEMMETHOD_(void, SetSurface)(XGfxSurface *pSurface) = 0;
 
     // The graph's bounds: a rectangle in the pixels of the view it renders into, which the root
     // node fills from the next update, and which may extend past the view.  Empty by default.
@@ -1416,7 +1406,7 @@ struct XUIGraph : public XObject
     GEMMETHOD_(UIPixelRect, GetBounds)() = 0;
     GEMMETHOD(SetBounds)(const UIPixelRect &bounds) = 0;
 
-    // The pixels of the graph's surface in one UI unit, 1 by default.  Every UI length is in UI
+    // The pixels of the view in one UI unit, 1 by default.  Every UI length is in UI
     // units.  Returns Gem::Result::InvalidArg, and keeps the scale, unless scale is finite and
     // greater than 0.
     GEMMETHOD_(float, GetScale)() = 0;
@@ -1425,10 +1415,6 @@ struct XUIGraph : public XObject
     // Returns Gem::Result::WrongThread when called from a thread other than the UI graph's
     // callback thread.
     GEMMETHOD(Update)() = 0;
-
-    // Submits the draw list of the last update, drawn into the graph's surface.  A graph with
-    // no surface submits nothing.
-    GEMMETHOD(SubmitRenderables)(XGfxRenderQueue* pRenderQueue) = 0;
 };
 
 //------------------------------------------------------------------------------------------------

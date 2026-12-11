@@ -29,8 +29,8 @@ struct XUIElementInternal : public Gem::XGeneric
     GEMMETHOD_(XUINode*, GetNode)() = 0;
     GEMMETHOD_(void, SetNode)(XUINode* pNode) = 0;
 
-    // Adds the primitives that draw the element, bound to a node at nodePosition, in pixels of
-    // the graph's surface, to builder.
+    // Adds the primitives that draw the element, bound to a node at nodePosition, in pixels from
+    // the graph's origin, to builder.
     GEMMETHOD(AddToDrawList)(CUIDrawBuilder &builder, const Math::FloatVector2 &nodePosition) = 0;
 };
 
@@ -65,7 +65,7 @@ protected:
     XUIElementInternal *GetInternal() { return &m_Internal; }
 
     // Adds the primitives that draw the element at position, its node's global position plus
-    // its local offset, in pixels of the graph's surface, to builder.  The element's own
+    // its local offset, in pixels from the graph's origin, to builder.  The element's own
     // lengths are UI units, builder.GetScale() pixels each.
     virtual Gem::Result AddToDrawList(CUIDrawBuilder &builder, const Math::FloatVector2 &position) = 0;
 

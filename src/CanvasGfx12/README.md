@@ -635,11 +635,11 @@ CanvasCore owns the scene graph and UI graph; CanvasGfx12 consumes them during r
 
 An `XWorld` holds a scene graph, a hierarchical transform graph. Each `XSceneNode` carries a local rotation (quaternion), translation, and scale. Global transforms are computed lazily with dirty-flag propagation, avoiding redundant matrix recomputation when only a few nodes change.
 
-During `Update`, the scene graph marks dirty transforms and propagates them down the hierarchy. `SubmitRenderables` then traverses the graph and calls `SubmitForRender` on the render queue for each node that carries a bound element. `EndFrame` makes a light item of each enabled light and a mesh item of each material group of each mesh instance.
+During `Update`, the scene graph marks dirty transforms and propagates them down the hierarchy. `XRenderer::RenderSceneGraph` then culls the scene graph to a camera's frustum and describes what it reaches as a world of the frame description: a mesh item of each material group of each mesh instance, and a light item of each enabled light.
 
 ### UI Graph
 
-`XUIGraph` is a 2D overlay graph whose `Update` produces a draw list and whose `SubmitRenderables` submits it with `SubmitUIDrawList`. CanvasCore implements the UI elements; the render queue draws the draw list's primitives in its view, blending them in premultiplied alpha over what the view drew before (see [UI Drawing](#ui-drawing)).
+`XUIGraph` is a 2D overlay graph whose `Update` produces a draw list, which `XRenderer::RenderUIGraph` adds to a view of the frame description. CanvasCore implements the UI elements; the render queue draws the draw list's primitives in its view, blending them in premultiplied alpha over what the view drew before (see [UI Drawing](#ui-drawing)).
 
 ## Source Layout
 
