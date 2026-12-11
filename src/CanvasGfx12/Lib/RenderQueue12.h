@@ -520,7 +520,7 @@ public:
     PipelineStateByFormat m_RectPSOs;
     UINT64 m_FenceValue = 0;
     CComPtr<ID3D12Fence> m_pFence;
-    Gem::TGemPtr<CDevice12> m_pDevice;  // ref-counted; device outlives render queue
+    CDevice12 *m_pDevice;  // Weak pointer
 
     // Stable id assigned by CDevice12::GetResourceManager().RegisterTimeline().
     // Combined with m_FenceValue this forms a FenceToken usable for queue-agnostic
@@ -742,7 +742,6 @@ public:
     void Uninitialize();
 
     // XGfxRenderQueue methods
-    GEMMETHOD(CreateSwapChain)(const Canvas::NativeWindow &window, bool Windowed, Canvas::XGfxSwapChain **ppSwapChain, Canvas::GfxFormat Format, UINT NumBuffers) final;
     GEMMETHOD(FlushAndPresent)(Canvas::XGfxSwapChain *pSwapChain) final;
     GEMMETHOD(ExecuteFrame)(const Canvas::GfxFrameDesc &frame) final;
     GEMMETHOD(Present)(Canvas::XGfxSwapChain *pSwapChain) final;

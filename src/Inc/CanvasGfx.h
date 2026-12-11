@@ -349,7 +349,7 @@ namespace Canvas
     };
 
     //------------------------------------------------------------------------------------------------
-    // Platform-neutral description of an OS window, passed to XGfxRenderQueue::CreateSwapChain.
+    // Platform-neutral description of an OS window, passed to XGfxDevice::CreateSwapChain.
     // Kind selects the active union member. Handles are the platform's own types stored untyped;
     // only the backend matching Kind casts them back.
     struct NativeWindow
@@ -624,9 +624,8 @@ namespace Canvas
     //------------------------------------------------------------------------------------------------
     struct XGfxRenderQueue : public XObject
     {
-        GEM_INTERFACE_DECLARE(XGfxRenderQueue, 0x7E1B93D45A08C2F6);
+        GEM_INTERFACE_DECLARE(XGfxRenderQueue, 0x8B928B9D5AD548AB);
 
-        GEMMETHOD(CreateSwapChain)(const NativeWindow &window, bool Windowed, XGfxSwapChain **ppSwapChain, GfxFormat Format, uint32_t NumBuffers) = 0;
         GEMMETHOD(FlushAndPresent)(XGfxSwapChain *pSwapChain) = 0;
 
         // Records the frame and submits it to the GPU.  The frame description is valid for the
@@ -829,12 +828,18 @@ namespace Canvas
     };
 
     //------------------------------------------------------------------------------------------------
-    // Interface to a graphics device
+    // Interface to a graphics device.  The objects a device creates, its render queue included,
+    // refer to it weakly, so the app releases the device after every one of them.
     struct XGfxDevice : public XObject
     {
-        GEM_INTERFACE_DECLARE(XGfxDevice, 0x0FF84534DAF1036D);
+        GEM_INTERFACE_DECLARE(XGfxDevice, 0x40F25F93BBC6F6E1);
 
-        GEMMETHOD(CreateRenderQueue)(Canvas::XGfxRenderQueue **ppRenderQueue) = 0;
+        // The device's render queue, which it creates with itself.
+        GEMMETHOD_(XGfxRenderQueue *, GetRenderQueue)() = 0;
+
+        // Creates a swap chain for window, presented through the device's render queue.
+        // Returns InvalidArg when window is not a window of this backend's platform.
+        GEMMETHOD(CreateSwapChain)(const NativeWindow &window, bool Windowed, XGfxSwapChain **ppSwapChain, GfxFormat Format, uint32_t NumBuffers) = 0;
         GEMMETHOD(CreateMaterial)(XGfxMaterial **ppMaterial) = 0;
         GEMMETHOD(CreateSurface)(const GfxSurfaceDesc &desc, XGfxSurface **ppSurface) = 0;
         GEMMETHOD(CreateBuffer)(uint64_t sizeInBytes, GfxMemoryUsage memoryUsage, XGfxBuffer **ppBuffer) = 0;

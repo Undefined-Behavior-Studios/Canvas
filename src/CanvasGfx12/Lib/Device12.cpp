@@ -61,6 +61,11 @@ CDevice12::CDevice12(Canvas::XEngine* pEngine, const char * name) :
 //------------------------------------------------------------------------------------------------
 CDevice12::~CDevice12()
 {
+    // The render queue drains its GPU work and returns its resources to the device first, while
+    // the debug callback still reports what it does
+    m_pRenderQueueImpl = nullptr;
+    m_pRenderQueue = nullptr;
+
 #if defined(_DEBUG)
     // Unregister the debug callback first - the spec guarantees this will not
     // return until any outstanding callbacks have completed, so it is safe to
@@ -164,6 +169,12 @@ void CDevice12::Initialize()
         m_ResourceManager.Initialize(this);
         m_CopyQueue.Initialize(this);
         InitializeDescriptorHeap();
+
+        // A GPU has one rendering engine, so the device has one render queue
+        Gem::TGemPtr<CRenderQueue12> pRenderQueue;
+        Gem::ThrowGemError(TGfxObject<CRenderQueue12>::CreateAndRegister(&pRenderQueue, GetEngine(), this, "RenderQueue"));
+        m_pRenderQueueImpl = pRenderQueue.Get();
+        m_pRenderQueue = pRenderQueue.Get();
     }
     catch (const _com_error &e)
     {
@@ -281,16 +292,37 @@ D3D12_GPU_DESCRIPTOR_HANDLE CDevice12::GetDefaultMaterialTableHandle()
 }
 
 //------------------------------------------------------------------------------------------------
-GEMMETHODIMP CDevice12::CreateRenderQueue(Canvas::XGfxRenderQueue **ppRenderQueue)
+GEMMETHODIMP_(Canvas::XGfxRenderQueue *) CDevice12::GetRenderQueue()
 {
-    Canvas::CFunctionSentinel sentinel("XGfxDevice::CreateRenderQueue", GetLogger());
+    return m_pRenderQueue.Get();
+}
+
+//------------------------------------------------------------------------------------------------
+GEMMETHODIMP CDevice12::CreateSwapChain(const Canvas::NativeWindow &window, bool Windowed, Canvas::XGfxSwapChain **ppSwapChain, Canvas::GfxFormat Format, uint32_t NumBuffers)
+{
+    Canvas::CFunctionSentinel sentinel("XGfxDevice::CreateSwapChain", GetLogger());
+    if (!ppSwapChain)
+    {
+        sentinel.SetResultCode(Gem::Result::BadPointer);
+        return Gem::Result::BadPointer;
+    }
+    *ppSwapChain = nullptr;
+    if (window.Kind != Canvas::NativeWindowKind::Win32 || window.Win32.hWnd == nullptr)
+    {
+        sentinel.SetResultCode(Gem::Result::InvalidArg);
+        return Gem::Result::InvalidArg;
+    }
+
     try
     {
-        // Create and register the CRenderQueue12
-        Gem::TGemPtr<CRenderQueue12> pRenderQueue;
-        Gem::ThrowGemError(TGfxObject<CRenderQueue12>::CreateAndRegister(&pRenderQueue, GetEngine(), this, "RenderQueue"));
-        
-        return pRenderQueue->QueryInterface(ppRenderQueue);
+        HWND hWnd = static_cast<HWND>(window.Win32.hWnd);
+
+        // Create and register the swapchain
+        DXGI_FORMAT dxgiFormat = CanvasFormatToDXGIFormat(Format);
+        Gem::TGemPtr<CSwapChain12> pSwapChain;
+        Gem::ThrowGemError(TGfxObject<CSwapChain12>::CreateAndRegister<CSwapChain12>(&pSwapChain, GetEngine(), hWnd, Windowed, m_pRenderQueueImpl, dxgiFormat, NumBuffers, "SwapChain"));
+
+        return pSwapChain->QueryInterface(ppSwapChain);
     }
     catch (const Gem::GemError &e)
     {

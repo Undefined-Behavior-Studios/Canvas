@@ -761,15 +761,12 @@ public:
             Gem::TGemPtr<Canvas::XWorld> pWorld;
             Gem::ThrowGemError(pEngine->CreateWorld(pDevice, &pWorld, "MainWorld"));
 
-            initStep = "create_render_queue";
-            // Create the render queue
-            Gem::TGemPtr<Canvas::XGfxRenderQueue> pGfxRenderQueue;
-            Gem::ThrowGemError(pDevice->CreateRenderQueue(&pGfxRenderQueue));
+            Canvas::XGfxRenderQueue *pGfxRenderQueue = pDevice->GetRenderQueue();
 
             initStep = "create_swap_chain";
             // Create the swapchain
             Gem::TGemPtr<Canvas::XGfxSwapChain> pSwapChain;
-            Gem::ThrowGemError(pGfxRenderQueue->CreateSwapChain(m_pWindow->GetNativeWindow(), true, &pSwapChain, Canvas::GfxFormat::R16G16B16A16_Float, 4));
+            Gem::ThrowGemError(pDevice->CreateSwapChain(m_pWindow->GetNativeWindow(), true, &pSwapChain, Canvas::GfxFormat::R16G16B16A16_Float, 4));
 
             initStep = "create_camera";
             Gem::TGemPtr<Canvas::XCamera> pCamera;
@@ -936,7 +933,7 @@ public:
             initStep = "finalize_members";
             m_pGfxPlugin.Attach(pGfxPlugin.Detach());
             m_pGfxDevice.Attach(pDevice.Detach());
-            m_pGfxRenderQueue.Attach(pGfxRenderQueue.Detach());
+            m_pGfxRenderQueue = pGfxRenderQueue;
             m_pGfxSwapChain.Attach(pSwapChain.Detach());
             if (!m_pCamera.Get())
                 m_pCamera.Attach(pCamera.Detach());

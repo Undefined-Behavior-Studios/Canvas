@@ -190,7 +190,7 @@ struct XWindow : public Gem::XGeneric
     // Windows are created hidden. Show displays the window.
     GEMMETHOD_(void, Show)() = 0;
 
-    // The native window handle, for XGfxRenderQueue::CreateSwapChain.
+    // The native window handle, for XGfxDevice::CreateSwapChain.
     GEMMETHOD_(Canvas::NativeWindow, GetNativeWindow)() = 0;
 
     // Returns true when this window is the foreground window.

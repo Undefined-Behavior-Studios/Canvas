@@ -581,11 +581,10 @@ public:
             step = "create_world";
             Gem::ThrowGemError(m_pEngine->CreateWorld(m_pDevice, &m_pWorld, "LightGarden"));
 
-            step = "create_render_queue";
-            Gem::ThrowGemError(m_pDevice->CreateRenderQueue(&m_pRenderQueue));
+            m_pRenderQueue = m_pDevice->GetRenderQueue();
 
             step = "create_swap_chain";
-            Gem::ThrowGemError(m_pRenderQueue->CreateSwapChain(
+            Gem::ThrowGemError(m_pDevice->CreateSwapChain(
                 m_pWindow->GetNativeWindow(), true, &m_pSwapChain,
                 Canvas::GfxFormat::R16G16B16A16_Float, 4));
 
