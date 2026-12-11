@@ -114,7 +114,7 @@ A culler answers queries by shape. It keeps its bounds between queries, and hand
 
 ## Render Queue
 
-A render queue belongs to a graphics device. It draws a frame from the frame's description, plain data described by CanvasGfx types:
+Each graphics device has one render queue, which it creates with itself and holds; swap chains are created by the device and presented through its render queue. The render queue draws a frame from the frame's description, plain data described by CanvasGfx types:
 
 | Data | Describes |
 |---|---|

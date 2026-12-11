@@ -329,40 +329,6 @@ CRenderQueue12::CRenderQueue12(Canvas::XEngine* pEngine, CDevice12 *pDevice, con
 }
 
 //------------------------------------------------------------------------------------------------
-GEMMETHODIMP CRenderQueue12::CreateSwapChain(const Canvas::NativeWindow &window, bool Windowed, Canvas::XGfxSwapChain **ppSwapChain, Canvas::GfxFormat Format, UINT NumBuffers)
-{
-    Canvas::CFunctionSentinel sentinel("XGfxRenderQueue::CreateSwapChain", this->GetDevice()->GetLogger());
-    if (window.Kind != Canvas::NativeWindowKind::Win32 || window.Win32.hWnd == nullptr)
-    {
-        sentinel.SetResultCode(Gem::Result::InvalidArg);
-        return Gem::Result::InvalidArg;
-    }
-
-    try
-    {
-        HWND hWnd = static_cast<HWND>(window.Win32.hWnd);
-
-        // Create and register the swapchain
-        DXGI_FORMAT dxgiFormat = CanvasFormatToDXGIFormat(Format);
-        Gem::TGemPtr<CSwapChain12> pSwapChain;
-        Gem::ThrowGemError(TGfxObject<CSwapChain12>::CreateAndRegister<CSwapChain12>(&pSwapChain, GetEngine(), hWnd, Windowed, this, dxgiFormat, NumBuffers, "SwapChain"));
-        
-        return pSwapChain->QueryInterface(ppSwapChain);
-    }
-    catch (Gem::GemError &e)
-    {
-        sentinel.SetResultCode(e.Result());
-        return e.Result();
-    }
-    catch (...)
-    {
-        const Gem::Result result = ResultFromCurrentException();
-        sentinel.SetResultCode(result);
-        return result;
-    }
-}
-
-//------------------------------------------------------------------------------------------------
 D3D12_CPU_DESCRIPTOR_HANDLE CRenderQueue12::CreateRenderTargetView(class CSurface12 *pSurface, UINT ArraySlice, UINT MipSlice, UINT PlaneSlice)
 {
     UINT slot = AllocateRTVSlots(1);

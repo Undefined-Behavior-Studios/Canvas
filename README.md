@@ -101,16 +101,15 @@ pPlugin->CreateObject(
     "MyDevice", Canvas::XGfxDevice::IId,
     reinterpret_cast<void**>(&pDevice));
 
-// 4. Create a render queue and swap chain
-Gem::TGemPtr<Canvas::XGfxRenderQueue> pRenderQueue;
-pDevice->CreateRenderQueue(&pRenderQueue);
+// 4. Create a swap chain; the device holds its render queue
+Canvas::XGfxRenderQueue *pRenderQueue = pDevice->GetRenderQueue();
 
 Canvas::NativeWindow window{};
 window.Kind = Canvas::NativeWindowKind::Win32;
 window.Win32.hWnd = hWnd;
 
 Gem::TGemPtr<Canvas::XGfxSwapChain> pSwapChain;
-pRenderQueue->CreateSwapChain(
+pDevice->CreateSwapChain(
     window, true, &pSwapChain,
     Canvas::GfxFormat::R16G16B16A16_Float, 4);
 

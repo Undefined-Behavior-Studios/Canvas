@@ -78,7 +78,7 @@ A complete bootstrap sequence showing device creation, scene setup, and the rend
 
 ## Device
 
-`CDevice12` is the root object for the backend. It wraps an `ID3D12Device10` and owns the two major infrastructure pieces: the resource manager and the copy queue. It also serves as the factory for render queues, buffers, surfaces, materials, mesh data, and UI elements.
+`CDevice12` is the root object for the backend. It wraps an `ID3D12Device10` and owns the two major infrastructure pieces: the resource manager and the copy queue. It creates its one render queue when it is created, holds it, and serves as the factory for swap chains, buffers, surfaces, materials, mesh data, and UI elements. Like every object the device creates, the render queue and swap chains point back at the device weakly, so the app releases the device last.
 
 On initialization, CDevice12 creates the D3D12 device, queries adapter information, and in debug builds registers a validation-layer message callback that routes diagnostics through the Canvas logger.
 
@@ -86,8 +86,8 @@ On initialization, CDevice12 creates the D3D12 device, queries adapter informati
 
 The application holds a `TGemPtr<XGfxDevice>` that ref-counts the device. The device is the last graphics object destroyed. Shutdown proceeds in this order:
 
-1. **Render queues** are released first. `Uninitialize` drains the GPU by waiting on the render fence, runs `ProcessCompletedWork` to free deferred resources, unregisters the queue's timeline from the resource manager, and shuts down the per-queue upload ring.
-2. **CDevice12 destructor** runs. It shuts down the copy queue, which drains its GPU work and unregisters its timeline. Then it calls `m_ResourceManager.Shutdown()`, which drains all remaining timelines, clears the buffer pool buckets, and breaks the `CDevice12 -> pool -> CBuffer12 -> CDevice12` reference cycle.
+1. **The render queue** is released first, by the device's destructor. `Uninitialize` drains the GPU by waiting on the render fence, runs `ProcessCompletedWork` to free deferred resources, unregisters the queue's timeline from the resource manager, and shuts down the per-queue upload ring.
+2. **The rest of the CDevice12 destructor** runs. It shuts down the copy queue, which drains its GPU work and unregisters its timeline. Then it calls `m_ResourceManager.Shutdown()`, which drains all remaining timelines, clears the buffer pool buckets, and breaks the `CDevice12 -> pool -> CBuffer12 -> CDevice12` reference cycle.
 3. In debug builds, the D3D12 debug callback is unregistered before the logger is released.
 
 Getting this order wrong causes D3D12 validation errors or leaks. The key constraint is that the copy queue must shut down before the resource manager because it defers releases through the manager's per-timeline queues.
@@ -96,7 +96,7 @@ Key factory methods:
 
 | Method | Creates |
 |---|---|
-| `CreateRenderQueue` | `CRenderQueue12` |
+| `CreateSwapChain` | `CSwapChain12`, presented through the device's render queue |
 | `CreateSurface` | `CSurface12` |
 | `CreateBuffer` | `CBuffer12` |
 | `CreateMeshData` | `CMeshData12` |
@@ -293,7 +293,7 @@ The split is a tunable constant (`CDevice12::kNumPersistentSrvDescriptors`).
 
 When wrap-around would overwrite a slot still referenced by in-flight GPU work, the ring blocks on this queue's fence and reclaims completed submissions before reusing those slots, so a descriptor in flight can never be overwritten. Because a descriptor heap cannot be resized, a single frame that demands more transient slots than the partition holds cannot be satisfied and raises `OutOfMemory` rather than silently corrupting in-flight descriptors.
 
-The transient partition is owned by a **single render queue**, claimed via `CDevice12::AcquireTransientSrvRange` when the queue is created and released at teardown. A GPU has one rendering engine, so there is never a second render queue in practice; creating one on the same device fails fast (`Gem::Result::Unavailable`) rather than letting two rings hand out overlapping slots. Future compute queues (physics, work graphs) are expected to address resources through the persistent region or root descriptors, not this transient ring - sharing it could let a long-running compute submission stall rendering or create a render/compute fence lock inversion.
+The transient partition is owned by the device's **render queue**, claimed via `CDevice12::AcquireTransientSrvRange` when the queue is created and released at teardown. A GPU has one rendering engine, so the device creates one render queue; a second claim fails fast (`Gem::Result::Unavailable`) rather than letting two rings hand out overlapping slots. Future compute queues (physics, work graphs) are expected to address resources through the persistent region or root descriptors, not this transient ring - sharing it could let a long-running compute submission stall rendering or create a render/compute fence lock inversion.
 
 > Migration in progress: per-resource residency (moving mesh vertex-stream and material-texture SRVs into the persistent region, and the per-object constant buffer to a root CBV) is being wired up. Until it lands, the geometry path still allocates its per-draw descriptor table from the transient ring, so the transient `OutOfMemory` ceiling above still bounds draws per frame. Persistent residency removes that ceiling because geometry stops consuming transient slots entirely.
 

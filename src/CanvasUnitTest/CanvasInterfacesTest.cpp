@@ -123,7 +123,6 @@ public:
     GEMMETHOD(Register)(Canvas::XEngine *) final { return Gem::Result::NotImplemented; }
     GEMMETHOD(Unregister)() final { return Gem::Result::NotImplemented; }
 
-    GEMMETHOD(CreateSwapChain)(const Canvas::NativeWindow &, bool, Canvas::XGfxSwapChain **, Canvas::GfxFormat, uint32_t) final { return Gem::Result::NotImplemented; }
     GEMMETHOD(FlushAndPresent)(Canvas::XGfxSwapChain *) final { return Gem::Result::NotImplemented; }
     GEMMETHOD(ExecuteFrame)(const Canvas::GfxFrameDesc &) final { return Gem::Result::NotImplemented; }
     GEMMETHOD(Present)(Canvas::XGfxSwapChain *) final { return Gem::Result::NotImplemented; }
@@ -3448,14 +3447,34 @@ TEST(CanvasInterfacesTest, UINodeRejectsForeignElement)
     EXPECT_EQ(1u, pNode->GetBoundElementCount());
 }
 
+TEST(CanvasInterfacesTest, DeviceHoldsItsRenderQueue)
+{
+    Gem::TGemPtr<XEngine> pEngine;
+    Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
+    CreateTestEngineAndDevice(pEngine, pDevice);
+
+    Canvas::XGfxRenderQueue *pQueue = pDevice->GetRenderQueue();
+    ASSERT_NE(nullptr, pQueue);
+    EXPECT_EQ(pQueue, pDevice->GetRenderQueue());
+
+    // A swap chain needs a window of the backend's platform
+    Canvas::NativeWindow window{};
+    window.Kind = Canvas::NativeWindowKind::Win32;
+    window.Win32.hWnd = nullptr;
+    EXPECT_EQ(Gem::Result::BadPointer, pDevice->CreateSwapChain(window, true, nullptr, Canvas::GfxFormat::R8G8B8A8_UNorm, 2));
+    Canvas::XGfxSwapChain *pSwapChain = reinterpret_cast<Canvas::XGfxSwapChain *>(uintptr_t(1));
+    EXPECT_EQ(Gem::Result::InvalidArg, pDevice->CreateSwapChain(window, true, &pSwapChain, Canvas::GfxFormat::R8G8B8A8_UNorm, 2));
+    EXPECT_EQ(nullptr, pSwapChain);
+}
+
 TEST(CanvasInterfacesTest, SubmitUIDrawListChecksSurfaceWrites)
 {
     Gem::TGemPtr<XEngine> pEngine;
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
     CreateTestEngineAndDevice(pEngine, pDevice);
 
-    Gem::TGemPtr<Canvas::XGfxRenderQueue> pQueue;
-    ASSERT_TRUE(Succeeded(pDevice->CreateRenderQueue(&pQueue)));
+    Canvas::XGfxRenderQueue *pQueue = pDevice->GetRenderQueue();
+    ASSERT_NE(nullptr, pQueue);
 
     Gem::TGemPtr<Canvas::XGfxSurface> pSurface;
     const Canvas::GfxSurfaceDesc desc = Canvas::GfxSurfaceDesc::SurfaceDesc2D(
@@ -3508,8 +3527,8 @@ TEST(CanvasInterfacesTest, ExecuteFrameViews)
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
     CreateTestEngineAndDevice(pEngine, pDevice);
 
-    Gem::TGemPtr<Canvas::XGfxRenderQueue> pQueue;
-    ASSERT_TRUE(Succeeded(pDevice->CreateRenderQueue(&pQueue)));
+    Canvas::XGfxRenderQueue *pQueue = pDevice->GetRenderQueue();
+    ASSERT_NE(nullptr, pQueue);
 
     Gem::TGemPtr<Canvas::XGfxSurface> pTarget;
     ASSERT_TRUE(Succeeded(pDevice->CreateSurface(Canvas::GfxSurfaceDesc::SurfaceDesc2D(

@@ -910,13 +910,11 @@ public:
             Gem::TGemPtr<Canvas::XWorld> pWorld;
             Gem::ThrowGemError(pEngine->CreateWorld(pDevice, &pWorld, "TerrainWorld"));
 
-            initStep = "create_render_queue";
-            Gem::TGemPtr<Canvas::XGfxRenderQueue> pRq;
-            Gem::ThrowGemError(pDevice->CreateRenderQueue(&pRq));
+            Canvas::XGfxRenderQueue *pRq = pDevice->GetRenderQueue();
 
             initStep = "create_swap_chain";
             Gem::TGemPtr<Canvas::XGfxSwapChain> pSwap;
-            Gem::ThrowGemError(pRq->CreateSwapChain(
+            Gem::ThrowGemError(pDevice->CreateSwapChain(
                 m_pWindow->GetNativeWindow(), true, &pSwap,
                 Canvas::GfxFormat::R16G16B16A16_Float, 4));
 

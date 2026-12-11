@@ -52,7 +52,8 @@ public:
     void Uninitialize() {}
 
     // XGfxDevice methods
-    GEMMETHOD(CreateRenderQueue)(Canvas::XGfxRenderQueue **ppRenderQueue) final;
+    GEMMETHOD_(Canvas::XGfxRenderQueue *, GetRenderQueue)() final;
+    GEMMETHOD(CreateSwapChain)(const Canvas::NativeWindow &window, bool Windowed, Canvas::XGfxSwapChain **ppSwapChain, Canvas::GfxFormat Format, uint32_t NumBuffers) final;
     GEMMETHOD(CreateMaterial)(Canvas::XGfxMaterial **ppMaterial) final;
     GEMMETHOD(CreateSurface)(const Canvas::GfxSurfaceDesc &desc, Canvas::XGfxSurface **ppSurface) final;
     GEMMETHOD(CreateBuffer)(uint64_t sizeInBytes, Canvas::GfxMemoryUsage memoryUsage, Canvas::XGfxBuffer **ppBuffer) final;
@@ -192,6 +193,10 @@ public:
     D3D12_GPU_DESCRIPTOR_HANDLE GetDefaultMaterialTableHandle();
 
 private:
+    // The device's render queue, created by Initialize and released first by the destructor
+    Gem::TGemPtr<Canvas::XGfxRenderQueue> m_pRenderQueue;
+    class CRenderQueue12 *m_pRenderQueueImpl = nullptr;
+
     // Create the shared shader-visible heap and initialize the persistent allocator.
     void InitializeDescriptorHeap();
 
