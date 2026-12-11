@@ -252,11 +252,11 @@ Gem::Result CUIGraph::UpdateNodes(CExpiredHandlerRelease &release)
     }
     else if (m_pSurface)
     {
-        const Math::UIntVector2 size = m_pSurface->GetSize();
+        const GfxSurfaceDesc desc = m_pSurface->GetDesc();
         m_pRootNode->SetLocalPosition(Math::FloatVector2(0.0f, 0.0f));
         m_pRootNode->SetSize(Math::FloatVector2(
-            static_cast<float>(size.X) / m_Scale,
-            static_cast<float>(size.Y) / m_Scale));
+            static_cast<float>(desc.Width) / m_Scale,
+            static_cast<float>(desc.Height) / m_Scale));
     }
 
     try

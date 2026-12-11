@@ -26,17 +26,6 @@ namespace Canvas
     };
 
     //------------------------------------------------------------------------------------------------
-    // Buffer resource
-    struct XGfxSurface : public XObject
-    {
-        GEM_INTERFACE_DECLARE(XGfxSurface, 0xE84218F4EDF55D26);
-
-        // The width (X) and height (Y) of the surface's top mip level, in texels, read together.  A
-        // swap chain's surface takes the size of its back buffers when they are resized.
-        GEMMETHOD_(Math::UIntVector2, GetSize)() = 0;
-    };
-
-    //------------------------------------------------------------------------------------------------
     enum class MaterialLayerRole : uint32_t
     {
         Albedo,
@@ -808,6 +797,18 @@ namespace Canvas
             desc.MipLevels = mipLevels;
             return desc;
         }   
+    };
+
+    //------------------------------------------------------------------------------------------------
+    // A texture, render target, or depth buffer
+    struct XGfxSurface : public XObject
+    {
+        GEM_INTERFACE_DECLARE(XGfxSurface, 0x73AF29A8E1A8CFCB);
+
+        // The surface's description, read as a whole: the description it was created with, or
+        // for a swap chain's surface, its format, GfxSurfaceFlags::RenderTarget, and the size of
+        // its back buffers, which a resize changes.
+        GEMMETHOD_(GfxSurfaceDesc, GetDesc)() = 0;
     };
 
     //------------------------------------------------------------------------------------------------

@@ -21,12 +21,12 @@ public:
         GEM_INTERFACE_ENTRY(Canvas::XObject)
     END_GEM_INTERFACE_MAP()
 
-    CSurface12(Canvas::XEngine* pEngine, ID3D12Resource *pResource, D3D12_BARRIER_LAYOUT InitLayout, const char * name = nullptr) :
+    CSurface12(Canvas::XEngine* pEngine, ID3D12Resource *pResource, D3D12_BARRIER_LAYOUT InitLayout, const Canvas::GfxSurfaceDesc &desc, const char * name = nullptr) :
         TGfxObject(pEngine),
         CTextureResource(pResource, InitLayout),
-        m_pOwnerSwapChain(nullptr)
+        m_pOwnerSwapChain(nullptr),
+        m_GfxDesc(desc)
     {
-        StoreSize();
         if (name != nullptr)
         {
             SetName(name);
@@ -37,13 +37,12 @@ public:
     void Initialize() {}
     void Uninitialize() {}
 
-    // Read from m_Size, not m_Desc: a thread that updates a UI graph may read the size while
-    // the swap chain's Present or ResizeBuffers renames the surface.  One load gives both
-    // values, so the width and height are always of the same size.
-    GEMMETHOD_(Canvas::Math::UIntVector2, GetSize)() final
+    // Read under m_GfxDescMutex, not from m_Desc: another thread may read the description while
+    // the swap chain's Present or ResizeBuffers renames the surface
+    GEMMETHOD_(Canvas::GfxSurfaceDesc, GetDesc)() final
     {
-        const uint64_t size = m_Size.load(std::memory_order_relaxed);
-        return Canvas::Math::UIntVector2(static_cast<uint32_t>(size), static_cast<uint32_t>(size >> 32));
+        std::lock_guard<std::mutex> lock(m_GfxDescMutex);
+        return m_GfxDesc;
     }
 
     // Makes the surface pResource, such as a swap chain's next back buffer, taking its
@@ -54,7 +53,9 @@ public:
         if (pResource)
         {
             m_Desc = pResource->GetDesc();
-            StoreSize();
+            std::lock_guard<std::mutex> lock(m_GfxDescMutex);
+            m_GfxDesc.Width = static_cast<uint32_t>(m_Desc.Width);
+            m_GfxDesc.Height = m_Desc.Height;
         }
         // Propagate the Canvas element name to the new D3D12 resource
         const char * name = GetName();
@@ -90,13 +91,7 @@ public:
     FenceToken m_UploadFixupToken;
 
 private:
-    // The width of m_Desc in the low 32 bits and its height in the high 32 bits, stored as one
-    // value so a reader never sees the width of one size with the height of another.
-    std::atomic<uint64_t> m_Size{0};
-
-    void StoreSize()
-    {
-        m_Size.store(uint64_t(static_cast<uint32_t>(m_Desc.Width)) | (uint64_t(m_Desc.Height) << 32),
-                     std::memory_order_relaxed);
-    }
+    // The description GetDesc returns, which Rename resizes
+    std::mutex m_GfxDescMutex;
+    Canvas::GfxSurfaceDesc m_GfxDesc;
 };

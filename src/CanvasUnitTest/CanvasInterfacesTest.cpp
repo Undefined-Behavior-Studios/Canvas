@@ -3480,9 +3480,13 @@ TEST(CanvasInterfacesTest, SubmitUIDrawListChecksSurfaceWrites)
     const Canvas::GfxSurfaceDesc desc = Canvas::GfxSurfaceDesc::SurfaceDesc2D(
         Canvas::GfxFormat::R8G8B8A8_UNorm, 64, 32, Canvas::GfxSurfaceFlags::ShaderResource, 1);
     ASSERT_TRUE(Succeeded(pDevice->CreateSurface(desc, &pSurface)));
-    const Canvas::Math::UIntVector2 size = pSurface->GetSize();
-    EXPECT_EQ(64u, size.X);
-    EXPECT_EQ(32u, size.Y);
+    const Canvas::GfxSurfaceDesc surfaceDesc = pSurface->GetDesc();
+    EXPECT_EQ(Canvas::GfxFormat::R8G8B8A8_UNorm, surfaceDesc.Format);
+    EXPECT_EQ(Canvas::GfxSurfaceDimension::Dimension2D, surfaceDesc.Dimension);
+    EXPECT_EQ(Canvas::GfxSurfaceFlags::ShaderResource, surfaceDesc.Flags);
+    EXPECT_EQ(64u, surfaceDesc.Width);
+    EXPECT_EQ(32u, surfaceDesc.Height);
+    EXPECT_EQ(1u, surfaceDesc.MipLevels);
 
     // Primitives drawn into a surface that is not the frame's back buffer, here outside any frame
     Canvas::GfxUIBox box = {};
