@@ -57,7 +57,7 @@ Gem::Result GetNodeTransform(uint32_t index, Transform *pTransform);
 uint32_t GetCameraCount();
 ```
 
-Returns the number of the model's cameras. Each instance has a camera of the same name on its scene node for the camera's model node, which [`XWorldObject::FindNode`](XWorldObject.md#findnode) finds by the node's name. Instantiating the model leaves the world's active camera unchanged; which camera is active is the app's choice.
+Returns the number of the model's cameras. Each instance has a camera of the same name on its scene node for the camera's model node, which [`XWorldObject::FindNode`](XWorldObject.md#findnode) finds by the node's name. Which camera renders the world is the app's choice, through [`XRenderer::RenderSceneGraph`](XRenderer.md#renderscenegraph).
 
 ## Skeletons and Animation
 

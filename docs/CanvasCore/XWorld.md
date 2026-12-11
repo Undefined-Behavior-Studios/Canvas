@@ -1,6 +1,6 @@
 # XWorld
 
-A world: a scene graph, the [world objects](../../src/CanvasCore/README.md#worlds-and-world-objects) in it, and the world-wide state they share: the active camera, the background, and the world's UI graphs. A world holds its root node, its world objects, its UI graphs, its active camera, and the handlers added to it.
+A world: a scene graph, the [world objects](../../src/CanvasCore/README.md#worlds-and-world-objects) in it, and the world-wide state they share: the background and the world's UI graphs. A world holds its root node, its world objects, its UI graphs, and the handlers added to it.
 
 Inherits `XObject`. Created by `XEngine::CreateWorld`, which binds the world to a graphics device. A world is an [event source](XEventSource.md), which `QueryInterface` returns.
 
@@ -114,23 +114,13 @@ Returns a weak pointer to the world object in this world whose unique name is `u
 
 ## Events
 
-A world raises two events, `ParentReleased` and `ActiveCameraLost`, from inside `Update`, on its callback thread. The [World Events](../../src/CanvasCore/README.md#world-events) section of the spec describes them. Canvas declares each as a struct for [`AddHandler`](CanvasCore.md#addhandler):
+A world raises one event, `ParentReleased`, from inside `Update`, on its callback thread. The [World Events](../../src/CanvasCore/README.md#world-events) section of the spec describes it. Canvas declares it as a struct for [`AddHandler`](CanvasCore.md#addhandler):
 
 | Event type | Struct | Arguments | Raised when |
 |---|---|---|---|
 | `ParentReleased` | `ParentReleasedEvent` | `Object`: the world object | A world object is due for release. After the event's handlers return, the world releases the world object unless a handler moved or detached it, with [`PlaceObject`](#placeobject), [`DetachObject`](#detachobject), or a node operation that moves its root node. A world object released before its event is due has none. |
-| `ActiveCameraLost` | `ActiveCameraLostEvent` | | The world cleared an active camera that was not in its scene graph. The world has no active camera, and renders only its background, until the app sets one. |
 
-## Camera and Background
-
-### SetActiveCamera, GetActiveCamera
-
-```cpp
-void SetActiveCamera(XCamera *pCamera);
-XCamera *GetActiveCamera() const;
-```
-
-`SetActiveCamera` sets the camera this world renders from, and holds it, or clears it when `pCamera` is `nullptr`. `GetActiveCamera` returns a weak pointer to the active camera, or `nullptr` when there is none. The active camera is a camera in this world's scene graph: `Update` clears an active camera whose node is not this world's root node or a node in its subtree, and raises [`ActiveCameraLost`](#events).
+## Background
 
 ### SetBackground, GetBackground
 
@@ -168,7 +158,7 @@ Gem::Result Update(float dtime);
 
 Advances the world by `dtime` seconds:
 
-1. Raises the world's [events](#events) since the previous `Update`, checking the active camera before it raises them and after each event's handlers return.
+1. Raises the world's [events](#events) since the previous `Update`.
 2. Updates each active world object, placed or not, by updating each of its nodes: the node's [animation controller](XAnimationController.md), if it holds one, then the elements bound to the node, such as its skeleton instances, which move their sockets. The elements bound to nodes that belong to no world object are not updated.
 3. Updates the world's UI graphs.
 

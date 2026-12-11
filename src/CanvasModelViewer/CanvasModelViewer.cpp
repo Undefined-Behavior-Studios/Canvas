@@ -262,8 +262,7 @@ class CApp
 
             Gem::ThrowGemError(m_pRenderer->BeginFrame());
             Gem::ThrowGemError(m_pRenderer->BeginView({ pBackBuffer, {} }));
-            if (Canvas::XCamera *pCamera = m_pWorld->GetActiveCamera())
-                Gem::ThrowGemError(m_pRenderer->RenderSceneGraph(pCamera));
+            Gem::ThrowGemError(m_pRenderer->RenderSceneGraph(m_pCamera));
             Gem::ThrowGemError(m_pRenderer->RenderUIGraph(m_pUIGraph));
             Gem::ThrowGemError(m_pRenderer->EndView());
             Gem::ThrowGemError(m_pRenderer->EndFrame());
@@ -637,7 +636,6 @@ class CApp
 
         if (pSelectedCamera)
         {
-            pWorld->SetActiveCamera(pSelectedCamera);
             m_pCamera = pSelectedCamera;
             LogCameraTransform("Imported active camera", pSelectedCamera);
             LogCameraAffineMatrix("Imported camera affine", pSelectedCamera);
@@ -656,7 +654,6 @@ class CApp
                 Canvas::LogWarn(m_pLogger.Get(), "Selected imported camera is not attached to a node; using default viewer camera framing");
                 if (pDefaultCamera && pDefaultCameraNode)
                 {
-                    pWorld->SetActiveCamera(pDefaultCamera);
                     m_pCamera = pDefaultCamera;
                     FrameCameraToBounds(pDefaultCamera, pDefaultCameraNode, imported.SceneBounds);
                     LogCameraTransform("Fallback default camera", pDefaultCamera);
@@ -671,7 +668,6 @@ class CApp
         }
         else if (pDefaultCamera && pDefaultCameraNode)
         {
-            pWorld->SetActiveCamera(pDefaultCamera);
             m_pCamera = pDefaultCamera;
             FrameCameraToBounds(pDefaultCamera, pDefaultCameraNode, imported.SceneBounds);
             LogCameraTransform("Fallback default camera", pDefaultCamera);
@@ -835,7 +831,6 @@ public:
             m_CameraPitch = asinf(std::clamp(basisForward[2], -1.0f, 1.0f));
             
             pWorld->GetRootNode()->AddChild(pCameraNode);
-            pWorld->SetActiveCamera(pCamera);
 
             initStep = "load_or_build_world";
             if (!TryLoadImportedScene(pEngine, pWorld, pCamera, pCameraNode))

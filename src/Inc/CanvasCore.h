@@ -836,12 +836,12 @@ XLight : public XSceneElement
 
 //------------------------------------------------------------------------------------------------
 // XWorld - a scene graph, the world objects in it, and the state they share.  A world is an event
-// source, which QueryInterface reaches as XEventSource, and raises ParentReleasedEvent and
-// ActiveCameraLostEvent from inside Update.
+// source, which QueryInterface reaches as XEventSource, and raises ParentReleasedEvent from inside
+// Update.
 struct
 XWorld : public XObject
 {
-    GEM_INTERFACE_DECLARE(XWorld, 0x664BBF242EABA52E);
+    GEM_INTERFACE_DECLARE(XWorld, 0x196C33C8E80D2202);
 
     GEMMETHOD_(XGfxDevice *, GetDevice)() = 0;
     GEMMETHOD_(XSceneNode *, GetRootNode)() = 0;
@@ -878,11 +878,6 @@ XWorld : public XObject
 
     GEMMETHOD(SetUniqueName)(_In_ XWorldObject *pObject, _In_opt_z_ const char *uniqueName) = 0;
     GEMMETHOD_(XWorldObject *, FindObject)(_In_opt_z_ const char *uniqueName) = 0;
-
-    // The active camera is a camera in this world's scene graph.  Update clears an active camera
-    // that is not (see ActiveCameraLostEvent).
-    GEMMETHOD_(void, SetActiveCamera)(XCamera *pCamera) = 0;
-    GEMMETHOD_(XCamera *, GetActiveCamera)() const = 0;
 
     // World background (what fills G-buffer pixels with no geometry).
     // Every world has a background; the default for a newly created
@@ -1799,15 +1794,6 @@ struct ParentReleasedEvent
     {
         type.Name("ParentReleased")
             .Arg("Object", &ParentReleasedEvent::Object);
-    }
-};
-
-// The world cleared an active camera that was not in its scene graph.
-struct ActiveCameraLostEvent
-{
-    static void Describe(EventTypeBuilder<ActiveCameraLostEvent> &type)
-    {
-        type.Name("ActiveCameraLost");
     }
 };
 

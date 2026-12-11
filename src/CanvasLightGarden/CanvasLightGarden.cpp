@@ -683,8 +683,7 @@ private:
 
             Gem::ThrowGemError(m_pRenderer->BeginFrame());
             Gem::ThrowGemError(m_pRenderer->BeginView({ pBackBuffer, {} }));
-            if (Canvas::XCamera *pCamera = m_pWorld->GetActiveCamera())
-                Gem::ThrowGemError(m_pRenderer->RenderSceneGraph(pCamera));
+            Gem::ThrowGemError(m_pRenderer->RenderSceneGraph(m_pCamera));
             Gem::ThrowGemError(m_pRenderer->RenderUIGraph(m_pUIGraph));
             Gem::ThrowGemError(m_pRenderer->EndView());
             Gem::ThrowGemError(m_pRenderer->EndFrame());
@@ -720,7 +719,6 @@ private:
         m_CameraPitch = std::asin(std::clamp(forward.Z, -1.0f, 1.0f));
 
         m_pWorld->GetRootNode()->AddChild(m_pCameraNode);
-        m_pWorld->SetActiveCamera(m_pCamera);
     }
 
     void LoadFontsAndUi()

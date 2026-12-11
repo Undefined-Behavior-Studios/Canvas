@@ -877,8 +877,7 @@ public:
 
             Gem::ThrowGemError(m_pRenderer->BeginFrame());
             Gem::ThrowGemError(m_pRenderer->BeginView({ pBackBuffer, {} }));
-            if (Canvas::XCamera *pCamera = m_pWorld->GetActiveCamera())
-                Gem::ThrowGemError(m_pRenderer->RenderSceneGraph(pCamera));
+            Gem::ThrowGemError(m_pRenderer->RenderSceneGraph(m_pCamera));
             Gem::ThrowGemError(m_pRenderer->RenderUIGraph(m_pUIGraph));
             Gem::ThrowGemError(m_pRenderer->EndView());
             Gem::ThrowGemError(m_pRenderer->EndFrame());
@@ -959,7 +958,6 @@ public:
             Gem::ThrowGemError(pEngine->CreateSceneNode(&pCameraNode, "MainCameraNode"));
             pCameraNode->BindElement(pCamera);
             pWorld->GetRootNode()->AddChild(pCameraNode);
-            pWorld->SetActiveCamera(pCamera);
 
             // Stash early so LoadTerrain can use them.
             m_pEngine = pEngine;

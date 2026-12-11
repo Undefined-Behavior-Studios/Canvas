@@ -1,6 +1,6 @@
 # XCamera
 
-A perspective camera, a [scene element](XSceneElement.md) whose node gives its position and orientation. A camera looks along its node's forward axis, the first row of the node's global matrix, with its node's up axis, the third row, as up, in the [local basis](../../README.md#coordinate-system-and-local-basis) every node follows. A world renders through its [active camera](XWorld.md#setactivecamera-getactivecamera).
+A perspective camera, a [scene element](XSceneElement.md) whose node gives its position and orientation. A camera looks along its node's forward axis, the first row of the node's global matrix, with its node's up axis, the third row, as up, in the [local basis](../../README.md#coordinate-system-and-local-basis) every node follows. [`XRenderer::RenderSceneGraph`](XRenderer.md#renderscenegraph) renders a camera's world as the camera sees it.
 
 Inherits [`XSceneElement`](XSceneElement.md). Created by [`XEngine::CreateCamera`](XEngine.md#createcamera-createlight-createmeshinstance), and by instantiating a [model](XModel.md) that has cameras.
 

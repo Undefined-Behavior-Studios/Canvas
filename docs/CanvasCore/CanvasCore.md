@@ -101,7 +101,7 @@ struct DoorOpenedEvent
 };
 ```
 
-Canvas declares its own event types this way, such as the [world events](XWorld.md#events) `ParentReleasedEvent` and `ActiveCameraLostEvent`.
+Canvas declares its own event types this way, such as the [world event](XWorld.md#events) `ParentReleasedEvent`.
 
 ### RegisterEventType
 
