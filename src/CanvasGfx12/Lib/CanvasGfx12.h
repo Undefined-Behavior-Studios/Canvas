@@ -39,7 +39,8 @@ inline Gem::Result ResultFromHRESULT(HRESULT hr)
 //------------------------------------------------------------------------------------------------
 // The result for the exception being handled, for a GEM method to return from catch (...): a
 // GemError's result, a _com_error's code mapped by ResultFromHRESULT, OutOfMemory for
-// std::bad_alloc, and Fail for any other exception.  Call it only while handling an exception.
+// std::bad_alloc, InvalidArg for std::invalid_argument, OutOfRange for std::out_of_range, and
+// Fail for any other exception.  Call it only while handling an exception.
 inline Gem::Result ResultFromCurrentException() noexcept
 {
     try
@@ -57,6 +58,14 @@ inline Gem::Result ResultFromCurrentException() noexcept
     catch (const std::bad_alloc &)
     {
         return Gem::Result::OutOfMemory;
+    }
+    catch (const std::invalid_argument &)
+    {
+        return Gem::Result::InvalidArg;
+    }
+    catch (const std::out_of_range &)
+    {
+        return Gem::Result::OutOfRange;
     }
     catch (...)
     {

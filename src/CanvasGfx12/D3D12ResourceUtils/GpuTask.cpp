@@ -5,6 +5,8 @@
 #include "pch.h"
 #include "GpuTask.h"
 
+#include <stdexcept>
+
 namespace Canvas
 {
 
@@ -255,6 +257,24 @@ const TaskBarriers& CGpuTaskGraph::PrepareTask(CGpuTask& taskData)
     for (auto& entry : taskData.ResourceStates)
         entry.Inherited = true;
 
+    // A layout-only usage is valid only as a subresource's first usage in the graph, where the
+    // fixup barrier applies it.  Checked before resolving any barriers.  A refused task stays in
+    // the graph as an empty task: its inherited table matches the previous task's, and with its
+    // usages and recording function cleared, fixups and final layouts ignore it.
+    for (const auto& texUsage : taskData.TextureUsages)
+    {
+        if (texUsage.Sync == D3D12_BARRIER_SYNC_NONE && texUsage.Access == D3D12_BARRIER_ACCESS_NO_ACCESS &&
+            HasEarlierUsage(taskData.ResourceStates, texUsage.pSurface->GetD3DResource(), texUsage.Subresources))
+        {
+            std::string message = "PrepareTask: task '" + taskData.Name +
+                "' declares a layout-only usage of a subresource used earlier in the graph";
+            taskData.TextureUsages.clear();
+            taskData.BufferUsages.clear();
+            taskData.RecordFunc = nullptr;
+            throw std::invalid_argument(message);
+        }
+    }
+
     constexpr D3D12_BARRIER_ACCESS WRITE_ACCESS_MASK =
         D3D12_BARRIER_ACCESS_RENDER_TARGET |
         D3D12_BARRIER_ACCESS_DEPTH_STENCIL_WRITE |
@@ -383,6 +403,19 @@ const ResourceStateEntry* CGpuTaskGraph::FindResourceState(
     }
 
     return nullptr;
+}
+
+bool CGpuTaskGraph::HasEarlierUsage(
+    const std::vector<ResourceStateEntry>& table, ID3D12Resource* pResource, UINT subresources)
+{
+    // The table is sorted by resource, so the resource's entries are contiguous
+    auto it = std::lower_bound(table.begin(), table.end(), ResourceStateKey{pResource, 0}, ResourceStateKeyLess{});
+    for (; it != table.end() && it->pResource == pResource; ++it)
+    {
+        if (subresources == 0xFFFFFFFF || it->Subresource == 0xFFFFFFFF || it->Subresource == subresources)
+            return true;
+    }
+    return false;
 }
 
 void CGpuTaskGraph::MergeResourceState(

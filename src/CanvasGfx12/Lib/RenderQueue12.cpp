@@ -1766,13 +1766,9 @@ Gem::Result CRenderQueue12::UploadTextureRegion(
 
         return Gem::Result::Success;
     }
-    catch (Gem::GemError& e)
+    catch (...)
     {
-        return e.Result();
-    }
-    catch (_com_error& e)
-    {
-        return ResultFromHRESULT(e.Error());
+        return ResultFromCurrentException();
     }
 }
 
@@ -2192,13 +2188,9 @@ Gem::Result CRenderQueue12::DrawMesh(
         };
         m_GpuTaskGraph.InsertTask(drawTask);
     }
-    catch (Gem::GemError &e)
+    catch (...)
     {
-        return e.Result();
-    }
-    catch (_com_error &e)
-    {
-        return ResultFromHRESULT(e.Error());
+        return ResultFromCurrentException();
     }
     
     return Gem::Result::Success;
