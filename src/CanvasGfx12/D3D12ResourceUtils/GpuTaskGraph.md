@@ -128,6 +128,8 @@ The graph reports a caller error by throwing a standard exception before it chan
 4. `Reset` returns the allocator to the pool, with the fence value that covers the graph's work, and clears the tasks and the arena.
 5. `ReleaseMemory` releases the graph's command list and pooled storage.
 
+`Discard` ends a graph that fails before it is submitted, such as a frame that runs out of memory while it is built, in place of steps 3 and 4: it drops the tasks inserted since the last `Reset`, clears the arena, and resets the work command list's allocator, which no submitted work uses. Each surface's committed layouts are unchanged, since only `Dispatch` commits them, so the next graph builds as if the discarded one had never been.
+
 Each graph is one ECL scope. Work outside a frame, such as finalizing an uploaded texture's layout, is a graph of its own, dispatched before the frames that use it.
 
 ## Future Directions
