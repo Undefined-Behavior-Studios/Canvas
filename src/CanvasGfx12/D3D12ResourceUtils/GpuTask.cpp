@@ -4,8 +4,6 @@
 
 #include "pch.h"
 #include "GpuTask.h"
-#include "Surface12.h"
-#include "Buffer12.h"
 
 namespace Canvas
 {
@@ -45,7 +43,7 @@ CGpuTask& CGpuTaskGraph::CreateTask(const char* name)
 
 void CGpuTaskGraph::DeclareTextureUsage(
     CGpuTask& task,
-    CSurface12* pSurface,
+    CTextureResource* pSurface,
     D3D12_BARRIER_LAYOUT requiredLayout,
     D3D12_BARRIER_SYNC sync,
     D3D12_BARRIER_ACCESS access,
@@ -70,7 +68,7 @@ void CGpuTaskGraph::DeclareTextureUsage(
 
 void CGpuTaskGraph::DeclareBufferUsage(
     CGpuTask& task,
-    CBuffer12* pBuffer,
+    CResource* pBuffer,
     D3D12_BARRIER_SYNC sync,
     D3D12_BARRIER_ACCESS access,
     UINT64 offset,
@@ -503,7 +501,7 @@ void CGpuTaskGraph::Dispatch()
         m_pWorkCL->Close();
 
     // Compute fixup barriers FIRST - before ComputeFinalLayouts overwrites committed state.
-    // The fixup CL bridges the gap between actual committed layout (on CSurface12) and the
+    // The fixup CL bridges the gap between actual committed layout (on the texture resource) and the
     // assumed initial layout that the work CL was recorded against.
     std::vector<D3D12_TEXTURE_BARRIER> d3dBarriers;
 
@@ -512,7 +510,7 @@ void CGpuTaskGraph::Dispatch()
         auto surfIt = m_Surfaces.find(pD3DResource);
         if (surfIt == m_Surfaces.end()) continue;
 
-        CSurface12* pSurface = surfIt->second;
+        CTextureResource* pSurface = surfIt->second;
         const auto& committed = pSurface->m_CurrentLayout;
 
         // Find first task's sync/access for this resource (for fixup barrier sync fields)
@@ -606,14 +604,14 @@ void CGpuTaskGraph::Dispatch()
         m_pCommandQueue->ExecuteCommandLists(1, pLists);
     }
 
-    // Now update committed state on CSurface12 objects (after fixup barriers are computed).
+    // Now update committed state on texture resources (after fixup barriers are computed).
     ComputeFinalLayouts();
 
     m_Dispatched = true;
 }
 
 //------------------------------------------------------------------------------------------------
-// Compute Final Layouts - update committed state on CSurface12 objects
+// Compute Final Layouts - update committed state on texture resources
 //------------------------------------------------------------------------------------------------
 
 void CGpuTaskGraph::ComputeFinalLayouts()
@@ -621,7 +619,7 @@ void CGpuTaskGraph::ComputeFinalLayouts()
     // Walk all tasks in order. The last task to declare usage for each (surface, subresource)
     // determines the final layout. Per-subresource usages update only the targeted subresource;
     // whole-resource usages (0xFFFFFFFF) set all subresources uniformly.
-    std::unordered_map<ID3D12Resource*, std::pair<CSurface12*, SubresourceLayout>> finals;
+    std::unordered_map<ID3D12Resource*, std::pair<CTextureResource*, SubresourceLayout>> finals;
 
     for (uint32_t i = 0; i < m_TaskCount; ++i)
     {

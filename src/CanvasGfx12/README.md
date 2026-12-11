@@ -736,16 +736,14 @@ During `Update`, the scene graph marks dirty transforms and propagates them down
 | `Lib/ResourceManager.*` | Fence timelines, buffer pool, deferred release |
 | `Lib/Buffer12.*` | Buffer resource wrapper |
 | `Lib/Surface12.*` | Texture resource wrapper with layout tracking |
-| `Lib/GpuTask.*` | GPU task graph and barrier resolution |
 | `Lib/RenderQueue12.*` | Frame orchestration, deferred rendering, descriptor heaps |
 | `Lib/CopyQueue.*` | Asynchronous upload pipeline |
 | `Lib/UploadRing.*` | Per-queue linear ring buffer |
-| `Lib/CommandAllocatorPool.*` | Fence-driven allocator recycling |
 | `Lib/SwapChain12.*` | DXGI swap chain and frame pacing |
 | `Lib/Material12.*` | PBR material property bag |
 | `Lib/MeshData12.*` | Per-material-group vertex buffers |
 | `Lib/CanvasGfx12.*` | GEM interface helpers and plugin glue |
-| `D3D12ResourceUtils/` | Resource base classes and subresource layout tracking |
+| `D3D12ResourceUtils/` | Resource base classes, subresource layout tracking, the GPU task graph, and allocator recycling |
 
 ### D3D12ResourceUtils
 
@@ -754,6 +752,8 @@ This static library provides the base classes used throughout the backend:
 - **`CResource`** -- wraps an `ID3D12Resource` COM pointer, caches its `D3D12_RESOURCE_DESC`, and computes the subresource count.
 - **`CTextureResource`** -- extends `CResource` with a `SubresourceLayout` that tracks the committed barrier layout per subresource for Enhanced Barriers.
 - **`SubresourceLayout`** -- the uniform/per-subresource layout tracker described in the Surfaces section above.
+- **`CGpuTaskGraph`** (`GpuTask.*`) -- the GPU task graph and its barrier resolution, described in the task graph section above. It tracks `CTextureResource` and `CResource` objects, so it builds and is tested without the rest of the backend.
+- **`CCommandAllocatorPool`** (`CommandAllocatorPool.*`) -- fence-driven command allocator recycling.
 - **`SetD3D12DebugName`** -- helper for tagging resources with debug names.
 - Utility functions for subresource index computation and planar format detection.
 

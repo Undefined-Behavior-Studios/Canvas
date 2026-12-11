@@ -1,6 +1,5 @@
 #include "pch.h"
 #include "CommandAllocatorPool.h"
-#include "Device12.h"
 
 //------------------------------------------------------------------------------------------------
 CCommandAllocatorPool::CCommandAllocatorPool()
@@ -8,9 +7,9 @@ CCommandAllocatorPool::CCommandAllocatorPool()
 }
 
 //------------------------------------------------------------------------------------------------
-void CCommandAllocatorPool::Init(CDevice12 *pDevice, D3D12_COMMAND_LIST_TYPE Type)
+void CCommandAllocatorPool::Init(ID3D12Device *pDevice, D3D12_COMMAND_LIST_TYPE Type)
 {
-    m_pDevice = pDevice->GetD3DDevice();
+    m_pDevice = pDevice;
     m_Type = Type;
 }
 
