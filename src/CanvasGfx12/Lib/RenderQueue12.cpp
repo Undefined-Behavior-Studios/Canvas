@@ -323,9 +323,6 @@ CRenderQueue12::CRenderQueue12(Canvas::XEngine* pEngine, CDevice12 *pDevice, con
     // Register this queue's fence with the device-level resource manager so
     // pooled buffers and deferred releases can be tracked queue-agnostically.
     m_TimelineId = pDevice->GetResourceManager().RegisterTimeline(m_pFence);
-
-    // Pre-allocate per-frame queues to avoid repeated heap reallocations
-    m_RenderableQueue.reserve(128);
 }
 
 //------------------------------------------------------------------------------------------------
@@ -3726,9 +3723,6 @@ void CRenderQueue12::ResetWorldState()
 //------------------------------------------------------------------------------------------------
 GEMMETHODIMP CRenderQueue12::ExecuteFrame(const Canvas::GfxFrameDesc &frame)
 {
-    if (m_pCurrentSwapChain)
-        return Gem::Result::Unavailable;
-
     const Gem::Result result = ValidateFrame(frame);
     if (Gem::Failed(result))
         return result;
@@ -3839,7 +3833,6 @@ void CRenderQueue12::PresentBackBuffer(CSwapChain12 *pSwapChain)
         D3D12_BARRIER_ACCESS_NO_ACCESS);
     m_PresentGpuTaskGraph.InsertTask(presentTask);
     m_PresentGpuTaskGraph.Dispatch();
-    pSwapChain->m_BackBufferModified = false;
 
     // Signal fence after all graphs have been submitted
     m_pCommandQueue->Signal(m_pFence, ++m_FenceValue);
@@ -3858,8 +3851,6 @@ GEMMETHODIMP CRenderQueue12::Present(Canvas::XGfxSwapChain *pSwapChain)
 {
     if (!pSwapChain)
         return Gem::Result::BadPointer;
-    if (m_pCurrentSwapChain)
-        return Gem::Result::Unavailable;
 
     try
     {
