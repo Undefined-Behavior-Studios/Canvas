@@ -34,12 +34,14 @@ private:
     std::unordered_set<XSceneNode*> m_VisibleNodeScratch;
 
     // Background storage.  Every world has a background; default-constructed
-    // GfxBackgroundDesc is opaque black with no cubemap.  pSkyboxCubemapA/B
-    // raw observer pointers in m_Background are kept alive by the strong
-    // refs m_pSkyboxCubemapA/B; setter populates both together.
+    // GfxBackgroundDesc is opaque black with no cubemap.  The weak surface
+    // pointers in m_Background are kept alive by the strong pointers below,
+    // which the setter sets with them.
     GfxBackgroundDesc                 m_Background;
     Gem::TGemPtr<XGfxSurface>         m_pSkyboxCubemapA;
     Gem::TGemPtr<XGfxSurface>         m_pSkyboxCubemapB;
+    Gem::TGemPtr<XGfxSurface>         m_pStarsCubemap;
+    Gem::TGemPtr<XGfxSurface>         m_pMoonTexture;
 
     // The world's UI graphs, in creation order, which is their draw order.
     std::vector<Gem::TGemPtr<XUIGraph>> m_UIGraphs;
@@ -150,12 +152,16 @@ public: // XWorld methods
             m_Background      = *pDesc;
             m_pSkyboxCubemapA = pDesc->pSkyboxCubemapA;
             m_pSkyboxCubemapB = pDesc->pSkyboxCubemapB;
+            m_pStarsCubemap   = pDesc->pStarsCubemap;
+            m_pMoonTexture    = pDesc->pMoonTexture;
         }
         else
         {
             m_Background      = {};
             m_pSkyboxCubemapA = nullptr;
             m_pSkyboxCubemapB = nullptr;
+            m_pStarsCubemap   = nullptr;
+            m_pMoonTexture    = nullptr;
         }
     }
 
