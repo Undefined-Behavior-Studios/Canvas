@@ -3631,6 +3631,11 @@ TEST(CanvasInterfacesTest, ExecuteFrameViews)
     views[0].View.Rect = { 0, 0, 64, 64 };
     frame.ViewCount = 2;
 
+    // A mesh item that only casts the directional light's shadow
+    mesh.Flags = Canvas::GfxMeshItemFlags::ShadowsOnly;
+    EXPECT_EQ(Gem::Result::Success, pQueue->ExecuteFrame(frame));
+    mesh.Flags = Canvas::GfxMeshItemFlags::None;
+
     // Each check, then the frame restored
     auto Expect = [&](Gem::Result expected, const char *what)
     {

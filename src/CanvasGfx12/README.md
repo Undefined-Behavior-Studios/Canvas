@@ -349,7 +349,7 @@ A D32_Float depth buffer uses reverse-Z with `GREATER_EQUAL` comparison. In reve
 
 ### Geometry Drawing
 
-For each mesh item the render queue:
+The geometry pass draws the mesh items without `GfxMeshItemFlags::ShadowsOnly`; an item with it only casts shadows, for the lights that list it. For each mesh item it draws, the render queue:
 
 1. Looks up the per-material-group vertex streams (position, normal, UV0, tangent).
 2. Resolves the material and gathers its textures by role.
@@ -393,7 +393,7 @@ For a directional light item with `LightFlags::CastsShadows`, `AddLight` queues 
 3. Builds a texel-snapped, reverse-Z orthographic `world -> shadow-clip` matrix via `BuildDirectionalShadowMatrix`, fitted to the world's `ShadowBounds`. Snapping the focus point to the atlas texel grid removes shimmer when the camera moves.
 4. Writes `ShadowAtlasRectUV`, `ShadowViewProj`, `ShadowFlags`, `ShadowDepthBias`, and `ShadowNormalOffsetTexels` into the light's `HlslLight` entry so the composite can sample without additional CPU plumbing.
 
-The world then inserts one `ShadowPass_Displaced` `GpuTask` per (shadow caster * displaced draw among the light's casters), each declaring DSV-write usage on the atlas and SRV-read usage on the displacement map. A light's casters are the mesh items its `FirstShadowCaster` and `ShadowCasterCount` select from the world's `pShadowCasters`; only those drawn through the displaced path draw into the atlas. The first task into a tile clears it with a scissor-restricted `ClearDepthStencilView(0.0f)` (reverse-Z far plane); subsequent tasks accumulate depth. The composite task downstream declares SRV usage on the atlas, so the `DEPTH_STENCIL_WRITE -> SHADER_RESOURCE` transition is emitted automatically by the task graph.
+The world then inserts one `ShadowPass_Displaced` `GpuTask` per (shadow caster * displaced draw among the light's casters), each declaring DSV-write usage on the atlas and SRV-read usage on the displacement map. A light's casters are the mesh items its `FirstShadowCaster` and `ShadowCasterCount` select from the world's `pShadowCasters`, whether or not they draw in the view; only those drawn through the displaced path draw into the atlas. The first task into a tile clears it with a scissor-restricted `ClearDepthStencilView(0.0f)` (reverse-Z far plane); subsequent tasks accumulate depth. The composite task downstream declares SRV usage on the atlas, so the `DEPTH_STENCIL_WRITE -> SHADER_RESOURCE` transition is emitted automatically by the task graph.
 
 The shadow pass uses a dedicated depth-only PSO (`m_pDisplacedShadowPSO`) that reuses the existing `VSDisplaced` + `HSDisplaced` bytecode (so shadow tessellation tracks the camera and matches receiver LOD, preventing Peter Panning) and pairs them with `DSDisplacedShadow` (writes only `SV_Position` from a `b2` `HlslShadowConstants` matrix) with no pixel shader. Conservative caster-side `DepthBias` + `SlopeScaledDepthBias` are baked into the PSO; a light item's `ShadowSlopeScaleBias` is unused, and only the receiver-side constant + normal-offset terms vary per light.
 
