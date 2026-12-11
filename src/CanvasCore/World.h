@@ -117,6 +117,9 @@ public:
 
     // Whether pObject, one of this world's world objects, is active.
     bool IsObjectActive(const CWorldObject *pObject) const { return pObject->GetWorldIndex() < m_ActiveObjectCount; }
+
+    // The culler of the world's scene graph, which renderers query
+    CWorldCuller &GetCuller() { return m_Culler; }
     
 public: // XWorld methods
     GEMMETHOD_(XGfxDevice *, GetDevice)() final

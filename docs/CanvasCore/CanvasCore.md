@@ -21,6 +21,7 @@ Every interface follows the CanvasCore [thread rules](../../src/CanvasCore/READM
 | [`XModel`](XModel.md)                             | A template for world objects               |
 | [`XModelBuilder`](XModelBuilder.md)               | Builds models                              |
 | [`XObject`](XObject.md)                           | An object registered with an engine        |
+| [`XRenderer`](XRenderer.md)                       | Draws frames of views                      |
 | [`XSceneElement`](XSceneElement.md)               | Something a scene node places in a world   |
 | [`XSceneNode`](XSceneNode.md)                     | A node in a scene graph                    |
 | [`XSkeletonInstance`](XSkeletonInstance.md)       | The pose of a skeleton in a model instance |

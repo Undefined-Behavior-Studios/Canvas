@@ -15,6 +15,7 @@ namespace Canvas
 {
 
 class CWorldObject;
+class CWorld;
 
 //------------------------------------------------------------------------------------------------
 template<class _Base>
@@ -261,7 +262,11 @@ public: // XSceneNode methods
 
     // Whether this node is a world's root node.  Set by the world that creates it.
     bool IsWorldRoot() const { return m_IsWorldRoot; }
-    void SetWorldRoot() { m_IsWorldRoot = true; }
+    void SetWorldRoot(CWorld *pWorld) { m_IsWorldRoot = true; m_pRootWorld = pWorld; }
+
+    // The world whose root node this node is, until the world is uninitialized, or nullptr.
+    CWorld *GetRootWorld() const { return m_pRootWorld; }
+    void ClearRootWorld() { m_pRootWorld = nullptr; }
 
     // Reports this node to its change tracker, if it has one.  Called when its global matrix
     // goes stale, when an element is bound to it, and by its elements when their bounds change.
@@ -289,6 +294,7 @@ private:
 
     CWorldObject *m_pRootedObject = nullptr; // Weak pointer
     bool m_IsWorldRoot = false;
+    CWorld *m_pRootWorld = nullptr; // Weak pointer
 
     // Change tracking, maintained by SceneChangeTracker: the tracker this node reports to, how
     // many of its consumers track this node, and this node's index in its changed list, or

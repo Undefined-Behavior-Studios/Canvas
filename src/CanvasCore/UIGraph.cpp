@@ -409,5 +409,53 @@ Gem::Result CUIGraph::SubmitRenderables(XGfxRenderQueue* pRenderQueue)
     return result;
 }
 
+//------------------------------------------------------------------------------------------------
+Gem::Result CUIGraph::CopyDrawList(CUIDrawListCopy &copy)
+{
+    copy.Clear();
+
+    // An update that failed may have added glyphs before it created the page
+    const std::vector<PendingGlyphUpload> &uploads = m_GlyphAtlas.Cache.GetPendingUploads();
+    if (!uploads.empty())
+    {
+        Gem::Result result = m_GlyphAtlas.EnsurePage(m_pDevice);
+        if (Gem::Failed(result))
+            return result;
+    }
+
+    try
+    {
+        copy.pAtlasPage = m_GlyphAtlas.pPage;
+        copy.Primitives = m_DrawList.Primitives;
+        copy.Boxes = m_DrawList.Boxes;
+        copy.GlyphRuns = m_DrawList.GlyphRuns;
+        copy.Glyphs = m_DrawList.Glyphs;
+
+        const uint8_t *pStaging = m_GlyphAtlas.Cache.GetStagingData();
+        copy.Writes.reserve(uploads.size());
+        for (const PendingGlyphUpload &upload : uploads)
+        {
+            CUISurfaceWrite write;
+            write.pSurface = m_GlyphAtlas.pPage;
+            write.X = upload.AtlasX;
+            write.Y = upload.AtlasY;
+            write.Width = upload.Width;
+            write.Height = upload.Height;
+            write.RowPitch = upload.Width * upload.BytesPerPixel;
+            write.PixelOffset = copy.Pixels.size();
+            copy.Pixels.insert(copy.Pixels.end(), pStaging + upload.PixelOffset, pStaging + upload.PixelOffset + upload.PixelSize);
+            copy.Writes.push_back(std::move(write));
+        }
+    }
+    catch (const std::bad_alloc &)
+    {
+        copy.Clear();
+        return Gem::Result::OutOfMemory;
+    }
+
+    m_GlyphAtlas.Cache.ClearPendingUploads();
+    return Gem::Result::Success;
+}
+
 } // namespace Canvas
 

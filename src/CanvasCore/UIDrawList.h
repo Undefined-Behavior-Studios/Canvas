@@ -2,6 +2,7 @@
 // UIDrawList - a UI graph's draw list, its glyph atlas, and what elements draw with
 //
 // CUIDrawList: the primitives that draw a UI graph, in draw order
+// CUIDrawListCopy: a copy of a UI graph's draw list for a frame, with the glyph pixels it writes
 // CUIGlyphAtlas: a UI graph's glyphs, in one atlas page of its graphics device
 // CUIDrawBuilder: what a UI element adds its primitives to
 //================================================================================================
@@ -30,6 +31,43 @@ struct CUIDrawList
         Boxes.clear();
         GlyphRuns.clear();
         Glyphs.clear();
+    }
+};
+
+// Pixels written to a rectangle of a surface, at PixelOffset in the pixels that go with it.  Holds
+// the surface.
+struct CUISurfaceWrite
+{
+    Gem::TGemPtr<XGfxSurface> pSurface;
+    uint32_t X = 0;
+    uint32_t Y = 0;
+    uint32_t Width = 0;
+    uint32_t Height = 0;
+    uint32_t RowPitch = 0;
+    size_t PixelOffset = 0;
+};
+
+// A copy of a UI graph's draw list for a frame, and the writes, with their pixels, that add to
+// its atlas page the glyphs no earlier copy wrote.  Holds the atlas page its glyph runs read.
+struct CUIDrawListCopy
+{
+    Gem::TGemPtr<XGfxSurface> pAtlasPage;
+    std::vector<GfxUIPrimitive> Primitives;
+    std::vector<GfxUIBox> Boxes;
+    std::vector<GfxUIGlyphRun> GlyphRuns;
+    std::vector<GfxUIGlyph> Glyphs;
+    std::vector<CUISurfaceWrite> Writes;
+    std::vector<uint8_t> Pixels;
+
+    void Clear()
+    {
+        pAtlasPage = nullptr;
+        Primitives.clear();
+        Boxes.clear();
+        GlyphRuns.clear();
+        Glyphs.clear();
+        Writes.clear();
+        Pixels.clear();
     }
 };
 

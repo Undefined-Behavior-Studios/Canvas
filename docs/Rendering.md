@@ -95,8 +95,9 @@ Gem::Result XEngine::CreateRenderer(XGfxDevice *pDevice, XRenderer **ppRenderer)
 Between `BeginFrame` and `EndFrame`, the renderer builds the frame's description:
 
 - `BeginView` starts a view.
-- `RenderSceneGraph(pCamera)` queries the culler of the camera's world with the camera's frustum, using the aspect ratio of the current view's rectangle, and adds to the view the world's background, the camera, and render items for the mesh instances and lights the frustum reaches. For each directional light that casts shadows, it queries the culler for the mesh instances whose shadows the light carries into the frustum, and the view's shadow bounds hold the view's mesh items and those casters.
+- `RenderSceneGraph(pCamera)` queries the culler of the camera's world with the camera's frustum, using the aspect ratio of the current view's rectangle, and adds to the view the world's background, the camera, and render items for the mesh instances and lights the frustum reaches. For each directional light that casts shadows, it queries the culler for the mesh instances whose shadows the light carries into the frustum; a caster the frustum misses gets render items that only cast shadows. The view's shadow bounds hold the view's mesh items and the casters.
 - `RenderUIGraph(pUIGraph)` adds to the view the draw list the graph's last update produced.
+- `SetGeometryWireframe` makes the scene graphs it renders draw their geometry as wireframe.
 - `EndView` ends the view.
 
 `EndFrame` hands the frame's description to the render queue, which records it and submits it to the GPU.
@@ -144,10 +145,13 @@ Drawing a view is the same for every view, whatever is drawn into it: the target
 | Call | Result | When |
 |---|---|---|
 | `XRenderer::BeginFrame` | `Unavailable` | A frame has begun and has yet to end |
-| `XRenderer::BeginView` | `InvalidArg` | The target was created without `GfxSurfaceFlags::RenderTarget`, or the rectangle extends past the target; the frame is unchanged |
+| `XRenderer::BeginView` | `BadPointer` | The target is `nullptr` |
+| `XRenderer::BeginView` | `InvalidArg` | The target was created without `GfxSurfaceFlags::RenderTarget`, or the rectangle holds no pixels or extends past the target; the frame is unchanged |
 | `XRenderer::BeginView` | `Unavailable` | Called outside a frame, or a view has begun and has yet to end |
 | `XRenderer::EndView`, `RenderSceneGraph`, `RenderUIGraph` | `Unavailable` | Called between views |
+| `XRenderer::RenderSceneGraph`, `RenderUIGraph` | `BadPointer` | The camera or UI graph is `nullptr` |
 | `XRenderer::RenderSceneGraph` | `Unavailable` | The camera's node is outside its world's scene graph; the view is unchanged |
+| `XRenderer::RenderSceneGraph`, `RenderUIGraph` | `InvalidArg` | The camera's world or the UI graph was created with another device; the view is unchanged |
 | `XRenderer::EndFrame` | `Unavailable` | Called outside a frame, or a view has begun and has yet to end |
 | `XRenderer::EndFrame`, `XRenderer::Present` | Other | The render queue's failure |
 

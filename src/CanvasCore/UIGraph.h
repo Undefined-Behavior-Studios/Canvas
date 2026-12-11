@@ -62,6 +62,11 @@ public:
     // Builds the graph's draw list, which runs no app code, and adds the nodes' expired handlers
     // to release.  Called by Update, and by the Update of the world that holds the graph.
     Gem::Result UpdateNodes(CExpiredHandlerRelease &release);
+
+    // Copies the draw list of the last update into copy, which is cleared first, with the writes
+    // of the glyphs no earlier copy or submission wrote to the atlas page, which then stop being
+    // pending.  On failure the glyphs stay pending.
+    Gem::Result CopyDrawList(CUIDrawListCopy &copy);
 };
 
 } // namespace Canvas

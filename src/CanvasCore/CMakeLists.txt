@@ -24,6 +24,7 @@ add_library(CanvasCore SHARED
     BVH.cpp
     DynamicAABBTree.cpp
     WorldCuller.cpp
+    Renderer.cpp
 
     # Header files (for IDE organization)
     ../Inc/CanvasCore.h
@@ -56,6 +57,7 @@ add_library(CanvasCore SHARED
     BVH.h
     DynamicAABBTree.h
     WorldCuller.h
+    Renderer.h
     pch.h
     targetver.h
 )

@@ -36,6 +36,7 @@ add_executable(CanvasUnitTest
     D3D12ResourceUtilsTest.cpp
     GpuTaskGraphTest.cpp
     JsonTextTest.cpp
+    RendererTest.cpp
     SchemaCheck.cpp
     SchemaCheck.h
     BVHTest.cpp
