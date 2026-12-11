@@ -6,7 +6,7 @@ Inherits `XObject`. Created by `XUIGraph::CreateNode`, which makes the new node 
 
 ## Positions
 
-Positions are in [UI units](../CanvasUI.md#coordinates-and-units), with the origin at the top-left corner of the graph's surface and y increasing downward. A node's global position is its local position plus its parent's global position, or its local position when it has no parent. An element draws at its node's global position plus its own local offset (`XUIElement::GetLocalOffset`).
+Positions are in [UI units](../CanvasUI.md#coordinates-and-units), with the origin at the graph's origin, the top-left corner of its [bounds](XUIGraph.md#getbounds-setbounds), and y increasing downward. A node's global position is its local position plus its parent's global position, or its local position when it has no parent. An element draws at its node's global position plus its own local offset (`XUIElement::GetLocalOffset`).
 
 ### GetLocalPosition, SetLocalPosition
 

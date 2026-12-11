@@ -44,7 +44,7 @@ float ToPixelEdge(float units, float scale)
     return std::floor(units * scale + 0.5f);
 }
 
-// The border box of a node at position, in UI units, in pixels of the graph's surface, with each
+// The border box of a node at position, in UI units, in pixels from the graph's origin, with each
 // edge rounded to a whole pixel
 GfxUIRect PixelBorderBox(const XUINode &node, const Math::FloatVector2 &position, float scale)
 {
@@ -53,7 +53,7 @@ GfxUIRect PixelBorderBox(const XUINode &node, const Math::FloatVector2 &position
              ToPixelEdge(position.X + size.X, scale), ToPixelEdge(position.Y + size.Y, scale) };
 }
 
-// Adds the box of node, whose border box is rect in pixels of the graph's surface and at position
+// Adds the box of node, whose border box is rect in pixels from the graph's origin and at position
 // in UI units, unless it draws nothing: a box with no area, or with a transparent background and
 // no border edge that has both a width and an opaque part.  Each border's inner edge, an edge of
 // the padding box, is rounded to a whole pixel too, so each border is a whole number of pixels.
@@ -189,17 +189,6 @@ Gem::Result CUIGraph::RemoveElement(XUIElement* pElement)
 }
 
 //------------------------------------------------------------------------------------------------
-void CUIGraph::SetSurface(XGfxSurface* pSurface)
-{
-    if (pSurface == m_pSurface.Get())
-        return;
-
-    // The last update's draw list is in the old surface's pixels: drop it until the next update
-    m_pSurface = pSurface;
-    m_DrawList.pTarget = nullptr;
-}
-
-//------------------------------------------------------------------------------------------------
 Gem::Result CUIGraph::SetBounds(const UIPixelRect &bounds)
 {
     if (bounds.Right < bounds.Left || bounds.Bottom < bounds.Top)
@@ -241,23 +230,11 @@ Gem::Result CUIGraph::UpdateNodes(CExpiredHandlerRelease &release)
     m_NextDrawList.Clear();
     CUIDrawBuilder builder(m_NextDrawList, m_GlyphAtlas, m_pDevice.Get(), m_Scale);
 
-    // The root node fills the bounds, or the surface of a graph without bounds
-    const bool hasBounds = m_Bounds.Right > m_Bounds.Left && m_Bounds.Bottom > m_Bounds.Top;
-    if (hasBounds)
-    {
-        m_pRootNode->SetLocalPosition(Math::FloatVector2(0.0f, 0.0f));
-        m_pRootNode->SetSize(Math::FloatVector2(
-            static_cast<float>(int64_t(m_Bounds.Right) - m_Bounds.Left) / m_Scale,
-            static_cast<float>(int64_t(m_Bounds.Bottom) - m_Bounds.Top) / m_Scale));
-    }
-    else if (m_pSurface)
-    {
-        const GfxSurfaceDesc desc = m_pSurface->GetDesc();
-        m_pRootNode->SetLocalPosition(Math::FloatVector2(0.0f, 0.0f));
-        m_pRootNode->SetSize(Math::FloatVector2(
-            static_cast<float>(desc.Width) / m_Scale,
-            static_cast<float>(desc.Height) / m_Scale));
-    }
+    // The root node fills the bounds
+    m_pRootNode->SetLocalPosition(Math::FloatVector2(0.0f, 0.0f));
+    m_pRootNode->SetSize(Math::FloatVector2(
+        static_cast<float>(int64_t(m_Bounds.Right) - m_Bounds.Left) / m_Scale,
+        static_cast<float>(int64_t(m_Bounds.Bottom) - m_Bounds.Top) / m_Scale));
 
     try
     {
@@ -341,72 +318,12 @@ Gem::Result CUIGraph::UpdateNodes(CExpiredHandlerRelease &release)
     }
 
     // The graph lays out from its own origin; the draw list is in the view's pixels, which put
-    // that origin at the corner of bounds that hold pixels, a whole-pixel move that keeps box
-    // edges on pixels
-    if (hasBounds)
-        OffsetDrawList(m_NextDrawList, static_cast<float>(m_Bounds.Left), static_cast<float>(m_Bounds.Top));
+    // that origin at the bounds' top-left corner, a whole-pixel move that keeps box edges on
+    // pixels
+    OffsetDrawList(m_NextDrawList, static_cast<float>(m_Bounds.Left), static_cast<float>(m_Bounds.Top));
 
-    // Only the submitted draw list holds the surface, so setting another surface releases it
-    m_NextDrawList.pTarget = m_pSurface;
     std::swap(m_DrawList, m_NextDrawList);
-    m_NextDrawList.pTarget = nullptr;
     return Gem::Result::Success;
-}
-
-//------------------------------------------------------------------------------------------------
-Gem::Result CUIGraph::SubmitRenderables(XGfxRenderQueue* pRenderQueue)
-{
-    if (!m_pDevice)
-        return Gem::Result::Success;
-    if (!pRenderQueue)
-        return Gem::Result::BadPointer;
-
-    // A draw list built with no surface draws nowhere, and its glyphs stay pending
-    if (!m_DrawList.pTarget)
-        return Gem::Result::Success;
-
-    // The glyphs added to the atlas page since a draw list last wrote them.  An update that failed
-    // may have added glyphs before it created the page.
-    const std::vector<PendingGlyphUpload> &uploads = m_GlyphAtlas.Cache.GetPendingUploads();
-    if (!uploads.empty())
-    {
-        Gem::Result result = m_GlyphAtlas.EnsurePage(m_pDevice);
-        if (Gem::Failed(result))
-            return result;
-    }
-    const uint8_t *pStaging = m_GlyphAtlas.Cache.GetStagingData();
-    std::vector<GfxUISurfaceWrite> writes;
-    try
-    {
-        writes.reserve(uploads.size());
-    }
-    catch (const std::bad_alloc &)
-    {
-        return Gem::Result::OutOfMemory;
-    }
-    for (const PendingGlyphUpload &upload : uploads)
-    {
-        writes.push_back({ m_GlyphAtlas.pPage.Get(), upload.AtlasX, upload.AtlasY, upload.Width, upload.Height,
-            upload.Width * upload.BytesPerPixel, pStaging + upload.PixelOffset });
-    }
-
-    GfxUIDrawList drawList;
-    drawList.pTarget = m_DrawList.pTarget.Get();
-    drawList.pPrimitives = m_DrawList.Primitives.data();
-    drawList.PrimitiveCount = static_cast<uint32_t>(m_DrawList.Primitives.size());
-    drawList.pBoxes = m_DrawList.Boxes.data();
-    drawList.BoxCount = static_cast<uint32_t>(m_DrawList.Boxes.size());
-    drawList.pGlyphRuns = m_DrawList.GlyphRuns.data();
-    drawList.GlyphRunCount = static_cast<uint32_t>(m_DrawList.GlyphRuns.size());
-    drawList.pGlyphs = m_DrawList.Glyphs.data();
-    drawList.GlyphCount = static_cast<uint32_t>(m_DrawList.Glyphs.size());
-    drawList.pSurfaceWrites = writes.data();
-    drawList.SurfaceWriteCount = static_cast<uint32_t>(writes.size());
-
-    Gem::Result result = pRenderQueue->SubmitUIDrawList(drawList);
-    if (Gem::Succeeded(result))
-        m_GlyphAtlas.Cache.ClearPendingUploads();
-    return result;
 }
 
 //------------------------------------------------------------------------------------------------

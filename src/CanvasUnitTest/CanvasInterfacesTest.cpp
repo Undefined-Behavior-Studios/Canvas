@@ -3,6 +3,7 @@
 //================================================================================================
 
 #include "pch.h"
+#include "FrameRecorder.h"
 #include <fstream>
 using namespace Canvas;
 
@@ -92,74 +93,26 @@ Gem::Result MakeWorldObject(Canvas::XWorld *pWorld, Canvas::XSceneNode *pRootNod
     return result;
 }
 
-// A copy of a UI draw list, without its surface writes' pixels
-struct RecordedUIDrawList
+// Renders pGraph alone into a view of the whole of pTarget with f's renderer.  The frame's
+// draw list is LastDrawList(f).
+Gem::Result RenderUIGraphFrame(RendererFixture &f, Canvas::XUIGraph *pGraph, Canvas::XGfxSurface *pTarget)
 {
-    Canvas::XGfxSurface *pTarget = nullptr;
-    std::vector<Canvas::GfxUIPrimitive> Primitives;
-    std::vector<Canvas::GfxUIBox> Boxes;
-    std::vector<Canvas::GfxUIGlyphRun> GlyphRuns;
-    std::vector<Canvas::GfxUIGlyph> Glyphs;
-    std::vector<Canvas::GfxUISurfaceWrite> SurfaceWrites;
-};
-
-// A render queue that records the UI draw lists submitted to it, in order, and draws nothing.
-class UISubmitRecorder : public Gem::TGeneric<Canvas::XGfxRenderQueue>
-{
-public:
-    std::vector<RecordedUIDrawList> DrawLists;
-
-    BEGIN_GEM_INTERFACE_MAP()
-        GEM_INTERFACE_ENTRY(Canvas::XGfxRenderQueue)
-        GEM_INTERFACE_ENTRY(Canvas::XObject)
-    END_GEM_INTERFACE_MAP()
-
-    void Initialize() {}
-
-    GEMMETHOD_(const char *, GetName)() final { return "UISubmitRecorder"; }
-    GEMMETHOD_(void, SetName)(const char *) final {}
-    GEMMETHOD_(Canvas::XEngine *, GetEngine)() final { return nullptr; }
-    GEMMETHOD_(const char *, GetTypeName)() final { return "UISubmitRecorder"; }
-    GEMMETHOD(Register)(Canvas::XEngine *) final { return Gem::Result::NotImplemented; }
-    GEMMETHOD(Unregister)() final { return Gem::Result::NotImplemented; }
-
-    GEMMETHOD(FlushAndPresent)(Canvas::XGfxSwapChain *) final { return Gem::Result::NotImplemented; }
-    GEMMETHOD(ExecuteFrame)(const Canvas::GfxFrameDesc &) final { return Gem::Result::NotImplemented; }
-    GEMMETHOD(Present)(Canvas::XGfxSwapChain *) final { return Gem::Result::NotImplemented; }
-    GEMMETHOD(BeginFrame)(Canvas::XGfxSwapChain *) final { return Gem::Result::NotImplemented; }
-    GEMMETHOD(EndFrame)() final { return Gem::Result::NotImplemented; }
-    GEMMETHOD(SubmitForRender)(Canvas::XSceneNode *) final { return Gem::Result::NotImplemented; }
-    GEMMETHOD(SubmitUIDrawList)(const Canvas::GfxUIDrawList &drawList) final
-    {
-        RecordedUIDrawList recorded;
-        recorded.pTarget = drawList.pTarget;
-        recorded.Primitives.assign(drawList.pPrimitives, drawList.pPrimitives + drawList.PrimitiveCount);
-        recorded.Boxes.assign(drawList.pBoxes, drawList.pBoxes + drawList.BoxCount);
-        recorded.GlyphRuns.assign(drawList.pGlyphRuns, drawList.pGlyphRuns + drawList.GlyphRunCount);
-        recorded.Glyphs.assign(drawList.pGlyphs, drawList.pGlyphs + drawList.GlyphCount);
-        recorded.SurfaceWrites.assign(drawList.pSurfaceWrites, drawList.pSurfaceWrites + drawList.SurfaceWriteCount);
-        DrawLists.push_back(std::move(recorded));
-        return Gem::Result::Success;
-    }
-    GEMMETHOD_(void, SetActiveCamera)(Canvas::XCamera *) final {}
-    GEMMETHOD(SetVisibleLights)(Canvas::XLight *const *, size_t) final { return Gem::Result::NotImplemented; }
-    GEMMETHOD_(void, SetBackground)(const Canvas::GfxBackgroundDesc *) final {}
-    GEMMETHOD_(void, SetGeometryWireframe)(bool) final {}
-    GEMMETHOD_(bool, GetGeometryWireframe)() const final { return false; }
-    GEMMETHOD(FinalizeUploadAsShaderResource)(Canvas::XGfxSurface *) final { return Gem::Result::NotImplemented; }
-};
-
-// Gives pGraph a render-target surface width by height pixels to draw into.  Returns the result
-// of creating the surface, for the caller to assert on.
-Gem::Result SetUITarget(Canvas::XGfxDevice *pDevice, Canvas::XUIGraph *pGraph, uint32_t width, uint32_t height)
-{
-    Gem::TGemPtr<Canvas::XGfxSurface> pSurface;
-    const Canvas::GfxSurfaceDesc desc = Canvas::GfxSurfaceDesc::SurfaceDesc2D(Canvas::GfxFormat::R8G8B8A8_UNorm,
-        width, height, Canvas::GfxSurfaceFlags::RenderTarget | Canvas::GfxSurfaceFlags::ShaderResource, 1);
-    const Gem::Result result = pDevice->CreateSurface(desc, &pSurface);
+    Canvas::XRenderer *r = f.pRenderer;
+    Gem::Result result = r->BeginFrame();
     if (Succeeded(result))
-        pGraph->SetSurface(pSurface);
+        result = r->BeginView({ pTarget, {} });
+    if (Succeeded(result))
+        result = r->RenderUIGraph(pGraph);
+    if (Succeeded(result))
+        result = r->EndView();
+    if (Succeeded(result))
+        result = r->EndFrame();
     return result;
+}
+
+const RecordedDrawList &LastDrawList(RendererFixture &f)
+{
+    return f.Recorder().Frames.back().DrawLists.at(0);
 }
 
 } // anonymous namespace
@@ -3751,14 +3704,14 @@ TEST(CanvasInterfacesTest, ExecuteFrameViews)
     EXPECT_EQ(Gem::Result::BadPointer, pQueue->Present(nullptr));
 }
 
-TEST(CanvasInterfacesTest, UIGraphSubmitOrder)
+TEST(CanvasInterfacesTest, UIGraphDrawOrder)
 {
-    Gem::TGemPtr<XEngine> pEngine;
-    Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
-    CreateTestEngineAndDevice(pEngine, pDevice);
+    RendererFixture f;
+    f.Create();
+    auto pTarget = f.MakeTarget(640, 480);
 
     Gem::TGemPtr<Canvas::XUIGraph> pGraph;
-    ASSERT_TRUE(Succeeded(pEngine->CreateUIGraph(pDevice, &pGraph)));
+    ASSERT_TRUE(Succeeded(f.pEngine->CreateUIGraph(f.pDevice, &pGraph)));
 
     // root -> A -> A1, A2 -> A2a; root -> B (no content) -> B1; root -> C
     Gem::TGemPtr<Canvas::XUINode> pA, pA1, pA2, pA2a, pB, pB1, pC;
@@ -3780,28 +3733,15 @@ TEST(CanvasInterfacesTest, UIGraphSubmitOrder)
         pNode->SetBackgroundColor(Canvas::UIColor{ order++, 0.0f, 0.0f, 1.0f });
     }
 
-    Gem::TGemPtr<UISubmitRecorder> pQueue;
-    ASSERT_TRUE(Succeeded(Gem::TGenericImpl<UISubmitRecorder>::Create(&pQueue)));
+    // A graph not yet updated has an empty draw list
+    ASSERT_TRUE(Succeeded(RenderUIGraphFrame(f, pGraph, pTarget)));
+    EXPECT_TRUE(LastDrawList(f).Primitives.empty());
 
-    // A graph with no surface draws nowhere, so it submits nothing
-    EXPECT_EQ(nullptr, pGraph->GetSurface());
+    // A node before its children, siblings in order, drawn into the view's target
     ASSERT_TRUE(Succeeded(pGraph->Update()));
-    ASSERT_TRUE(Succeeded(pGraph->SubmitRenderables(pQueue)));
-    EXPECT_TRUE(pQueue->DrawLists.empty());
-
-    // A graph given a surface submits nothing until it is updated, which builds the next draw
-    // list into that surface
-    ASSERT_TRUE(Succeeded(SetUITarget(pDevice, pGraph, 640, 480)));
-    ASSERT_NE(nullptr, pGraph->GetSurface());
-    ASSERT_TRUE(Succeeded(pGraph->SubmitRenderables(pQueue)));
-    EXPECT_TRUE(pQueue->DrawLists.empty());
-
-    // A node before its children, siblings in order
-    ASSERT_TRUE(Succeeded(pGraph->Update()));
-    ASSERT_TRUE(Succeeded(pGraph->SubmitRenderables(pQueue)));
-    ASSERT_EQ(1u, pQueue->DrawLists.size());
-    const RecordedUIDrawList &drawList = pQueue->DrawLists[0];
-    EXPECT_EQ(pGraph->GetSurface(), drawList.pTarget);
+    ASSERT_TRUE(Succeeded(RenderUIGraphFrame(f, pGraph, pTarget)));
+    const RecordedDrawList &drawList = LastDrawList(f);
+    EXPECT_EQ(pTarget.Get(), drawList.pTarget);
     ASSERT_EQ(6u, drawList.Primitives.size());
     for (uint32_t i = 0; i < 6; ++i)
     {
@@ -3823,14 +3763,12 @@ TEST(CanvasInterfacesTest, UIGraphSubmitOrder)
 
 TEST(CanvasInterfacesTest, UIGraphNodeBoxes)
 {
-    Gem::TGemPtr<XEngine> pEngine;
-    Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
-    CreateTestEngineAndDevice(pEngine, pDevice);
+    RendererFixture f;
+    f.Create();
+    auto pTarget = f.MakeTarget(640, 480);
 
     Gem::TGemPtr<Canvas::XUIGraph> pGraph;
-    ASSERT_TRUE(Succeeded(pEngine->CreateUIGraph(pDevice, &pGraph)));
-
-    ASSERT_TRUE(Succeeded(SetUITarget(pDevice, pGraph, 640, 480)));
+    ASSERT_TRUE(Succeeded(f.pEngine->CreateUIGraph(f.pDevice, &pGraph)));
 
     // root -> P -> C; root -> Empty, Unseen, Invisible; root -> Faded -> FadedChild
     Gem::TGemPtr<Canvas::XUINode> pP, pC, pEmpty, pUnseen, pInvisible, pFaded, pFadedChild;
@@ -3876,12 +3814,9 @@ TEST(CanvasInterfacesTest, UIGraphNodeBoxes)
     }
     pFaded->SetOpacity(0.0f);
 
-    Gem::TGemPtr<UISubmitRecorder> pQueue;
-    ASSERT_TRUE(Succeeded(Gem::TGenericImpl<UISubmitRecorder>::Create(&pQueue)));
     ASSERT_TRUE(Succeeded(pGraph->Update()));
-    ASSERT_TRUE(Succeeded(pGraph->SubmitRenderables(pQueue)));
-    ASSERT_EQ(1u, pQueue->DrawLists.size());
-    const RecordedUIDrawList &drawList = pQueue->DrawLists[0];
+    ASSERT_TRUE(Succeeded(RenderUIGraphFrame(f, pGraph, pTarget)));
+    const RecordedDrawList &drawList = LastDrawList(f);
 
     // P's box, then C's, each at the product of its node's and its ancestors' opacities
     ASSERT_EQ(2u, drawList.Primitives.size());
@@ -3925,16 +3860,15 @@ TEST(CanvasInterfacesTest, UIGraphTextDrawList)
     ASSERT_TRUE(file.is_open()) << CANVAS_FONT_INTER;
     std::vector<uint8_t> data((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
 
-    Gem::TGemPtr<XEngine> pEngine;
-    Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
-    CreateTestEngineAndDevice(pEngine, pDevice);
+    RendererFixture f;
+    f.Create();
+    auto pTarget = f.MakeTarget(640, 480);
 
     Gem::TGemPtr<Canvas::XFont> pFont;
-    ASSERT_TRUE(Succeeded(pEngine->CreateFont(data.data(), data.size(), "Inter", &pFont)));
+    ASSERT_TRUE(Succeeded(f.pEngine->CreateFont(data.data(), data.size(), "Inter", &pFont)));
 
     Gem::TGemPtr<Canvas::XUIGraph> pGraph;
-    ASSERT_TRUE(Succeeded(pEngine->CreateUIGraph(pDevice, &pGraph)));
-    ASSERT_TRUE(Succeeded(SetUITarget(pDevice, pGraph, 640, 480)));
+    ASSERT_TRUE(Succeeded(f.pEngine->CreateUIGraph(f.pDevice, &pGraph)));
     Gem::TGemPtr<Canvas::XUINode> pNode;
     ASSERT_TRUE(Succeeded(pGraph->CreateNode(nullptr, &pNode)));
     pNode->SetLocalPosition(Canvas::Math::FloatVector2(10.0f, 20.0f));
@@ -3943,7 +3877,7 @@ TEST(CanvasInterfacesTest, UIGraphTextDrawList)
     pNode->SetOpacity(0.5f);
 
     Gem::TGemPtr<Canvas::XUITextElement> pText;
-    ASSERT_TRUE(Succeeded(pEngine->CreateUITextElement(&pText)));
+    ASSERT_TRUE(Succeeded(f.pEngine->CreateUITextElement(&pText)));
     ASSERT_TRUE(Succeeded(pNode->BindElement(pText)));
     pText->SetText("Hi");
 
@@ -3956,15 +3890,14 @@ TEST(CanvasInterfacesTest, UIGraphTextDrawList)
     pText->SetLayoutConfig(config);
     ASSERT_TRUE(Succeeded(pGraph->Update()));
 
-    Gem::TGemPtr<UISubmitRecorder> pQueue;
-    ASSERT_TRUE(Succeeded(Gem::TGenericImpl<UISubmitRecorder>::Create(&pQueue)));
-    ASSERT_TRUE(Succeeded(pGraph->SubmitRenderables(pQueue)));
-    ASSERT_EQ(1u, pQueue->DrawLists.size());
+    const std::vector<RecordedFrame> &frames = f.Recorder().Frames;
+    ASSERT_TRUE(Succeeded(RenderUIGraphFrame(f, pGraph, pTarget)));
+    ASSERT_EQ(1u, frames.size());
 
     // The node's box, then one glyph run of two glyphs, in the text's color, right of and below
     // the node's position, with each new glyph written to the run's atlas page.  Both draw at
     // the node's opacity.
-    const RecordedUIDrawList &first = pQueue->DrawLists[0];
+    const RecordedDrawList &first = frames[0].DrawLists[0];
     ASSERT_EQ(2u, first.Primitives.size());
     ASSERT_EQ(Canvas::GfxUIPrimitiveType::Box, first.Primitives[0].Type);
     ASSERT_EQ(Canvas::GfxUIPrimitiveType::GlyphRun, first.Primitives[1].Type);
@@ -3995,26 +3928,26 @@ TEST(CanvasInterfacesTest, UIGraphTextDrawList)
         EXPECT_GE(write.RowPitch, write.Width);
     }
 
-    // A later submission writes only glyphs added since; "iH" adds none
-    ASSERT_TRUE(Succeeded(pGraph->SubmitRenderables(pQueue)));
-    ASSERT_EQ(2u, pQueue->DrawLists.size());
-    EXPECT_TRUE(pQueue->DrawLists[1].SurfaceWrites.empty());
-    EXPECT_EQ(1u, pQueue->DrawLists[1].GlyphRuns.size());
+    // A later frame writes only glyphs added since; "iH" adds none
+    ASSERT_TRUE(Succeeded(RenderUIGraphFrame(f, pGraph, pTarget)));
+    ASSERT_EQ(2u, frames.size());
+    EXPECT_TRUE(frames[1].DrawLists[0].SurfaceWrites.empty());
+    EXPECT_EQ(1u, frames[1].DrawLists[0].GlyphRuns.size());
 
     pText->SetText("iH");
     ASSERT_TRUE(Succeeded(pGraph->Update()));
-    ASSERT_TRUE(Succeeded(pGraph->SubmitRenderables(pQueue)));
-    ASSERT_EQ(3u, pQueue->DrawLists.size());
-    EXPECT_TRUE(pQueue->DrawLists[2].SurfaceWrites.empty());
-    EXPECT_EQ(2u, pQueue->DrawLists[2].Glyphs.size());
+    ASSERT_TRUE(Succeeded(RenderUIGraphFrame(f, pGraph, pTarget)));
+    ASSERT_EQ(3u, frames.size());
+    EXPECT_TRUE(frames[2].DrawLists[0].SurfaceWrites.empty());
+    EXPECT_EQ(2u, frames[2].DrawLists[0].Glyphs.size());
 
     // An element's local offset moves its glyphs by the offset
     pText->SetLocalOffset(Canvas::Math::FloatVector2(5.0f, 7.0f));
     ASSERT_TRUE(Succeeded(pGraph->Update()));
-    ASSERT_TRUE(Succeeded(pGraph->SubmitRenderables(pQueue)));
-    ASSERT_EQ(4u, pQueue->DrawLists.size());
-    const std::vector<Canvas::GfxUIGlyph> &unmoved = pQueue->DrawLists[2].Glyphs;
-    const std::vector<Canvas::GfxUIGlyph> &moved = pQueue->DrawLists[3].Glyphs;
+    ASSERT_TRUE(Succeeded(RenderUIGraphFrame(f, pGraph, pTarget)));
+    ASSERT_EQ(4u, frames.size());
+    const std::vector<Canvas::GfxUIGlyph> &unmoved = frames[2].DrawLists[0].Glyphs;
+    const std::vector<Canvas::GfxUIGlyph> &moved = frames[3].DrawLists[0].Glyphs;
     ASSERT_EQ(unmoved.size(), moved.size());
     for (size_t i = 0; i < moved.size(); ++i)
     {
@@ -4027,20 +3960,20 @@ TEST(CanvasInterfacesTest, UIGraphTextDrawList)
     // A hidden element draws nothing, and its node's box still draws
     pText->SetVisible(false);
     ASSERT_TRUE(Succeeded(pGraph->Update()));
-    ASSERT_TRUE(Succeeded(pGraph->SubmitRenderables(pQueue)));
-    ASSERT_EQ(5u, pQueue->DrawLists.size());
-    ASSERT_EQ(1u, pQueue->DrawLists[4].Primitives.size());
-    EXPECT_EQ(Canvas::GfxUIPrimitiveType::Box, pQueue->DrawLists[4].Primitives[0].Type);
+    ASSERT_TRUE(Succeeded(RenderUIGraphFrame(f, pGraph, pTarget)));
+    ASSERT_EQ(5u, frames.size());
+    ASSERT_EQ(1u, frames[4].DrawLists[0].Primitives.size());
+    EXPECT_EQ(Canvas::GfxUIPrimitiveType::Box, frames[4].DrawLists[0].Primitives[0].Type);
 
     // At a scale of 2, the node's whole-unit position, the element's offset, and the laid-out
     // glyphs are each twice as many pixels
-    const std::vector<Canvas::GfxUIGlyph> unscaled = pQueue->DrawLists[3].Glyphs;
+    const std::vector<Canvas::GfxUIGlyph> unscaled = frames[3].DrawLists[0].Glyphs;
     pText->SetVisible(true);
     ASSERT_TRUE(Succeeded(pGraph->SetScale(2.0f)));
     ASSERT_TRUE(Succeeded(pGraph->Update()));
-    ASSERT_TRUE(Succeeded(pGraph->SubmitRenderables(pQueue)));
-    ASSERT_EQ(6u, pQueue->DrawLists.size());
-    const std::vector<Canvas::GfxUIGlyph> &scaled = pQueue->DrawLists[5].Glyphs;
+    ASSERT_TRUE(Succeeded(RenderUIGraphFrame(f, pGraph, pTarget)));
+    ASSERT_EQ(6u, frames.size());
+    const std::vector<Canvas::GfxUIGlyph> &scaled = frames[5].DrawLists[0].Glyphs;
     ASSERT_EQ(unscaled.size(), scaled.size());
     for (size_t i = 0; i < scaled.size(); ++i)
     {
@@ -4051,14 +3984,14 @@ TEST(CanvasInterfacesTest, UIGraphTextDrawList)
     }
 }
 
-TEST(CanvasInterfacesTest, UIGraphScaleAndSurface)
+TEST(CanvasInterfacesTest, UIGraphScale)
 {
-    Gem::TGemPtr<XEngine> pEngine;
-    Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
-    CreateTestEngineAndDevice(pEngine, pDevice);
+    RendererFixture f;
+    f.Create();
+    auto pTarget = f.MakeTarget(300, 100);
 
     Gem::TGemPtr<Canvas::XUIGraph> pGraph;
-    ASSERT_TRUE(Succeeded(pEngine->CreateUIGraph(pDevice, &pGraph)));
+    ASSERT_TRUE(Succeeded(f.pEngine->CreateUIGraph(f.pDevice, &pGraph)));
 
     // The scale is 1 by default, and stays when the new one is not finite and positive
     EXPECT_EQ(1.0f, pGraph->GetScale());
@@ -4068,8 +4001,8 @@ TEST(CanvasInterfacesTest, UIGraphScaleAndSurface)
     ASSERT_TRUE(Succeeded(pGraph->SetScale(2.0f)));
     EXPECT_EQ(2.0f, pGraph->GetScale());
 
-    // Each update sizes the root node to fill the surface, in UI units
-    ASSERT_TRUE(Succeeded(SetUITarget(pDevice, pGraph, 300, 100)));
+    // Each update sizes the root node to fill the bounds, in UI units
+    ASSERT_TRUE(Succeeded(pGraph->SetBounds({ 0, 0, 300, 100 })));
     ASSERT_TRUE(Succeeded(pGraph->Update()));
     EXPECT_EQ(150.0f, pGraph->GetRootNode()->GetSize().X);
     EXPECT_EQ(50.0f, pGraph->GetRootNode()->GetSize().Y);
@@ -4093,12 +4026,9 @@ TEST(CanvasInterfacesTest, UIGraphScaleAndSurface)
     pSliver->SetSize(Canvas::Math::FloatVector2(0.2f, 10.0f));
     pSliver->SetBackgroundColor(Canvas::UIColor{ 1.0f, 1.0f, 1.0f, 1.0f });
 
-    Gem::TGemPtr<UISubmitRecorder> pQueue;
-    ASSERT_TRUE(Succeeded(Gem::TGenericImpl<UISubmitRecorder>::Create(&pQueue)));
     ASSERT_TRUE(Succeeded(pGraph->Update()));
-    ASSERT_TRUE(Succeeded(pGraph->SubmitRenderables(pQueue)));
-    ASSERT_EQ(1u, pQueue->DrawLists.size());
-    const RecordedUIDrawList &drawList = pQueue->DrawLists[0];
+    ASSERT_TRUE(Succeeded(RenderUIGraphFrame(f, pGraph, pTarget)));
+    const RecordedDrawList &drawList = LastDrawList(f);
     ASSERT_EQ(1u, drawList.Boxes.size());
     const Canvas::GfxUIBox &box = drawList.Boxes[0];
 
@@ -4121,12 +4051,12 @@ TEST(CanvasInterfacesTest, UIGraphScaleAndSurface)
 // graph's origin at the bounds' top-left corner
 TEST(CanvasInterfacesTest, UIGraphBounds)
 {
-    Gem::TGemPtr<XEngine> pEngine;
-    Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
-    CreateTestEngineAndDevice(pEngine, pDevice);
+    RendererFixture f;
+    f.Create();
+    auto pTarget = f.MakeTarget(640, 480);
 
     Gem::TGemPtr<Canvas::XUIGraph> pGraph;
-    ASSERT_TRUE(Succeeded(pEngine->CreateUIGraph(pDevice, &pGraph)));
+    ASSERT_TRUE(Succeeded(f.pEngine->CreateUIGraph(f.pDevice, &pGraph)));
 
     // Empty by default; inverted bounds are rejected and change nothing
     const Canvas::UIPixelRect initial = pGraph->GetBounds();
@@ -4148,17 +4078,12 @@ TEST(CanvasInterfacesTest, UIGraphBounds)
     pNode->SetSize(Canvas::Math::FloatVector2(15.0f, 5.0f));
     pNode->SetBackgroundColor(Canvas::UIColor{ 1.0f, 1.0f, 1.0f, 1.0f });
 
-    // The graph names a target for the render queue that records its draw list
-    ASSERT_TRUE(Succeeded(SetUITarget(pDevice, pGraph, 640, 480)));
     ASSERT_TRUE(Succeeded(pGraph->Update()));
-    EXPECT_EQ(200.0f, pGraph->GetRootNode()->GetSize().X) << "The bounds, not the surface, size the root";
+    EXPECT_EQ(200.0f, pGraph->GetRootNode()->GetSize().X);
     EXPECT_EQ(100.0f, pGraph->GetRootNode()->GetSize().Y);
 
-    Gem::TGemPtr<UISubmitRecorder> pQueue;
-    ASSERT_TRUE(Succeeded(Gem::TGenericImpl<UISubmitRecorder>::Create(&pQueue)));
-    ASSERT_TRUE(Succeeded(pGraph->SubmitRenderables(pQueue)));
-    ASSERT_EQ(1u, pQueue->DrawLists.size());
-    const RecordedUIDrawList &drawList = pQueue->DrawLists[0];
+    ASSERT_TRUE(Succeeded(RenderUIGraphFrame(f, pGraph, pTarget)));
+    const RecordedDrawList &drawList = LastDrawList(f);
     ASSERT_EQ(1u, drawList.Boxes.size());
 
     // (10, 20) units at 2 pixels a unit, from the bounds' corner at (-20, 50)
@@ -4168,53 +4093,16 @@ TEST(CanvasInterfacesTest, UIGraphBounds)
     EXPECT_EQ(30.0f, rect.Right);
     EXPECT_EQ(100.0f, rect.Bottom);
 
-    // Empty bounds away from the origin leave the graph filling its surface, unmoved
+    // Empty bounds size the root node to nothing, and still put the graph's origin at their
+    // corner; a node outside the root node still draws
     ASSERT_TRUE(Succeeded(pGraph->SetBounds({ 10, 10, 10, 10 })));
     ASSERT_TRUE(Succeeded(pGraph->Update()));
-    EXPECT_EQ(320.0f, pGraph->GetRootNode()->GetSize().X);
-    pQueue->DrawLists.clear();
-    ASSERT_TRUE(Succeeded(pGraph->SubmitRenderables(pQueue)));
-    ASSERT_EQ(1u, pQueue->DrawLists.size());
-    ASSERT_EQ(1u, pQueue->DrawLists[0].Boxes.size());
-    EXPECT_EQ(20.0f, pQueue->DrawLists[0].Boxes[0].Rect.Left);
-    EXPECT_EQ(40.0f, pQueue->DrawLists[0].Boxes[0].Rect.Top);
-}
-
-TEST(CanvasInterfacesTest, UIGraphReleasesReplacedSurface)
-{
-    Gem::TGemPtr<XEngine> pEngine;
-    Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
-    CreateTestEngineAndDevice(pEngine, pDevice);
-
-    Gem::TGemPtr<Canvas::XUIGraph> pGraph;
-    ASSERT_TRUE(Succeeded(pEngine->CreateUIGraph(pDevice, &pGraph)));
-    Gem::TGemPtr<Canvas::XUINode> pNode;
-    ASSERT_TRUE(Succeeded(pGraph->CreateNode(nullptr, &pNode)));
-    pNode->SetSize(Canvas::Math::FloatVector2(10.0f, 10.0f));
-    pNode->SetBackgroundColor(Canvas::UIColor{ 1.0f, 1.0f, 1.0f, 1.0f });
-
-    // The references to pSurface besides the test's own
-    ASSERT_TRUE(Succeeded(SetUITarget(pDevice, pGraph, 64, 64)));
-    Gem::TGemPtr<Canvas::XGfxSurface> pSurface = pGraph->GetSurface();
-    auto OtherRefs = [&]() { pSurface->AddRef(); return pSurface->Release() - 1; };
-
-    // Two updates put a draw list that targets pSurface in both of the graph's draw lists
-    ASSERT_TRUE(Succeeded(pGraph->Update()));
-    ASSERT_TRUE(Succeeded(pGraph->Update()));
-    const unsigned long heldByGraph = OtherRefs();
-
-    // Setting another surface releases every reference the graph holds, before any update, and
-    // the graph submits nothing until its next update
-    pGraph->SetSurface(nullptr);
-    EXPECT_EQ(heldByGraph - 2, OtherRefs());
-    Gem::TGemPtr<UISubmitRecorder> pQueue;
-    ASSERT_TRUE(Succeeded(Gem::TGenericImpl<UISubmitRecorder>::Create(&pQueue)));
-    ASSERT_TRUE(Succeeded(pGraph->SubmitRenderables(pQueue)));
-    EXPECT_TRUE(pQueue->DrawLists.empty());
-
-    // An update with no surface holds no reference either
-    ASSERT_TRUE(Succeeded(pGraph->Update()));
-    EXPECT_EQ(heldByGraph - 2, OtherRefs());
+    EXPECT_EQ(0.0f, pGraph->GetRootNode()->GetSize().X);
+    EXPECT_EQ(0.0f, pGraph->GetRootNode()->GetSize().Y);
+    ASSERT_TRUE(Succeeded(RenderUIGraphFrame(f, pGraph, pTarget)));
+    ASSERT_EQ(1u, LastDrawList(f).Boxes.size());
+    EXPECT_EQ(30.0f, LastDrawList(f).Boxes[0].Rect.Left);
+    EXPECT_EQ(50.0f, LastDrawList(f).Boxes[0].Rect.Top);
 }
 
 TEST(CanvasInterfacesTest, SceneNodeOperationsOnWorldObjects)

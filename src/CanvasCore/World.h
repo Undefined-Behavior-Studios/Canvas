@@ -21,17 +21,9 @@ private:
     Gem::TGemPtr<XGfxDevice> m_pDevice;
     Gem::TGemPtr<XSceneNode> m_pRoot;
     Gem::TGemPtr<XCamera> m_pActiveCamera;
-    std::vector<XSceneNode*> m_TraversalStack;  // Reused across frames to avoid allocation
 
-    // Render visibility for the scene graph.  Non-renderable elements (lights, cameras) honor
-    // the empty-bounds contract, so their nodes pass through SubmitRenderables unculled.
+    // Render visibility for the scene graph, which XRenderer::RenderSceneGraph queries
     CWorldCuller m_Culler;
-
-    // The culler's results for the active camera, and the nodes of its mesh instances, reused
-    // across frames to avoid allocation
-    std::vector<XMeshInstance*> m_VisibleMeshesScratch;
-    std::vector<XLight*> m_VisibleLightsScratch;
-    std::unordered_set<XSceneNode*> m_VisibleNodeScratch;
 
     // Background storage.  Every world has a background; default-constructed
     // GfxBackgroundDesc is opaque black with no cubemap.  The weak surface
@@ -178,7 +170,6 @@ public: // XWorld methods
 
     GEMMETHOD(Update)(float dtime) final;
 
-    GEMMETHOD(SubmitRenderables)(XGfxRenderQueue *pRenderQueue) final;
 };
 
 }

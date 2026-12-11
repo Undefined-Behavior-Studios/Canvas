@@ -20,7 +20,6 @@ class CUIGraph : public TObject<XUIGraph>
 
     CUIGlyphAtlas m_GlyphAtlas;
 
-    Gem::TGemPtr<XGfxSurface> m_pSurface;
     float m_Scale = 1.0f;
     UIPixelRect m_Bounds;
 
@@ -50,21 +49,18 @@ public:
     GEMMETHOD(RemoveElement)(XUIElement* pElement) override;
     GEMMETHOD(CreateNode)(XUINode* pParent, XUINode** ppNode) override;
     GEMMETHOD_(XUINode*, GetRootNode)() override { return m_pRootNode.Get(); }
-    GEMMETHOD_(XGfxSurface*, GetSurface)() override { return m_pSurface.Get(); }
-    GEMMETHOD_(void, SetSurface)(XGfxSurface* pSurface) override;
     GEMMETHOD_(UIPixelRect, GetBounds)() override { return m_Bounds; }
     GEMMETHOD(SetBounds)(const UIPixelRect &bounds) override;
     GEMMETHOD_(float, GetScale)() override { return m_Scale; }
     GEMMETHOD(SetScale)(float scale) override;
     GEMMETHOD(Update)() override;
-    GEMMETHOD(SubmitRenderables)(XGfxRenderQueue* pRenderQueue) override;
 
     // Builds the graph's draw list, which runs no app code, and adds the nodes' expired handlers
     // to release.  Called by Update, and by the Update of the world that holds the graph.
     Gem::Result UpdateNodes(CExpiredHandlerRelease &release);
 
     // Copies the draw list of the last update into copy, which is cleared first, with the writes
-    // of the glyphs no earlier copy or submission wrote to the atlas page, which then stop being
+    // of the glyphs no earlier copy wrote to the atlas page, which then stop being
     // pending.  On failure the glyphs stay pending.
     Gem::Result CopyDrawList(CUIDrawListCopy &copy);
 };
