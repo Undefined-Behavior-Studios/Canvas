@@ -164,7 +164,7 @@ CRenderQueue12::CRenderQueue12(Canvas::XEngine* pEngine, CDevice12 *pDevice, con
     Gem::ThrowGemError(ResultFromHRESULT(pD3DDevice->CreateCommandQueue(&CQDesc, IID_PPV_ARGS(&pCQ))));
 
     // Initialize allocator pool (grows on demand as allocators are needed)
-    m_AllocatorPool.Init(pDevice, D3D12_COMMAND_LIST_TYPE_DIRECT);
+    m_AllocatorPool.Init(pD3DDevice, D3D12_COMMAND_LIST_TYPE_DIRECT);
 
     // Initialize task graphs - all start with work CLs closed
     m_GpuTaskGraph.Init(pD3DDevice, pCQ, &m_AllocatorPool);

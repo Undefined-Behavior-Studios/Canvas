@@ -3,7 +3,9 @@ cmake_minimum_required(VERSION 3.24)
 
 # Define the library
 add_library(D3D12ResourceUtils STATIC
+    CommandAllocatorPool.cpp
     D3D12ResourceUtils.cpp
+    GpuTask.cpp
     pch.cpp
     pch.h
     framework.h

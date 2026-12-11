@@ -4,8 +4,6 @@
 #include <d3d12.h>
 #include <map>
 
-class CDevice12;
-
 class CCommandAllocatorPool
 {
     std::multimap<UINT64, CComPtr<ID3D12CommandAllocator>> m_Allocators;
@@ -15,6 +13,6 @@ class CCommandAllocatorPool
 public:
     CCommandAllocatorPool();
 
-    void Init(CDevice12 *pDevice, D3D12_COMMAND_LIST_TYPE Type);
+    void Init(ID3D12Device *pDevice, D3D12_COMMAND_LIST_TYPE Type);
     void SwapAllocator(CComPtr<ID3D12CommandAllocator> &allocator, UINT64 fenceValue, UINT64 completedFenceValue);
 };

@@ -58,8 +58,6 @@
 
 #include "CommandAllocatorPool.h"
 #include "D3D12ResourceUtils.h"
-#include "Buffer12.h"
-#include "Surface12.h"
 
 struct ID3D12Resource;
 struct ID3D12Device;
@@ -71,7 +69,7 @@ namespace Canvas
 // Texture resource usage declared by a GPU task
 struct GpuTextureUsage
 {
-    CSurface12* pSurface = nullptr;
+    CTextureResource* pSurface = nullptr;
     D3D12_BARRIER_LAYOUT RequiredLayout = D3D12_BARRIER_LAYOUT_COMMON;
     D3D12_BARRIER_SYNC Sync = D3D12_BARRIER_SYNC_NONE;
     D3D12_BARRIER_ACCESS Access = D3D12_BARRIER_ACCESS_NO_ACCESS;
@@ -105,7 +103,7 @@ struct GpuTextureUsage
 // Buffer resource usage declared by a GPU task
 struct GpuBufferUsage
 {
-    CBuffer12* pBuffer = nullptr;
+    CResource* pBuffer = nullptr;
     D3D12_BARRIER_SYNC Sync = D3D12_BARRIER_SYNC_NONE;
     D3D12_BARRIER_ACCESS Access = D3D12_BARRIER_ACCESS_NO_ACCESS;
     UINT64 Offset = 0;
@@ -178,7 +176,7 @@ struct CGpuTask
 // Resolved barrier to emit before a task executes
 struct ResolvedTextureBarrier
 {
-    CSurface12* pSurface;
+    CTextureResource* pSurface;
     D3D12_BARRIER_SYNC SyncBefore;
     D3D12_BARRIER_SYNC SyncAfter;
     D3D12_BARRIER_ACCESS AccessBefore;
@@ -191,7 +189,7 @@ struct ResolvedTextureBarrier
 
 struct ResolvedBufferBarrier
 {
-    CBuffer12* pBuffer;
+    CResource* pBuffer;
     D3D12_BARRIER_SYNC SyncBefore;
     D3D12_BARRIER_SYNC SyncAfter;
     D3D12_BARRIER_ACCESS AccessBefore;
@@ -264,7 +262,7 @@ public:
     // Declare texture usage for a task
     void DeclareTextureUsage(
         CGpuTask& task,
-        CSurface12* pSurface,
+        CTextureResource* pSurface,
         D3D12_BARRIER_LAYOUT requiredLayout,
         D3D12_BARRIER_SYNC sync,
         D3D12_BARRIER_ACCESS access,
@@ -274,7 +272,7 @@ public:
     // Declare buffer usage for a task
     void DeclareBufferUsage(
         CGpuTask& task,
-        CBuffer12* pBuffer,
+        CResource* pBuffer,
         D3D12_BARRIER_SYNC sync,
         D3D12_BARRIER_ACCESS access,
         UINT64 offset = 0,
@@ -290,7 +288,7 @@ public:
 
     // Set initial layout for a resource (from committed state). Resources not set
     // use first-use semantics: the first task's required layout is assumed.
-    void SetInitialLayout(CSurface12* pSurface, D3D12_BARRIER_LAYOUT layout, UINT subresource = 0xFFFFFFFF);
+    void SetInitialLayout(CTextureResource* pSurface, D3D12_BARRIER_LAYOUT layout, UINT subresource = 0xFFFFFFFF);
 
     // Insert a task into the graph: resolve barriers, emit into work CL, invoke RecordFunc.
     // Must be called in task creation order. The task's resource usages and dependencies
@@ -307,7 +305,7 @@ public:
 
     // Finalize the graph: close the work CL, compute fixup barriers into the owned
     // fixup CL, close the fixup CL, submit [fixup CL, work CL] via ExecuteCommandLists,
-    // and update committed layouts on CSurface12 objects.
+    // and update committed layouts on texture resources.
     // Call after all tasks have been inserted.
     void Dispatch();
 
@@ -337,7 +335,7 @@ public:
     // Lifecycle
     //---------------------------------------------------------------------------------------------
 
-    // Compute final layouts from all tasks and update CSurface12::m_CurrentLayout.
+    // Compute final layouts from all tasks and update CTextureResource::m_CurrentLayout.
     // Called internally by Dispatch().
     void ComputeFinalLayouts();
 
@@ -373,8 +371,8 @@ private:
     uint32_t m_TaskCount = 0;
 
     // Surfaces used by this graph (for initial/final layout tracking)
-    // Maps ID3D12Resource* -> CSurface12* for committed layout access.
-    std::unordered_map<ID3D12Resource*, CSurface12*> m_Surfaces;
+    // Maps ID3D12Resource* -> CTextureResource* for committed layout access.
+    std::unordered_map<ID3D12Resource*, CTextureResource*> m_Surfaces;
 
     // Initial assumed layouts (recorded by first-use semantics for fixup barrier computation).
     // Per-resource SubresourceLayout tracks which layout the work CL assumed for each subresource.
@@ -436,57 +434,57 @@ private:
 //------------------------------------------------------------------------------------------------
 
 // Texture helpers
-inline GpuTextureUsage TextureUsageRenderTarget(CSurface12* p, UINT sub = 0xFFFFFFFF) {
+inline GpuTextureUsage TextureUsageRenderTarget(CTextureResource* p, UINT sub = 0xFFFFFFFF) {
     return { p, D3D12_BARRIER_LAYOUT_RENDER_TARGET, D3D12_BARRIER_SYNC_RENDER_TARGET, D3D12_BARRIER_ACCESS_RENDER_TARGET, sub };
 }
-inline GpuTextureUsage TextureUsageDepthStencilWrite(CSurface12* p, UINT sub = 0xFFFFFFFF) {
+inline GpuTextureUsage TextureUsageDepthStencilWrite(CTextureResource* p, UINT sub = 0xFFFFFFFF) {
     return { p, D3D12_BARRIER_LAYOUT_DEPTH_STENCIL_WRITE, D3D12_BARRIER_SYNC_DEPTH_STENCIL, D3D12_BARRIER_ACCESS_DEPTH_STENCIL_WRITE, sub };
 }
-inline GpuTextureUsage TextureUsageDepthStencilRead(CSurface12* p, UINT sub = 0xFFFFFFFF) {
+inline GpuTextureUsage TextureUsageDepthStencilRead(CTextureResource* p, UINT sub = 0xFFFFFFFF) {
     return { p, D3D12_BARRIER_LAYOUT_DEPTH_STENCIL_READ, D3D12_BARRIER_SYNC_DEPTH_STENCIL, D3D12_BARRIER_ACCESS_DEPTH_STENCIL_READ, sub };
 }
-inline GpuTextureUsage TextureUsagePixelShaderResource(CSurface12* p, UINT sub = 0xFFFFFFFF) {
+inline GpuTextureUsage TextureUsagePixelShaderResource(CTextureResource* p, UINT sub = 0xFFFFFFFF) {
     return { p, D3D12_BARRIER_LAYOUT_DIRECT_QUEUE_SHADER_RESOURCE, D3D12_BARRIER_SYNC_PIXEL_SHADING, D3D12_BARRIER_ACCESS_SHADER_RESOURCE, sub };
 }
-inline GpuTextureUsage TextureUsageNonPixelShaderResource(CSurface12* p, UINT sub = 0xFFFFFFFF) {
+inline GpuTextureUsage TextureUsageNonPixelShaderResource(CTextureResource* p, UINT sub = 0xFFFFFFFF) {
     return { p, D3D12_BARRIER_LAYOUT_DIRECT_QUEUE_SHADER_RESOURCE, D3D12_BARRIER_SYNC_NON_PIXEL_SHADING, D3D12_BARRIER_ACCESS_SHADER_RESOURCE, sub };
 }
-inline GpuTextureUsage TextureUsageAllShaderResource(CSurface12* p, UINT sub = 0xFFFFFFFF) {
+inline GpuTextureUsage TextureUsageAllShaderResource(CTextureResource* p, UINT sub = 0xFFFFFFFF) {
     return { p, D3D12_BARRIER_LAYOUT_DIRECT_QUEUE_SHADER_RESOURCE, D3D12_BARRIER_SYNC_ALL_SHADING, D3D12_BARRIER_ACCESS_SHADER_RESOURCE, sub };
 }
-inline GpuTextureUsage TextureUsageCopySource(CSurface12* p, UINT sub = 0xFFFFFFFF) {
+inline GpuTextureUsage TextureUsageCopySource(CTextureResource* p, UINT sub = 0xFFFFFFFF) {
     return { p, D3D12_BARRIER_LAYOUT_DIRECT_QUEUE_COPY_SOURCE, D3D12_BARRIER_SYNC_COPY, D3D12_BARRIER_ACCESS_COPY_SOURCE, sub };
 }
-inline GpuTextureUsage TextureUsageCopyDest(CSurface12* p, UINT sub = 0xFFFFFFFF) {
+inline GpuTextureUsage TextureUsageCopyDest(CTextureResource* p, UINT sub = 0xFFFFFFFF) {
     return { p, D3D12_BARRIER_LAYOUT_DIRECT_QUEUE_COPY_DEST, D3D12_BARRIER_SYNC_COPY, D3D12_BARRIER_ACCESS_COPY_DEST, sub };
 }
-inline GpuTextureUsage TextureUsageUnorderedAccess(CSurface12* p, UINT sub = 0xFFFFFFFF) {
+inline GpuTextureUsage TextureUsageUnorderedAccess(CTextureResource* p, UINT sub = 0xFFFFFFFF) {
     return { p, D3D12_BARRIER_LAYOUT_DIRECT_QUEUE_UNORDERED_ACCESS, D3D12_BARRIER_SYNC_COMPUTE_SHADING, D3D12_BARRIER_ACCESS_UNORDERED_ACCESS, sub };
 }
-inline GpuTextureUsage TextureUsagePresent(CSurface12* p) {
+inline GpuTextureUsage TextureUsagePresent(CTextureResource* p) {
     return { p, D3D12_BARRIER_LAYOUT_COMMON, D3D12_BARRIER_SYNC_NONE, D3D12_BARRIER_ACCESS_NO_ACCESS, 0xFFFFFFFF };
 }
 
 // Buffer helpers
-inline GpuBufferUsage BufferUsageVertexBuffer(CBuffer12* p) {
+inline GpuBufferUsage BufferUsageVertexBuffer(CResource* p) {
     return { p, D3D12_BARRIER_SYNC_VERTEX_SHADING, D3D12_BARRIER_ACCESS_VERTEX_BUFFER };
 }
-inline GpuBufferUsage BufferUsageIndexBuffer(CBuffer12* p) {
+inline GpuBufferUsage BufferUsageIndexBuffer(CResource* p) {
     return { p, D3D12_BARRIER_SYNC_INDEX_INPUT, D3D12_BARRIER_ACCESS_INDEX_BUFFER };
 }
-inline GpuBufferUsage BufferUsageConstantBuffer(CBuffer12* p) {
+inline GpuBufferUsage BufferUsageConstantBuffer(CResource* p) {
     return { p, D3D12_BARRIER_SYNC_ALL_SHADING, D3D12_BARRIER_ACCESS_CONSTANT_BUFFER };
 }
-inline GpuBufferUsage BufferUsageCopySource(CBuffer12* p) {
+inline GpuBufferUsage BufferUsageCopySource(CResource* p) {
     return { p, D3D12_BARRIER_SYNC_COPY, D3D12_BARRIER_ACCESS_COPY_SOURCE };
 }
-inline GpuBufferUsage BufferUsageCopyDest(CBuffer12* p) {
+inline GpuBufferUsage BufferUsageCopyDest(CResource* p) {
     return { p, D3D12_BARRIER_SYNC_COPY, D3D12_BARRIER_ACCESS_COPY_DEST };
 }
-inline GpuBufferUsage BufferUsageUnorderedAccess(CBuffer12* p) {
+inline GpuBufferUsage BufferUsageUnorderedAccess(CResource* p) {
     return { p, D3D12_BARRIER_SYNC_COMPUTE_SHADING, D3D12_BARRIER_ACCESS_UNORDERED_ACCESS };
 }
-inline GpuBufferUsage BufferUsageIndirectArgument(CBuffer12* p) {
+inline GpuBufferUsage BufferUsageIndirectArgument(CResource* p) {
     return { p, D3D12_BARRIER_SYNC_EXECUTE_INDIRECT, D3D12_BARRIER_ACCESS_INDIRECT_ARGUMENT };
 }
 

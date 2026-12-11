@@ -27,7 +27,7 @@ void CCopyQueue::Initialize(CDevice12* pDevice)
     SetD3D12DebugName(m_pCommandQueue, "CopyQueue_CommandQueue");
     SetD3D12DebugName(m_pFence, "CopyQueue_Fence");
 
-    m_AllocatorPool.Init(pDevice, D3D12_COMMAND_LIST_TYPE_COPY);
+    m_AllocatorPool.Init(pD3DDevice, D3D12_COMMAND_LIST_TYPE_COPY);
     m_AllocatorPool.SwapAllocator(m_pAllocator, 0, 0);
 
     Gem::ThrowGemError(ResultFromHRESULT(m_pDevice->GetD3DDevice()->CreateCommandList1(
