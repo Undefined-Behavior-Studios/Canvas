@@ -181,15 +181,27 @@ TEST_F(GpuTaskGraphTest, DISABLED_StackedReadAfterAWriteWaitsForTheWrite)
 //------------------------------------------------------------------------------------------------
 // A layout-only use is valid only as a subresource's first use in a graph, where the fixup applies
 // it.  After an earlier use of the subresource it is a caller error, and the graph refuses it.
-// Disabled until #276 is fixed
-TEST_F(GpuTaskGraphTest, DISABLED_LayoutOnlyUseAfterAnEarlierUseIsRefused)
+TEST_F(GpuTaskGraphTest, LayoutOnlyUseAfterAnEarlierUseIsRefused)
 {
     auto pTexture = CreateTexture(1, ShaderResourceLayout);
     AddTask(pTexture.get(), ShaderResourceLayout,
         D3D12_BARRIER_SYNC_PIXEL_SHADING, D3D12_BARRIER_ACCESS_SHADER_RESOURCE);
 
     EXPECT_THROW(AddTask(pTexture.get(), D3D12_BARRIER_LAYOUT_DIRECT_QUEUE_COPY_SOURCE,
-        D3D12_BARRIER_SYNC_NONE, D3D12_BARRIER_ACCESS_NO_ACCESS), std::logic_error);
+        D3D12_BARRIER_SYNC_NONE, D3D12_BARRIER_ACCESS_NO_ACCESS), std::invalid_argument);
+}
+
+//------------------------------------------------------------------------------------------------
+// A layout-only use of a whole texture overlaps every subresource, so it is refused after any one
+// of them was used.
+TEST_F(GpuTaskGraphTest, LayoutOnlyUseOfAWholeTextureAfterOneMipIsRefused)
+{
+    auto pTexture = CreateTexture(2, ShaderResourceLayout);
+    AddTask(pTexture.get(), ShaderResourceLayout,
+        D3D12_BARRIER_SYNC_PIXEL_SHADING, D3D12_BARRIER_ACCESS_SHADER_RESOURCE, 1);
+
+    EXPECT_THROW(AddTask(pTexture.get(), D3D12_BARRIER_LAYOUT_DIRECT_QUEUE_COPY_SOURCE,
+        D3D12_BARRIER_SYNC_NONE, D3D12_BARRIER_ACCESS_NO_ACCESS), std::invalid_argument);
 }
 
 //------------------------------------------------------------------------------------------------
