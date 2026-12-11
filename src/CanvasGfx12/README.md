@@ -234,92 +234,15 @@ All public methods acquire a mutex. To avoid deadlock when `CBuffer12` destructo
 - **Per-subresource mode** expands to a vector when different subresources diverge.
 - `TryCollapse` checks whether all entries match and folds back to uniform mode.
 
-The **committed layout** on `CSurface12::m_CurrentLayout` represents the layout the GPU will find the resource in at the start of the next `ExecuteCommandLists` scope. The task graph reads this state to compute fixup barriers and writes it back after dispatch to reflect the final layout left by the last task. Within a task graph, barrier resolution uses the inherited state table rather than the committed layout; the two are reconciled only at the ECL boundary.
+The **committed layout** on `CSurface12::m_CurrentLayout` represents the layout the GPU will find the resource in at the start of the next `ExecuteCommandLists` scope. The task graph reads this state to compute fixup barriers and writes it back after dispatch to reflect the final layout left by the last task. Within a task graph, barrier resolution uses the graph's own state for each subresource rather than the committed layout; the two are reconciled only at the ECL boundary.
 
 Swap chain back buffers are special-cased: the surface holds a weak pointer to its owning `CSwapChain12` so it can be re-associated when DXGI rotates the back buffer index.
 
 ## GPU Task Graph
 
-`CGpuTaskGraph` manages GPU synchronization within a single `ExecuteCommandLists` scope. Tasks form a directed acyclic graph where each task declares which resources it uses and which prior tasks it depends on. The graph resolves D3D12 Enhanced Barriers based on resource usage transitions.
+`CGpuTaskGraph` derives the Enhanced Barriers for the GPU work of one `ExecuteCommandLists` scope. Each task declares the textures and buffers it uses and records its commands; the graph places a barrier wherever two tasks access a subresource in a conflicting way, so work with no conflict runs concurrently. Every read that depends on one write shares a single barrier. Fixup barriers bring each surface from its committed layout to the layout its first use expects, and the graph commits each surface's final layout after dispatch.
 
-### Design Principles
-
-- Tasks are purely declarative. They describe resource usage, not commands.
-- Recording functions are invoked after barriers are resolved, ensuring atomic barrier-then-work sequences.
-- Dependencies must reference tasks already created in the same graph.
-- Cross-ECL layout bridging is handled by fixup barriers at dispatch time.
-
-### Implicit vs. Explicit Dependencies
-
-By default, each task inherits its resource state table from the immediately preceding task in creation order. This implicit sequencing is sufficient when tasks execute in a simple pipeline: the geometry pass writes the G-buffer, then the composition pass reads it.
-
-Explicit `AddDependency` is needed when a task depends on a task other than its immediate predecessor, for example when two independent passes both produce data that a third pass consumes. Without explicit dependencies the third task would only inherit state from the second pass and might miss barriers required by the first.
-
-### What Happens When Declarations Are Wrong
-
-If a task reads a resource without declaring the usage, no barrier is emitted for that resource. The GPU may read stale data or observe a layout mismatch, depending on what prior tasks did. The D3D12 validation layer will report Enhanced Barrier errors in debug builds when it detects an access that does not match the current layout. The task graph's own `ValidateDependencyConflicts` checks for a different class of bug: two explicit dependencies that both write the same resource or leave it in conflicting layouts. It does not detect missing declarations.
-
-### Resource Usage Declarations
-
-Each task declares its texture and buffer usage:
-
-**GpuTextureUsage** specifies the required layout, sync point, access type, and subresource granularity. Write and read semantics are inferred from the `D3D12_BARRIER_ACCESS` bits.
-
-**GpuBufferUsage** specifies sync, access, and an optional byte range. Buffers have no layout in D3D12, so only sync and access matter.
-
-Convenience helpers cover common patterns:
-
-```cpp
-graph.DeclareTextureUsage(task, pSurface,
-    D3D12_BARRIER_LAYOUT_RENDER_TARGET,
-    D3D12_BARRIER_SYNC_RENDER_TARGET,
-    D3D12_BARRIER_ACCESS_RENDER_TARGET);
-
-graph.DeclareBufferUsage(task, pBuffer,
-    D3D12_BARRIER_SYNC_VERTEX_SHADING,
-    D3D12_BARRIER_ACCESS_VERTEX_BUFFER);
-```
-
-### Inherited Resource State Tables
-
-Each task carries a sorted table of `ResourceStateEntry` records keyed by `(pResource, Subresource)`. When a task is inserted:
-
-1. The table starts as a copy of the previous task's final state.
-2. States from explicit dependencies are unioned in by OR-ing sync and access bits.
-3. The task's own declared usages overwrite the inherited entries.
-
-The table is sorted so that per-subresource entries for a given resource appear before the uniform fallback entry. This lets lookups try an exact subresource match first and fall back to the uniform entry.
-
-### Barrier Resolution
-
-When `InsertTask` is called, the graph compares each declared usage against the inherited state:
-
-- **Texture barriers** are needed when the layout changes, a prior write must be made visible, or the current access is a write.
-- **Buffer barriers** are needed when the prior access was a write or the current access is a write.
-
-If a resource has never been seen in this ECL, the task's required layout is assumed as the initial state and recorded in `m_ExpectedInitialLayouts` for fixup barrier computation.
-
-### Fixup Barriers
-
-At dispatch time the graph compares each surface's committed layout against the assumed initial layout. Mismatches produce fixup barriers recorded into a separate fixup command list. The queue submits `[FixupCL, WorkCL]` in a single `ExecuteCommandLists` call so fixups execute before the work that depends on them.
-
-After submission, `ComputeFinalLayouts` walks all tasks in creation order to determine the last layout used for each surface and updates the committed state on the `CSurface12` objects.
-
-### Dependency Validation
-
-In debug configurations, `ValidateDependencyConflicts` checks that multiple dependencies do not both write to the same resource or leave a texture in conflicting layouts. Violations are recorded in `GetLastError`.
-
-### Lifecycle
-
-1. `Init` creates the work and fixup command lists and pulls initial allocators from the pool.
-2. Tasks are created, decorated with usages and dependencies, then inserted.
-3. `Dispatch` closes the work CL, computes and emits fixup barriers, submits both CLs, and updates committed layouts.
-4. `Reset` returns allocators to the pool, resets the CLs, and clears the task list for the next frame.
-5. `ReleaseMemory` releases all owned D3D12 objects for shutdown or scene transitions.
-
-### RecordFunc Capture Rules
-
-The `RecordFunc` lambda on a `CGpuTask` is invoked inline by `InsertTask` while the caller's stack is still alive. Capture only raw pointers, GPU virtual addresses, and plain-old-data values. Do **not** capture `TGemPtr`, `GfxResourceAllocation`, or other ref-counting smart pointers. The lambda object lives in the task deque and survives past `Reset`, so a captured smart pointer creates a hidden reference that keeps the resource alive indefinitely, causing a leak. The caller's stack already keeps the objects alive for the duration of `InsertTask`; capturing raw pointers is safe because the lambda is never called again after that point.
+The graph lives in `D3D12ResourceUtils` and is specified in [GpuTaskGraph.md](D3D12ResourceUtils/GpuTaskGraph.md): the execution model, fork and join, usage declarations, layout-only usages, the barrier rules and Enhanced Barrier bit rules, fixups, `DATA_STATIC` resources, errors, and the lifecycle.
 
 ## Render Queue
 
@@ -754,7 +677,7 @@ This static library provides the base classes used throughout the backend:
 - **`CResource`** -- wraps an `ID3D12Resource` COM pointer, caches its `D3D12_RESOURCE_DESC`, and computes the subresource count.
 - **`CTextureResource`** -- extends `CResource` with a `SubresourceLayout` that tracks the committed barrier layout per subresource for Enhanced Barriers.
 - **`SubresourceLayout`** -- the uniform/per-subresource layout tracker described in the Surfaces section above.
-- **`CGpuTaskGraph`** (`GpuTask.*`) -- the GPU task graph and its barrier resolution, described in the task graph section above. It tracks `CTextureResource` and `CResource` objects, so it builds and is tested without the rest of the backend.
+- **`CGpuTaskGraph`** (`GpuTask.*`) -- the GPU task graph and its barrier resolution, specified in [GpuTaskGraph.md](D3D12ResourceUtils/GpuTaskGraph.md). It tracks `CTextureResource` and `CResource` objects, so it builds and is tested without the rest of the backend.
 - **`CCommandAllocatorPool`** (`CommandAllocatorPool.*`) -- fence-driven command allocator recycling.
 - **`SetD3D12DebugName`** -- helper for tagging resources with debug names.
 - Utility functions for subresource index computation and planar format detection.
@@ -765,7 +688,7 @@ Unit tests live in `src/CanvasUnitTest` and use GoogleTest. Tests relevant to Ca
 
 | Test File | Coverage |
 |---|---|
-| `GpuTaskGraphTest.cpp` | Task creation, dependency validation, barrier resolution, fixup barrier computation, inherited state table merging |
+| `GpuTaskGraphTest.cpp` | Barrier resolution, stacked reads, fixup barriers, layout-only usages |
 | `D3D12ResourceUtilsTest.cpp` | Subresource count computation, layout tracking, planar format handling |
 | `CanvasInterfacesTest.cpp` | GEM interface maps and QueryInterface behavior |
 
@@ -788,7 +711,7 @@ When investigating a rendering issue:
 
 1. **Enable the D3D12 debug layer** by building in Debug configuration. Validation messages appear in the Canvas log output.
 2. **Capture a PIX frame** to inspect the command list, resource states, and descriptor contents. Named resources and task names make the capture readable.
-3. **Check `GetLastError`** on the task graph after `InsertTask` or `AddDependency` to see if dependency validation caught a conflict.
+3. **Check the returned `Gem::Result`**: a task graph refuses an invalid usage declaration by throwing, and the render queue returns `InvalidArg`.
 4. **Inspect the G-buffer** in PIX by examining individual render targets after the geometry pass. Missing geometry often points to incorrect material flags or missing vertex stream declarations.
 5. **Verify upload completion** by confirming that `EnsureUploadsRetired` returns a valid fence token and that the render queue waits on it before the first draw.
 
