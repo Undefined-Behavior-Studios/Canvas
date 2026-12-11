@@ -179,29 +179,50 @@ TEST_F(GpuTaskGraphTest, DISABLED_StackedReadAfterAWriteWaitsForTheWrite)
 }
 
 //------------------------------------------------------------------------------------------------
-// A layout-only use after an earlier access places no barrier itself.  The next access places
-// one barrier that waits on the earlier access and changes the layout.
+// A layout-only use is valid only as a subresource's first use in a graph, where the fixup applies
+// it.  After an earlier use of the subresource it is a caller error, and the graph refuses it.
 // Disabled until #276 is fixed
-TEST_F(GpuTaskGraphTest, DISABLED_LayoutOnlyChangeIsPlacedAtTheNextAccess)
+TEST_F(GpuTaskGraphTest, DISABLED_LayoutOnlyUseAfterAnEarlierUseIsRefused)
 {
     auto pTexture = CreateTexture(1, ShaderResourceLayout);
     AddTask(pTexture.get(), ShaderResourceLayout,
         D3D12_BARRIER_SYNC_PIXEL_SHADING, D3D12_BARRIER_ACCESS_SHADER_RESOURCE);
 
-    const TaskBarriers &layoutOnly = AddTask(pTexture.get(), D3D12_BARRIER_LAYOUT_DIRECT_QUEUE_COPY_SOURCE,
-        D3D12_BARRIER_SYNC_NONE, D3D12_BARRIER_ACCESS_NO_ACCESS);
+    EXPECT_THROW(AddTask(pTexture.get(), D3D12_BARRIER_LAYOUT_DIRECT_QUEUE_COPY_SOURCE,
+        D3D12_BARRIER_SYNC_NONE, D3D12_BARRIER_ACCESS_NO_ACCESS), std::logic_error);
+}
+
+//------------------------------------------------------------------------------------------------
+// The refusal is per subresource: a layout-only first use of one mip is valid after another mip
+// was used.
+TEST_F(GpuTaskGraphTest, LayoutOnlyFirstUseOfAnotherSubresourceIsValid)
+{
+    auto pTexture = CreateTexture(2, D3D12_BARRIER_LAYOUT_COMMON);
+    AddTask(pTexture.get(), ShaderResourceLayout,
+        D3D12_BARRIER_SYNC_PIXEL_SHADING, D3D12_BARRIER_ACCESS_SHADER_RESOURCE, 0);
+    const TaskBarriers &layoutOnly = AddTask(pTexture.get(), ShaderResourceLayout,
+        D3D12_BARRIER_SYNC_NONE, D3D12_BARRIER_ACCESS_NO_ACCESS, 1);
     EXPECT_TRUE(layoutOnly.TextureBarriers.empty());
 
-    const TaskBarriers &copyRead = AddTask(pTexture.get(), D3D12_BARRIER_LAYOUT_DIRECT_QUEUE_COPY_SOURCE,
-        D3D12_BARRIER_SYNC_COPY, D3D12_BARRIER_ACCESS_COPY_SOURCE);
-    ASSERT_EQ(copyRead.TextureBarriers.size(), 1u);
-    const ResolvedTextureBarrier &barrier = copyRead.TextureBarriers[0];
-    EXPECT_EQ(barrier.SyncBefore, D3D12_BARRIER_SYNC_PIXEL_SHADING);
-    EXPECT_EQ(barrier.AccessBefore, D3D12_BARRIER_ACCESS_SHADER_RESOURCE);
-    EXPECT_EQ(barrier.LayoutBefore, ShaderResourceLayout);
-    EXPECT_EQ(barrier.SyncAfter, D3D12_BARRIER_SYNC_COPY);
-    EXPECT_EQ(barrier.AccessAfter, D3D12_BARRIER_ACCESS_COPY_SOURCE);
-    EXPECT_EQ(barrier.LayoutAfter, D3D12_BARRIER_LAYOUT_DIRECT_QUEUE_COPY_SOURCE);
+    const std::vector<D3D12_TEXTURE_BARRIER> fixups = m_Graph.ComputeFixupBarriers();
+    const D3D12_TEXTURE_BARRIER *pMip1 = FindFixup(fixups, pTexture.get(), 1);
+    ASSERT_NE(pMip1, nullptr);
+    EXPECT_EQ(pMip1->LayoutAfter, ShaderResourceLayout);
+}
+
+//------------------------------------------------------------------------------------------------
+// A refused task records no barriers, so it leaves no layout behind: the committed layout after
+// the graph is the layout of the last task the graph accepted.
+TEST_F(GpuTaskGraphTest, RefusedTaskLeavesNoLayout)
+{
+    auto pTexture = CreateTexture(1, ShaderResourceLayout);
+    AddTask(pTexture.get(), ShaderResourceLayout,
+        D3D12_BARRIER_SYNC_PIXEL_SHADING, D3D12_BARRIER_ACCESS_SHADER_RESOURCE);
+    EXPECT_THROW(AddTask(pTexture.get(), D3D12_BARRIER_LAYOUT_DIRECT_QUEUE_COPY_SOURCE,
+        D3D12_BARRIER_SYNC_NONE, D3D12_BARRIER_ACCESS_NO_ACCESS), std::invalid_argument);
+
+    m_Graph.ComputeFinalLayouts();
+    EXPECT_EQ(pTexture->m_CurrentLayout.GetLayout(0), ShaderResourceLayout);
 }
 
 }
