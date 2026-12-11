@@ -115,7 +115,6 @@ public:
     struct EventTypeIds
     {
         EventTypeId ParentReleased = 0;
-        EventTypeId ActiveCameraLost = 0;
     };
 
 private:

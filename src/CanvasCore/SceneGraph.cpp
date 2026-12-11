@@ -46,7 +46,7 @@ void CSceneNode::Uninitialize()
     m_ChildMap.clear();
     m_pAnimationController = nullptr;
 
-    // An element held elsewhere, such as the active camera of a world, outlives this node, so
+    // An element held elsewhere, such as a camera an app holds, outlives this node, so
     // its pointer to this node is cleared
     for (auto &pElement : m_Elements)
     {

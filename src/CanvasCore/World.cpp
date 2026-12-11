@@ -169,37 +169,6 @@ void CWorld::EraseObject(size_t index)
 }
 
 //------------------------------------------------------------------------------------------------
-Gem::Result CWorld::CheckActiveCamera()
-{
-    if (!m_pActiveCamera)
-        return Gem::Result::Success;
-    // The camera is in this world's scene graph when this world's root node is its node or an
-    // ancestor of it, wherever the root node is
-    XSceneNode *pNode = m_pActiveCamera->GetAttachedNode();
-    while (pNode && pNode != m_pRoot.Get())
-        pNode = pNode->GetParent();
-    if (!pNode)
-    {
-        const char *cameraName = m_pActiveCamera->GetName();
-        const char *worldName = GetName();
-        Canvas::LogWarn(m_pEngine->GetLogger(),
-            "XWorld '%s': active camera '%s' is not in the scene graph; the world has no active camera "
-            "and renders only its background until one is set",
-            worldName ? worldName : "", cameraName ? cameraName : "");
-        m_pActiveCamera = nullptr;
-        try
-        {
-            m_PendingEvents.push_back({ PendingEventType::ActiveCameraLost, nullptr });
-        }
-        catch (const std::bad_alloc &)
-        {
-            return Gem::Result::OutOfMemory;
-        }
-    }
-    return Gem::Result::Success;
-}
-
-//------------------------------------------------------------------------------------------------
 // The scale, rotation, and translation of an affine matrix (row vectors).  A matrix sheared by
 // non-uniform scale under rotation has no exact decomposition; the shear is lost.
 static Transform TransformFromMatrix(const Math::FloatMatrix4x4 &m)
@@ -498,12 +467,11 @@ GEMMETHODIMP CWorld::RemoveUIGraph(XUIGraph *pGraph)
 //------------------------------------------------------------------------------------------------
 // Raises each pending event, in order.  Events that handlers cause are queued behind the rest
 // and raised in the same pass.  A world object due for release that is no longer in this world
-// has no event, and one still due for release after its handlers return is released.  The active
-// camera is checked first and after each event's handlers.
+// has no event, and one still due for release after its handlers return is released.
 Gem::Result CWorld::RaiseEvents()
 {
     const CEngine::EventTypeIds &ids = static_cast<CEngine *>(m_pEngine)->GetEventTypeIds();
-    Gem::Result result = CheckActiveCamera();
+    Gem::Result result = Gem::Result::Success;
     for (size_t e = 0; Gem::Succeeded(result) && e < m_PendingEvents.size(); ++e)
     {
         PendingEvent event = m_PendingEvents[e];  // A copy, since handlers may queue events
@@ -519,9 +487,6 @@ Gem::Result CWorld::RaiseEvents()
             result = m_EventSource.Raise(ids.ParentReleased, 1, &object);
             break;
         }
-        case PendingEventType::ActiveCameraLost:
-            result = m_EventSource.Raise(ids.ActiveCameraLost, 0, nullptr);
-            break;
         }
         if (Gem::Failed(result))
             break;
@@ -535,9 +500,6 @@ Gem::Result CWorld::RaiseEvents()
             if (Gem::Failed(result))
                 break;
         }
-
-        // A handler may have moved the active camera
-        result = CheckActiveCamera();
     }
     m_PendingEvents.clear();
     return result;

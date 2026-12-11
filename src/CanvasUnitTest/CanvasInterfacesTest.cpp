@@ -2023,9 +2023,6 @@ TEST(CanvasInterfacesTest, ModelCameraInstantiation)
     Gem::TGemPtr<Canvas::XWorldObject> pInstance;
     EXPECT_TRUE(Succeeded(InstantiateModel(pWorld, pModel, pWorld->GetRootNode(), &pInstance)));
 
-    // Instantiation leaves the world's active camera to the app
-    EXPECT_EQ(pWorld->GetActiveCamera(), nullptr);
-
     // The instance's camera is on the instance's scene node for the camera's model node, and
     // carries the model camera's name and properties
     Canvas::XSceneNode *pCamNode = pInstance->GetRootNode()->GetFirstChild();
@@ -2685,14 +2682,8 @@ TEST(CanvasInterfacesTest, WorldObjectDetach)
     CreateTestEngineAndDevice(pEngine, pDevice);
     ElevatorWorld w(pEngine, pDevice);
 
-    // The camera rides in the car
-    Gem::TGemPtr<Canvas::XCamera> pCamera;
-    ASSERT_TRUE(Succeeded(pEngine->CreateCamera(&pCamera, "CarCamera")));
-    ASSERT_TRUE(Succeeded(w.pSeat->BindElement(pCamera)));
-    w.pWorld->SetActiveCamera(pCamera);
-
-    // Detaching the car takes it, its driver, and the camera out of the scene graph, keeping
-    // the car's local transform; the car stays in the world
+    // Detaching the car takes it and its driver out of the scene graph, keeping the car's local
+    // transform; the car stays in the world
     ASSERT_TRUE(Succeeded(w.pWorld->DetachObject(w.pCar)));
     EXPECT_EQ(nullptr, w.pCarNode->GetParent());
     EXPECT_EQ(w.pWorld.Get(), w.pCar->GetWorld());
@@ -2700,11 +2691,6 @@ TEST(CanvasInterfacesTest, WorldObjectDetach)
     EXPECT_EQ(w.pCar.Get(), w.pSeat->GetWorldObject());
     EXPECT_EQ(w.pDriver.Get(), w.pDriverNode->GetWorldObject());
     EXPECT_EQ(w.pSeat.Get(), w.pDriverNode->GetParent());
-
-    // The next Update clears the active camera, which left the scene graph
-    EXPECT_EQ(pCamera.Get(), w.pWorld->GetActiveCamera());
-    ASSERT_TRUE(Succeeded(w.pWorld->Update(0.0f)));
-    EXPECT_EQ(nullptr, w.pWorld->GetActiveCamera());
 
     // Detaching a world object that is not placed changes nothing; placing puts it back
     EXPECT_TRUE(Succeeded(w.pWorld->DetachObject(w.pCar)));
@@ -2720,18 +2706,17 @@ TEST(CanvasInterfacesTest, WorldObjectDetach)
 
 namespace
 {
-// Handlers of a world's events that record each event as "parent released <name>" or "camera
-// lost", and run onEvent after recording it.
+// A handler of a world's events that records each event as "parent released <name>", and runs
+// onEvent after recording it.
 struct WorldEventRecorder
 {
     std::vector<std::string> events;
     std::function<void()> onEvent;
     Gem::TGemPtr<Canvas::XEventHandler> pParentReleased;
-    Gem::TGemPtr<Canvas::XEventHandler> pCameraLost;
 
     Gem::Result Listen(Canvas::XWorld *pWorld)
     {
-        Gem::Result result = Canvas::AddHandler<Canvas::ParentReleasedEvent>(pWorld,
+        return Canvas::AddHandler<Canvas::ParentReleasedEvent>(pWorld,
             [this](const Canvas::Event &, Canvas::EventState &, const Canvas::ParentReleasedEvent &args)
             {
                 Gem::TGemPtr<Canvas::XWorldObject> pObject;
@@ -2740,15 +2725,6 @@ struct WorldEventRecorder
                 if (onEvent)
                     onEvent();
             }, &pParentReleased);
-        if (Failed(result))
-            return result;
-        return Canvas::AddHandler<Canvas::ActiveCameraLostEvent>(pWorld,
-            [this](const Canvas::Event &, Canvas::EventState &, const Canvas::ActiveCameraLostEvent &)
-            {
-                events.push_back("camera lost");
-                if (onEvent)
-                    onEvent();
-            }, &pCameraLost);
     }
 };
 } // anonymous namespace
@@ -2764,12 +2740,6 @@ TEST(CanvasInterfacesTest, WorldObjectReleaseReleasesAttached)
     WorldEventRecorder listener;
     ASSERT_TRUE(Succeeded(listener.Listen(w.pWorld)));
 
-    // The camera is on the driver, who goes with the car
-    Gem::TGemPtr<Canvas::XCamera> pCamera;
-    ASSERT_TRUE(Succeeded(pEngine->CreateCamera(&pCamera, "DriverCamera")));
-    ASSERT_TRUE(Succeeded(w.pDriverNode->BindElement(pCamera)));
-    w.pWorld->SetActiveCamera(pCamera);
-
     // Releasing the car leaves its driver on the platform, where it was, due for release
     ASSERT_TRUE(Succeeded(w.pWorld->ReleaseWorldObject(w.pCar)));
     EXPECT_EQ(nullptr, w.pCar->GetWorld());
@@ -2778,22 +2748,19 @@ TEST(CanvasInterfacesTest, WorldObjectReleaseReleasesAttached)
     EXPECT_EQ(w.pElevator.Get(), w.pDriverNode->GetParent()->GetWorldObject());
     EXPECT_EQ(w.pWorld.Get(), w.pDriver->GetWorld());
     EXPECT_TRUE(AlmostEqual(w.pDriverNode->GetGlobalTranslation(), FloatVector4(11.0f, 6.0f, 0.5f, 1.0f)));
-    EXPECT_EQ(pCamera.Get(), w.pWorld->GetActiveCamera());
 
     // The released world object is no longer one of the world's
     EXPECT_EQ(Gem::Result::NotFound, w.pWorld->ReleaseWorldObject(w.pCar));
 
-    // The release raises no event.  The next Update reports the driver once, then releases
-    // it, and reports the loss of the camera that went with it.
+    // The release raises no event.  The next Update reports the driver once, then releases it.
     EXPECT_TRUE(listener.events.empty());
     ASSERT_TRUE(Succeeded(w.pWorld->Update(0.0f)));
-    EXPECT_EQ(std::vector<std::string>({ "parent released Driver", "camera lost" }), listener.events);
+    EXPECT_EQ(std::vector<std::string>({ "parent released Driver" }), listener.events);
     EXPECT_EQ(nullptr, w.pDriver->GetWorld());
     EXPECT_EQ(nullptr, w.pDriverNode->GetParent());
     EXPECT_EQ(w.pDriver.Get(), w.pDriverNode->GetWorldObject());
-    EXPECT_EQ(nullptr, w.pWorld->GetActiveCamera());
     ASSERT_TRUE(Succeeded(w.pWorld->Update(0.0f)));
-    EXPECT_EQ(2u, listener.events.size());
+    EXPECT_EQ(1u, listener.events.size());
 }
 
 TEST(CanvasInterfacesTest, WorldObjectReleaseTopLevel)
@@ -2807,12 +2774,6 @@ TEST(CanvasInterfacesTest, WorldObjectReleaseTopLevel)
     WorldEventRecorder listener;
     ASSERT_TRUE(Succeeded(listener.Listen(w.pWorld)));
 
-    // The camera rides on the platform, which goes with the elevator
-    Gem::TGemPtr<Canvas::XCamera> pCamera;
-    ASSERT_TRUE(Succeeded(pEngine->CreateCamera(&pCamera, "PlatformCamera")));
-    ASSERT_TRUE(Succeeded(w.pPlatform->BindElement(pCamera)));
-    w.pWorld->SetActiveCamera(pCamera);
-
     // Releasing the elevator leaves the car where the elevator was attached: the root node,
     // keeping its world transform.  The driver stays in the car, which is due for release.
     ASSERT_TRUE(Succeeded(w.pWorld->ReleaseWorldObject(w.pElevator)));
@@ -2823,13 +2784,11 @@ TEST(CanvasInterfacesTest, WorldObjectReleaseTopLevel)
     EXPECT_TRUE(AlmostEqual(w.pDriverNode->GetGlobalTranslation(), FloatVector4(11.0f, 6.0f, 0.5f, 1.0f)));
 
     // A world object released before the next Update has no event, and the driver is due for
-    // release with it.  The next Update releases the driver and reports the loss of the camera.
+    // release with it.  The next Update releases the driver.
     ASSERT_TRUE(Succeeded(w.pWorld->ReleaseWorldObject(w.pCar)));
-    EXPECT_EQ(pCamera.Get(), w.pWorld->GetActiveCamera());
     ASSERT_TRUE(Succeeded(w.pWorld->Update(0.0f)));
-    EXPECT_EQ(nullptr, w.pWorld->GetActiveCamera());
     EXPECT_EQ(nullptr, w.pDriver->GetWorld());
-    EXPECT_EQ(std::vector<std::string>({ "parent released Driver", "camera lost" }), listener.events);
+    EXPECT_EQ(std::vector<std::string>({ "parent released Driver" }), listener.events);
 }
 
 TEST(CanvasInterfacesTest, WorldObjectReleaseCascades)
@@ -2961,86 +2920,6 @@ TEST(CanvasInterfacesTest, WorldEventHandlers)
     w.pWorld = nullptr;
     EXPECT_EQ(2u, first.events.size());
     EXPECT_EQ(nullptr, pRider->GetWorld());
-}
-
-TEST(CanvasInterfacesTest, WorldActiveCameraLeavesSceneGraph)
-{
-    Gem::TGemPtr<XEngine> pEngine;
-    Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
-    CreateTestEngineAndDevice(pEngine, pDevice);
-    ElevatorWorld w(pEngine, pDevice);
-    WorldEventRecorder listener;
-    ASSERT_TRUE(Succeeded(listener.Listen(w.pWorld)));
-
-    // A camera with no node is not in the scene graph
-    Gem::TGemPtr<Canvas::XCamera> pCamera;
-    ASSERT_TRUE(Succeeded(pEngine->CreateCamera(&pCamera, "Camera")));
-    w.pWorld->SetActiveCamera(pCamera);
-    ASSERT_TRUE(Succeeded(w.pWorld->Update(0.0f)));
-    EXPECT_EQ(nullptr, w.pWorld->GetActiveCamera());
-    EXPECT_EQ(std::vector<std::string>({ "camera lost" }), listener.events);
-
-    // A camera whose node is destroyed has no node
-    {
-        auto pNode = MakeNode(pEngine, w.pWorld->GetRootNode(), "CameraNode", 0.0f, 0.0f, 0.0f);
-        ASSERT_TRUE(Succeeded(pNode->BindElement(pCamera)));
-    }
-    w.pWorld->SetActiveCamera(pCamera);
-    ASSERT_TRUE(Succeeded(w.pWorld->Update(0.0f)));
-    EXPECT_EQ(pCamera.Get(), w.pWorld->GetActiveCamera());
-    Canvas::XSceneNode *pRoot = w.pWorld->GetRootNode();
-    ASSERT_TRUE(Succeeded(pRoot->RemoveChild(pCamera->GetAttachedNode())));
-    EXPECT_EQ(nullptr, pCamera->GetAttachedNode());
-    ASSERT_TRUE(Succeeded(w.pWorld->Update(0.0f)));
-    EXPECT_EQ(nullptr, w.pWorld->GetActiveCamera());
-    EXPECT_EQ(2u, listener.events.size());
-
-    // A handler that takes the active camera out of the scene graph has its loss reported by the
-    // same Update
-    ASSERT_TRUE(Succeeded(w.pSeat->BindElement(pCamera)));
-    w.pWorld->SetActiveCamera(pCamera);
-    listener.onEvent = [&]
-    {
-        if (listener.events.back() == "parent released Car")
-            EXPECT_TRUE(Succeeded(w.pWorld->DetachObject(w.pCar)));
-    };
-    ASSERT_TRUE(Succeeded(w.pWorld->ReleaseWorldObject(w.pElevator)));
-    ASSERT_TRUE(Succeeded(w.pWorld->Update(0.0f)));
-    EXPECT_EQ(nullptr, w.pWorld->GetActiveCamera());
-    EXPECT_EQ(std::vector<std::string>({ "camera lost", "camera lost", "parent released Car", "camera lost" }),
-              listener.events);
-}
-
-TEST(CanvasInterfacesTest, WorldRootNestedInAnotherWorld)
-{
-    Gem::TGemPtr<XEngine> pEngine;
-    Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
-    CreateTestEngineAndDevice(pEngine, pDevice);
-    ElevatorWorld w(pEngine, pDevice);
-    WorldEventRecorder listener;
-    ASSERT_TRUE(Succeeded(listener.Listen(w.pWorld)));
-
-    Gem::TGemPtr<Canvas::XCamera> pCamera;
-    ASSERT_TRUE(Succeeded(pEngine->CreateCamera(&pCamera, "SeatCamera")));
-    ASSERT_TRUE(Succeeded(w.pSeat->BindElement(pCamera)));
-    w.pWorld->SetActiveCamera(pCamera);
-
-    // With its root node under a node of another world, the world keeps its active camera
-    Gem::TGemPtr<Canvas::XWorld> pOuterWorld;
-    ASSERT_TRUE(Succeeded(pEngine->CreateWorld(pDevice, &pOuterWorld, "OuterWorld")));
-    auto pHolder = MakeNode(pEngine, pOuterWorld->GetRootNode(), "Holder", 0.0f, 0.0f, 0.0f);
-    ASSERT_TRUE(Succeeded(pHolder->AddChild(w.pWorld->GetRootNode())));
-    ASSERT_TRUE(Succeeded(w.pWorld->Update(0.0f)));
-    EXPECT_EQ(pCamera.Get(), w.pWorld->GetActiveCamera());
-    EXPECT_TRUE(listener.events.empty());
-
-    // A camera outside the world's own scene graph is still lost, even inside the outer world
-    ASSERT_TRUE(Succeeded(pHolder->BindElement(pCamera)));
-    ASSERT_TRUE(Succeeded(w.pWorld->Update(0.0f)));
-    EXPECT_EQ(nullptr, w.pWorld->GetActiveCamera());
-    EXPECT_EQ(std::vector<std::string>({ "camera lost" }), listener.events);
-
-    ASSERT_TRUE(Succeeded(pHolder->RemoveChild(w.pWorld->GetRootNode())));
 }
 
 namespace

@@ -20,7 +20,6 @@ class CWorld :
 private:
     Gem::TGemPtr<XGfxDevice> m_pDevice;
     Gem::TGemPtr<XSceneNode> m_pRoot;
-    Gem::TGemPtr<XCamera> m_pActiveCamera;
 
     // Render visibility for the scene graph, which XRenderer::RenderSceneGraph queries
     CWorldCuller m_Culler;
@@ -61,14 +60,10 @@ private:
     void SwapObjects(size_t a, size_t b);
     void EraseObject(size_t index);
 
-    // Clears the active camera, and queues its event, when it is not in this world's scene graph.
-    Gem::Result CheckActiveCamera();
-
     // The events for the next Update to raise, in the order they happened.
     enum class PendingEventType
     {
         ParentReleased,     // pObject is the world object due for release
-        ActiveCameraLost,   // pObject is nullptr
     };
     struct PendingEvent
     {
@@ -129,16 +124,6 @@ public: // XWorld methods
     GEMMETHOD(ReleaseWorldObject)(_In_ XWorldObject *pObject) final;
     GEMMETHOD(SetUniqueName)(_In_ XWorldObject *pObject, _In_opt_z_ const char *uniqueName) final;
     GEMMETHOD_(XWorldObject *, FindObject)(_In_opt_z_ const char *uniqueName) final;
-
-    GEMMETHOD_(void, SetActiveCamera)(XCamera *pCamera) final
-    {
-        m_pActiveCamera = pCamera;
-    }
-
-    GEMMETHOD_(XCamera *, GetActiveCamera)() const final
-    {
-        return m_pActiveCamera.Get();
-    }
 
     GEMMETHOD_(void, SetBackground)(const GfxBackgroundDesc *pDesc) final
     {
