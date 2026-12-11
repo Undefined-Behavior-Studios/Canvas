@@ -35,7 +35,7 @@ public:
         GEM_INTERFACE_ENTRY(Canvas::XObject)
     END_GEM_INTERFACE_MAP()
 
-    CSwapChain12(Canvas::XEngine* pEngine, HWND hWnd, bool Windowed, class CRenderQueue12 *pRenderQueue, DXGI_FORMAT Format, UINT NumBuffers, const char * name = nullptr);
+    CSwapChain12(Canvas::XEngine* pEngine, HWND hWnd, bool Windowed, class CRenderQueue12 *pRenderQueue, Canvas::GfxFormat Format, UINT NumBuffers, const char * name = nullptr);
 
     void Initialize() {}
     void Uninitialize() {}

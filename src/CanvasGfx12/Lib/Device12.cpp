@@ -318,9 +318,8 @@ GEMMETHODIMP CDevice12::CreateSwapChain(const Canvas::NativeWindow &window, bool
         HWND hWnd = static_cast<HWND>(window.Win32.hWnd);
 
         // Create and register the swapchain
-        DXGI_FORMAT dxgiFormat = CanvasFormatToDXGIFormat(Format);
         Gem::TGemPtr<CSwapChain12> pSwapChain;
-        Gem::ThrowGemError(TGfxObject<CSwapChain12>::CreateAndRegister<CSwapChain12>(&pSwapChain, GetEngine(), hWnd, Windowed, m_pRenderQueueImpl, dxgiFormat, NumBuffers, "SwapChain"));
+        Gem::ThrowGemError(TGfxObject<CSwapChain12>::CreateAndRegister<CSwapChain12>(&pSwapChain, GetEngine(), hWnd, Windowed, m_pRenderQueueImpl, Format, NumBuffers, "SwapChain"));
 
         return pSwapChain->QueryInterface(ppSwapChain);
     }
@@ -487,7 +486,7 @@ GEMMETHODIMP CDevice12::CreateSurface(const Canvas::GfxSurfaceDesc &desc, Canvas
         
         // Create and register the CSurface12 wrapper
         Gem::TGemPtr<CSurface12> pSurface;
-        Gem::ThrowGemError(TGfxObject<CSurface12>::CreateAndRegister<CSurface12>(&pSurface, GetEngine(), pResource, initialLayout, "Surface"));
+        Gem::ThrowGemError(TGfxObject<CSurface12>::CreateAndRegister<CSurface12>(&pSurface, GetEngine(), pResource, initialLayout, desc, "Surface"));
         
         return pSurface->QueryInterface(ppSurface);
     }

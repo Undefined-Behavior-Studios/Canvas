@@ -4,7 +4,7 @@
 
 #include "pch.h"
 
-CSwapChain12::CSwapChain12(Canvas::XEngine* pEngine, HWND hWnd, bool Windowed, class CRenderQueue12 *pRenderQueue, DXGI_FORMAT Format, UINT NumBuffers, const char * name) :
+CSwapChain12::CSwapChain12(Canvas::XEngine* pEngine, HWND hWnd, bool Windowed, class CRenderQueue12 *pRenderQueue, Canvas::GfxFormat Format, UINT NumBuffers, const char * name) :
     TGfxObject(pEngine),
     m_pRenderQueue(pRenderQueue)
 {
@@ -40,7 +40,7 @@ CSwapChain12::CSwapChain12(Canvas::XEngine* pEngine, HWND hWnd, bool Windowed, c
     swapChainDesc.Scaling = DXGI_SCALING_NONE;
     swapChainDesc.Width = 0;
     swapChainDesc.Height = 0;
-    swapChainDesc.Format = Format;
+    swapChainDesc.Format = CanvasFormatToDXGIFormat(Format);
     DXGI_SWAP_CHAIN_FULLSCREEN_DESC swapChainDescFS = {};
     swapChainDescFS.RefreshRate.Denominator = 1;
     swapChainDescFS.Windowed = Windowed;
@@ -61,7 +61,10 @@ CSwapChain12::CSwapChain12(Canvas::XEngine* pEngine, HWND hWnd, bool Windowed, c
 
     // Create and register the surface with the engine
     Gem::TGemPtr<CSurface12> pSurface;
-    Gem::ThrowGemError(TGfxObject<CSurface12>::CreateAndRegister(&pSurface, m_pEngine, pBackBuffer, D3D12_BARRIER_LAYOUT_COMMON, "SwapChainSurface"));
+    Gem::ThrowGemError(TGfxObject<CSurface12>::CreateAndRegister(&pSurface, m_pEngine, pBackBuffer, D3D12_BARRIER_LAYOUT_COMMON,
+        Canvas::GfxSurfaceDesc::SurfaceDesc2D(Format, static_cast<uint32_t>(pBackBuffer->GetDesc().Width),
+            pBackBuffer->GetDesc().Height, Canvas::GfxSurfaceFlags::RenderTarget),
+        "SwapChainSurface"));
     
     // Set the back pointer so the surface knows it belongs to this swap chain
     pSurface->m_pOwnerSwapChain = this;
