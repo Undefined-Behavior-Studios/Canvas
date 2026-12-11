@@ -1,9 +1,207 @@
 #include "pch.h"
+#include "GpuTask.h"
+
 namespace CanvasUnitTest
 {
-TEST(GpuTaskGraphTest, Placeholder)
+namespace
 {
-    EXPECT_TRUE(true);
+//------------------------------------------------------------------------------------------------
+// Builds graphs over real D3D12 textures and checks the barriers they resolve.  The graphs have
+// no command lists: PrepareTask resolves a task's barriers, and ComputeFixupBarriers resolves the
+// barriers Dispatch would record ahead of the work command list.
+class GpuTaskGraphTest : public ::testing::Test
+{
+protected:
+    void SetUp() override
+    {
+        CComPtr<ID3D12Device> pDevice;
+        ASSERT_TRUE(SUCCEEDED(D3D12CreateDevice(nullptr, D3D_FEATURE_LEVEL_11_0, IID_PPV_ARGS(&pDevice))))
+            << "No D3D12 device available";
+        ASSERT_TRUE(SUCCEEDED(pDevice->QueryInterface(IID_PPV_ARGS(&m_pDevice))));
+    }
+
+    // A 2D texture with mipLevels mips, committed in layout
+    std::unique_ptr<CTextureResource> CreateTexture(UINT16 mipLevels, D3D12_BARRIER_LAYOUT layout)
+    {
+        CD3DX12_RESOURCE_DESC1 desc = CD3DX12_RESOURCE_DESC1::Tex2D(
+            DXGI_FORMAT_R8G8B8A8_UNORM, 64, 64, 1, mipLevels, 1, 0,
+            D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET | D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+        CD3DX12_HEAP_PROPERTIES heapProp(D3D12_HEAP_TYPE_DEFAULT);
+        CComPtr<ID3D12Resource> pResource;
+        HRESULT hr = m_pDevice->CreateCommittedResource3(
+            &heapProp, D3D12_HEAP_FLAG_NONE, &desc, layout, nullptr, nullptr, 0, nullptr,
+            IID_PPV_ARGS(&pResource));
+        EXPECT_TRUE(SUCCEEDED(hr));
+        return std::make_unique<CTextureResource>(pResource, layout);
+    }
+
+    // Creates a task using one subresource of pTexture (all of them by default) and resolves its
+    // barriers
+    const TaskBarriers &AddTask(
+        CTextureResource *pTexture,
+        D3D12_BARRIER_LAYOUT layout,
+        D3D12_BARRIER_SYNC sync,
+        D3D12_BARRIER_ACCESS access,
+        UINT subresources = 0xFFFFFFFF)
+    {
+        CGpuTask &task = m_Graph.CreateTask();
+        m_Graph.DeclareTextureUsage(task, pTexture, layout, sync, access, subresources);
+        return m_Graph.PrepareTask(task);
+    }
+
+    // The fixup barrier for one subresource of pTexture (0xFFFFFFFF for all of them)
+    static const D3D12_TEXTURE_BARRIER *FindFixup(
+        const std::vector<D3D12_TEXTURE_BARRIER> &fixups, CTextureResource *pTexture, UINT subresource)
+    {
+        for (const D3D12_TEXTURE_BARRIER &barrier : fixups)
+        {
+            if (barrier.pResource == pTexture->GetD3DResource() &&
+                barrier.Subresources.IndexOrFirstMipLevel == subresource)
+                return &barrier;
+        }
+        return nullptr;
+    }
+
+    CComPtr<ID3D12Device10> m_pDevice;
+    Canvas::CGpuTaskGraph m_Graph;
+};
+
+constexpr D3D12_BARRIER_LAYOUT ShaderResourceLayout = D3D12_BARRIER_LAYOUT_DIRECT_QUEUE_SHADER_RESOURCE;
+} // namespace
+
+//------------------------------------------------------------------------------------------------
+// A graph that only changes a texture's layout accesses nothing, so its fixup barrier syncs with
+// nothing: an ECL scope of barriers alone has no work to synchronize against.
+TEST_F(GpuTaskGraphTest, FixupForALayoutOnlyUseSyncsWithNothing)
+{
+    auto pTexture = CreateTexture(1, D3D12_BARRIER_LAYOUT_COMMON);
+    AddTask(pTexture.get(), ShaderResourceLayout, D3D12_BARRIER_SYNC_NONE, D3D12_BARRIER_ACCESS_NO_ACCESS);
+
+    const std::vector<D3D12_TEXTURE_BARRIER> fixups = m_Graph.ComputeFixupBarriers();
+    ASSERT_EQ(fixups.size(), 1u);
+    EXPECT_EQ(fixups[0].LayoutBefore, D3D12_BARRIER_LAYOUT_COMMON);
+    EXPECT_EQ(fixups[0].LayoutAfter, ShaderResourceLayout);
+    EXPECT_EQ(fixups[0].SyncBefore, D3D12_BARRIER_SYNC_NONE);
+    EXPECT_EQ(fixups[0].SyncAfter, D3D12_BARRIER_SYNC_NONE);
+    EXPECT_EQ(fixups[0].AccessBefore, D3D12_BARRIER_ACCESS_NO_ACCESS);
+    EXPECT_EQ(fixups[0].AccessAfter, D3D12_BARRIER_ACCESS_NO_ACCESS);
+}
+
+//------------------------------------------------------------------------------------------------
+// A layout-only use places no sync obligation: a read after it in the graph relies on the fixup
+// barrier, so the fixup syncs with that read.
+// Disabled until #277 is fixed
+TEST_F(GpuTaskGraphTest, DISABLED_FixupAfterALayoutOnlyUseSyncsWithTheReadsThatFollow)
+{
+    auto pTexture = CreateTexture(1, D3D12_BARRIER_LAYOUT_COMMON);
+    AddTask(pTexture.get(), ShaderResourceLayout, D3D12_BARRIER_SYNC_NONE, D3D12_BARRIER_ACCESS_NO_ACCESS);
+    const TaskBarriers &readBarriers = AddTask(pTexture.get(), ShaderResourceLayout,
+        D3D12_BARRIER_SYNC_PIXEL_SHADING, D3D12_BARRIER_ACCESS_SHADER_RESOURCE);
+    EXPECT_TRUE(readBarriers.TextureBarriers.empty());
+
+    const std::vector<D3D12_TEXTURE_BARRIER> fixups = m_Graph.ComputeFixupBarriers();
+    ASSERT_EQ(fixups.size(), 1u);
+    EXPECT_EQ(fixups[0].LayoutAfter, ShaderResourceLayout);
+    EXPECT_EQ(fixups[0].SyncAfter, D3D12_BARRIER_SYNC_PIXEL_SHADING);
+    EXPECT_EQ(fixups[0].AccessAfter, D3D12_BARRIER_ACCESS_SHADER_RESOURCE);
+}
+
+//------------------------------------------------------------------------------------------------
+// Reads stack without barriers between them, so every read before the first in-graph barrier on
+// a subresource relies on its fixup barrier, and the fixup syncs with all of them.
+// Disabled until #277 is fixed
+TEST_F(GpuTaskGraphTest, DISABLED_FixupSyncsWithEveryStackedRead)
+{
+    auto pTexture = CreateTexture(1, D3D12_BARRIER_LAYOUT_COMMON);
+    AddTask(pTexture.get(), ShaderResourceLayout,
+        D3D12_BARRIER_SYNC_PIXEL_SHADING, D3D12_BARRIER_ACCESS_SHADER_RESOURCE);
+    const TaskBarriers &secondRead = AddTask(pTexture.get(), ShaderResourceLayout,
+        D3D12_BARRIER_SYNC_NON_PIXEL_SHADING, D3D12_BARRIER_ACCESS_SHADER_RESOURCE);
+    EXPECT_TRUE(secondRead.TextureBarriers.empty());
+
+    const std::vector<D3D12_TEXTURE_BARRIER> fixups = m_Graph.ComputeFixupBarriers();
+    ASSERT_EQ(fixups.size(), 1u);
+    EXPECT_EQ(fixups[0].SyncAfter, D3D12_BARRIER_SYNC_PIXEL_SHADING | D3D12_BARRIER_SYNC_NON_PIXEL_SHADING);
+    EXPECT_EQ(fixups[0].AccessAfter, D3D12_BARRIER_ACCESS_SHADER_RESOURCE);
+}
+
+//------------------------------------------------------------------------------------------------
+// Each subresource's fixup barrier syncs with that subresource's own uses.
+// Disabled until #277 is fixed
+TEST_F(GpuTaskGraphTest, DISABLED_FixupSyncsPerSubresource)
+{
+    auto pTexture = CreateTexture(2, D3D12_BARRIER_LAYOUT_COMMON);
+    AddTask(pTexture.get(), ShaderResourceLayout,
+        D3D12_BARRIER_SYNC_PIXEL_SHADING, D3D12_BARRIER_ACCESS_SHADER_RESOURCE, 0);
+    AddTask(pTexture.get(), D3D12_BARRIER_LAYOUT_DIRECT_QUEUE_UNORDERED_ACCESS,
+        D3D12_BARRIER_SYNC_COMPUTE_SHADING, D3D12_BARRIER_ACCESS_UNORDERED_ACCESS, 1);
+
+    const std::vector<D3D12_TEXTURE_BARRIER> fixups = m_Graph.ComputeFixupBarriers();
+    ASSERT_EQ(fixups.size(), 2u);
+
+    const D3D12_TEXTURE_BARRIER *pMip0 = FindFixup(fixups, pTexture.get(), 0);
+    ASSERT_NE(pMip0, nullptr);
+    EXPECT_EQ(pMip0->LayoutAfter, ShaderResourceLayout);
+    EXPECT_EQ(pMip0->SyncAfter, D3D12_BARRIER_SYNC_PIXEL_SHADING);
+    EXPECT_EQ(pMip0->AccessAfter, D3D12_BARRIER_ACCESS_SHADER_RESOURCE);
+
+    const D3D12_TEXTURE_BARRIER *pMip1 = FindFixup(fixups, pTexture.get(), 1);
+    ASSERT_NE(pMip1, nullptr);
+    EXPECT_EQ(pMip1->LayoutAfter, D3D12_BARRIER_LAYOUT_DIRECT_QUEUE_UNORDERED_ACCESS);
+    EXPECT_EQ(pMip1->SyncAfter, D3D12_BARRIER_SYNC_COMPUTE_SHADING);
+    EXPECT_EQ(pMip1->AccessAfter, D3D12_BARRIER_ACCESS_UNORDERED_ACCESS);
+}
+
+//------------------------------------------------------------------------------------------------
+// A read stacked on an earlier read after a write is not covered by the barrier that ordered the
+// first read after the write, so it needs a barrier of its own that waits on the write.
+// Disabled until #277 is fixed
+TEST_F(GpuTaskGraphTest, DISABLED_StackedReadAfterAWriteWaitsForTheWrite)
+{
+    auto pTexture = CreateTexture(1, D3D12_BARRIER_LAYOUT_RENDER_TARGET);
+    AddTask(pTexture.get(), D3D12_BARRIER_LAYOUT_RENDER_TARGET,
+        D3D12_BARRIER_SYNC_RENDER_TARGET, D3D12_BARRIER_ACCESS_RENDER_TARGET);
+
+    const TaskBarriers &pixelRead = AddTask(pTexture.get(), ShaderResourceLayout,
+        D3D12_BARRIER_SYNC_PIXEL_SHADING, D3D12_BARRIER_ACCESS_SHADER_RESOURCE);
+    ASSERT_EQ(pixelRead.TextureBarriers.size(), 1u);
+    EXPECT_EQ(pixelRead.TextureBarriers[0].SyncBefore, D3D12_BARRIER_SYNC_RENDER_TARGET);
+    EXPECT_EQ(pixelRead.TextureBarriers[0].SyncAfter, D3D12_BARRIER_SYNC_PIXEL_SHADING);
+
+    const TaskBarriers &computeRead = AddTask(pTexture.get(), ShaderResourceLayout,
+        D3D12_BARRIER_SYNC_NON_PIXEL_SHADING, D3D12_BARRIER_ACCESS_SHADER_RESOURCE);
+    ASSERT_EQ(computeRead.TextureBarriers.size(), 1u);
+    const ResolvedTextureBarrier &barrier = computeRead.TextureBarriers[0];
+    EXPECT_NE(barrier.SyncBefore, D3D12_BARRIER_SYNC_NONE);
+    EXPECT_NE(barrier.SyncAfter & D3D12_BARRIER_SYNC_NON_PIXEL_SHADING, 0);
+    EXPECT_EQ(barrier.LayoutBefore, ShaderResourceLayout);
+    EXPECT_EQ(barrier.LayoutAfter, ShaderResourceLayout);
+}
+
+//------------------------------------------------------------------------------------------------
+// A layout-only use after an earlier access places no barrier itself.  The next access places
+// one barrier that waits on the earlier access and changes the layout.
+// Disabled until #276 is fixed
+TEST_F(GpuTaskGraphTest, DISABLED_LayoutOnlyChangeIsPlacedAtTheNextAccess)
+{
+    auto pTexture = CreateTexture(1, ShaderResourceLayout);
+    AddTask(pTexture.get(), ShaderResourceLayout,
+        D3D12_BARRIER_SYNC_PIXEL_SHADING, D3D12_BARRIER_ACCESS_SHADER_RESOURCE);
+
+    const TaskBarriers &layoutOnly = AddTask(pTexture.get(), D3D12_BARRIER_LAYOUT_DIRECT_QUEUE_COPY_SOURCE,
+        D3D12_BARRIER_SYNC_NONE, D3D12_BARRIER_ACCESS_NO_ACCESS);
+    EXPECT_TRUE(layoutOnly.TextureBarriers.empty());
+
+    const TaskBarriers &copyRead = AddTask(pTexture.get(), D3D12_BARRIER_LAYOUT_DIRECT_QUEUE_COPY_SOURCE,
+        D3D12_BARRIER_SYNC_COPY, D3D12_BARRIER_ACCESS_COPY_SOURCE);
+    ASSERT_EQ(copyRead.TextureBarriers.size(), 1u);
+    const ResolvedTextureBarrier &barrier = copyRead.TextureBarriers[0];
+    EXPECT_EQ(barrier.SyncBefore, D3D12_BARRIER_SYNC_PIXEL_SHADING);
+    EXPECT_EQ(barrier.AccessBefore, D3D12_BARRIER_ACCESS_SHADER_RESOURCE);
+    EXPECT_EQ(barrier.LayoutBefore, ShaderResourceLayout);
+    EXPECT_EQ(barrier.SyncAfter, D3D12_BARRIER_SYNC_COPY);
+    EXPECT_EQ(barrier.AccessAfter, D3D12_BARRIER_ACCESS_COPY_SOURCE);
+    EXPECT_EQ(barrier.LayoutAfter, D3D12_BARRIER_LAYOUT_DIRECT_QUEUE_COPY_SOURCE);
 }
 
 }
