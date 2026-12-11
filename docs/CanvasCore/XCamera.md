@@ -11,7 +11,7 @@ Inherits [`XSceneElement`](XSceneElement.md). Created by [`XEngine::CreateCamera
 | `NearClip`      | 0.1            | The distance to the near clip plane                                      |
 | `FarClip`       | 1000           | The distance to the far clip plane, greater than `NearClip`              |
 | `FovAngle`      | pi / 4         | The vertical field of view, in radians                                   |
-| `AspectRatio`   | 16 / 9         | The width of the view divided by its height                              |
+| `AspectRatio`   | 16 / 9         | The width of the view divided by its height, for `GetProjectionMatrix`; [`XRenderer::RenderSceneGraph`](XRenderer.md#renderscenegraph) takes it from the view it renders into |
 | `ExposureStops` | 0              | The exposure, in photographic stops: the scene's brightness is multiplied by 2 to the power `ExposureStops` |
 
 `CameraParams` holds the same properties, with the same defaults, for a camera of a [model](XModelBuilder.md#addcamera).

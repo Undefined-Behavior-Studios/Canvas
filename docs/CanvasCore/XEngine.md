@@ -80,6 +80,14 @@ Gem::Result CreateUIGraph(XGfxDevice *pDevice, XUIGraph **ppGraph);
 
 Creates a UI graph shown independently of every world, such as a console, that renders with `pDevice`. A world's own UI graphs are created with [`XWorld::CreateUIGraph`](XWorld.md#createuigraph-removeuigraph). The calling thread is the UI graph's [callback thread](../../src/CanvasCore/README.md#callback-threads). Returns `BadPointer` when `pDevice` is `nullptr`.
 
+### CreateRenderer
+
+```cpp
+Gem::Result CreateRenderer(XGfxDevice *pDevice, XRenderer **ppRenderer);
+```
+
+Creates a [renderer](XRenderer.md) named `Renderer` that draws frames with `pDevice`'s render queue. Returns `BadPointer` when `pDevice` or `ppRenderer` is `nullptr`. On failure `*ppRenderer` is `nullptr`.
+
 ### CreateUITextElement
 
 ```cpp

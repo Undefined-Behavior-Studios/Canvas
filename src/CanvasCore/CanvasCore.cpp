@@ -14,6 +14,7 @@
 #include "CanvasGfx.h"
 #include "FontImpl.h"
 #include "UIGraph.h"
+#include "Renderer.h"
 #include "UITextElement.h"
 
 namespace Canvas
@@ -277,6 +278,20 @@ GEMMETHODIMP CEngine::CreateUIGraph(XGfxDevice* pDevice, XUIGraph** ppGraph)
         return Gem::Result::BadPointer;
 
     return CreateObject<CUIGraph>(ppGraph, "UIGraph", pDevice);
+}
+
+//------------------------------------------------------------------------------------------------
+GEMMETHODIMP CEngine::CreateRenderer(XGfxDevice *pDevice, XRenderer **ppRenderer)
+{
+    CFunctionSentinel sentinel("XEngine::CreateRenderer", m_pLogger);
+
+    if (!ppRenderer)
+        return Gem::Result::BadPointer;
+    *ppRenderer = nullptr;
+    if (!pDevice)
+        return Gem::Result::BadPointer;
+
+    return CreateObject<CRenderer>(ppRenderer, "Renderer", pDevice);
 }
 
 //------------------------------------------------------------------------------------------------

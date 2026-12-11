@@ -81,7 +81,10 @@ struct XUIElement;
 struct XUITextElement;
 struct GfxResourceAllocation;
 struct XGfxSurface;
+struct XGfxSwapChain;
+struct XRenderer;
 struct GfxBackgroundDesc;
+struct GfxViewDesc;
 
 //------------------------------------------------------------------------------------------------
 // Light types (immutable - set at creation time)
@@ -296,7 +299,7 @@ struct EventState
 struct
 XEngine : public Gem::XGeneric
 {
-    GEM_INTERFACE_DECLARE(XEngine, 0xA1CF3A5BDFDE8CE1);
+    GEM_INTERFACE_DECLARE(XEngine, 0x4257E2C8A642D63F);
 
     GEMMETHOD(LoadPlugin)(const char * path, struct XCanvasPlugin **ppPlugin) = 0;
 
@@ -315,6 +318,9 @@ XEngine : public Gem::XGeneric
     GEMMETHOD(CreateFont)(const uint8_t* pTTFData, size_t dataSize, const char * name, XFont** ppFont) = 0;
     GEMMETHOD(CreateUIGraph)(XGfxDevice* pDevice, XUIGraph** ppGraph) = 0;
     GEMMETHOD(CreateUITextElement)(XUITextElement **ppElement, const char * name = nullptr) = 0;
+
+    // Creates a renderer that draws frames with pDevice's render queue.  See XRenderer.
+    GEMMETHOD(CreateRenderer)(XGfxDevice *pDevice, XRenderer **ppRenderer) = 0;
 
     // Registers an event type and returns its id in pId, which may be nullptr.  Registering a
     // name again with the same desc returns the same id, and a desc that differs fails with
@@ -1423,6 +1429,56 @@ struct XUIGraph : public XObject
     // Submits the draw list of the last update, drawn into the graph's surface.  A graph with
     // no surface submits nothing.
     GEMMETHOD(SubmitRenderables)(XGfxRenderQueue* pRenderQueue) = 0;
+};
+
+//------------------------------------------------------------------------------------------------
+// Draws frames with a graphics device's render queue: between BeginFrame and EndFrame, each
+// view begins, has scene graphs and UI graphs rendered into it in draw order, and ends.  See
+// docs/Rendering.md.  Called from one thread at a time.
+struct XRenderer : public XObject
+{
+    GEM_INTERFACE_DECLARE(XRenderer, 0x2E806F8B4BE863D5);
+
+    GEMMETHOD_(XGfxDevice *, GetDevice)() = 0;
+
+    // Returns Gem::Result::Unavailable when a frame has begun and has yet to end.
+    GEMMETHOD(BeginFrame)() = 0;
+
+    // Begins a view of the frame.  Returns Gem::Result::Unavailable outside a frame or when a
+    // view has begun and has yet to end, BadPointer when the target is nullptr, or InvalidArg,
+    // leaving the frame unchanged, when the target was created without
+    // GfxSurfaceFlags::RenderTarget or the rectangle holds no pixels or extends past the target.
+    GEMMETHOD(BeginView)(const GfxViewDesc &view) = 0;
+
+    // Renders the scene graph of the camera's world into the view, as the camera sees it, with
+    // its aspect ratio taken from the view's rectangle.  Called on the world's exclusion group.
+    // Returns Gem::Result::Unavailable between views or when the camera's node is outside its
+    // world's scene graph, BadPointer when pCamera is nullptr, or InvalidArg when the world was
+    // created with another device, each leaving the view unchanged.
+    GEMMETHOD(RenderSceneGraph)(XCamera *pCamera) = 0;
+
+    // Renders the draw list of the UI graph's last update into the view, over what the view
+    // has drawn.  Called on the graph's exclusion group.  Returns Gem::Result::Unavailable
+    // between views, BadPointer when pGraph is nullptr, or InvalidArg when the graph was
+    // created with another device, each leaving the view unchanged.
+    GEMMETHOD(RenderUIGraph)(XUIGraph *pGraph) = 0;
+
+    // Returns Gem::Result::Unavailable between views.
+    GEMMETHOD(EndView)() = 0;
+
+    // Ends the frame and hands its description to the render queue, which records it and
+    // submits it to the GPU.  Returns Gem::Result::Unavailable outside a frame or when a view
+    // has begun and has yet to end, or the render queue's failure, which ends the frame.
+    GEMMETHOD(EndFrame)() = 0;
+
+    // Presents the swap chain, showing what the frames drew into its back buffer.  Returns the
+    // render queue's result.
+    GEMMETHOD(Present)(XGfxSwapChain *pSwapChain) = 0;
+
+    // Whether scene graphs draw their geometry as wireframe, from the next RenderSceneGraph.
+    // False by default.
+    GEMMETHOD_(bool, GetGeometryWireframe)() = 0;
+    GEMMETHOD_(void, SetGeometryWireframe)(bool wireframe) = 0;
 };
 
 

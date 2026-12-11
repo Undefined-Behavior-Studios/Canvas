@@ -25,13 +25,17 @@ void CWorld::Initialize()
     Gem::TGemPtr<XSceneNode> pRoot;
     Gem::ThrowGemError(m_pEngine->CreateSceneNode(&pRoot, "SceneRoot")); // throw(Gem::GemError)
     m_pRoot = pRoot;
-    static_cast<CSceneNode *>(pRoot.Get())->SetWorldRoot();
+    static_cast<CSceneNode *>(pRoot.Get())->SetWorldRoot(this);
     m_Culler.Initialize(pRoot);
 }
 
 //------------------------------------------------------------------------------------------------
 void CWorld::Uninitialize()
 {
+    // A root node the app still holds outlives its world
+    if (m_pRoot)
+        static_cast<CSceneNode *>(m_pRoot.Get())->ClearRootWorld();
+
     // Teardown raises no events
     m_PendingEvents.clear();
     m_EventSource.ClearHandlers();
