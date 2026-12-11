@@ -217,7 +217,7 @@ class CApp
     Gem::TGemPtr<Canvas::XCanvasPlugin> m_pGfxPlugin;
     Gem::TGemPtr<Canvas::XGfxDevice> m_pGfxDevice;
     Gem::TGemPtr<Canvas::XGfxSwapChain> m_pGfxSwapChain;
-    Gem::TGemPtr<Canvas::XGfxRenderQueue> m_pGfxRenderQueue;
+    Gem::TGemPtr<Canvas::XRenderer> m_pRenderer;
     Gem::TGemPtr<Canvas::XGfxMeshData> m_pCubeMesh;
     Gem::TGemPtr<Canvas::XMeshInstance> m_pCubeMeshInstance;
     Gem::TGemPtr<Canvas::XSceneNode> m_pDebugCubeNode;
@@ -250,6 +250,32 @@ class CApp
     // Camera controller state
     float m_CameraYaw = 0.0f;    // Radians, around world Z (up)
     float m_CameraPitch = 0.0f;  // Radians, around camera right
+
+    // Draws one view of the whole back buffer: the active camera's view of the world, then the
+    // HUD.  Returns false, having logged why, when the frame fails.
+    bool RenderFrame()
+    {
+        try
+        {
+            Gem::TGemPtr<Canvas::XGfxSurface> pBackBuffer;
+            Gem::ThrowGemError(m_pGfxSwapChain->GetSurface(&pBackBuffer));
+
+            Gem::ThrowGemError(m_pRenderer->BeginFrame());
+            Gem::ThrowGemError(m_pRenderer->BeginView({ pBackBuffer, {} }));
+            if (Canvas::XCamera *pCamera = m_pWorld->GetActiveCamera())
+                Gem::ThrowGemError(m_pRenderer->RenderSceneGraph(pCamera));
+            Gem::ThrowGemError(m_pRenderer->RenderUIGraph(m_pUIGraph));
+            Gem::ThrowGemError(m_pRenderer->EndView());
+            Gem::ThrowGemError(m_pRenderer->EndFrame());
+            Gem::ThrowGemError(m_pRenderer->Present(m_pGfxSwapChain));
+        }
+        catch (const Gem::GemError &e)
+        {
+            Canvas::LogError(m_pLogger.Get(), "Rendering failed: %s", Gem::GemResultString(e.Result()));
+            return false;
+        }
+        return true;
+    }
 
     void UpdateAnimText()
     {
@@ -761,7 +787,9 @@ public:
             Gem::TGemPtr<Canvas::XWorld> pWorld;
             Gem::ThrowGemError(pEngine->CreateWorld(pDevice, &pWorld, "MainWorld"));
 
-            Canvas::XGfxRenderQueue *pGfxRenderQueue = pDevice->GetRenderQueue();
+            initStep = "create_renderer";
+            Gem::TGemPtr<Canvas::XRenderer> pRenderer;
+            Gem::ThrowGemError(pEngine->CreateRenderer(pDevice, &pRenderer));
 
             initStep = "create_swap_chain";
             // Create the swapchain
@@ -853,9 +881,6 @@ public:
             // Create the world's UI graph for the HUD
             Gem::TGemPtr<Canvas::XUIGraph> pUIGraph;
             Gem::ThrowGemError(pWorld->CreateUIGraph(&pUIGraph));
-            Gem::TGemPtr<Canvas::XGfxSurface> pBackBuffer;
-            Gem::ThrowGemError(pSwapChain->GetSurface(&pBackBuffer));
-            pUIGraph->SetSurface(pBackBuffer);
 
             // Single HUD node for all UI elements
             Gem::TGemPtr<Canvas::XUINode> pHudNode;
@@ -933,7 +958,7 @@ public:
             initStep = "finalize_members";
             m_pGfxPlugin.Attach(pGfxPlugin.Detach());
             m_pGfxDevice.Attach(pDevice.Detach());
-            m_pGfxRenderQueue = pGfxRenderQueue;
+            m_pRenderer.Attach(pRenderer.Detach());
             m_pGfxSwapChain.Attach(pSwapChain.Detach());
             if (!m_pCamera.Get())
                 m_pCamera.Attach(pCamera.Detach());
@@ -1015,8 +1040,8 @@ public:
             ++frameCount;
 
             //==================================================================
-            // Resize handling: keep the swap-chain back buffers and camera
-            // aspect ratio in sync with the window client area (covers manual
+            // Resize handling: keep the swap-chain back buffers and the HUD's
+            // bounds in sync with the window client area (covers manual
             // resize and Alt+Enter / --fullscreen toggles).
             //==================================================================
             {
@@ -1025,8 +1050,8 @@ public:
                 if (cw > 0 && ch > 0 && (cw != m_lastClientW || ch != m_lastClientH))
                 {
                     m_pGfxSwapChain->ResizeBuffers(static_cast<uint32_t>(cw), static_cast<uint32_t>(ch));
-                    if (m_pCamera.Get())
-                        m_pCamera->SetAspectRatio(static_cast<float>(cw) / static_cast<float>(ch));
+                    if (m_pUIGraph.Get())
+                        m_pUIGraph->SetBounds({ 0, 0, cw, ch });
                     m_lastClientW = cw;
                     m_lastClientH = ch;
                 }
@@ -1180,13 +1205,12 @@ public:
                 }
             }
 
-            // Update world, submit renderables (including lights and UI), render
-            m_pGfxRenderQueue->BeginFrame(m_pGfxSwapChain);
             m_pWorld->Update(dtime);
-            m_pWorld->SubmitRenderables(m_pGfxRenderQueue);
-
-            m_pGfxRenderQueue->EndFrame();
-            m_pGfxRenderQueue->FlushAndPresent(m_pGfxSwapChain);
+            if (!RenderFrame())
+            {
+                running = false;
+                continue;
+            }
 
             // Check if we should exit after N frames
             if (m_exitFrameCount > 0 && frameCount >= m_exitFrameCount)

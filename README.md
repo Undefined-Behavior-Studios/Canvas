@@ -101,9 +101,7 @@ pPlugin->CreateObject(
     "MyDevice", Canvas::XGfxDevice::IId,
     reinterpret_cast<void**>(&pDevice));
 
-// 4. Create a swap chain; the device holds its render queue
-Canvas::XGfxRenderQueue *pRenderQueue = pDevice->GetRenderQueue();
-
+// 4. Create a swap chain and a renderer
 Canvas::NativeWindow window{};
 window.Kind = Canvas::NativeWindowKind::Win32;
 window.Win32.hWnd = hWnd;
@@ -112,6 +110,9 @@ Gem::TGemPtr<Canvas::XGfxSwapChain> pSwapChain;
 pDevice->CreateSwapChain(
     window, true, &pSwapChain,
     Canvas::GfxFormat::R16G16B16A16_Float, 4);
+
+Gem::TGemPtr<Canvas::XRenderer> pRenderer;
+pEngine->CreateRenderer(pDevice, &pRenderer);
 
 // 5. Build a scene graph
 Gem::TGemPtr<Canvas::XWorld> pWorld;
@@ -129,7 +130,6 @@ pEngine->CreateSceneNode(&pCameraNode, "CameraNode");
 pCameraNode->BindElement(pCamera);
 pCameraNode->SetLocalTranslation({0.f, -5.f, 2.f, 0.f});
 pWorld->GetRootNode()->AddChild(pCameraNode);
-pWorld->SetActiveCamera(pCamera);
 
 // 7. Add a mesh
 Gem::TGemPtr<Canvas::XGfxMeshData> pMeshData;
@@ -144,14 +144,18 @@ pEngine->CreateSceneNode(&pMeshNode, "CubeNode");
 pMeshNode->BindElement(pMeshInstance);
 pWorld->GetRootNode()->AddChild(pMeshNode);
 
-// 8. Render loop
+// 8. Render loop: one view of the whole back buffer, seen by the camera
+Gem::TGemPtr<Canvas::XGfxSurface> pBackBuffer;
+pSwapChain->GetSurface(&pBackBuffer);
 while (running)
 {
     pWorld->Update(deltaTime);
-    pRenderQueue->BeginFrame(pSwapChain);
-    pWorld->SubmitRenderables(pRenderQueue);
-    pRenderQueue->EndFrame();
-    pRenderQueue->FlushAndPresent(pSwapChain);
+    pRenderer->BeginFrame();
+    pRenderer->BeginView({ pBackBuffer, {} });
+    pRenderer->RenderSceneGraph(pCamera);
+    pRenderer->EndView();
+    pRenderer->EndFrame();
+    pRenderer->Present(pSwapChain);
 }
 ```
 

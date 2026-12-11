@@ -509,7 +509,7 @@ class CApp
     Gem::TGemPtr<Canvas::XEngine>           m_pEngine;
     Gem::TGemPtr<Canvas::XCanvasPlugin>     m_pGfxPlugin;
     Gem::TGemPtr<Canvas::XGfxDevice>        m_pDevice;
-    Gem::TGemPtr<Canvas::XGfxRenderQueue>   m_pRenderQueue;
+    Gem::TGemPtr<Canvas::XRenderer>         m_pRenderer;
     Gem::TGemPtr<Canvas::XGfxSwapChain>     m_pSwapChain;
     Gem::TGemPtr<Canvas::XWorld>            m_pWorld;
     Gem::TGemPtr<Canvas::XCamera>           m_pCamera;
@@ -581,7 +581,8 @@ public:
             step = "create_world";
             Gem::ThrowGemError(m_pEngine->CreateWorld(m_pDevice, &m_pWorld, "LightGarden"));
 
-            m_pRenderQueue = m_pDevice->GetRenderQueue();
+            step = "create_renderer";
+            Gem::ThrowGemError(m_pEngine->CreateRenderer(m_pDevice, &m_pRenderer));
 
             step = "create_swap_chain";
             Gem::ThrowGemError(m_pDevice->CreateSwapChain(
@@ -654,12 +655,9 @@ public:
 
             UpdateHud();
 
-            m_pRenderQueue->BeginFrame(m_pSwapChain);
             m_pWorld->Update(dt);
-            m_pWorld->SubmitRenderables(m_pRenderQueue);
-
-            m_pRenderQueue->EndFrame();
-            m_pRenderQueue->FlushAndPresent(m_pSwapChain);
+            if (!RenderFrame())
+                running = false;
 
             if (m_exitFrameCount > 0 && frameCount >= m_exitFrameCount)
             {
@@ -674,6 +672,32 @@ public:
     }
 
 private:
+    // Draws one view of the whole back buffer: the active camera's view of the world, then the
+    // HUD.  Returns false, having logged why, when the frame fails.
+    bool RenderFrame()
+    {
+        try
+        {
+            Gem::TGemPtr<Canvas::XGfxSurface> pBackBuffer;
+            Gem::ThrowGemError(m_pSwapChain->GetSurface(&pBackBuffer));
+
+            Gem::ThrowGemError(m_pRenderer->BeginFrame());
+            Gem::ThrowGemError(m_pRenderer->BeginView({ pBackBuffer, {} }));
+            if (Canvas::XCamera *pCamera = m_pWorld->GetActiveCamera())
+                Gem::ThrowGemError(m_pRenderer->RenderSceneGraph(pCamera));
+            Gem::ThrowGemError(m_pRenderer->RenderUIGraph(m_pUIGraph));
+            Gem::ThrowGemError(m_pRenderer->EndView());
+            Gem::ThrowGemError(m_pRenderer->EndFrame());
+            Gem::ThrowGemError(m_pRenderer->Present(m_pSwapChain));
+        }
+        catch (const Gem::GemError &e)
+        {
+            Canvas::LogError(m_pLogger.Get(), "Rendering failed: %s", GemResultString(e.Result()));
+            return false;
+        }
+        return true;
+    }
+
     void CreateCamera()
     {
         Gem::ThrowGemError(m_pEngine->CreateCamera(&m_pCamera, "MainCamera"));
@@ -726,9 +750,6 @@ private:
         m_pFontMono = LoadFont(fontsDir / "JetBrainsMono-Regular.ttf", "JetBrainsMono");
 
         Gem::ThrowGemError(m_pWorld->CreateUIGraph(&m_pUIGraph));
-        Gem::TGemPtr<Canvas::XGfxSurface> pBackBuffer;
-        Gem::ThrowGemError(m_pSwapChain->GetSurface(&pBackBuffer));
-        m_pUIGraph->SetSurface(pBackBuffer);
 
         Gem::TGemPtr<Canvas::XUINode> pHud;
         Gem::ThrowGemError(m_pUIGraph->CreateNode(nullptr, &pHud));
@@ -787,8 +808,8 @@ private:
         if (cw > 0 && ch > 0 && (cw != m_lastClientW || ch != m_lastClientH))
         {
             m_pSwapChain->ResizeBuffers(static_cast<uint32_t>(cw), static_cast<uint32_t>(ch));
-            if (m_pCamera)
-                m_pCamera->SetAspectRatio(static_cast<float>(cw) / static_cast<float>(ch));
+            if (m_pUIGraph)
+                m_pUIGraph->SetBounds({ 0, 0, cw, ch });
             m_lastClientW = cw;
             m_lastClientH = ch;
         }
