@@ -2632,6 +2632,16 @@ TEST(CanvasInterfacesTest, WorldObjectPlace)
     EXPECT_TRUE(AlmostEqual(w.pDriverNode->GetGlobalTranslation(), FloatVector4(11.0f, 6.0f, 0.5f, 1.0f)));
     EXPECT_TRUE(AlmostEqual(w.pDriverNode->GetLocalTranslation(), FloatVector4(11.0f, 7.0f, 0.5f, 1.0f)));
 
+    // A world's root node, this world's or another's, has no parent
+    Gem::TGemPtr<Canvas::XWorld> pOtherWorld;
+    ASSERT_TRUE(Succeeded(pEngine->CreateWorld(pDevice, &pOtherWorld, "OtherWorld")));
+    EXPECT_EQ(Gem::Result::InvalidArg, pGround->AddChild(pOtherWorld->GetRootNode()));
+    EXPECT_EQ(Gem::Result::InvalidArg, pRoot->InsertChildBefore(pOtherWorld->GetRootNode(), pGround));
+    auto pOtherNode = MakeNode(pEngine, pOtherWorld->GetRootNode(), "OtherNode", 0.0f, 0.0f, 0.0f);
+    EXPECT_EQ(Gem::Result::InvalidArg, pOtherNode->AddChild(pRoot));
+    EXPECT_EQ(nullptr, pOtherWorld->GetRootNode()->GetParent());
+    EXPECT_EQ(nullptr, pRoot->GetParent());
+
     // Keeping the world transform under a rotated, scaled, and mirrored parent
     auto pTurntable = MakeNode(pEngine, pRoot, "Turntable", 3.0f, 2.0f, -4.0f);
     Canvas::Transform turn = pTurntable->GetLocalTransform();
@@ -2668,8 +2678,6 @@ TEST(CanvasInterfacesTest, WorldObjectPlace)
     EXPECT_EQ(Gem::Result::InvalidArg, w.pWorld->PlaceObject(pRules, pGround, false));
 
     // Only the world's own world objects
-    Gem::TGemPtr<Canvas::XWorld> pOtherWorld;
-    ASSERT_TRUE(Succeeded(pEngine->CreateWorld(pDevice, &pOtherWorld, "OtherWorld")));
     EXPECT_EQ(Gem::Result::NotFound, pOtherWorld->PlaceObject(w.pCar, pGround, false));
 }
 

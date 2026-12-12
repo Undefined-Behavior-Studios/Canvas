@@ -125,6 +125,14 @@ Gem::Result CSceneNode::MoveChild(XSceneNode *pChild, ChildNode *pBefore)
 {
     CSceneNode *pChildNode = static_cast<CSceneNode *>(pChild);
 
+    // A world's root node has no parent, so each scene graph is one world's
+    if (pChildNode->IsWorldRoot())
+    {
+        Canvas::LogError(m_pEngine->GetLogger(),
+            "XSceneNode: a world's root node cannot be added to a node");
+        return Gem::Result::InvalidArg;
+    }
+
     // A node is never its own ancestor
     for (CSceneNode *pNode = this; pNode; pNode = pNode->m_pParent)
     {

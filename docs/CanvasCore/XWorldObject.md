@@ -27,7 +27,7 @@ Gem::Result SetRootNode(XSceneNode *pNode);
 
 | Result       | When                                                                                                         |
 |--------------|--------------------------------------------------------------------------------------------------------------|
-| `InvalidArg` | `pNode` has a parent, is another world object's root node, is the root node of the world the world object is in, or was created by another engine |
+| `InvalidArg` | `pNode` has a parent, is another world object's root node, is a world's root node, or was created by another engine |
 
 ### FindNode
 
