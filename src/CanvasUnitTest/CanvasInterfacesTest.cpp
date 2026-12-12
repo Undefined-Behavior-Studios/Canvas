@@ -3508,6 +3508,39 @@ TEST(CanvasInterfacesTest, ExecuteFrameViews)
     Expect(Gem::Result::BadPointer, "views missing");
     frame.pViews = views;
 
+    // A target, mesh data, background surface, or UI surface of another device
+    {
+        Gem::TGemPtr<Canvas::XCanvasPlugin> pPlugin;
+        ASSERT_TRUE(Succeeded(pEngine->LoadPlugin("CanvasGfx12.dll", &pPlugin)));
+        Gem::TGemPtr<Canvas::XGfxDevice> pOtherDevice;
+        ASSERT_TRUE(Succeeded(pPlugin->CreateObject(pEngine, Canvas::TypeId::GfxDevice, "OtherDevice",
+            Canvas::XGfxDevice::IId, reinterpret_cast<void **>(&pOtherDevice))));
+        Gem::TGemPtr<Canvas::XGfxSurface> pOtherTarget;
+        ASSERT_TRUE(Succeeded(pOtherDevice->CreateSurface(Canvas::GfxSurfaceDesc::SurfaceDesc2D(
+            Canvas::GfxFormat::R8G8B8A8_UNorm, 128, 64, Canvas::GfxSurfaceFlags::RenderTarget, 1), &pOtherTarget)));
+        views[1].View.pTarget = pOtherTarget;
+        Expect(Gem::Result::InvalidArg, "target of another device");
+        views[1].View.pTarget = pTarget;
+
+        Gem::TGemPtr<Canvas::XGfxMeshData> pOtherMeshData;
+        ASSERT_TRUE(Succeeded(pOtherDevice->CreateMeshData(3, positions, normals, &pOtherMeshData)));
+        mesh.pMeshData = pOtherMeshData;
+        Expect(Gem::Result::InvalidArg, "mesh data of another device");
+        mesh.pMeshData = pMeshData;
+
+        world.Background.pMoonTexture = pOtherTarget;
+        Expect(Gem::Result::InvalidArg, "background surface of another device");
+        world.Background.pMoonTexture = nullptr;
+
+        std::vector<uint8_t> pixels(4 * 4 * 4);
+        const Canvas::GfxUISurfaceWrite write = { pOtherTarget, 0, 0, 4, 4, 4 * 4, pixels.data() };
+        ui.pSurfaceWrites = &write;
+        ui.SurfaceWriteCount = 1;
+        Expect(Gem::Result::InvalidArg, "surface write to a surface of another device");
+        ui.pSurfaceWrites = nullptr;
+        ui.SurfaceWriteCount = 0;
+    }
+
     views[1].View.Rect = { 64, 0, 129, 64 };
     Expect(Gem::Result::InvalidArg, "rectangle past the target");
     views[1].View.Rect = { 64, 64, 128, 0 };

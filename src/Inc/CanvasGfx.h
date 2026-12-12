@@ -630,20 +630,23 @@ namespace Canvas
         // call: the queue copies what it keeps, and holds the device resources it refers to until
         // the GPU has finished with them.  Records nothing, and returns BadPointer when an array
         // with a nonzero count is nullptr or a mesh item has a bone count and no skin palette, or
-        // InvalidArg when a view's target is not a view's surface as GfxViewDesc describes it,
-        // its rectangle holds no pixels or extends past its target, a content's index lies
-        // outside the frame's worlds or draw lists, a mesh item has no mesh data, names a
-        // material group outside it, or has a skin palette short of a bone index of the group's
-        // vertices, a light's shadow casters lie outside its world's, a shadow caster's index
-        // lies outside its world's mesh items, a UI draw list has primitives and a target other
-        // than its view's, a primitive's index or a glyph run's glyphs lie outside its draw list,
-        // a glyph run or surface write has no surface, a surface write has no pixels or area, its
-        // rectangle lies partly outside its surface, or its RowPitch is less than one row of its
-        // pixels or blocks.  A frame that fails while recording, such as for want of memory, also
-        // records nothing, its draw lists' surface writes included.
+        // InvalidArg when a view's target is another device's or not a view's surface as
+        // GfxViewDesc describes it, its rectangle holds no pixels or extends past its target, a
+        // content's index lies outside the frame's worlds or draw lists, a mesh item has no mesh
+        // data or another device's, names a material group outside it, or has a skin palette short
+        // of a bone index of the group's vertices, a light's shadow casters lie outside its
+        // world's, a shadow caster's index lies outside its world's mesh items, a world's
+        // background surface is another device's, a UI draw list has primitives and a target other
+        // than its view's, a primitive's index or a glyph run's glyphs lie outside its draw list, a
+        // glyph run or surface write has no surface or another device's, a surface write has no
+        // pixels or area, its rectangle lies partly outside its surface, or its RowPitch is less
+        // than one row of its pixels or blocks.  A frame that fails while recording, such as for
+        // want of memory, also records nothing, its draw lists' surface writes included.
         GEMMETHOD(ExecuteFrame)(const GfxFrameDesc &frame) = 0;
 
         // Presents the swap chain, showing what the frames before it drew into its back buffer.
+        // Returns BadPointer when pSwapChain is nullptr, or InvalidArg when another device
+        // created it.
         GEMMETHOD(Present)(XGfxSwapChain *pSwapChain) = 0;
 
         // Finalize a one-shot texture upload by scheduling a direct-queue

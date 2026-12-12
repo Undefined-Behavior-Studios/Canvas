@@ -78,6 +78,9 @@ public:
     void SetTotalVertexCount(uint32_t n) { m_TotalVertexCount = n; }
     void SetLocalBounds(const Canvas::Math::AABB &b) { m_LocalBounds = b; }
 
+    // The device that created this mesh data (weak)
+    CDevice12 *GetDevice() const { return m_pDevice; }
+
 private:
     std::vector<GroupResources>    m_Groups;
     Canvas::GfxPrimitiveTopology   m_Topology         = Canvas::GfxPrimitiveTopology::TriangleList;

@@ -2200,7 +2200,7 @@ void CRenderQueue12::ReleaseUIDrawLists()
 }
 
 //------------------------------------------------------------------------------------------------
-Gem::Result CRenderQueue12::ValidateUIDrawList(const Canvas::GfxUIDrawList &drawList, Canvas::XGfxSurface *pViewTarget)
+Gem::Result CRenderQueue12::ValidateUIDrawList(const Canvas::GfxUIDrawList &drawList, Canvas::XGfxSurface *pViewTarget) const
 {
     if ((drawList.PrimitiveCount && !drawList.pPrimitives) ||
         (drawList.BoxCount && !drawList.pBoxes) ||
@@ -2226,7 +2226,7 @@ Gem::Result CRenderQueue12::ValidateUIDrawList(const Canvas::GfxUIDrawList &draw
             if (primitive.Index >= drawList.GlyphRunCount)
                 return Gem::Result::InvalidArg;
             const Canvas::GfxUIGlyphRun& run = drawList.pGlyphRuns[primitive.Index];
-            if (!run.pAtlasPage || run.FirstGlyph > drawList.GlyphCount ||
+            if (!run.pAtlasPage || !IsOwnSurface(run.pAtlasPage) || run.FirstGlyph > drawList.GlyphCount ||
                 run.GlyphCount > drawList.GlyphCount - run.FirstGlyph)
                 return Gem::Result::InvalidArg;
         }
@@ -2238,7 +2238,7 @@ Gem::Result CRenderQueue12::ValidateUIDrawList(const Canvas::GfxUIDrawList &draw
     for (uint32_t i = 0; i < drawList.SurfaceWriteCount; ++i)
     {
         const Canvas::GfxUISurfaceWrite& write = drawList.pSurfaceWrites[i];
-        if (!write.pSurface || !write.pData || write.Width == 0 || write.Height == 0)
+        if (!write.pSurface || !IsOwnSurface(write.pSurface) || !write.pData || write.Width == 0 || write.Height == 0)
             return Gem::Result::InvalidArg;
 
         // The region lies within the surface, and each row of pData holds a row of the region
@@ -3533,7 +3533,7 @@ void CRenderQueue12::RecordWorld(const Canvas::GfxWorldDesc &world, const ViewTa
 //================================================================================================
 
 //------------------------------------------------------------------------------------------------
-Gem::Result CRenderQueue12::ValidateMeshItem(const Canvas::GfxMeshItem &item)
+Gem::Result CRenderQueue12::ValidateMeshItem(const Canvas::GfxMeshItem &item) const
 {
     if (!item.pMeshData)
         return Gem::Result::InvalidArg;
@@ -3541,6 +3541,8 @@ Gem::Result CRenderQueue12::ValidateMeshItem(const Canvas::GfxMeshItem &item)
         return Gem::Result::BadPointer;
 
     auto pMesh = static_cast<CMeshData12*>(item.pMeshData);
+    if (pMesh->GetDevice() != m_pDevice)
+        return Gem::Result::InvalidArg;
     const uint32_t group = item.MaterialGroup;
     if (group >= pMesh->GetNumMaterialGroups())
         return Gem::Result::InvalidArg;
@@ -3594,6 +3596,9 @@ Gem::Result CRenderQueue12::ValidateFrame(const Canvas::GfxFrameDesc &frame) con
             (world.LightItemCount && !world.pLightItems) ||
             (world.ShadowCasterCount && !world.pShadowCasters))
             return Gem::Result::BadPointer;
+        if (!IsOwnSurface(world.Background.pSkyboxCubemapA) || !IsOwnSurface(world.Background.pSkyboxCubemapB) ||
+            !IsOwnSurface(world.Background.pStarsCubemap) || !IsOwnSurface(world.Background.pMoonTexture))
+            return Gem::Result::InvalidArg;
         for (uint32_t i = 0; i < world.MeshItemCount; ++i)
         {
             const Gem::Result result = ValidateMeshItem(world.pMeshItems[i]);
@@ -3620,8 +3625,11 @@ Gem::Result CRenderQueue12::ValidateFrame(const Canvas::GfxFrameDesc &frame) con
         if (frameView.ContentCount && !frameView.pContents)
             return Gem::Result::BadPointer;
 
-        // The target is a 2D render target, and the rectangle lies within it
+        // The target is a 2D render target of this queue's device, and the rectangle lies
+        // within it
         if (!frameView.View.pTarget)
+            return Gem::Result::InvalidArg;
+        if (!IsOwnSurface(frameView.View.pTarget))
             return Gem::Result::InvalidArg;
         auto *pTarget = static_cast<CSurface12*>(frameView.View.pTarget);
         ID3D12Resource *pResource = pTarget->GetD3DResource();
@@ -3851,13 +3859,16 @@ GEMMETHODIMP CRenderQueue12::Present(Canvas::XGfxSwapChain *pSwapChain)
 {
     if (!pSwapChain)
         return Gem::Result::BadPointer;
+    CSwapChain12 *pSwapChain12 = static_cast<CSwapChain12*>(pSwapChain);
+    if (pSwapChain12->m_pRenderQueue != this)
+        return Gem::Result::InvalidArg;
 
     try
     {
         // Work recorded since the last frame, such as texture uploads, comes first
         if (m_TaskGraphActive)
             Flush();
-        PresentBackBuffer(static_cast<CSwapChain12*>(pSwapChain));
+        PresentBackBuffer(pSwapChain12);
     }
     catch (...)
     {

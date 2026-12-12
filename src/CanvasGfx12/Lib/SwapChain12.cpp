@@ -61,7 +61,7 @@ CSwapChain12::CSwapChain12(Canvas::XEngine* pEngine, HWND hWnd, bool Windowed, c
 
     // Create and register the surface with the engine
     Gem::TGemPtr<CSurface12> pSurface;
-    Gem::ThrowGemError(TGfxObject<CSurface12>::CreateAndRegister(&pSurface, m_pEngine, pBackBuffer, D3D12_BARRIER_LAYOUT_COMMON,
+    Gem::ThrowGemError(TGfxObject<CSurface12>::CreateAndRegister(&pSurface, m_pEngine, m_pRenderQueue->GetDevice(), pBackBuffer, D3D12_BARRIER_LAYOUT_COMMON,
         Canvas::GfxSurfaceDesc::SurfaceDesc2D(Format, static_cast<uint32_t>(pBackBuffer->GetDesc().Width),
             pBackBuffer->GetDesc().Height, Canvas::GfxSurfaceFlags::RenderTarget),
         "SwapChainSurface"));
