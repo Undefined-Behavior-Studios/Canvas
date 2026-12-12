@@ -1,10 +1,10 @@
 # GPU Task Graph
 
-`CGpuTaskGraph` derives the D3D12 Enhanced Barriers for the GPU work of one `ExecuteCommandLists` (ECL) scope on one queue. The work is a sequence of tasks. Each task declares the resources it uses and supplies a function that records its commands. The graph works in three phases:
+`CGpuTaskGraph` derives the D3D12 Enhanced Barriers for the GPU work of one `ExecuteCommandLists` (ECL) scope on one queue. The work is a directed acyclic graph of tasks. Each task is a discrete chunk of GPU work: it declares the resources it uses and supplies a function that records its commands. The graph derives its edges from those declarations, and its barriers from its edges. The graph works in three phases:
 
-1. **Build:** tasks are created and declared, in order. Nothing is recorded yet.
-2. **Compile:** with every task in view, the graph resolves each barrier, each fixup, and each surface's final layout. It places every barrier the declarations call for, and only those.
-3. **Execute:** the graph records each task's barriers and then its commands, in order, into one work command list, and submits it.
+1. **Build:** tasks are created, declared, and inserted, in order. Nothing is recorded yet.
+2. **Compile:** with every task in view, the graph builds its dependency edges, then resolves each barrier, each fixup, and each surface's final layout from them. It places every barrier the edges call for, and only those.
+3. **Execute:** the graph records the fixup barriers, then each task's barriers and commands, in insertion order, into one work command list, and submits it.
 
 ## Scope
 
@@ -12,35 +12,52 @@ The graph handles resource barriers: layout transitions and the sync and access 
 
 ## Execution Model
 
-GPU work on a queue runs concurrently unless a barrier separates it. Tasks are inserted in order, and that order is the order their commands are recorded in, but it implies no waiting: two tasks with no barrier between them overlap on the GPU.
+Tasks are inserted in order, and that order is the order their commands are recorded in. Recording order constrains the GPU in two ways:
 
-The graph compiles the whole sequence before recording any of it, so a barrier's contents can come from every task that depends on it, including tasks inserted after the first one.
+- **Raster commands complete in call order.** Draws and render-target and depth-stencil clears update their targets in the order they were recorded, so a pixel write never races with an earlier draw's.
+- **The graph treats every other command as reorderable.** Dispatches, copies, resolves, and the like may run concurrently unless a barrier separates them. Some of them serialize anyway, but the graph relies on none of that.
 
-A barrier goes between two tasks when they access the same subresource in a conflicting way. The graph finds those conflicts from the declared usage of each task, so a task's dependencies are the earlier tasks whose accesses it conflicts with:
+So two tasks with no barrier between them overlap on the GPU, except where raster order holds.
 
-- **A read after a write** waits for the write.
-- **A write after a read or a write** waits for those accesses.
-- **A use in a different layout** waits for the accesses in the earlier layout, and changes the layout.
-- **A read after a read in the same layout** waits for nothing new.
+The graph compiles the whole graph before recording any of it, so a barrier's contents can come from every task that depends on it, including tasks inserted after the first one.
+
+### Dependencies
+
+A task depends on an earlier task when the two access the same subresource in a conflicting way. The graph derives each edge from the declared usages of the two tasks; a task declares its usages, and its edges follow from them:
+
+- **A read after a write** depends on the write.
+- **A write after a read or a write** depends on those accesses.
+- **A use that needs a different layout** depends on the accesses in the earlier layout, and changes the layout.
+- **A read after a read that can share its layout** adds no edge between the two reads.
+
+An edge is an ordering constraint; a barrier is what the GPU needs to honor it. Most edges need a barrier: one that waits for the earlier access, makes its writes visible, changes the layout, or all three. An edge between **raster-ordered accesses** needs none: a render-target write after a render-target write, or a depth-stencil access after a depth-stencil write, in one layout, both made by raster commands. Call order already completes the earlier access first. The edge stays in the graph, so any schedule keeps the two tasks in order.
+
+Each edge names the subresources that cause it. A task's dependencies are the union of the edges its usages produce. Every edge points from an earlier-inserted task to a later one, so the graph is acyclic and insertion order is one of its topological orders.
+
+The **scope entry** is the graph's source. It stands for the state each subresource is in when the ECL scope starts, after all earlier work on the queue is complete. A task whose usage is its subresource's first in the graph depends on the scope entry through that subresource.
+
+The compiled graph exposes each task's dependencies and barrier group, and the fixup barriers, so its structure can be inspected without a command list.
 
 ### Fork and Join
 
-A fork is two tasks that share no conflicting access, and a join is a task that reads what several earlier tasks wrote. Neither needs anything beyond usage declarations. In this example P writes A, two branches read A and write B and D, and J reads B and D:
+A fork is two tasks that share no conflicting access, and a join is a task that reads what several earlier tasks wrote. Neither needs anything beyond usage declarations. In this example P writes A, two branches read A and write B and D, and J reads B and D. Edges to the scope entry are left out:
 
-| Task | Declares | Barriers before the task |
-|---|---|---|
-| P | writes A as a render target | none |
-| Branch1 | reads A in compute, writes B as UAV | A: render target to shader resource, from `RENDER_TARGET` to `COMPUTE_SHADING \| PIXEL_SHADING` |
-| Branch2 | reads A in pixel shading, writes D as a render target | none: its read of A shares the barrier before Branch1 |
-| J | reads B and D in pixel shading | one group: B from `COMPUTE_SHADING`, D from `RENDER_TARGET` |
+| Task | Declares | Depends on | Barriers before the task |
+|---|---|---|---|
+| P | writes A as a render target | nothing | none |
+| Branch1 | reads A in compute, writes B as UAV | P, through A | A: `RENDER_TARGET` to `DIRECT_QUEUE_SHADER_RESOURCE`, from `RENDER_TARGET` to `COMPUTE_SHADING \| PIXEL_SHADING` |
+| Branch2 | reads A in pixel shading, writes D as a render target | P, through A | none: its read of A shares the barrier before Branch1 |
+| J | reads B and D in pixel shading | Branch1, through B; Branch2, through D | one group: B from `COMPUTE_SHADING`, D from `RENDER_TARGET` |
 
-Branch1 and Branch2 run concurrently, and J waits on both. Swapping the two branches produces the same barriers.
+Branch1 and Branch2 have no edge between them, so they run concurrently, and J waits on both. Swapping the two branches produces the same edges and the same barriers.
 
 ### Concurrent Access to a Shared Resource
 
-Some tasks access one subresource concurrently on purpose, such as two compute passes writing disjoint regions of one UAV. A usage declared with `GpuUsageFlags::Concurrent` places no barrier against the usage just before it on the same subresource when that usage is also concurrent, in the same layout, with the same access. The caller guarantees that the concurrent accesses touch disjoint memory. Every other pairing places barriers as usual, so the first concurrent usage after a write still waits for the write, and the first usage after a run of concurrent usages waits for all of them.
+Reorderable commands that write one subresource need a barrier between them, even when they are recorded in order. Some tasks access one subresource concurrently on purpose, such as two compute passes writing disjoint regions of one UAV. A usage declared with `GpuUsageFlags::Concurrent` adds no edge to, and places no barrier against, the usage just before it on the same subresource when that usage is also concurrent, in the same layout, with the same access. The caller guarantees that the concurrent accesses touch disjoint memory. Every other pairing places barriers as usual, so the first concurrent usage after a write still waits for the write, and the first usage after a run of concurrent usages waits for all of them.
 
 ## Tasks
+
+A task is a discrete chunk of GPU work with a known resource footprint: a pass, such as a geometry pass with all of its draws, a shadow pass, a composite, or a copy. Its usages cover every resource access its commands make, so the graph's edges describe the data flow of all the work in the scope. Every task declares at least one usage; `InsertTask` throws `std::invalid_argument` for a task with none.
 
 A task carries:
 
@@ -49,19 +66,50 @@ A task carries:
 
 ### Usage Declarations
 
-A texture usage declares the surface, the subresources (`0xFFFFFFFF` for all of them), the layout the task requires, the sync scope of the task's access, the access itself, texture barrier flags, and usage flags. A buffer usage declares the buffer, sync, access, an optional byte range, and usage flags. Buffers have no layout.
+A texture usage declares the surface, the subresources (`0xFFFFFFFF` for all of them), the sync scope of the task's access, the access itself, texture barrier flags, usage flags, and optionally a layout. A buffer usage declares the buffer, sync, access, an optional byte range, and usage flags. Buffers have no layout.
 
-Helpers such as `TextureUsagePixelShaderResource` and `BufferUsageVertexBuffer` return the correct layout, sync, and access for common patterns. They use queue-specific layouts, such as `DIRECT_QUEUE_SHADER_RESOURCE`, which can avoid texture decompression on some hardware.
+A usage declares what the task does to the resource, in D3D12's own sync and access terms. The graph chooses each texture layout from those declarations (see Layouts), so most usages declare none. A declared layout is a real D3D12 layout, for the cases access alone doesn't determine.
+
+Helpers such as `TextureUsagePixelShaderResource` and `BufferUsageVertexBuffer` return the correct sync and access for common patterns.
 
 ### Layout-Only Usages
 
-A usage with `SYNC_NONE` and `ACCESS_NO_ACCESS` requires a layout without accessing the subresource. It hands the subresource to a consumer outside the graph: DXGI for the present transition, or the `DATA_STATIC` bindings a finalized upload is waiting for. A layout-only usage is valid as its subresource's first usage in the graph, where the fixup barrier applies it. A layout-only usage of a subresource used earlier in the graph throws `std::invalid_argument` before the graph resolves any barriers.
+A usage with `SYNC_NONE` and `ACCESS_NO_ACCESS` requires a layout without accessing the subresource, so it always declares its layout. `TextureUsagePresent` declares `COMMON`, which no access implies. A layout-only usage hands the subresource to a consumer outside the graph: DXGI for the present transition, or the `DATA_STATIC` bindings a finalized upload is waiting for. A layout-only usage is valid as its subresource's first usage in the graph, where the fixup barrier applies it. A layout-only usage of a subresource used earlier in the graph throws `std::invalid_argument` before the graph resolves any barriers.
 
 ### Recording Functions
 
 The graph calls each task's recording function during execution, inside `Dispatch`. A recording function captures only what stays valid until then: raw pointers, GPU virtual addresses, and plain values owned by the caller that builds and dispatches the graph. For a frame that caller is `XGfxRenderQueue::ExecuteFrame`, which builds, compiles, and executes its graph within the one call, so captures from its stack stay valid.
 
+A recording function is self-contained. It sets all the command list state its commands rely on: pipeline state, root signature, root arguments, descriptor heaps, render targets, viewports, scissor rects, and primitive topology. It assumes nothing about the state an earlier task left in the command list, so a task's commands mean the same wherever the task executes.
+
 Task records and their recording functions live in a per-graph arena that `Reset` clears, so building a graph allocates nothing per task once the arena has grown to the frame's size. Ref-counting smart pointers stay out of captures, since a captured smart pointer would hold its object for as long as the arena keeps the function.
+
+## Layouts
+
+Each epoch of a texture subresource has one layout, and that layout allows every access in the epoch. The graph chooses it at compile time, with every usage in the epoch in view, from:
+
+- **the accesses in the epoch;**
+- **a declared layout:** an epoch takes a layout that one of its usages declares, and that layout must allow every access in the epoch;
+- **the graph's queue type and the texture's queue scope**, the queue types that access the texture. Every texture has direct-queue scope, so it uses the `DIRECT_QUEUE_` variant of a layout where D3D12 has one. A transition between direct-queue layouts can skip decompression that a general layout would need on some hardware;
+- **the committed layout**, for the first epoch: when the committed layout allows every access in the first epoch, the epoch keeps it, and needs no fixup.
+
+For a direct-queue graph, an epoch with no declared layout gets:
+
+| Accesses in the epoch | Layout |
+|---|---|
+| `RENDER_TARGET` | `RENDER_TARGET` |
+| `DEPTH_STENCIL_WRITE`, with or without `DEPTH_STENCIL_READ` | `DEPTH_STENCIL_WRITE` |
+| `DEPTH_STENCIL_READ` alone | `DEPTH_STENCIL_READ` |
+| `UNORDERED_ACCESS` | `DIRECT_QUEUE_UNORDERED_ACCESS` |
+| `COPY_DEST` | `DIRECT_QUEUE_COPY_DEST` |
+| `RESOLVE_DEST` | `RESOLVE_DEST` |
+| `SHADER_RESOURCE` alone | `DIRECT_QUEUE_SHADER_RESOURCE` |
+| `COPY_SOURCE` alone | `DIRECT_QUEUE_COPY_SOURCE` |
+| `RESOLVE_SOURCE` alone | `RESOLVE_SOURCE` |
+| `SHADING_RATE_SOURCE` alone | `SHADING_RATE_SOURCE` |
+| two or more of `SHADER_RESOURCE`, `COPY_SOURCE`, `DEPTH_STENCIL_READ`, `RESOLVE_SOURCE`, `SHADING_RATE_SOURCE` | `DIRECT_QUEUE_GENERIC_READ` |
+
+A single read access type gets its own layout, and only an epoch that mixes read access types gets `DIRECT_QUEUE_GENERIC_READ`, since a specific layout can be cheaper to read. A usage whose access no layout allows together with the epoch's accesses opens a new epoch.
 
 ## Subresource State
 
@@ -70,9 +118,13 @@ The graph keeps one state per subresource it has seen, for the whole graph. The 
 - the layout;
 - the sync and access of every access in the epoch, ORed together;
 - whether the epoch holds a write;
-- the barrier that opened the epoch: the subresource's fixup barrier, or an in-graph barrier.
+- the tasks that access the subresource in the epoch;
+- the barrier that opened the epoch: the subresource's fixup barrier, or an in-graph barrier;
+- the epoch's predecessors: the tasks of the previous epoch, or the scope entry for the subresource's first epoch.
 
-A whole-resource usage reads and updates the state of every subresource of the resource, so a whole-texture use after a single-mip use sees the mip's state.
+Every task in an epoch depends on each of the epoch's predecessors through the subresource. The barrier that opened the epoch is the boundary those edges cross, so one barrier carries every edge into the epoch. A raster-ordered access that joins an epoch also depends on the epoch's earlier raster writes, through edges that need no barrier.
+
+A whole-resource usage reads and updates the state of every subresource of the resource, so a whole-texture use after a single-mip use sees the mip's state, and depends on the task that used the mip.
 
 ### Barrier Rules
 
@@ -80,14 +132,13 @@ For each usage a task declares, the graph compares the usage with its subresourc
 
 | Epoch | Usage | Result |
 |---|---|---|
-| none | any | first use: the usage starts the epoch, opened by the fixup barrier |
-| reads only, same layout | read | the usage's sync and access are ORed into the barrier that opened the epoch, and into the epoch |
-| concurrent, same layout and access | concurrent | ORed into the epoch, with no barrier |
-| holds a write | read | new barrier, new epoch |
-| any | write | new barrier, new epoch |
-| any | different layout | new barrier, new epoch |
+| none | any | first use: the usage starts the first epoch, opened by the fixup barrier |
+| reads only | a read that can share a layout with the epoch's reads | the usage joins the epoch: its sync and access are ORed into the barrier that opened the epoch, and into the epoch |
+| raster-ordered writes | a raster-ordered access that the epoch's layout allows | the usage joins the epoch, with no barrier |
+| concurrent, same access | concurrent | the usage joins the epoch, with no barrier |
+| any other | any | new barrier, new epoch |
 
-A new barrier takes `SyncBefore` and `AccessBefore` from the whole epoch, so a write after several reads waits for all of them. It takes `SyncAfter`, `AccessAfter`, and `LayoutAfter` from the usage, and `LayoutBefore` from the epoch. Every read that depends on one write shares the single barrier after that write.
+A new barrier takes `SyncBefore` and `AccessBefore` from the whole previous epoch, so a write after several reads waits for all of them, and `LayoutBefore` from that epoch's layout. It takes `SyncAfter` and `AccessAfter` from every usage in the new epoch, ORed together, and `LayoutAfter` from the new epoch's layout. Every read that depends on one write shares the single barrier after that write.
 
 Buffers follow the same rules on the whole buffer, without layouts or fixups.
 
@@ -100,11 +151,11 @@ Reference: [D3D12 Enhanced Barriers](https://github.com/microsoft/DirectX-Specs/
 - **Aggregate sync bits** such as `SYNC_ALL`, `SYNC_DRAW`, and `SYNC_COMPUTE` contain several explicit bits. Comparisons treat them as supersets. Declarations use the most specific bits that apply, to avoid needless stalls.
 - **`ACCESS_COMMON` (`0`) is a wildcard** compatible with every access. Hazard detection treats it as a read. The graph uses explicit write bits for `AccessBefore`, since `ACCESS_COMMON` there implies every write and can flush caches needlessly.
 - **Sequential barriers on one subresource** in an ECL scope: each barrier's `SyncBefore` contains the previous barrier's `SyncAfter`. Opening each barrier from the whole epoch satisfies this, since the epoch includes the previous barrier's `SyncAfter`.
-- **Barrier-free access at an ECL boundary:** at the start of an ECL scope, the previous scope's work is complete. A first use whose committed layout matches its required layout needs no barrier.
+- **Barrier-free access at an ECL boundary:** at the start of an ECL scope, the previous scope's work is complete. A first epoch whose committed layout allows all of its accesses needs no barrier.
 
 ## First Use and Fixups
 
-A subresource's first usage in the graph assumes the subresource is already in the usage's layout, and records it in the graph's **initial-access table**: the expected layout, and the sync and access of every usage in the subresource's first epoch, ORed together. The first epoch ends at the subresource's first in-graph barrier.
+A subresource's first usage in the graph starts its first epoch, and the graph records that epoch in its **initial-access table**: the expected layout, and the sync and access of every usage in the subresource's first epoch, ORed together. The first epoch ends at the subresource's first in-graph barrier. The fixup barrier is the boundary between the scope entry and the first epoch, so it follows the same rules as an in-graph barrier: one barrier carries the edges of every task in the epoch.
 
 During compilation, each subresource whose committed layout differs from its expected layout gets a **fixup barrier**: `SyncBefore = SYNC_NONE` and `AccessBefore = NO_ACCESS`, since the previous ECL scope is complete, and `SyncAfter` and `AccessAfter` from the initial-access table. The fixup barriers are the first barrier group of the work command list. A graph whose only usages are layout-only first uses produces fixups with `SyncAfter = SYNC_NONE`: an ECL scope of barriers alone, with no work to synchronize against.
 
@@ -124,16 +175,34 @@ The graph reports a caller error by throwing a standard exception before it chan
 
 1. `Init` takes the device, the queue, and the command allocator pool.
 2. **Build:** tasks are created, declared, and inserted, in order. `InsertTask` checks each usage, refusing invalid ones, and appends the task.
-3. `Dispatch` **compiles** the graph, **executes** it into the work command list, submits that list in one ECL call, and commits each surface's final layouts.
-4. `Reset` returns the allocator to the pool, with the fence value that covers the graph's work, and clears the tasks and the arena.
-5. `ReleaseMemory` releases the graph's command list and pooled storage.
+3. `Compile` builds the edges and resolves the barriers, fixups, and final layouts. It records nothing and needs no command list, so the compiled graph can be inspected on its own.
+4. `Dispatch` **compiles** the graph, unless `Compile` already has, **executes** it into the work command list, submits that list in one ECL call, and commits each surface's final layouts.
+5. `Reset` returns the allocator to the pool, with the fence value that covers the graph's work, and clears the tasks, the edges, and the arena.
+6. `ReleaseMemory` releases the graph's command list and pooled storage.
 
-`Discard` ends a graph that fails before it is submitted, such as a frame that runs out of memory while it is built, in place of steps 3 and 4: it drops the tasks inserted since the last `Reset`, clears the arena, and resets the work command list's allocator, which no submitted work uses. Each surface's committed layouts are unchanged, since only `Dispatch` commits them, so the next graph builds as if the discarded one had never been.
+`Discard` ends a graph that fails before it is submitted, such as a frame that runs out of memory while it is built, in place of steps 3 to 5: it drops the tasks inserted since the last `Reset`, clears the arena, and resets the work command list's allocator, which no submitted work uses. Each surface's committed layouts are unchanged, since only `Dispatch` commits them, so the next graph builds as if the discarded one had never been.
 
 Each graph is one ECL scope. Work outside a frame, such as finalizing an uploaded texture's layout, is a graph of its own, dispatched before the frames that use it.
 
 ## Future Directions
 
+### Scheduling
+
+Insertion order is one topological order of the graph, and the compiled graph admits others. A scheduler could move independent tasks together so that their barriers share one group, or cull a task whose writes no later task reads and no consumer outside the graph needs. Self-contained recording functions are what make a task movable.
+
+### Discarding Usages
+
+A usage that overwrites a whole subresource, such as a full clear or a full copy, doesn't need its previous contents. Its barrier could take `LayoutBefore = UNDEFINED` with `AccessBefore = NO_ACCESS`, and `D3D12_TEXTURE_BARRIER_FLAG_DISCARD` where it applies: it still waits for earlier work, but with no flush and no decompression. The same holds for a fixup, so a target that every frame clears first would never transition from its committed layout.
+
+### Async Commands
+
+D3D12's async copy, resolve, clear, and fill commands drop the serialization of their older counterparts, so independent copies and clears can overlap. The graph already treats those commands as reorderable, so recording functions can switch to them without any change to the graph. They need a newer Agility SDK than Canvas uses.
+
 ### Fork and Join Across Queues
 
-A copy task on the copy queue, a render task on the direct queue, and a compute task on an async compute queue that needs both. Across queues, dependencies become fence signals and waits between ECL scopes, and resources follow queue ownership rules, such as the COMMON layout for access from several queues. The graph for each queue keeps deriving its barriers from usage; the cross-queue edges are what the tasks declare.
+A copy task on the copy queue, a render task on the direct queue, and a compute task on an async compute queue that needs both. Across queues, the edges come from usage as they do within a queue, and an edge between tasks on different queues becomes a fence signal and wait. Open points:
+
+- **Queue scope:** a texture accessed from several queue types can't use `DIRECT_QUEUE_` layouts. Its scope decides its layouts, such as `DIRECT_QUEUE_GENERIC_READ_COMPUTE_QUEUE_ACCESSIBLE` for reads from direct and compute queues.
+- **Layouts per queue type:** a compute-queue graph uses the `COMPUTE_QUEUE_` variants, and a copy-queue graph uses `COMMON` for every texture usage, since copy queues support no other layout and no layout transitions.
+- **Fence barriers** express a cross-queue edge within command lists, in place of split barriers. They need a newer Agility SDK than Canvas uses.
+- **No return trips:** a wait chain that leaves a queue and comes back to it through another queue's fences isn't supported, so a fork to async compute and back needs another form.
