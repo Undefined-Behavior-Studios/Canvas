@@ -743,8 +743,14 @@ public:
 
     // Checks a frame description before anything of it is recorded
     Gem::Result ValidateFrame(const Canvas::GfxFrameDesc &frame) const;
-    static Gem::Result ValidateMeshItem(const Canvas::GfxMeshItem &item);
-    static Gem::Result ValidateUIDrawList(const Canvas::GfxUIDrawList &drawList, Canvas::XGfxSurface *pViewTarget);
+    Gem::Result ValidateMeshItem(const Canvas::GfxMeshItem &item) const;
+    Gem::Result ValidateUIDrawList(const Canvas::GfxUIDrawList &drawList, Canvas::XGfxSurface *pViewTarget) const;
+
+    // Whether pSurface, which may be nullptr, is nullptr or a surface of this queue's device
+    bool IsOwnSurface(Canvas::XGfxSurface *pSurface) const
+    {
+        return !pSurface || static_cast<CSurface12 *>(pSurface)->m_pDevice == m_pDevice;
+    }
 
     // The view a GfxViewDesc names, with a render-target view of its target, which is held until
     // the GPU finishes the frame.  throw(Gem::GemError)

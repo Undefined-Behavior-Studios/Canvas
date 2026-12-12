@@ -21,9 +21,10 @@ public:
         GEM_INTERFACE_ENTRY(Canvas::XObject)
     END_GEM_INTERFACE_MAP()
 
-    CSurface12(Canvas::XEngine* pEngine, ID3D12Resource *pResource, D3D12_BARRIER_LAYOUT InitLayout, const Canvas::GfxSurfaceDesc &desc, const char * name = nullptr) :
+    CSurface12(Canvas::XEngine* pEngine, class CDevice12 *pDevice, ID3D12Resource *pResource, D3D12_BARRIER_LAYOUT InitLayout, const Canvas::GfxSurfaceDesc &desc, const char * name = nullptr) :
         TGfxObject(pEngine),
         CTextureResource(pResource, InitLayout),
+        m_pDevice(pDevice),
         m_pOwnerSwapChain(nullptr),
         m_GfxDesc(desc)
     {
@@ -78,6 +79,7 @@ public:
     }
 
     // Weak pointer to owner swap chain (if this surface is a swap chain back buffer)
+    class CDevice12* m_pDevice;  // Weak pointer to the device that created this surface
     class CSwapChain12* m_pOwnerSwapChain;
 
     // Fence token set when an upload + SHADER_RESOURCE fixup barrier has been

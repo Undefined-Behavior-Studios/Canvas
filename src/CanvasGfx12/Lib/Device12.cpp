@@ -486,7 +486,7 @@ GEMMETHODIMP CDevice12::CreateSurface(const Canvas::GfxSurfaceDesc &desc, Canvas
         
         // Create and register the CSurface12 wrapper
         Gem::TGemPtr<CSurface12> pSurface;
-        Gem::ThrowGemError(TGfxObject<CSurface12>::CreateAndRegister<CSurface12>(&pSurface, GetEngine(), pResource, initialLayout, desc, "Surface"));
+        Gem::ThrowGemError(TGfxObject<CSurface12>::CreateAndRegister<CSurface12>(&pSurface, GetEngine(), this, pResource, initialLayout, desc, "Surface"));
         
         return pSurface->QueryInterface(ppSurface);
     }
