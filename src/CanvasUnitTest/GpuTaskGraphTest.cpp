@@ -237,4 +237,61 @@ TEST_F(GpuTaskGraphTest, RefusedTaskLeavesNoLayout)
     EXPECT_EQ(pTexture->m_CurrentLayout.GetLayout(0), ShaderResourceLayout);
 }
 
+//------------------------------------------------------------------------------------------------
+// A pass declares a texture once for each draw that reads it.  The declarations merge into one
+// usage, so the pass places no barrier against itself, and a later write waits for every stage
+// the pass read in.
+TEST_F(GpuTaskGraphTest, RepeatedDeclarationsInOneTaskMerge)
+{
+    auto pTexture = CreateTexture(1, ShaderResourceLayout);
+    CGpuTask &pass = m_Graph.CreateTask("Pass");
+    m_Graph.DeclareTextureUsage(pass, pTexture.get(), ShaderResourceLayout,
+        D3D12_BARRIER_SYNC_VERTEX_SHADING, D3D12_BARRIER_ACCESS_SHADER_RESOURCE);
+    m_Graph.DeclareTextureUsage(pass, pTexture.get(), ShaderResourceLayout,
+        D3D12_BARRIER_SYNC_PIXEL_SHADING, D3D12_BARRIER_ACCESS_SHADER_RESOURCE);
+    ASSERT_EQ(pass.TextureUsages.size(), 1u);
+    EXPECT_EQ(pass.TextureUsages[0].Sync, D3D12_BARRIER_SYNC_VERTEX_SHADING | D3D12_BARRIER_SYNC_PIXEL_SHADING);
+    EXPECT_TRUE(m_Graph.PrepareTask(pass).TextureBarriers.empty());
+
+    const TaskBarriers &write = AddTask(pTexture.get(), D3D12_BARRIER_LAYOUT_DIRECT_QUEUE_UNORDERED_ACCESS,
+        D3D12_BARRIER_SYNC_COMPUTE_SHADING, D3D12_BARRIER_ACCESS_UNORDERED_ACCESS);
+    ASSERT_EQ(write.TextureBarriers.size(), 1u);
+    EXPECT_EQ(write.TextureBarriers[0].SyncBefore, D3D12_BARRIER_SYNC_VERTEX_SHADING | D3D12_BARRIER_SYNC_PIXEL_SHADING);
+}
+
+//------------------------------------------------------------------------------------------------
+// ACCESS_COMMON covers every access, writes included, so a usage that declares it can't say
+// whether the task writes; texture and buffer usages both refuse it.
+TEST_F(GpuTaskGraphTest, CommonAccessUsageIsRefused)
+{
+    auto pTexture = CreateTexture(1, ShaderResourceLayout);
+    CGpuTask &task = m_Graph.CreateTask("Common");
+    EXPECT_THROW(m_Graph.DeclareTextureUsage(task, pTexture.get(), ShaderResourceLayout,
+        D3D12_BARRIER_SYNC_PIXEL_SHADING, D3D12_BARRIER_ACCESS_COMMON), std::invalid_argument);
+    EXPECT_TRUE(task.TextureUsages.empty());
+
+    CD3DX12_RESOURCE_DESC1 bufferDesc = CD3DX12_RESOURCE_DESC1::Buffer(256);
+    CD3DX12_HEAP_PROPERTIES heapProp(D3D12_HEAP_TYPE_DEFAULT);
+    CComPtr<ID3D12Resource> pBufferResource;
+    ASSERT_TRUE(SUCCEEDED(m_pDevice->CreateCommittedResource3(
+        &heapProp, D3D12_HEAP_FLAG_NONE, &bufferDesc, D3D12_BARRIER_LAYOUT_UNDEFINED, nullptr, nullptr, 0, nullptr,
+        IID_PPV_ARGS(&pBufferResource))));
+    CResource buffer(pBufferResource);
+    EXPECT_THROW(m_Graph.DeclareBufferUsage(task, &buffer,
+        D3D12_BARRIER_SYNC_VERTEX_SHADING, D3D12_BARRIER_ACCESS_COMMON), std::invalid_argument);
+    EXPECT_TRUE(task.BufferUsages.empty());
+}
+
+//------------------------------------------------------------------------------------------------
+// A subresource has one layout at a time, so one task can't declare it in two.
+TEST_F(GpuTaskGraphTest, RepeatedDeclarationInAnotherLayoutIsRefused)
+{
+    auto pTexture = CreateTexture(1, ShaderResourceLayout);
+    CGpuTask &pass = m_Graph.CreateTask("Pass");
+    m_Graph.DeclareTextureUsage(pass, pTexture.get(), ShaderResourceLayout,
+        D3D12_BARRIER_SYNC_PIXEL_SHADING, D3D12_BARRIER_ACCESS_SHADER_RESOURCE);
+    EXPECT_THROW(m_Graph.DeclareTextureUsage(pass, pTexture.get(), D3D12_BARRIER_LAYOUT_DIRECT_QUEUE_COPY_SOURCE,
+        D3D12_BARRIER_SYNC_COPY, D3D12_BARRIER_ACCESS_COPY_SOURCE), std::invalid_argument);
+}
+
 }

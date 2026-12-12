@@ -68,6 +68,8 @@ A task carries:
 
 A texture usage declares the surface, the subresources (`0xFFFFFFFF` for all of them), the sync scope of the task's access, the access itself, texture barrier flags, usage flags, and optionally a layout. A buffer usage declares the buffer, sync, access, an optional byte range, and usage flags. Buffers have no layout.
 
+A task has one usage per subresource or byte range. A pass declares a resource once for each command that uses it, and a declaration of subresources or a range the task already declared merges into the existing usage: sync, access, and flags are ORed together. Two declared layouts of one subresource in one task throw `std::invalid_argument`.
+
 A usage declares what the task does to the resource, in D3D12's own sync and access terms. The graph chooses each texture layout from those declarations (see Layouts), so most usages declare none. A declared layout is a real D3D12 layout, for the cases access alone doesn't determine.
 
 Helpers such as `TextureUsagePixelShaderResource` and `BufferUsageVertexBuffer` return the correct sync and access for common patterns.
@@ -149,7 +151,7 @@ Reference: [D3D12 Enhanced Barriers](https://github.com/microsoft/DirectX-Specs/
 - **`ACCESS_NO_ACCESS` (`0x80000000`) is a sentinel** for no access. Merging assigns a real access over it, keeps a real access when the other side is `NO_ACCESS`, and ORs only real access bits together.
 - **`SYNC_NONE` pairs with `ACCESS_NO_ACCESS`.** `SyncBefore = SYNC_NONE` means no earlier access in the ECL scope, and `SyncAfter = SYNC_NONE` means no later one.
 - **Aggregate sync bits** such as `SYNC_ALL`, `SYNC_DRAW`, and `SYNC_COMPUTE` contain several explicit bits. Comparisons treat them as supersets. Declarations use the most specific bits that apply, to avoid needless stalls.
-- **`ACCESS_COMMON` (`0`) is a wildcard** compatible with every access. Hazard detection treats it as a read. The graph uses explicit write bits for `AccessBefore`, since `ACCESS_COMMON` there implies every write and can flush caches needlessly.
+- **`ACCESS_COMMON` (`0`) is a wildcard** covering every access, writes included. It suits a barrier that flushes all outstanding work on memory, such as an aliasing barrier for memory several resources share, but a usage that declares it can't say whether the task writes. So a usage declares explicit access bits, and a usage with `ACCESS_COMMON` throws `std::invalid_argument`. The barriers the graph derives from usages carry those explicit bits, since `ACCESS_COMMON` as `AccessBefore` implies every write and can flush caches needlessly.
 - **Sequential barriers on one subresource** in an ECL scope: each barrier's `SyncBefore` contains the previous barrier's `SyncAfter`. Opening each barrier from the whole epoch satisfies this, since the epoch includes the previous barrier's `SyncAfter`.
 - **Barrier-free access at an ECL boundary:** at the start of an ECL scope, the previous scope's work is complete. A first epoch whose committed layout allows all of its accesses needs no barrier.
 

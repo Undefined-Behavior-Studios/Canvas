@@ -10,6 +10,31 @@
 namespace Canvas
 {
 
+namespace
+{
+// Combines two accesses of one resource.  ACCESS_NO_ACCESS is a sentinel, not a bit, so a real
+// access replaces it, and only real accesses are ORed together.
+D3D12_BARRIER_ACCESS MergeAccess(D3D12_BARRIER_ACCESS existing, D3D12_BARRIER_ACCESS added)
+{
+    if (existing == D3D12_BARRIER_ACCESS_NO_ACCESS)
+        return added;
+    if (added == D3D12_BARRIER_ACCESS_NO_ACCESS)
+        return existing;
+    return existing | added;
+}
+
+// ACCESS_COMMON covers every access, writes included, so a usage that declares it can't say
+// whether the task writes.  A usage declares explicit access bits instead.
+void RefuseCommonAccess(const CGpuTask& task, D3D12_BARRIER_ACCESS access, const char* caller)
+{
+    if (access == D3D12_BARRIER_ACCESS_COMMON)
+    {
+        throw std::invalid_argument(std::string(caller) + ": task '" + task.Name +
+            "' declares ACCESS_COMMON; a usage declares explicit access bits");
+    }
+}
+} // namespace
+
 //================================================================================================
 // CGpuTaskGraph
 //================================================================================================
@@ -23,6 +48,9 @@ CGpuTaskGraph::~CGpuTaskGraph() = default;
 
 CGpuTask& CGpuTaskGraph::CreateTask(const char* name)
 {
+    // A reused task slot holds a new task, so the index can't describe it
+    m_pIndexedTask = nullptr;
+
     if (m_TaskCount < m_Tasks.size())
     {
         CGpuTask& task = m_Tasks[m_TaskCount++];
@@ -53,6 +81,23 @@ void CGpuTaskGraph::DeclareTextureUsage(
     D3D12_TEXTURE_BARRIER_FLAGS flags)
 {
     assert(pSurface != nullptr);
+    RefuseCommonAccess(task, access, "DeclareTextureUsage");
+
+    const UsageKey key = { pSurface->GetD3DResource(), subresources, UINT64_MAX };
+    const auto [index, isNew] = IndexUsage(task, key, task.TextureUsages.size());
+    if (!isNew)
+    {
+        GpuTextureUsage& usage = task.TextureUsages[index];
+        if (usage.RequiredLayout != requiredLayout)
+        {
+            throw std::invalid_argument("DeclareTextureUsage: task '" + task.Name +
+                "' declares one subresource in two layouts");
+        }
+        usage.Sync |= sync;
+        usage.Access = MergeAccess(usage.Access, access);
+        usage.Flags |= flags;
+        return;
+    }
 
     GpuTextureUsage usage;
     usage.pSurface = pSurface;
@@ -77,6 +122,17 @@ void CGpuTaskGraph::DeclareBufferUsage(
     UINT64 size)
 {
     assert(pBuffer != nullptr);
+    RefuseCommonAccess(task, access, "DeclareBufferUsage");
+
+    const UsageKey key = { pBuffer->GetD3DResource(), offset, size };
+    const auto [index, isNew] = IndexUsage(task, key, task.BufferUsages.size());
+    if (!isNew)
+    {
+        GpuBufferUsage& usage = task.BufferUsages[index];
+        usage.Sync |= sync;
+        usage.Access = MergeAccess(usage.Access, access);
+        return;
+    }
 
     GpuBufferUsage usage;
     usage.pBuffer = pBuffer;
@@ -86,6 +142,36 @@ void CGpuTaskGraph::DeclareBufferUsage(
     usage.Size = size;
 
     task.BufferUsages.push_back(usage);
+}
+
+size_t CGpuTaskGraph::UsageKeyHash::operator()(const UsageKey& key) const
+{
+    size_t hash = std::hash<const void*>()(key.pResource);
+    hash ^= std::hash<UINT64>()(key.First) + 0x9e3779b97f4a7c15ull + (hash << 6) + (hash >> 2);
+    hash ^= std::hash<UINT64>()(key.Second) + 0x9e3779b97f4a7c15ull + (hash << 6) + (hash >> 2);
+    return hash;
+}
+
+std::pair<size_t, bool> CGpuTaskGraph::IndexUsage(const CGpuTask& task, const UsageKey& key, size_t nextIndex)
+{
+    if (m_pIndexedTask != &task)
+    {
+        m_UsageIndex.clear();
+        for (size_t i = 0; i < task.TextureUsages.size(); ++i)
+        {
+            const GpuTextureUsage& usage = task.TextureUsages[i];
+            m_UsageIndex.emplace(UsageKey{ usage.pSurface->GetD3DResource(), usage.Subresources, UINT64_MAX }, i);
+        }
+        for (size_t i = 0; i < task.BufferUsages.size(); ++i)
+        {
+            const GpuBufferUsage& usage = task.BufferUsages[i];
+            m_UsageIndex.emplace(UsageKey{ usage.pBuffer->GetD3DResource(), usage.Offset, usage.Size }, i);
+        }
+        m_pIndexedTask = &task;
+    }
+
+    const auto [it, inserted] = m_UsageIndex.emplace(key, nextIndex);
+    return { it->second, inserted };
 }
 
 void CGpuTaskGraph::AddDependency(CGpuTask& task, const CGpuTask& dependency)
@@ -448,10 +534,7 @@ void CGpuTaskGraph::UnionResourceState(
         if (entry.Inherited && !existing.Inherited)
             return;
         existing.Sync |= entry.Sync;
-        if (existing.Access == D3D12_BARRIER_ACCESS_NO_ACCESS)
-            existing.Access = entry.Access;
-        else if (entry.Access != D3D12_BARRIER_ACCESS_NO_ACCESS)
-            existing.Access |= entry.Access;
+        existing.Access = MergeAccess(existing.Access, entry.Access);
         existing.Layout = entry.Layout;
         return;
     }
@@ -768,6 +851,8 @@ void CGpuTaskGraph::ReleaseMemory()
     m_LastError.clear();
     m_Tasks.clear();
     m_Tasks.shrink_to_fit();
+    m_UsageIndex = {};
+    m_pIndexedTask = nullptr;
     m_ScratchBarriers.TextureBarriers.clear();
     m_ScratchBarriers.TextureBarriers.shrink_to_fit();
     m_ScratchBarriers.BufferBarriers.clear();

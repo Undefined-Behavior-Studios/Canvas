@@ -86,9 +86,6 @@ struct GpuTextureUsage
 
     bool IsRead() const
     {
-        // ACCESS_COMMON (0) is a wildcard - treat as read for barrier resolution
-        if (Access == D3D12_BARRIER_ACCESS_COMMON)
-            return true;
         return (Access & (D3D12_BARRIER_ACCESS_SHADER_RESOURCE |
                           D3D12_BARRIER_ACCESS_DEPTH_STENCIL_READ |
                           D3D12_BARRIER_ACCESS_COPY_SOURCE |
@@ -117,9 +114,6 @@ struct GpuBufferUsage
 
     bool IsRead() const
     {
-        // ACCESS_COMMON (0) is a wildcard - treat as read for barrier resolution
-        if (Access == D3D12_BARRIER_ACCESS_COMMON)
-            return true;
         return (Access & (D3D12_BARRIER_ACCESS_SHADER_RESOURCE |
                           D3D12_BARRIER_ACCESS_COPY_SOURCE |
                           D3D12_BARRIER_ACCESS_INDEX_BUFFER |
@@ -259,7 +253,10 @@ public:
     // Create a new GPU task. The returned reference is valid until Reset().
     CGpuTask& CreateTask(const char* name = nullptr);
 
-    // Declare texture usage for a task
+    // Declare texture usage for a task.  Declaring subresources the task already declared merges
+    // into that usage: sync, access, and flags are ORed together.  A merge with a different
+    // layout throws std::invalid_argument.  A usage declares explicit access bits:
+    // ACCESS_COMMON throws std::invalid_argument.
     void DeclareTextureUsage(
         CGpuTask& task,
         CTextureResource* pSurface,
@@ -269,7 +266,9 @@ public:
         UINT subresources = 0xFFFFFFFF,
         D3D12_TEXTURE_BARRIER_FLAGS flags = D3D12_TEXTURE_BARRIER_FLAG_NONE);
 
-    // Declare buffer usage for a task
+    // Declare buffer usage for a task.  Declaring a range the task already declared merges into
+    // that usage: sync and access are ORed together.  A usage declares explicit access bits:
+    // ACCESS_COMMON throws std::invalid_argument.
     void DeclareBufferUsage(
         CGpuTask& task,
         CResource* pBuffer,
@@ -409,6 +408,31 @@ private:
 
     // Whether Dispatch() was called this frame (Reset clears this)
     bool m_Dispatched = false;
+
+    // Names a declared usage: a texture's resource and subresources, or a buffer's resource and
+    // byte range.
+    struct UsageKey
+    {
+        ID3D12Resource* pResource;
+        UINT64 First;   // subresources of a texture, offset of a buffer
+        UINT64 Second;  // UINT64_MAX for a texture, size of a buffer
+
+        bool operator==(const UsageKey&) const = default;
+    };
+    struct UsageKeyHash
+    {
+        size_t operator()(const UsageKey& key) const;
+    };
+
+    // Where each usage of one task sits in its TextureUsages or BufferUsages, so a repeated
+    // declaration finds the usage to merge into without a scan.  It indexes m_pIndexedTask only,
+    // and is rebuilt when a declaration names another task.
+    std::unordered_map<UsageKey, size_t, UsageKeyHash> m_UsageIndex;
+    const CGpuTask* m_pIndexedTask = nullptr;
+
+    // The index of task's usage that key names, or nextIndex, recorded for key, when the task has
+    // none.  The bool is whether the usage is new.
+    std::pair<size_t, bool> IndexUsage(const CGpuTask& task, const UsageKey& key, size_t nextIndex);
 
     // Lookup key for the sorted ResourceStateEntry table.
     using ResourceStateKey = std::pair<ID3D12Resource*, UINT>;
