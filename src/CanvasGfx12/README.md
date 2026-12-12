@@ -439,7 +439,7 @@ The render queue draws UI from the draw lists a frame description's views list a
 
 `ValidateUIDrawList` checks the draw list's indices and surface writes, and that a draw list with primitives targets its view's target. `AddUIDrawList` records its surface writes as copy tasks on the frame graph, and copies its primitives into `m_UIDrawOps`, premultiplying each color by its alpha and its primitive's opacity. Glyphs go into `m_UIGlyphs` as `HlslGlyphInstance`s, and each glyph run's atlas page is held until the frame draws it.
 
-`DrawUI` then writes the glyphs to the upload ring once and inserts a single `DrawUI` task that draws every primitive in order: a box with the rect PSO, from per-draw constants, and a glyph run with the text PSO, from its atlas page. The draw list is in the view's pixels: the viewport is the view's rectangle, and each primitive's clip rectangle, clamped to the view, becomes its scissor rectangle. `VSRect` passes each pixel's position in the view to `PSRect`, which measures the box's coverage from it. The copy tasks come before the `DrawUI` task in the frame graph, and the task declares each atlas page in the shader-resource layout, so the task graph emits the page's transition from the copies' COMMON layout.
+`DrawUI` then writes the glyphs to the upload ring once and inserts a single `DrawUI` task that draws every primitive in order: a box with the rect PSO, from per-draw constants, and a glyph run with the text PSO, from its atlas page. The draw list is in the view's pixels: the viewport is the view's rectangle, and each primitive's clip rectangle, clamped to the view, becomes its scissor rectangle. `VSRect` passes each pixel's position in the view to `PSRect`, which measures the box's coverage from it. The copy tasks come before the `DrawUI` task in the frame graph, and the task declares each atlas page as a pixel-shader read, so the task graph places the barrier that waits for the copies and moves the page to a shader-resource layout.
 
 ### Frame Submission
 
@@ -451,7 +451,7 @@ The render queue draws UI from the draw lists a frame description's views list a
 4. Marks the upload ring submission boundary.
 5. Resets the frame graph for the next frame.
 
-`ExecuteFrame` calls `Flush` once its views are recorded. `Present` calls `Flush` when work was recorded since, such as texture uploads, then dispatches the present task graph to transition the back buffer to COMMON, waits on the DXGI frame latency waitable object, calls `IDXGISwapChain::Present`, and reclaims completed resources. `FlushAndPresent` does the same after `EndFrame`.
+`ExecuteFrame` calls `Flush` once its views are recorded. `Present` calls `Flush` when work was recorded since, such as texture uploads, then dispatches the present task graph to transition the back buffer to COMMON, waits on the DXGI frame latency waitable object, calls `IDXGISwapChain::Present`, and reclaims completed resources.
 
 ### Resource Reclamation
 
