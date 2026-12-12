@@ -743,8 +743,11 @@ public:
 
     // Checks a frame description before anything of it is recorded
     Gem::Result ValidateFrame(const Canvas::GfxFrameDesc &frame) const;
-    Gem::Result ValidateMeshItem(const Canvas::GfxMeshItem &item) const;
-    Gem::Result ValidateUIDrawList(const Canvas::GfxUIDrawList &drawList, Canvas::XGfxSurface *pViewTarget) const;
+    Gem::Result ValidateMeshItem(const Canvas::GfxMeshItem &item, uint32_t worldIndex, uint32_t itemIndex) const;
+    Gem::Result ValidateUIDrawList(const Canvas::GfxUIDrawList &drawList, uint32_t drawListIndex, Canvas::XGfxSurface *pViewTarget) const;
+
+    // Logs why ExecuteFrame refuses a frame, as an error, and returns result
+    Gem::Result RefuseFrame(Gem::Result result, _Printf_format_string_ const char *format, ...) const;
 
     // Whether pSurface, which may be nullptr, is nullptr or a surface of this queue's device
     bool IsOwnSurface(Canvas::XGfxSurface *pSurface) const

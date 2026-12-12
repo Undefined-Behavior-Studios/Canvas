@@ -641,7 +641,8 @@ namespace Canvas
         // glyph run or surface write has no surface or another device's, a surface write has no
         // pixels or area, its rectangle lies partly outside its surface, or its RowPitch is less
         // than one row of its pixels or blocks.  A frame that fails while recording, such as for
-        // want of memory, also records nothing, its draw lists' surface writes included.
+        // want of memory, also records nothing, its draw lists' surface writes included.  Each
+        // refusal logs its reason as an error.
         GEMMETHOD(ExecuteFrame)(const GfxFrameDesc &frame) = 0;
 
         // Presents the swap chain, showing what the frames before it drew into its back buffer.
