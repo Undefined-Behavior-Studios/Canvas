@@ -20,7 +20,7 @@ Makes `pChild` this node's last child. A child that has a parent, this node or a
 
 | Result        | When                                                          |
 |---------------|---------------------------------------------------------------|
-| `InvalidArg`  | `pChild` is `nullptr`, this node, or an ancestor of this node |
+| `InvalidArg`  | `pChild` is `nullptr`, this node, an ancestor of this node, or a world's root node |
 | `OutOfMemory` | The child list cannot grow; `pChild` is unchanged             |
 
 ### InsertChildBefore, InsertChildAfter
@@ -34,7 +34,7 @@ Makes `pChild` a child of this node, placed just before or just after `pSibling`
 
 | Result        | When                                                                                                                  |
 |---------------|-----------------------------------------------------------------------------------------------------------------------|
-| `InvalidArg`  | `pChild` is `nullptr`, this node, or an ancestor of this node, or `pSibling` is `nullptr`, `pChild`, or not one of this node's children; `pChild` is unchanged |
+| `InvalidArg`  | `pChild` is `nullptr`, this node, an ancestor of this node, or a world's root node, or `pSibling` is `nullptr`, `pChild`, or not one of this node's children; `pChild` is unchanged |
 | `OutOfMemory` | The child list cannot grow; `pChild` is unchanged                                                                     |
 
 ### RemoveChild
