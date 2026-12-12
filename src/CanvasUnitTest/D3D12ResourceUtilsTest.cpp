@@ -154,7 +154,7 @@ TEST(D3D12ResourceUtilsTest, CTextureResource_InitLayout)
     EXPECT_TRUE(tex.GetCurSubresourceLayout(0) == D3D12_BARRIER_LAYOUT_COMMON);
     EXPECT_EQ(UINT(4), tex.m_NumSubresources); // 2 array * 2 mip
 
-    // Simulate ComputeFinalLayouts updating the committed state
+    // Simulate a task graph committing its final layouts
     tex.m_CurrentLayout = SubresourceLayout(D3D12_BARRIER_LAYOUT_RENDER_TARGET, tex.m_NumSubresources);
     EXPECT_TRUE(tex.GetCurSubresourceLayout(0) == D3D12_BARRIER_LAYOUT_RENDER_TARGET);
     EXPECT_TRUE(tex.m_CurrentLayout.m_AllSame);

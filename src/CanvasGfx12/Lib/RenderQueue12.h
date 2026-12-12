@@ -375,8 +375,14 @@ public:
     // Transitions the swap chain's back buffer for present and presents it.  throw(Gem::GemError)
     void PresentBackBuffer(CSwapChain12 *pSwapChain);
 
-    // Flush: compute final layouts, update committed state, close/submit CL
+    // Dispatches the frame graph and signals the render fence.  A dispatch that fails submits
+    // nothing: the graph's work and the ring space it took are discarded before the exception
+    // propagates.
     void Flush();
+
+    // Discards the frame graph's unsubmitted work, its pending upload fixups included, and the
+    // ring space taken since the last submission.
+    void DiscardUnsubmittedWork();
 
     // Blocks until the GPU has completed all work submitted so far.  Used
     // before destructive operations such as swap-chain back-buffer resize.
@@ -493,38 +499,35 @@ public:
     //---------------------------------------------------------------------------------------------
     // GPU Task Graph API
     //
-    // Tasks are GPU operations (render passes). Each has a recording function and declares
-    // resource usage. InsertGpuTask resolves barriers, emits them into the work CL, and
-    // invokes the recording function - all atomically.
+    // Tasks are GPU passes.  Each declares the resources it uses and supplies a recording
+    // function, which m_GpuTaskGraph calls when Flush dispatches the graph.
     //
     // Usage:
     //   auto& task = CreateGpuTask("ShadowPass");
-    //   DeclareGpuTextureUsage(task, pShadowMap, DEPTH_STENCIL_WRITE, ...);
-    //   task.RecordFunc = [](ID3D12GraphicsCommandList* pCL) { ... };
-    //   InsertGpuTask(task);
+    //   DeclareGpuTextureUsage(task, pShadowMap, D3D12_BARRIER_SYNC_DEPTH_STENCIL,
+    //       D3D12_BARRIER_ACCESS_DEPTH_STENCIL_WRITE);
+    //   m_GpuTaskGraph.SetRecordFunction(task, [=](ID3D12GraphicsCommandList* pCL) { ... });
+    //   m_GpuTaskGraph.InsertTask(task);
     //---------------------------------------------------------------------------------------------
-    
+
     // Create a GPU task within the current task graph
     Canvas::CGpuTask& CreateGpuTask(const char* name = nullptr);
-    
-    // Declare texture usage for a GPU task
+
+    // Declare a texture usage for a GPU task; the graph chooses the layout
     void DeclareGpuTextureUsage(
         Canvas::CGpuTask& task,
         CSurface12* pSurface,
-        D3D12_BARRIER_LAYOUT requiredLayout,
         D3D12_BARRIER_SYNC sync,
         D3D12_BARRIER_ACCESS access,
         UINT subresources = 0xFFFFFFFF);
-    
-    // Declare buffer usage for a GPU task
+
+    // Declare a buffer usage for a GPU task
     void DeclareGpuBufferUsage(
         Canvas::CGpuTask& task,
         CBuffer12* pBuffer,
         D3D12_BARRIER_SYNC sync,
-        D3D12_BARRIER_ACCESS access,
-        UINT64 offset = 0,
-        UINT64 size = UINT64_MAX);
-    
+        D3D12_BARRIER_ACCESS access);
+
     // Get the current task graph (for advanced usage)
     Canvas::CGpuTaskGraph& GetTaskGraph() { return m_GpuTaskGraph; }
 
@@ -552,9 +555,6 @@ public:
     void ProcessCompletedWork();
 
 private:
-    // Ensure the task graph is active (lazy initialization)
-    void EnsureTaskGraphActive();
-
     // Accumulate a light item for the current world's deferred lighting pass
     void AddLight(const Canvas::GfxLightItem &light);
 
@@ -594,7 +594,10 @@ private:
     // the back buffer's transition for present
     Canvas::CGpuTaskGraph m_GpuTaskGraph;         // Frame: uploads, passes, and UI, in order
     Canvas::CGpuTaskGraph m_PresentGpuTaskGraph;  // Present: back buffer -> COMMON
-    bool m_TaskGraphActive = false;
+
+    // Surfaces whose FinalizeUploadAsShaderResource task the frame graph holds.  Flush stamps
+    // each one's m_UploadFixupToken with the fence value that retires the submission.
+    std::vector<Gem::TGemPtr<CSurface12>> m_PendingUploadFixups;
 };
 
 #ifdef _MSC_VER

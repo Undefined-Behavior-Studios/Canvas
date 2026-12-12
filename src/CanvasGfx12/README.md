@@ -43,25 +43,25 @@ pRenderQueue->ExecuteFrame(f)    Checks the whole description; a frame that
                                  For each view, in order, and each of its
                                  contents, in order:
                                    World:
-                                     Clear the view's corner of the G-buffers
-                                     and depth buffer, bind the geometry PSO.
                                      Pack lights, fit shadows, bin lights into
                                      the view's tiles, upload per-world constants.
-                                     For each mesh item, insert a GPU task that
-                                     declares buffer/texture usages and records
-                                     the draw call.
-                                     Draw each light's shadow casters into the
-                                     shadow atlas.
-                                     Insert the composition task: draw the
+                                     Insert the geometry pass: clear the view's
+                                     corner of the G-buffers and depth buffer,
+                                     then draw every mesh item and displaced draw.
+                                     Insert the shadow pass: draw each light's
+                                     shadow casters into the shadow atlas.
+                                     Insert the composition pass: draw the
                                      view's rectangle with deferred lighting.
                                    UI draw list:
-                                     Record glyph atlas writes as copy tasks.
+                                     Insert glyph atlas writes as copy tasks.
                                      Insert one UI task that draws its
                                      primitives in order, in the view.
                                  Dispatch the frame graph:
                                    Wait on copy-queue fence (if uploads pending).
-                                   Compute fixup barriers (committed vs. assumed).
-                                   Submit [FixupCL, WorkCL] via ECL.
+                                   Compile: derive edges, barriers, fixups.
+                                   Record fixups, then each task's barriers
+                                   and commands, into the work CL.
+                                   Submit the work CL via ECL.
                                  Signal the render fence.
 
 pRenderQueue->Present(pSC)       Dispatch work recorded since the frame, if any.
@@ -225,13 +225,13 @@ All public methods acquire a mutex. To avoid deadlock when `CBuffer12` destructo
 - **Per-subresource mode** expands to a vector when different subresources diverge.
 - `TryCollapse` checks whether all entries match and folds back to uniform mode.
 
-The **committed layout** on `CSurface12::m_CurrentLayout` represents the layout the GPU will find the resource in at the start of the next `ExecuteCommandLists` scope. The task graph reads this state to compute fixup barriers and writes it back after dispatch to reflect the final layout left by the last task. Within a task graph, barrier resolution uses the graph's own state for each subresource rather than the committed layout; the two are reconciled only at the ECL boundary.
+The **committed layout** on `CSurface12::m_CurrentLayout` represents the layout the GPU will find the resource in at the start of the next `ExecuteCommandLists` scope. The task graph reads this state when it compiles, to choose each subresource's first layout and its fixup barrier, and writes it back after dispatch to reflect the layout of each subresource's final epoch. Within a task graph, barrier resolution uses the graph's own state for each subresource rather than the committed layout; the two are reconciled only at the ECL boundary.
 
 Swap chain back buffers are special-cased: the surface holds a weak pointer to its owning `CSwapChain12` so it can be re-associated when DXGI rotates the back buffer index.
 
 ## GPU Task Graph
 
-`CGpuTaskGraph` derives the Enhanced Barriers for the GPU work of one `ExecuteCommandLists` scope. Each task declares the textures and buffers it uses and records its commands; the graph places a barrier wherever two tasks access a subresource in a conflicting way, so work with no conflict runs concurrently. Every read that depends on one write shares a single barrier. Fixup barriers bring each surface from its committed layout to the layout its first use expects, and the graph commits each surface's final layout after dispatch.
+`CGpuTaskGraph` derives the Enhanced Barriers for the GPU work of one `ExecuteCommandLists` scope. Each task declares the textures and buffers it uses and records its commands; the graph places a barrier wherever two tasks access a subresource in a conflicting way, so work with no conflict runs concurrently. Every read that depends on one write shares a single barrier. Usages declare sync and access, and the graph chooses each layout. Fixup barriers bring each surface from its committed layout to the layout of its first epoch, and the graph commits each surface's final layout after dispatch. The graph compiles with every task in view, and records each task's commands only when it is dispatched.
 
 The graph lives in `D3D12ResourceUtils` and is specified in [GpuTaskGraph.md](D3D12ResourceUtils/GpuTaskGraph.md): the execution model, fork and join, usage declarations, layout-only usages, the barrier rules and Enhanced Barrier bit rules, fixups, `DATA_STATIC` resources, errors, and the lifecycle.
 
@@ -259,9 +259,9 @@ The render queue owns two `CGpuTaskGraph` instances:
 | **Frame** | The frame's work in the order it is recorded: uploads, each world's geometry, shadow, and composition passes, glyph atlas writes, and the UI draw lists' primitives |
 | **Present** | Back buffer transition to COMMON for DXGI presentation |
 
-Each graph has its own work and fixup command lists and pulls allocators from a shared `CCommandAllocatorPool`. Each graph maps to one `ExecuteCommandLists` call, and ECL submissions on the same queue execute in order.
+Each graph has its own work command list and pulls allocators from a shared `CCommandAllocatorPool`. Each graph maps to one `ExecuteCommandLists` call, and ECL submissions on the same queue execute in order.
 
-Each task is a pass: a world's geometry pass with all of its draws, its shadow pass, its composition, a UI draw list, or a copy. A task records its commands when it is inserted, so the frame graph's command list holds the frame's work in insertion order. Each task sets all the command list state it draws with (pipeline state, root signature and arguments, descriptor heaps, render targets, viewport, and scissor), and takes the per-view values among them, such as its viewport and pipeline state, when it is created. The graph places the barriers between tasks from their declared usage, so work drawn into a surface is complete before a later task samples it. The present graph exists only to emit the back-buffer transition to COMMON, after the frame's work.
+Each task is a pass: a world's geometry pass with all of its draws, its shadow pass, its composition, a UI draw list, or a copy. The graph records each task's commands when `Flush` dispatches it, in insertion order, into the frame graph's one command list. Each task sets all the command list state it draws with (pipeline state, root signature and arguments, descriptor heaps, render targets, viewport, and scissor), and takes the per-view values among them, such as its viewport and pipeline state, when it is created. A pass's draw list is copied into the graph's arena (`CopyToArena`), where its recording function reads it at dispatch. The graph places the barriers between tasks from their declared usage, so work drawn into a surface is complete before a later task samples it. The present graph exists only to emit the back-buffer transition to COMMON, after the frame's work.
 
 ### Descriptor Heap Management
 
@@ -673,7 +673,7 @@ Unit tests live in `src/CanvasUnitTest` and use GoogleTest. Tests relevant to Ca
 
 | Test File | Coverage |
 |---|---|
-| `GpuTaskGraphTest.cpp` | Barrier resolution, stacked reads, fixup barriers, layout-only usages, merged and refused usages, refused tasks |
+| `GpuTaskGraphTest.cpp` | Compiled dependencies and barriers: stacked reads, fork and join, raster order, derived layouts, per-subresource state, fixup barriers, layout-only usages, merged and refused usages, refused tasks |
 | `D3D12ResourceUtilsTest.cpp` | Subresource count computation, layout tracking, planar format handling |
 | `CanvasInterfacesTest.cpp` | GEM interface maps and QueryInterface behavior |
 

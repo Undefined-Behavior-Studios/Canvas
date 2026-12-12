@@ -183,7 +183,7 @@ CRenderQueue12::CRenderQueue12(Canvas::XEngine* pEngine, CDevice12 *pDevice, con
     // Initialize allocator pool (grows on demand as allocators are needed)
     m_AllocatorPool.Init(pD3DDevice, D3D12_COMMAND_LIST_TYPE_DIRECT);
 
-    // Initialize task graphs - all start with work CLs closed
+    // Initialize task graphs - their work CLs start closed
     m_GpuTaskGraph.Init(pD3DDevice, pCQ, &m_AllocatorPool);
     m_PresentGpuTaskGraph.Init(pD3DDevice, pCQ, &m_AllocatorPool);
 
@@ -191,9 +191,7 @@ CRenderQueue12::CRenderQueue12(Canvas::XEngine* pEngine, CDevice12 *pDevice, con
     if (name)
     {
         SetD3D12DebugName(m_GpuTaskGraph.GetWorkCommandList(),        name, "Frame_WorkCL");
-        SetD3D12DebugName(m_GpuTaskGraph.GetFixupCommandList(),       name, "Frame_FixupCL");
         SetD3D12DebugName(m_PresentGpuTaskGraph.GetWorkCommandList(), name, "Present_WorkCL");
-        SetD3D12DebugName(m_PresentGpuTaskGraph.GetFixupCommandList(),name, "Present_FixupCL");
     }
 
     // The shader-visible CBV/SRV/UAV heap is owned by the device and shared across render
@@ -353,11 +351,23 @@ void CRenderQueue12::Flush()
             m_pCommandQueue->Wait(pFence, token->Value);
     }
 
-    if (m_TaskGraphActive)
+    try
+    {
         m_GpuTaskGraph.Dispatch();
+    }
+    catch (...)
+    {
+        DiscardUnsubmittedWork();
+        throw;
+    }
 
     // Signal fence for the frame's work (allocator rotation depends on this)
     m_pCommandQueue->Signal(m_pFence, ++m_FenceValue);
+
+    // The upload fixups the submission holds retire with it
+    for (const Gem::TGemPtr<CSurface12>& pSurface : m_PendingUploadFixups)
+        pSurface->m_UploadFixupToken = FenceToken{ m_TimelineId, m_FenceValue };
+    m_PendingUploadFixups.clear();
 
     // Record ring buffer usage for this frame
     m_UploadRing.MarkSubmissionEnd(m_FenceValue);
@@ -371,8 +381,17 @@ void CRenderQueue12::Flush()
 
     // Reset the frame graph for the next frame
     m_GpuTaskGraph.Reset(m_FenceValue, m_pFence->GetCompletedValue());
+}
 
-    m_TaskGraphActive = false;
+//------------------------------------------------------------------------------------------------
+void CRenderQueue12::DiscardUnsubmittedWork()
+{
+    m_GpuTaskGraph.Discard();
+    m_PendingUploadFixups.clear();
+    m_UploadRing.DiscardUnsubmitted();
+    m_RTVRing.DiscardUnsubmitted();
+    m_DSVRing.DiscardUnsubmitted();
+    m_SRVRing.DiscardUnsubmitted();
 }
 
 //------------------------------------------------------------------------------------------------
@@ -507,17 +526,6 @@ void CRenderQueue12::ProcessCompletedWork()
 //================================================================================================
 
 //------------------------------------------------------------------------------------------------
-void CRenderQueue12::EnsureTaskGraphActive()
-{
-    if (!m_TaskGraphActive)
-    {
-        // Open the scene work CL for recording
-        m_GpuTaskGraph.GetWorkCommandList()->Reset(m_GpuTaskGraph.GetWorkAllocator(), nullptr);
-        m_TaskGraphActive = true;
-    }
-}
-
-//------------------------------------------------------------------------------------------------
 //------------------------------------------------------------------------------------------------
 Canvas::CGpuTask& CRenderQueue12::CreateGpuTask(const char* name)
 {
@@ -528,12 +536,11 @@ Canvas::CGpuTask& CRenderQueue12::CreateGpuTask(const char* name)
 void CRenderQueue12::DeclareGpuTextureUsage(
     Canvas::CGpuTask& task,
     CSurface12* pSurface,
-    D3D12_BARRIER_LAYOUT requiredLayout,
     D3D12_BARRIER_SYNC sync,
     D3D12_BARRIER_ACCESS access,
     UINT subresources)
 {
-    m_GpuTaskGraph.DeclareTextureUsage(task, pSurface, requiredLayout, sync, access, subresources);
+    m_GpuTaskGraph.DeclareTextureUsage(task, pSurface, sync, access, subresources);
 }
 
 //------------------------------------------------------------------------------------------------
@@ -541,11 +548,9 @@ void CRenderQueue12::DeclareGpuBufferUsage(
     Canvas::CGpuTask& task,
     CBuffer12* pBuffer,
     D3D12_BARRIER_SYNC sync,
-    D3D12_BARRIER_ACCESS access,
-    UINT64 offset,
-    UINT64 size)
+    D3D12_BARRIER_ACCESS access)
 {
-    m_GpuTaskGraph.DeclareBufferUsage(task, pBuffer, sync, access, offset, size);
+    m_GpuTaskGraph.DeclareBufferUsage(task, pBuffer, sync, access);
 }
 
 //================================================================================================
@@ -1650,17 +1655,15 @@ Gem::Result CRenderQueue12::UploadTextureRegion(
 
         D3D12_BOX srcBox = { 0, 0, 0, width, height, 1 };
 
-        EnsureTaskGraphActive();
         auto& taskGraph = m_GpuTaskGraph;
         auto& copyTask = taskGraph.CreateTask("UploadTextureRegion");
         taskGraph.DeclareTextureUsage(copyTask, pDst,
-            D3D12_BARRIER_LAYOUT_COMMON,
             D3D12_BARRIER_SYNC_COPY,
             D3D12_BARRIER_ACCESS_COPY_DEST);
-        copyTask.RecordFunc = [dst, src, srcBox, dstX, dstY](ID3D12GraphicsCommandList* pCL)
+        taskGraph.SetRecordFunction(copyTask, [dst, src, srcBox, dstX, dstY](ID3D12GraphicsCommandList* pCL)
         {
             pCL->CopyTextureRegion(&dst, dstX, dstY, 0, &src, &srcBox);
-        };
+        });
         taskGraph.InsertTask(copyTask);
 
         return Gem::Result::Success;
@@ -1690,29 +1693,31 @@ GEMMETHODIMP CRenderQueue12::FinalizeUploadAsShaderResource(Canvas::XGfxSurface 
             return Gem::Result::Success;
         }
 
-        // Schedule a direct-queue barrier-only task that declares the surface
-        // as SHADER_RESOURCE. The task graph's fixup-barrier mechanism will
-        // emit the COMMON -> SHADER_RESOURCE transition in the fixup CL.
-        // Cross-queue synchronization with the device's copy queue is handled
-        // by Flush() (it issues a Wait against the copy queue fence before
-        // dispatching this graph).
-        EnsureTaskGraphActive();
+        // A finalize the frame graph already holds covers this one
+        for (const Gem::TGemPtr<CSurface12>& pPending : m_PendingUploadFixups)
+        {
+            if (pPending.Get() == pDst)
+                return Gem::Result::Success;
+        }
+
+        // A task with a layout-only usage, which records nothing: the graph's fixup barrier
+        // applies the COMMON -> DIRECT_QUEUE_SHADER_RESOURCE transition.  Cross-queue
+        // synchronization with the device's copy queue is handled by Flush() (it issues a Wait
+        // against the copy queue fence before dispatching this graph).
         auto& taskGraph = m_GpuTaskGraph;
         auto& fixupTask = taskGraph.CreateTask("FinalizeUploadAsShaderResource");
-        taskGraph.DeclareTextureUsage(fixupTask, pDst,
-            D3D12_BARRIER_LAYOUT_SHADER_RESOURCE,
-            D3D12_BARRIER_SYNC_ALL,
-            D3D12_BARRIER_ACCESS_SHADER_RESOURCE);
-        fixupTask.RecordFunc = [](ID3D12GraphicsCommandList*) { /* barrier-only */ };
+        Canvas::GpuTextureUsage usage;
+        usage.pSurface = pDst;
+        usage.Layout = D3D12_BARRIER_LAYOUT_DIRECT_QUEUE_SHADER_RESOURCE;
+        taskGraph.DeclareTextureUsage(fixupTask, usage);
+        m_PendingUploadFixups.reserve(m_PendingUploadFixups.size() + 1);
         taskGraph.InsertTask(fixupTask);
 
-        // Stamp the surface with the value this render queue will signal on
-        // the next Flush(). DATA_STATIC SRV consumers (e.g. the displaced draw)
-        // must wait for the fixup CL to retire on the GPU before binding the
-        // descriptor: D3D12 forbids state changes on a DATA_STATIC-bound
-        // resource while the binding CL is in flight, and the
-        // COMMON -> SHADER_RESOURCE transition is such a change.
-        pDst->m_UploadFixupToken = FenceToken{ m_TimelineId, m_FenceValue + 1 };
+        // Flush stamps the surface's m_UploadFixupToken once it submits the task.  DATA_STATIC
+        // SRV consumers (e.g. the displaced draw) wait for the token before binding the
+        // descriptor: D3D12 forbids state changes on a DATA_STATIC-bound resource while the
+        // binding CL is in flight, and the COMMON -> SHADER_RESOURCE transition is such a change.
+        m_PendingUploadFixups.emplace_back(pDst);
 
         return Gem::Result::Success;
     }
@@ -1945,8 +1950,7 @@ void CRenderQueue12::DrawUI(const ViewTarget &view)
     const D3D12_VIEWPORT viewViewport = {
         static_cast<float>(view.Left), static_cast<float>(view.Top), screenWidth, screenHeight, 0.0f, 1.0f };
 
-    // One draw of a primitive, recorded by the UI task.  The task's RecordFunc runs inside
-    // InsertTask, so it reads these from this stack frame.
+    // One draw of a primitive, recorded by the UI task, which reads them from the graph's arena
     struct UIRecordOp
     {
         bool                        IsGlyphRun;
@@ -1958,9 +1962,6 @@ void CRenderQueue12::DrawUI(const ViewTarget &view)
     };
     std::vector<UIRecordOp> recordOps;
     recordOps.reserve(m_UIDrawOps.size());
-
-    // Everything that can fail comes before CreateTask: the task graph tracks the layouts a
-    // created task declares whether or not the task is inserted.
 
     // The glyphs of every glyph run, which the text vertex shader reads from the upload ring,
     // and the text constants, which every glyph run shares
@@ -2054,19 +2055,17 @@ void CRenderQueue12::DrawUI(const ViewTarget &view)
 
     auto& drawTask = CreateGpuTask("DrawUI");
     DeclareGpuTextureUsage(drawTask, pTarget,
-        D3D12_BARRIER_LAYOUT_RENDER_TARGET,
         D3D12_BARRIER_SYNC_RENDER_TARGET,
         D3D12_BARRIER_ACCESS_RENDER_TARGET);
     for (const auto& entry : atlasPageSRVs)
     {
         DeclareGpuTextureUsage(drawTask, entry.first,
-            D3D12_BARRIER_LAYOUT_SHADER_RESOURCE,
             D3D12_BARRIER_SYNC_PIXEL_SHADING,
             D3D12_BARRIER_ACCESS_SHADER_RESOURCE);
     }
 
-    const std::vector<UIRecordOp>* pRecordOps = &recordOps;
-    drawTask.RecordFunc = [pRecordOps, glyphsAddr, targetRTV, viewViewport, pTextPSO, pRectPSO, this](ID3D12GraphicsCommandList* pCL)
+    const std::span<const UIRecordOp> uiRecordOps = m_GpuTaskGraph.CopyToArena(std::span<const UIRecordOp>(recordOps));
+    m_GpuTaskGraph.SetRecordFunction(drawTask, [uiRecordOps, glyphsAddr, targetRTV, viewViewport, pTextPSO, pRectPSO, this](ID3D12GraphicsCommandList* pCL)
     {
         pCL->OMSetRenderTargets(1, &targetRTV, FALSE, nullptr);
         pCL->RSSetViewports(1, &viewViewport);
@@ -2075,7 +2074,7 @@ void CRenderQueue12::DrawUI(const ViewTarget &view)
 
         // Setting a root signature clears its arguments, so each switch binds them again
         enum class Bound { None, Box, GlyphRun } bound = Bound::None;
-        for (const UIRecordOp& record : *pRecordOps)
+        for (const UIRecordOp& record : uiRecordOps)
         {
             if (record.IsGlyphRun)
             {
@@ -2102,7 +2101,7 @@ void CRenderQueue12::DrawUI(const ViewTarget &view)
             pCL->RSSetScissorRects(1, &record.Scissor);
             pCL->DrawInstanced(record.VertexCount, 1, record.StartVertex, 0);
         }
-    };
+    });
     m_GpuTaskGraph.InsertTask(drawTask);
 
     ReleaseUIDrawLists();
@@ -2922,12 +2921,11 @@ void CRenderQueue12::RecordWorld(const Canvas::GfxWorldDesc &world, const ViewTa
         auto declareDisplacedGeometry = [this](Canvas::CGpuTask& task, const DisplacedDrawDesc& sub)
         {
             DeclareGpuTextureUsage(task, static_cast<CSurface12*>(sub.pDisplacementMap),
-                D3D12_BARRIER_LAYOUT_SHADER_RESOURCE,
                 D3D12_BARRIER_SYNC_VERTEX_SHADING,
                 D3D12_BARRIER_ACCESS_SHADER_RESOURCE);
             for (CBuffer12* pBuffer : { sub.pPositions, sub.pUV0s, sub.pNormals })
             {
-                m_GpuTaskGraph.DeclareBufferUsage(task, pBuffer,
+                DeclareGpuBufferUsage(task, pBuffer,
                     D3D12_BARRIER_SYNC_VERTEX_SHADING,
                     D3D12_BARRIER_ACCESS_SHADER_RESOURCE);
             }
@@ -2997,12 +2995,10 @@ void CRenderQueue12::RecordWorld(const Canvas::GfxWorldDesc &world, const ViewTa
             for (CSurface12* pGBuffer : gbuffers)
             {
                 DeclareGpuTextureUsage(task, pGBuffer,
-                    D3D12_BARRIER_LAYOUT_RENDER_TARGET,
                     D3D12_BARRIER_SYNC_RENDER_TARGET,
                     D3D12_BARRIER_ACCESS_RENDER_TARGET);
             }
             DeclareGpuTextureUsage(task, m_pDepthBuffer,
-                D3D12_BARRIER_LAYOUT_DEPTH_STENCIL_WRITE,
                 D3D12_BARRIER_SYNC_DEPTH_STENCIL,
                 D3D12_BARRIER_ACCESS_DEPTH_STENCIL_WRITE);
             for (const MeshDraw& draw : meshDraws)
@@ -3010,7 +3006,7 @@ void CRenderQueue12::RecordWorld(const Canvas::GfxWorldDesc &world, const ViewTa
                 for (CBuffer12* pBuffer : draw.pBuffers)
                 {
                     if (pBuffer)
-                        m_GpuTaskGraph.DeclareBufferUsage(task, pBuffer,
+                        DeclareGpuBufferUsage(task, pBuffer,
                             D3D12_BARRIER_SYNC_VERTEX_SHADING,
                             D3D12_BARRIER_ACCESS_SHADER_RESOURCE);
                 }
@@ -3018,7 +3014,6 @@ void CRenderQueue12::RecordWorld(const Canvas::GfxWorldDesc &world, const ViewTa
                 {
                     if (pTexture)
                         DeclareGpuTextureUsage(task, pTexture,
-                            D3D12_BARRIER_LAYOUT_SHADER_RESOURCE,
                             D3D12_BARRIER_SYNC_PIXEL_SHADING,
                             D3D12_BARRIER_ACCESS_SHADER_RESOURCE);
                 }
@@ -3029,17 +3024,17 @@ void CRenderQueue12::RecordWorld(const Canvas::GfxWorldDesc &world, const ViewTa
                 for (Canvas::XGfxSurface* pAtlas : { draw.pDesc->pAlbedo, draw.pDesc->pAOMap, draw.pDesc->pRoughnessMap })
                 {
                     DeclareGpuTextureUsage(task, static_cast<CSurface12*>(pAtlas),
-                        D3D12_BARRIER_LAYOUT_SHADER_RESOURCE,
                         D3D12_BARRIER_SYNC_PIXEL_SHADING,
                         D3D12_BARRIER_ACCESS_SHADER_RESOURCE);
                 }
             }
 
-            // The recording function runs inside InsertTask, so it reads the draws from this
-            // stack frame
-            const std::vector<MeshDraw>* pMeshDraws = &meshDraws;
-            const std::vector<DisplacedGeometryDraw>* pDisplacedDraws = &displacedDraws;
-            task.RecordFunc = [this, pMeshDraws, pDisplacedDraws, gbufferRTVs, depthDSV, worldViewport, worldScissor,
+            // The recording function runs when the graph is dispatched, so it reads the draws from
+            // the graph's arena
+            const std::span<const MeshDraw> passMeshDraws = m_GpuTaskGraph.CopyToArena(std::span<const MeshDraw>(meshDraws));
+            const std::span<const DisplacedGeometryDraw> passDisplacedDraws =
+                m_GpuTaskGraph.CopyToArena(std::span<const DisplacedGeometryDraw>(displacedDraws));
+            m_GpuTaskGraph.SetRecordFunction(task, [this, passMeshDraws, passDisplacedDraws, gbufferRTVs, depthDSV, worldViewport, worldScissor,
                                pDefaultPSO, pDisplacedPSO, frameCBVAddress](ID3D12GraphicsCommandList* pCL)
             {
                 const float clearColor[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
@@ -3051,13 +3046,13 @@ void CRenderQueue12::RecordWorld(const Canvas::GfxWorldDesc &world, const ViewTa
                 pCL->RSSetScissorRects(1, &worldScissor);
                 pCL->SetDescriptorHeaps(2, m_DescriptorHeapsArray);
 
-                if (!pMeshDraws->empty())
+                if (!passMeshDraws.empty())
                 {
                     pCL->SetPipelineState(pDefaultPSO);
                     pCL->SetGraphicsRootSignature(m_pDefaultRootSig);
                     pCL->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
                     pCL->SetGraphicsRootConstantBufferView(0, frameCBVAddress);       // b0 per-frame
-                    for (const MeshDraw& draw : *pMeshDraws)
+                    for (const MeshDraw& draw : passMeshDraws)
                     {
                         pCL->SetGraphicsRootShaderResourceView(1, draw.Positions);        // t0 positions
                         pCL->SetGraphicsRootConstantBufferView(2, draw.ObjectConstants);  // b1 per-object
@@ -3068,13 +3063,13 @@ void CRenderQueue12::RecordWorld(const Canvas::GfxWorldDesc &world, const ViewTa
                     }
                 }
 
-                if (!pDisplacedDraws->empty())
+                if (!passDisplacedDraws.empty())
                 {
                     pCL->SetPipelineState(pDisplacedPSO);
                     pCL->SetGraphicsRootSignature(m_pDisplacedRootSig);
                     pCL->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_4_CONTROL_POINT_PATCHLIST);
                     pCL->SetGraphicsRootConstantBufferView(0, frameCBVAddress);
-                    for (const DisplacedGeometryDraw& draw : *pDisplacedDraws)
+                    for (const DisplacedGeometryDraw& draw : passDisplacedDraws)
                     {
                         pCL->SetGraphicsRootConstantBufferView(1, draw.Constants);
                         pCL->SetGraphicsRootDescriptorTable(2, draw.Map);
@@ -3083,7 +3078,7 @@ void CRenderQueue12::RecordWorld(const Canvas::GfxWorldDesc &world, const ViewTa
                         pCL->DrawInstanced(draw.ControlPointCount, 1, 0, 0);
                     }
                 }
-            };
+            });
             m_GpuTaskGraph.InsertTask(task);
         }
 
@@ -3184,16 +3179,16 @@ void CRenderQueue12::RecordWorld(const Canvas::GfxWorldDesc &world, const ViewTa
 
                 auto& task = CreateGpuTask("ShadowPass");
                 DeclareGpuTextureUsage(task, m_pShadowAtlas.Get(),
-                    D3D12_BARRIER_LAYOUT_DEPTH_STENCIL_WRITE,
                     D3D12_BARRIER_SYNC_DEPTH_STENCIL,
                     D3D12_BARRIER_ACCESS_DEPTH_STENCIL_WRITE);
                 for (const ShadowDraw& draw : shadowDraws)
                     declareDisplacedGeometry(task, *draw.pDesc);
 
-                // The recording function runs inside InsertTask, so it reads the draws from this
-                // stack frame
-                const std::vector<ShadowDraw>* pShadowDraws = &shadowDraws;
-                task.RecordFunc = [this, pShadowDraws, atlasDSV, pShadowPSO, frameCBVAddress](ID3D12GraphicsCommandList* pCL)
+                // The recording function runs when the graph is dispatched, so it reads the draws
+                // from the graph's arena
+                const std::span<const ShadowDraw> passShadowDraws =
+                    m_GpuTaskGraph.CopyToArena(std::span<const ShadowDraw>(shadowDraws));
+                m_GpuTaskGraph.SetRecordFunction(task, [this, passShadowDraws, atlasDSV, pShadowPSO, frameCBVAddress](ID3D12GraphicsCommandList* pCL)
                 {
                     pCL->SetPipelineState(pShadowPSO);
                     pCL->SetGraphicsRootSignature(m_pDisplacedShadowRootSig);
@@ -3201,7 +3196,7 @@ void CRenderQueue12::RecordWorld(const Canvas::GfxWorldDesc &world, const ViewTa
                     pCL->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_4_CONTROL_POINT_PATCHLIST);
                     pCL->SetDescriptorHeaps(2, m_DescriptorHeapsArray);
                     pCL->SetGraphicsRootConstantBufferView(0, frameCBVAddress);
-                    for (const ShadowDraw& draw : *pShadowDraws)
+                    for (const ShadowDraw& draw : passShadowDraws)
                     {
                         pCL->RSSetViewports(1, &draw.Viewport);
                         pCL->RSSetScissorRects(1, &draw.Scissor);
@@ -3216,7 +3211,7 @@ void CRenderQueue12::RecordWorld(const Canvas::GfxWorldDesc &world, const ViewTa
                         pCL->SetGraphicsRootDescriptorTable(4, draw.ControlPoints);
                         pCL->DrawInstanced(draw.ControlPointCount, 1, 0, 0);
                     }
-                };
+                });
                 m_GpuTaskGraph.InsertTask(task);
             }
         }
@@ -3346,61 +3341,51 @@ void CRenderQueue12::RecordWorld(const Canvas::GfxWorldDesc &world, const ViewTa
             ID3D12PipelineState* pCompositePSO = m_pCompositePSO;
             auto& compositeTask = CreateGpuTask("CompositePass");
             DeclareGpuTextureUsage(compositeTask, m_pGBufferNormals,
-                D3D12_BARRIER_LAYOUT_SHADER_RESOURCE,
                 D3D12_BARRIER_SYNC_PIXEL_SHADING,
                 D3D12_BARRIER_ACCESS_SHADER_RESOURCE);
             DeclareGpuTextureUsage(compositeTask, m_pGBufferDiffuseColor,
-                D3D12_BARRIER_LAYOUT_SHADER_RESOURCE,
                 D3D12_BARRIER_SYNC_PIXEL_SHADING,
                 D3D12_BARRIER_ACCESS_SHADER_RESOURCE);
             DeclareGpuTextureUsage(compositeTask, m_pGBufferWorldPos,
-                D3D12_BARRIER_LAYOUT_SHADER_RESOURCE,
                 D3D12_BARRIER_SYNC_PIXEL_SHADING,
                 D3D12_BARRIER_ACCESS_SHADER_RESOURCE);
             if (pSkyCubeA)
             {
                 DeclareGpuTextureUsage(compositeTask, static_cast<CSurface12*>(pSkyCubeA),
-                    D3D12_BARRIER_LAYOUT_SHADER_RESOURCE,
-                    D3D12_BARRIER_SYNC_PIXEL_SHADING,
+                        D3D12_BARRIER_SYNC_PIXEL_SHADING,
                     D3D12_BARRIER_ACCESS_SHADER_RESOURCE);
             }
             if (pSkyCubeB)
             {
                 DeclareGpuTextureUsage(compositeTask, static_cast<CSurface12*>(pSkyCubeB),
-                    D3D12_BARRIER_LAYOUT_SHADER_RESOURCE,
-                    D3D12_BARRIER_SYNC_PIXEL_SHADING,
+                        D3D12_BARRIER_SYNC_PIXEL_SHADING,
                     D3D12_BARRIER_ACCESS_SHADER_RESOURCE);
             }
             if (pStarsCube)
             {
                 DeclareGpuTextureUsage(compositeTask, static_cast<CSurface12*>(pStarsCube),
-                    D3D12_BARRIER_LAYOUT_SHADER_RESOURCE,
-                    D3D12_BARRIER_SYNC_PIXEL_SHADING,
+                        D3D12_BARRIER_SYNC_PIXEL_SHADING,
                     D3D12_BARRIER_ACCESS_SHADER_RESOURCE);
             }
             if (pMoonTexture)
             {
                 DeclareGpuTextureUsage(compositeTask, static_cast<CSurface12*>(pMoonTexture),
-                    D3D12_BARRIER_LAYOUT_SHADER_RESOURCE,
-                    D3D12_BARRIER_SYNC_PIXEL_SHADING,
+                        D3D12_BARRIER_SYNC_PIXEL_SHADING,
                     D3D12_BARRIER_ACCESS_SHADER_RESOURCE);
             }
             // Shadow atlas usage: composite samples it via PCF in the
-            // directional-light branch.  The DSV_WRITE -> SHADER_RESOURCE
-            // transition that follows the shadow-pass tasks is emitted
-            // automatically by the GpuTaskGraph from this declaration.
+            // directional-light branch.  The graph derives the DSV_WRITE ->
+            // SHADER_RESOURCE barrier after the shadow pass from this declaration.
             if (m_pShadowAtlas)
             {
                 DeclareGpuTextureUsage(compositeTask, m_pShadowAtlas.Get(),
-                    D3D12_BARRIER_LAYOUT_SHADER_RESOURCE,
-                    D3D12_BARRIER_SYNC_PIXEL_SHADING,
+                        D3D12_BARRIER_SYNC_PIXEL_SHADING,
                     D3D12_BARRIER_ACCESS_SHADER_RESOURCE);
             }
             DeclareGpuTextureUsage(compositeTask, pTarget,
-                D3D12_BARRIER_LAYOUT_RENDER_TARGET,
                 D3D12_BARRIER_SYNC_RENDER_TARGET,
                 D3D12_BARRIER_ACCESS_RENDER_TARGET);
-            compositeTask.RecordFunc = [frameCBVAddress, lightsSRVAddress, tileCountsSRVAddress, tileIndicesSRVAddress, baseGpuHandle, targetRTV, viewViewport, viewScissor, pCompositePSO, this](ID3D12GraphicsCommandList* pCL)
+            m_GpuTaskGraph.SetRecordFunction(compositeTask, [frameCBVAddress, lightsSRVAddress, tileCountsSRVAddress, tileIndicesSRVAddress, baseGpuHandle, targetRTV, viewViewport, viewScissor, pCompositePSO, this](ID3D12GraphicsCommandList* pCL)
             {
                 // No clear: every pixel of the view's rectangle is written by the
                 // composite PS (background fills empty G-buffer pixels).
@@ -3417,7 +3402,7 @@ void CRenderQueue12::RecordWorld(const Canvas::GfxWorldDesc &world, const ViewTa
                 pCL->SetGraphicsRootShaderResourceView(3, tileCountsSRVAddress);
                 pCL->SetGraphicsRootShaderResourceView(4, tileIndicesSRVAddress);
                 pCL->DrawInstanced(3, 1, 0, 0);
-            };
+            });
             m_GpuTaskGraph.InsertTask(compositeTask);
         }
     }
@@ -3652,7 +3637,7 @@ GEMMETHODIMP CRenderQueue12::ExecuteFrame(const Canvas::GfxFrameDesc &frame)
     {
         // Work recorded before the frame, such as texture uploads, is submitted on its own, so a
         // frame that fails while recording discards only its own work
-        if (m_TaskGraphActive)
+        if (!m_GpuTaskGraph.IsEmpty())
             Flush();
     }
     catch (...)
@@ -3662,8 +3647,6 @@ GEMMETHODIMP CRenderQueue12::ExecuteFrame(const Canvas::GfxFrameDesc &frame)
 
     try
     {
-        EnsureTaskGraphActive();
-
         // Every world of the frame draws into one depth buffer and one set of G-buffers, sized
         // to the largest view that draws a world
         UINT worldWidth = 0;
@@ -3723,15 +3706,7 @@ GEMMETHODIMP CRenderQueue12::ExecuteFrame(const Canvas::GfxFrameDesc &frame)
         // before the frame was submitted first, so the rings hold only the frame's since then.
         const Gem::Result failure = ResultFromCurrentException();
         ResetWorldState();
-        if (m_TaskGraphActive)
-        {
-            m_GpuTaskGraph.Discard();
-            m_TaskGraphActive = false;
-        }
-        m_UploadRing.DiscardUnsubmitted();
-        m_RTVRing.DiscardUnsubmitted();
-        m_DSVRing.DiscardUnsubmitted();
-        m_SRVRing.DiscardUnsubmitted();
+        DiscardUnsubmittedWork();
         try
         {
             ReleaseUIDrawLists();
@@ -3750,15 +3725,18 @@ void CRenderQueue12::PresentBackBuffer(CSwapChain12 *pSwapChain)
 {
     // Back buffer -> COMMON for Present, dispatched after the frame graph
     CSurface12* pBackBuffer = pSwapChain->m_pSurface;
-    m_PresentGpuTaskGraph.GetWorkCommandList()->Reset(
-        m_PresentGpuTaskGraph.GetWorkAllocator(), nullptr);
     auto& presentTask = m_PresentGpuTaskGraph.CreateTask("PresentTransition");
-    m_PresentGpuTaskGraph.DeclareTextureUsage(presentTask, pBackBuffer,
-        D3D12_BARRIER_LAYOUT_COMMON,
-        D3D12_BARRIER_SYNC_NONE,
-        D3D12_BARRIER_ACCESS_NO_ACCESS);
+    m_PresentGpuTaskGraph.DeclareTextureUsage(presentTask, Canvas::TextureUsagePresent(pBackBuffer));
     m_PresentGpuTaskGraph.InsertTask(presentTask);
-    m_PresentGpuTaskGraph.Dispatch();
+    try
+    {
+        m_PresentGpuTaskGraph.Dispatch();
+    }
+    catch (...)
+    {
+        m_PresentGpuTaskGraph.Discard();
+        throw;
+    }
 
     // Signal fence after all graphs have been submitted
     m_pCommandQueue->Signal(m_pFence, ++m_FenceValue);
@@ -3787,7 +3765,7 @@ GEMMETHODIMP CRenderQueue12::Present(Canvas::XGfxSwapChain *pSwapChain)
     try
     {
         // Work recorded since the last frame, such as texture uploads, comes first
-        if (m_TaskGraphActive)
+        if (!m_GpuTaskGraph.IsEmpty())
             Flush();
         PresentBackBuffer(pSwapChain12);
     }
