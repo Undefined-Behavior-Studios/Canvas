@@ -452,57 +452,10 @@ void CRenderQueue12::WaitForGpuFence(UINT64 fenceValue)
 }
 
 //------------------------------------------------------------------------------------------------
-void CRenderQueue12::RecordCommandBlock(
-    const ResourceUsages& resourceUsages,
-    std::function<void(ID3D12GraphicsCommandList*)> recordFunc,
-    const char* name)
-{
-    // Validate resource usage patterns (when diagnostics enabled)
-    if (!ValidateResourceUsageNoWriteConflicts(resourceUsages))
-    {
-        throw Gem::GemError(Gem::Result::InvalidArg);
-    }
-    
-    EnsureTaskGraphActive();
-    
-    // Create a task and translate ResourceUsages to GpuTask declarations
-    auto& task = CreateGpuTask(name ? name : "UnnamedCommandTask");
-    
-    for (const auto& texUsage : resourceUsages.TextureUsages)
-    {
-        if (!texUsage.IsValid()) continue;
-        DeclareGpuTextureUsage(task, texUsage.pSurface,
-            texUsage.RequiredLayout,
-            texUsage.SyncForUsage,
-            texUsage.AccessForUsage,
-            texUsage.Subresources);
-    }
-    
-    for (const auto& bufUsage : resourceUsages.BufferUsages)
-    {
-        if (!bufUsage.IsValid()) continue;
-        DeclareGpuBufferUsage(task, bufUsage.pBuffer,
-            bufUsage.SyncForUsage,
-            bufUsage.AccessForUsage,
-            bufUsage.Offset,
-            bufUsage.Size);
-    }
-    
-    task.RecordFunc = std::move(recordFunc);
-    m_GpuTaskGraph.InsertTask(task);
-}
-
-//------------------------------------------------------------------------------------------------
 void CRenderQueue12::PresentSwapChain(Canvas::XGfxSwapChain* pSwapChain)
 {
     CSwapChain12* pIntSwapChain = static_cast<CSwapChain12*>(pSwapChain);
     Gem::ThrowGemError(pIntSwapChain->Present());
-}
-
-//------------------------------------------------------------------------------------------------
-bool CRenderQueue12::ValidateResourceUsageNoWriteConflicts(const ResourceUsages& resourceUsages) const
-{
-    return resourceUsages.IsValidNoWriteConflicts();
 }
 
 //------------------------------------------------------------------------------------------------
