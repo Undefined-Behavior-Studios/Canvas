@@ -256,12 +256,12 @@ The render queue owns two `CGpuTaskGraph` instances:
 
 | Graph | Purpose |
 |---|---|
-| **Frame** | The frame's work in the order it is recorded: uploads, the geometry pass, per-object draws, deferred composition, glyph atlas writes, and the UI draw lists' primitives |
+| **Frame** | The frame's work in the order it is recorded: uploads, each world's geometry, shadow, and composition passes, glyph atlas writes, and the UI draw lists' primitives |
 | **Present** | Back buffer transition to COMMON for DXGI presentation |
 
 Each graph has its own work and fixup command lists and pulls allocators from a shared `CCommandAllocatorPool`. Each graph maps to one `ExecuteCommandLists` call, and ECL submissions on the same queue execute in order.
 
-A task records its commands when it is inserted, so the frame graph's command list holds the frame's work in insertion order. Each task sets the pipeline state, render targets, viewport, and scissor it draws with, and the graph places the barriers between tasks from their declared usage, so work drawn into a surface is complete before a later task samples it. The present graph exists only to emit the back-buffer transition to COMMON, after the frame's work.
+Each task is a pass: a world's geometry pass with all of its draws, its shadow pass, its composition, a UI draw list, or a copy. A task records its commands when it is inserted, so the frame graph's command list holds the frame's work in insertion order. Each task sets all the command list state it draws with (pipeline state, root signature and arguments, descriptor heaps, render targets, viewport, and scissor), and takes the per-view values among them, such as its viewport and pipeline state, when it is created. The graph places the barriers between tasks from their declared usage, so work drawn into a surface is complete before a later task samples it. The present graph exists only to emit the back-buffer transition to COMMON, after the frame's work.
 
 ### Descriptor Heap Management
 
@@ -354,7 +354,7 @@ The geometry pass draws the mesh items without `GfxMeshItemFlags::ShadowsOnly`; 
 3. Builds material flags that enable or disable uber-shader branches.
 4. Uploads per-object constants to the upload ring.
 5. Allocates 13 descriptors and populates them with CBVs for the per-object constants, SRVs for vertex streams and textures, and null UAV placeholders.
-6. Creates a GPU task that declares buffer and texture usages, then records the draw call.
+6. Adds the draw to the world's geometry pass, which declares the buffer and texture usages of all its draws and records them in order, the displaced draws after the others.
 
 Positions are bound as a root SRV at t0 by GPU virtual address. Remaining vertex streams and material textures are bound through the descriptor table.
 
@@ -391,13 +391,13 @@ For a directional light item with `LightFlags::CastsShadows`, `AddLight` queues 
 3. Builds a texel-snapped, reverse-Z orthographic `world -> shadow-clip` matrix via `BuildDirectionalShadowMatrix`, fitted to the world's `ShadowBounds`. Snapping the focus point to the atlas texel grid removes shimmer when the camera moves.
 4. Writes `ShadowAtlasRectUV`, `ShadowViewProj`, `ShadowFlags`, `ShadowDepthBias`, and `ShadowNormalOffsetTexels` into the light's `HlslLight` entry so the composite can sample without additional CPU plumbing.
 
-The world then inserts one `ShadowPass_Displaced` `GpuTask` per (shadow caster * displaced draw among the light's casters), each declaring DSV-write usage on the atlas and SRV-read usage on the displacement map. A light's casters are the mesh items its `FirstShadowCaster` and `ShadowCasterCount` select from the world's `pShadowCasters`, whether or not they draw in the view; only those drawn through the displaced path draw into the atlas. The first task into a tile clears it with a scissor-restricted `ClearDepthStencilView(0.0f)` (reverse-Z far plane); subsequent tasks accumulate depth. The composite task downstream declares SRV usage on the atlas, so the `DEPTH_STENCIL_WRITE -> SHADER_RESOURCE` transition is emitted automatically by the task graph.
+After the geometry pass, the world inserts one `ShadowPass` task with a draw per (shadow caster * displaced draw among the light's casters). It declares DSV-write usage on the atlas, and SRV-read usage on each draw's displacement map and control-point streams. A light's casters are the mesh items its `FirstShadowCaster` and `ShadowCasterCount` select from the world's `pShadowCasters`, whether or not they draw in the view; only those drawn through the displaced path draw into the atlas. The first draw into a tile clears it with a scissor-restricted `ClearDepthStencilView(0.0f)` (reverse-Z far plane); subsequent draws accumulate depth. The composite task downstream declares SRV usage on the atlas, so the `DEPTH_STENCIL_WRITE -> SHADER_RESOURCE` transition is emitted automatically by the task graph.
 
 The shadow pass uses a dedicated depth-only PSO (`m_pDisplacedShadowPSO`) that reuses the existing `VSDisplaced` + `HSDisplaced` bytecode (so shadow tessellation tracks the camera and matches receiver LOD, preventing Peter Panning) and pairs them with `DSDisplacedShadow` (writes only `SV_Position` from a `b2` `HlslShadowConstants` matrix) with no pixel shader. Conservative caster-side `DepthBias` + `SlopeScaledDepthBias` are baked into the PSO; a light item's `ShadowSlopeScaleBias` is unused, and only the receiver-side constant + normal-offset terms vary per light.
 
 ### Composition
 
-After a world's geometry tasks are inserted, the render queue inserts a composition task that reads the G-buffers in the shader-resource layout, so the task graph emits their transition from render target. The composition shader owns every pixel of the view's rectangle: G-buffer pixels receive deferred lighting; pixels with no geometry (normal alpha == 0) are filled by the world's background. Its viewport is the view's rectangle, and `GBufferUVScale` in the per-world constants maps the view's texture coordinates onto the world's corner of the G-buffers.
+After a world's geometry and shadow passes are inserted, the render queue inserts a composition task that reads the G-buffers in the shader-resource layout, so the task graph emits their transition from render target. The composition shader owns every pixel of the view's rectangle: G-buffer pixels receive deferred lighting; pixels with no geometry (normal alpha == 0) are filled by the world's background. Its viewport is the view's rectangle, and `GBufferUVScale` in the per-world constants maps the view's texture coordinates onto the world's corner of the G-buffers.
 
 Three of the five G-buffer targets are bound as SRVs for the lighting path:
 
@@ -549,7 +549,7 @@ Adding a parameter touches several files across the CPU/GPU boundary:
 1. **`HlslTypes.h`** -- add the new field to `HlslPerObjectConstants` and, if needed, a new `MATERIAL_FLAG_*` bit.
 2. **`Material12.h/cpp`** -- add a getter/setter pair and backing storage for the new parameter.
 3. **`CanvasGfx.h`** -- add the getter/setter to the `XGfxMaterial` interface if the parameter should be public.
-4. **`RenderQueue12.cpp`** (`DrawMesh`) -- read the new parameter from the material, set the flag bit, and populate the constant buffer field.
+4. **`RenderQueue12.cpp`** (`AddMeshDraw`) -- read the new parameter from the material, set the flag bit, and populate the constant buffer field.
 5. **`PSPrimary.hlsl`** -- consume the new field or texture in the pixel shader.
 
 If the parameter adds a new texture role, also update the `SupportedRole` enum in `Material12.h` and allocate an additional SRV slot in the descriptor table.

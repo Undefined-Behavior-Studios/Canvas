@@ -36,7 +36,7 @@ public:
     void Initialize() {}
     void Uninitialize() {}
 
-    // GPU handle of the material's persistent texture table, bound by DrawMesh.
+    // GPU handle of the material's persistent texture table, bound by mesh draws.
     D3D12_GPU_DESCRIPTOR_HANDLE GetTextureTableHandle();
 
     // XGfxMaterial

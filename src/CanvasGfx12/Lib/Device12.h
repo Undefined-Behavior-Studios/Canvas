@@ -188,7 +188,7 @@ public:
     static constexpr UINT kMeshStreamDescriptorCount = 5;
     static constexpr UINT kMaterialDescriptorCount   = 6;
 
-    // GPU handle of the shared all-null material texture block, bound by DrawMesh for groups that
+    // GPU handle of the shared all-null material texture block, bound by mesh draws for groups that
     // legitimately have no material (reserved once in InitializeDescriptorHeap).
     D3D12_GPU_DESCRIPTOR_HANDLE GetDefaultMaterialTableHandle();
 

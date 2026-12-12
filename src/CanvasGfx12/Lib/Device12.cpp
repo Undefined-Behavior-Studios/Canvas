@@ -198,7 +198,7 @@ void CDevice12::InitializeDescriptorHeap()
     // Persistent allocator owns the low region; render-queue rings own the high region.
     m_PersistentSrvAllocator.Initialize(0, kNumPersistentSrvDescriptors);
 
-    // Reserve the shared all-null material block up front, bound by DrawMesh for groups that
+    // Reserve the shared all-null material block up front, bound by mesh draws for groups that
     // legitimately have no material (MeshDataGroupDesc::pMaterial is documented optional).
     m_DefaultMaterialSlot = m_PersistentSrvAllocator.Allocate(kMaterialDescriptorCount);
     for (UINT i = 0; i < kMaterialDescriptorCount; ++i)
