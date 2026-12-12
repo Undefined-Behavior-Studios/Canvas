@@ -238,6 +238,15 @@ TEST_F(GpuTaskGraphTest, RefusedTaskLeavesNoLayout)
 }
 
 //------------------------------------------------------------------------------------------------
+// A task is a chunk of GPU work with a known resource footprint, so a task that declares no
+// usages is refused.
+TEST_F(GpuTaskGraphTest, TaskWithNoUsagesIsRefused)
+{
+    CGpuTask &task = m_Graph.CreateTask("NoUsages");
+    EXPECT_THROW(m_Graph.PrepareTask(task), std::invalid_argument);
+}
+
+//------------------------------------------------------------------------------------------------
 // A pass declares a texture once for each draw that reads it.  The declarations merge into one
 // usage, so the pass places no barrier against itself, and a later write waits for every stage
 // the pass read in.

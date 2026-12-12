@@ -293,16 +293,17 @@ public:
     // Must be called in task creation order. The task's resource usages and dependencies
     // must be fully declared before calling this.
     //
+    // A task declares at least one usage; a task with none throws std::invalid_argument.
     // A layout-only texture usage (SYNC_NONE and ACCESS_NO_ACCESS) is valid only as its
     // subresource's first usage in the graph, where the fixup barrier applies it. A
     // layout-only usage of a subresource used earlier in the graph throws std::invalid_argument
-    // before resolving any barriers. The refused task stays in the graph as an empty task: it
+    // before resolving any barriers. A refused task stays in the graph as an empty task: it
     // records nothing and changes no resource state, and the graph stays usable.
     void InsertTask(CGpuTask& task);
 
     // Resolve barriers for a task without emitting or invoking (for unit tests).
     // Returns barriers that would be emitted. Valid until next PrepareTask/InsertTask/Reset.
-    // Refuses a late layout-only usage as InsertTask does.
+    // Refuses a task as InsertTask does.
     const TaskBarriers& PrepareTask(CGpuTask& task);
 
     //---------------------------------------------------------------------------------------------

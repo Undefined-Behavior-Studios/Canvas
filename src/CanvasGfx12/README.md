@@ -673,7 +673,7 @@ Unit tests live in `src/CanvasUnitTest` and use GoogleTest. Tests relevant to Ca
 
 | Test File | Coverage |
 |---|---|
-| `GpuTaskGraphTest.cpp` | Barrier resolution, stacked reads, fixup barriers, layout-only usages, merged and refused usages |
+| `GpuTaskGraphTest.cpp` | Barrier resolution, stacked reads, fixup barriers, layout-only usages, merged and refused usages, refused tasks |
 | `D3D12ResourceUtilsTest.cpp` | Subresource count computation, layout tracking, planar format handling |
 | `CanvasInterfacesTest.cpp` | GEM interface maps and QueryInterface behavior |
 

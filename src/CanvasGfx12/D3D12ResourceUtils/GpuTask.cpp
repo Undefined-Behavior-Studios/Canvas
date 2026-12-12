@@ -343,6 +343,14 @@ const TaskBarriers& CGpuTaskGraph::PrepareTask(CGpuTask& taskData)
     for (auto& entry : taskData.ResourceStates)
         entry.Inherited = true;
 
+    // A task is a chunk of GPU work with a known resource footprint, so it declares at least
+    // one usage.  A refused task stays in the graph as an empty task.
+    if (taskData.TextureUsages.empty() && taskData.BufferUsages.empty())
+    {
+        taskData.RecordFunc = nullptr;
+        throw std::invalid_argument("PrepareTask: task '" + taskData.Name + "' declares no usages");
+    }
+
     // A layout-only usage is valid only as a subresource's first usage in the graph, where the
     // fixup barrier applies it.  Checked before resolving any barriers.  A refused task stays in
     // the graph as an empty task: its inherited table matches the previous task's, and with its
