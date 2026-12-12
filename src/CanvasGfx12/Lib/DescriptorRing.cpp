@@ -114,6 +114,17 @@ void CDescriptorRing::MarkSubmissionEnd(UINT64 fenceValue)
 }
 
 //------------------------------------------------------------------------------------------------
+void CDescriptorRing::DiscardUnsubmitted()
+{
+    // The slots reserved since the last marker, wrap slack included, end at the cursor
+    if (m_AllocatedThisFrame == 0)
+        return;
+    m_WriteOffset = (m_WriteOffset + m_Capacity - m_AllocatedThisFrame) % m_Capacity;
+    m_InFlight -= m_AllocatedThisFrame;
+    m_AllocatedThisFrame = 0;
+}
+
+//------------------------------------------------------------------------------------------------
 void CDescriptorRing::Reclaim(UINT64 completedFenceValue)
 {
     m_LastCompletedFenceValue = completedFenceValue;

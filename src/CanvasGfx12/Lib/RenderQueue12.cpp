@@ -3806,7 +3806,8 @@ GEMMETHODIMP CRenderQueue12::ExecuteFrame(const Canvas::GfxFrameDesc &frame)
     catch (...)
     {
         // The frame records nothing: its work, its draw lists' surface writes included, is
-        // discarded unsubmitted
+        // discarded unsubmitted, and the ring space it took is taken back.  The work recorded
+        // before the frame was submitted first, so the rings hold only the frame's since then.
         const Gem::Result failure = ResultFromCurrentException();
         ResetWorldState();
         if (m_TaskGraphActive)
@@ -3814,6 +3815,10 @@ GEMMETHODIMP CRenderQueue12::ExecuteFrame(const Canvas::GfxFrameDesc &frame)
             m_GpuTaskGraph.Discard();
             m_TaskGraphActive = false;
         }
+        m_UploadRing.DiscardUnsubmitted();
+        m_RTVRing.DiscardUnsubmitted();
+        m_DSVRing.DiscardUnsubmitted();
+        m_SRVRing.DiscardUnsubmitted();
         try
         {
             ReleaseUIDrawLists();

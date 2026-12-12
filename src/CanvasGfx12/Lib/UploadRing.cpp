@@ -72,6 +72,18 @@ void CUploadRing::EnsureResource()
 }
 
 //------------------------------------------------------------------------------------------------
+void CUploadRing::DiscardUnsubmitted()
+{
+    // The space allocated since the last marker, its padding and wrap slack included, ends at
+    // the write offset
+    if (m_BytesAllocatedThisFrame == 0)
+        return;
+    m_WriteOffset = (m_WriteOffset + m_Size - m_BytesAllocatedThisFrame) % m_Size;
+    m_InFlightBytes -= m_BytesAllocatedThisFrame;
+    m_BytesAllocatedThisFrame = 0;
+}
+
+//------------------------------------------------------------------------------------------------
 Gem::Result CUploadRing::AllocateFromRing(uint64_t sizeInBytes, HostWriteAllocation& out, uint64_t alignment)
 {
     if (sizeInBytes == 0)

@@ -64,6 +64,11 @@ public:
     // Space consumed prior to this marker becomes reclaimable once that fence completes.
     void MarkSubmissionEnd(UINT64 fenceValue);
 
+    // Take back the space allocated since the most recent MarkSubmissionEnd, for work that is
+    // discarded unsubmitted.  Backing resources retired by growth stay held until the next
+    // marker.
+    void DiscardUnsubmitted();
+
     // Advance the read pointer over every marker whose fence value has completed.
     void Reclaim(UINT64 completedFenceValue);
 
