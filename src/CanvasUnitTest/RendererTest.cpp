@@ -391,6 +391,23 @@ TEST(RendererTest, DrawsThroughTheDeviceQueue)
 }
 
 //------------------------------------------------------------------------------------------------
+TEST(RendererTest, FinalizeUploadTwiceBeforeAFrame)
+{
+    // A second finalize of a surface the pending GPU work already finalizes adds nothing, so the
+    // flush before the next frame submits one layout-only transition
+    Gem::TGemPtr<XEngine> pEngine;
+    Gem::TGemPtr<XGfxDevice> pGfxDevice;
+    CreateTestEngineAndDevice(pEngine, pGfxDevice);
+    Gem::TGemPtr<XGfxSurface> pTexture;
+    ASSERT_TRUE(Succeeded(pGfxDevice->CreateSurface(GfxSurfaceDesc::SurfaceDesc2D(
+        GfxFormat::R8G8B8A8_UNorm, 4, 4, GfxSurfaceFlags::ShaderResource), &pTexture)));
+    XGfxRenderQueue *pQueue = pGfxDevice->GetRenderQueue();
+    EXPECT_EQ(Gem::Result::Success, pQueue->FinalizeUploadAsShaderResource(pTexture));
+    EXPECT_EQ(Gem::Result::Success, pQueue->FinalizeUploadAsShaderResource(pTexture));
+    EXPECT_EQ(Gem::Result::Success, pQueue->ExecuteFrame(GfxFrameDesc{}));
+}
+
+//------------------------------------------------------------------------------------------------
 TEST(RendererTest, GlyphWritesSurviveAFailedFrame)
 {
     RendererFixture f;
