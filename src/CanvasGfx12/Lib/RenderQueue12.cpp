@@ -2200,55 +2200,62 @@ void CRenderQueue12::ReleaseUIDrawLists()
 }
 
 //------------------------------------------------------------------------------------------------
-Gem::Result CRenderQueue12::ValidateUIDrawList(const Canvas::GfxUIDrawList &drawList, Canvas::XGfxSurface *pViewTarget) const
+Gem::Result CRenderQueue12::ValidateUIDrawList(const Canvas::GfxUIDrawList &drawList, uint32_t d, Canvas::XGfxSurface *pViewTarget) const
 {
     if ((drawList.PrimitiveCount && !drawList.pPrimitives) ||
         (drawList.BoxCount && !drawList.pBoxes) ||
         (drawList.GlyphRunCount && !drawList.pGlyphRuns) ||
         (drawList.GlyphCount && !drawList.pGlyphs) ||
         (drawList.SurfaceWriteCount && !drawList.pSurfaceWrites))
-        return Gem::Result::BadPointer;
+        return RefuseFrame(Gem::Result::BadPointer, "UI draw list %u: an array with a nonzero count is nullptr", d);
 
     // Checked before anything is written, so a draw list that fails draws nothing.  A draw list
     // with primitives draws into its view's target.
     if (drawList.PrimitiveCount && (!pViewTarget || drawList.pTarget != pViewTarget))
-        return Gem::Result::InvalidArg;
+        return RefuseFrame(Gem::Result::InvalidArg, "UI draw list %u: its target is not its view's", d);
     for (uint32_t i = 0; i < drawList.PrimitiveCount; ++i)
     {
         const Canvas::GfxUIPrimitive& primitive = drawList.pPrimitives[i];
         if (primitive.Type == Canvas::GfxUIPrimitiveType::Box)
         {
             if (primitive.Index >= drawList.BoxCount)
-                return Gem::Result::InvalidArg;
+                return RefuseFrame(Gem::Result::InvalidArg, "UI draw list %u: primitive %u names box %u of %u", d, i, primitive.Index, drawList.BoxCount);
         }
         else if (primitive.Type == Canvas::GfxUIPrimitiveType::GlyphRun)
         {
             if (primitive.Index >= drawList.GlyphRunCount)
-                return Gem::Result::InvalidArg;
+                return RefuseFrame(Gem::Result::InvalidArg, "UI draw list %u: primitive %u names glyph run %u of %u", d, i, primitive.Index, drawList.GlyphRunCount);
             const Canvas::GfxUIGlyphRun& run = drawList.pGlyphRuns[primitive.Index];
-            if (!run.pAtlasPage || !IsOwnSurface(run.pAtlasPage) || run.FirstGlyph > drawList.GlyphCount ||
-                run.GlyphCount > drawList.GlyphCount - run.FirstGlyph)
-                return Gem::Result::InvalidArg;
+            if (!run.pAtlasPage)
+                return RefuseFrame(Gem::Result::InvalidArg, "UI draw list %u: glyph run %u has no atlas page", d, primitive.Index);
+            if (!IsOwnSurface(run.pAtlasPage))
+                return RefuseFrame(Gem::Result::InvalidArg, "UI draw list %u: glyph run %u's atlas page is another device's", d, primitive.Index);
+            if (run.FirstGlyph > drawList.GlyphCount || run.GlyphCount > drawList.GlyphCount - run.FirstGlyph)
+                return RefuseFrame(Gem::Result::InvalidArg, "UI draw list %u: glyph run %u's glyphs lie outside the draw list's %u", d, primitive.Index, drawList.GlyphCount);
         }
         else
         {
-            return Gem::Result::InvalidArg;
+            return RefuseFrame(Gem::Result::InvalidArg, "UI draw list %u: primitive %u has an unknown type", d, i);
         }
     }
     for (uint32_t i = 0; i < drawList.SurfaceWriteCount; ++i)
     {
         const Canvas::GfxUISurfaceWrite& write = drawList.pSurfaceWrites[i];
-        if (!write.pSurface || !IsOwnSurface(write.pSurface) || !write.pData || write.Width == 0 || write.Height == 0)
-            return Gem::Result::InvalidArg;
+        if (!write.pSurface)
+            return RefuseFrame(Gem::Result::InvalidArg, "UI draw list %u: surface write %u has no surface", d, i);
+        if (!IsOwnSurface(write.pSurface))
+            return RefuseFrame(Gem::Result::InvalidArg, "UI draw list %u: surface write %u's surface is another device's", d, i);
+        if (!write.pData || write.Width == 0 || write.Height == 0)
+            return RefuseFrame(Gem::Result::InvalidArg, "UI draw list %u: surface write %u has no pixels or no area", d, i);
 
         // The region lies within the surface, and each row of pData holds a row of the region
         auto* pSurface = static_cast<CSurface12*>(write.pSurface);
         if (uint64_t(write.X) + write.Width > pSurface->m_Desc.Width ||
             uint64_t(write.Y) + write.Height > pSurface->m_Desc.Height)
-            return Gem::Result::InvalidArg;
+            return RefuseFrame(Gem::Result::InvalidArg, "UI draw list %u: surface write %u lies partly outside its surface", d, i);
         UINT rowSize = 0;
         if (FAILED(pSurface->GetCopyRowSize(write.Width, rowSize)) || write.RowPitch < rowSize)
-            return Gem::Result::InvalidArg;
+            return RefuseFrame(Gem::Result::InvalidArg, "UI draw list %u: surface write %u's RowPitch %u is less than a row", d, i, write.RowPitch);
     }
     return Gem::Result::Success;
 }
@@ -3533,23 +3540,23 @@ void CRenderQueue12::RecordWorld(const Canvas::GfxWorldDesc &world, const ViewTa
 //================================================================================================
 
 //------------------------------------------------------------------------------------------------
-Gem::Result CRenderQueue12::ValidateMeshItem(const Canvas::GfxMeshItem &item) const
+Gem::Result CRenderQueue12::ValidateMeshItem(const Canvas::GfxMeshItem &item, uint32_t w, uint32_t i) const
 {
     if (!item.pMeshData)
-        return Gem::Result::InvalidArg;
+        return RefuseFrame(Gem::Result::InvalidArg, "world %u: mesh item %u has no mesh data", w, i);
     if (item.SkinBoneCount && !item.pSkinPalette)
-        return Gem::Result::BadPointer;
+        return RefuseFrame(Gem::Result::BadPointer, "world %u: mesh item %u has a bone count and no skin palette", w, i);
 
     auto pMesh = static_cast<CMeshData12*>(item.pMeshData);
     if (pMesh->GetDevice() != m_pDevice)
-        return Gem::Result::InvalidArg;
+        return RefuseFrame(Gem::Result::InvalidArg, "world %u: mesh item %u's mesh data is another device's", w, i);
     const uint32_t group = item.MaterialGroup;
     if (group >= pMesh->GetNumMaterialGroups())
-        return Gem::Result::InvalidArg;
+        return RefuseFrame(Gem::Result::InvalidArg, "world %u: mesh item %u names material group %u of %u", w, i, group, pMesh->GetNumMaterialGroups());
 
     // A skin palette has an entry for every bone index of the group's vertices
     if (item.SkinBoneCount && item.SkinBoneCount < pMesh->GetSkinBoneCount(group))
-        return Gem::Result::InvalidArg;
+        return RefuseFrame(Gem::Result::InvalidArg, "world %u: mesh item %u's skin palette has %u bones, and its vertices use %u", w, i, item.SkinBoneCount, pMesh->GetSkinBoneCount(group));
 
     auto HasStream = [&](Canvas::GfxVertexBufferType type)
     {
@@ -3557,7 +3564,7 @@ Gem::Result CRenderQueue12::ValidateMeshItem(const Canvas::GfxMeshItem &item) co
         return pEntry && pEntry->pBuffer;
     };
     if (!HasStream(Canvas::GfxVertexBufferType::Position))
-        return Gem::Result::InvalidArg;
+        return RefuseFrame(Gem::Result::InvalidArg, "world %u: mesh item %u's material group has no positions", w, i);
 
     // A displaced draw needs its control points' UVs and normals, its material's textures, and
     // whole patches
@@ -3568,17 +3575,32 @@ Gem::Result CRenderQueue12::ValidateMeshItem(const Canvas::GfxMeshItem &item) co
         if (pDisp && pDisp->pDisplacementMap)
         {
             if (!HasStream(Canvas::GfxVertexBufferType::UV0) || !HasStream(Canvas::GfxVertexBufferType::Normal))
-                return Gem::Result::InvalidArg;
+                return RefuseFrame(Gem::Result::InvalidArg, "world %u: displaced mesh item %u has no UVs or no normals", w, i);
             if (!pMaterial->GetTexture(Canvas::MaterialLayerRole::Albedo) ||
                 !pMaterial->GetTexture(Canvas::MaterialLayerRole::AmbientOcclusion) ||
                 !pMaterial->GetTexture(Canvas::MaterialLayerRole::Roughness))
-                return Gem::Result::InvalidArg;
+                return RefuseFrame(Gem::Result::InvalidArg, "world %u: displaced mesh item %u's material lacks an albedo, ambient occlusion, or roughness texture", w, i);
             const uint32_t cpCount = pMesh->GetTotalVertexCount();
             if (cpCount == 0 || cpCount % 4u != 0)
-                return Gem::Result::InvalidArg;
+                return RefuseFrame(Gem::Result::InvalidArg, "world %u: displaced mesh item %u has %u control points, not whole patches of 4", w, i, cpCount);
         }
     }
     return Gem::Result::Success;
+}
+
+//------------------------------------------------------------------------------------------------
+Gem::Result CRenderQueue12::RefuseFrame(Gem::Result result, const char *format, ...) const
+{
+    if (Canvas::XLogger *pLogger = m_pDevice->GetLogger())
+    {
+        char reason[256];
+        va_list args;
+        va_start(args, format);
+        vsnprintf(reason, sizeof(reason), format, args);
+        va_end(args);
+        Canvas::LogError(pLogger, "XGfxRenderQueue::ExecuteFrame: %s", reason);
+    }
+    return result;
 }
 
 //------------------------------------------------------------------------------------------------
@@ -3587,7 +3609,7 @@ Gem::Result CRenderQueue12::ValidateFrame(const Canvas::GfxFrameDesc &frame) con
     if ((frame.ViewCount && !frame.pViews) ||
         (frame.WorldCount && !frame.pWorlds) ||
         (frame.UIDrawListCount && !frame.pUIDrawLists))
-        return Gem::Result::BadPointer;
+        return RefuseFrame(Gem::Result::BadPointer, "an array of the frame with a nonzero count is nullptr");
 
     for (uint32_t w = 0; w < frame.WorldCount; ++w)
     {
@@ -3595,13 +3617,13 @@ Gem::Result CRenderQueue12::ValidateFrame(const Canvas::GfxFrameDesc &frame) con
         if ((world.MeshItemCount && !world.pMeshItems) ||
             (world.LightItemCount && !world.pLightItems) ||
             (world.ShadowCasterCount && !world.pShadowCasters))
-            return Gem::Result::BadPointer;
+            return RefuseFrame(Gem::Result::BadPointer, "world %u: an array with a nonzero count is nullptr", w);
         if (!IsOwnSurface(world.Background.pSkyboxCubemapA) || !IsOwnSurface(world.Background.pSkyboxCubemapB) ||
             !IsOwnSurface(world.Background.pStarsCubemap) || !IsOwnSurface(world.Background.pMoonTexture))
-            return Gem::Result::InvalidArg;
+            return RefuseFrame(Gem::Result::InvalidArg, "world %u: a background surface is another device's", w);
         for (uint32_t i = 0; i < world.MeshItemCount; ++i)
         {
-            const Gem::Result result = ValidateMeshItem(world.pMeshItems[i]);
+            const Gem::Result result = ValidateMeshItem(world.pMeshItems[i], w, i);
             if (Gem::Failed(result))
                 return result;
         }
@@ -3610,12 +3632,12 @@ Gem::Result CRenderQueue12::ValidateFrame(const Canvas::GfxFrameDesc &frame) con
             const Canvas::GfxLightItem &light = world.pLightItems[i];
             if (light.FirstShadowCaster > world.ShadowCasterCount ||
                 light.ShadowCasterCount > world.ShadowCasterCount - light.FirstShadowCaster)
-                return Gem::Result::InvalidArg;
+                return RefuseFrame(Gem::Result::InvalidArg, "world %u: light item %u's shadow casters lie outside the world's %u", w, i, world.ShadowCasterCount);
         }
         for (uint32_t i = 0; i < world.ShadowCasterCount; ++i)
         {
             if (world.pShadowCasters[i] >= world.MeshItemCount)
-                return Gem::Result::InvalidArg;
+                return RefuseFrame(Gem::Result::InvalidArg, "world %u: shadow caster %u names mesh item %u of %u", w, i, world.pShadowCasters[i], world.MeshItemCount);
         }
     }
 
@@ -3623,23 +3645,23 @@ Gem::Result CRenderQueue12::ValidateFrame(const Canvas::GfxFrameDesc &frame) con
     {
         const Canvas::GfxFrameView &frameView = frame.pViews[v];
         if (frameView.ContentCount && !frameView.pContents)
-            return Gem::Result::BadPointer;
+            return RefuseFrame(Gem::Result::BadPointer, "view %u: it has contents and pContents is nullptr", v);
 
         // The target is a 2D render target of this queue's device, and the rectangle lies
         // within it
         if (!frameView.View.pTarget)
-            return Gem::Result::InvalidArg;
+            return RefuseFrame(Gem::Result::InvalidArg, "view %u: it has no target", v);
         if (!IsOwnSurface(frameView.View.pTarget))
-            return Gem::Result::InvalidArg;
+            return RefuseFrame(Gem::Result::InvalidArg, "view %u: its target is another device's", v);
         auto *pTarget = static_cast<CSurface12*>(frameView.View.pTarget);
         ID3D12Resource *pResource = pTarget->GetD3DResource();
         if (!pResource)
-            return Gem::Result::InvalidArg;
+            return RefuseFrame(Gem::Result::InvalidArg, "view %u: its target has no resource", v);
         const D3D12_RESOURCE_DESC desc = pResource->GetDesc();
         if (desc.Dimension != D3D12_RESOURCE_DIMENSION_TEXTURE2D ||
             !(desc.Flags & D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET) ||
             desc.SampleDesc.Count != 1)
-            return Gem::Result::InvalidArg;
+            return RefuseFrame(Gem::Result::InvalidArg, "view %u: its target is not a single-sample 2D render target", v);
 
         // Views draw with blending, so the target's format is a blendable render-target format
         D3D12_FEATURE_DATA_FORMAT_SUPPORT formatSupport = { desc.Format };
@@ -3647,10 +3669,10 @@ Gem::Result CRenderQueue12::ValidateFrame(const Canvas::GfxFrameDesc &frame) con
                 D3D12_FEATURE_FORMAT_SUPPORT, &formatSupport, sizeof(formatSupport))) ||
             !(formatSupport.Support1 & D3D12_FORMAT_SUPPORT1_RENDER_TARGET) ||
             !(formatSupport.Support1 & D3D12_FORMAT_SUPPORT1_BLENDABLE))
-            return Gem::Result::InvalidArg;
+            return RefuseFrame(Gem::Result::InvalidArg, "view %u: its target's format is not a blendable render-target format", v);
         UINT left, top, width, height;
         if (!ResolveViewRect(frameView.View.Rect, desc.Width, desc.Height, left, top, width, height))
-            return Gem::Result::InvalidArg;
+            return RefuseFrame(Gem::Result::InvalidArg, "view %u: its rectangle holds no pixels or extends past its target", v);
 
         for (uint32_t c = 0; c < frameView.ContentCount; ++c)
         {
@@ -3658,19 +3680,19 @@ Gem::Result CRenderQueue12::ValidateFrame(const Canvas::GfxFrameDesc &frame) con
             if (content.Type == Canvas::GfxViewContentType::World)
             {
                 if (content.Index >= frame.WorldCount)
-                    return Gem::Result::InvalidArg;
+                    return RefuseFrame(Gem::Result::InvalidArg, "view %u: content %u names world %u of %u", v, c, content.Index, frame.WorldCount);
             }
             else if (content.Type == Canvas::GfxViewContentType::UIDrawList)
             {
                 if (content.Index >= frame.UIDrawListCount)
-                    return Gem::Result::InvalidArg;
-                const Gem::Result result = ValidateUIDrawList(frame.pUIDrawLists[content.Index], frameView.View.pTarget);
+                    return RefuseFrame(Gem::Result::InvalidArg, "view %u: content %u names UI draw list %u of %u", v, c, content.Index, frame.UIDrawListCount);
+                const Gem::Result result = ValidateUIDrawList(frame.pUIDrawLists[content.Index], content.Index, frameView.View.pTarget);
                 if (Gem::Failed(result))
                     return result;
             }
             else
             {
-                return Gem::Result::InvalidArg;
+                return RefuseFrame(Gem::Result::InvalidArg, "view %u: content %u has an unknown type", v, c);
             }
         }
     }
@@ -3866,7 +3888,10 @@ GEMMETHODIMP CRenderQueue12::Present(Canvas::XGfxSwapChain *pSwapChain)
         return Gem::Result::BadPointer;
     CSwapChain12 *pSwapChain12 = static_cast<CSwapChain12*>(pSwapChain);
     if (pSwapChain12->m_pRenderQueue != this)
+    {
+        Canvas::LogError(m_pDevice->GetLogger(), "XGfxRenderQueue::Present: the swap chain is another device's");
         return Gem::Result::InvalidArg;
+    }
 
     try
     {
