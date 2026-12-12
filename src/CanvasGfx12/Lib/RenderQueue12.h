@@ -25,7 +25,7 @@ class CSwapChain12;
 class CBuffer12;
 
 // Private representation of one displaced patch-grid draw queued by
-// CRenderQueue12::DrawMesh and drawn after the world's other mesh items.
+// CRenderQueue12::AddMeshDraw and drawn after the world's other mesh items.
 // Carries the GPU resources, the per-tile world transform applied to
 // CP positions, and the displacement decode scalars.  CP data (positions
 // and UVs) is sourced from the mesh's vertex buffers and bound at draw
@@ -44,6 +44,20 @@ struct DisplacedDrawDesc
     float                        MapScale         = 0.0f;
     float                        MapBias          = 0.0f;
     bool                         ShadowsOnly      = false;  // Only casts shadows, drawing nothing in the G-buffers
+};
+
+// One mesh item's draw in the geometry pass: the resources the draw reads, which the pass
+// declares, and the root arguments the pass binds for it.
+struct MeshDraw
+{
+    CBuffer12                   *pBuffers[6]      = {};  // vertex streams; [0] positions, the rest optional
+    CSurface12                  *pTextures[6]     = {};  // material textures, each optional
+    D3D12_GPU_VIRTUAL_ADDRESS    Positions        = 0;
+    D3D12_GPU_VIRTUAL_ADDRESS    ObjectConstants  = 0;
+    D3D12_GPU_DESCRIPTOR_HANDLE  Streams          = {};
+    D3D12_GPU_DESCRIPTOR_HANDLE  Material         = {};
+    D3D12_GPU_VIRTUAL_ADDRESS    BoneMatrices     = 0;
+    UINT                         VertexCount      = 0;
 };
 
 // The view a world or UI draw list draws into: its target, the target's render-target view and
@@ -554,15 +568,11 @@ public:
     //   m_pShadowAtlas        - committed resource holding the depth data.
     //   m_ShadowAtlasSize     - atlas side length in texels (square).
     //   m_ShadowAtlasTilesPerSide - grid resolution (2 -> 2x2 = 4 tiles).
-    //   m_ShadowAtlasDSV      - cached DSV referencing the whole atlas;
-    //                           individual tiles select their region via
-    //                           viewport / scissor / clear rect.
     //   m_NextShadowTileIndex - per-world allocator counter; reset to 0
     //                           by ResetWorldState.
     Gem::TGemPtr<CSurface12>     m_pShadowAtlas;
     UINT                         m_ShadowAtlasSize         = 0;
     UINT                         m_ShadowAtlasTilesPerSide = 0;
-    D3D12_CPU_DESCRIPTOR_HANDLE  m_ShadowAtlasDSV          = {};
     UINT                         m_NextShadowTileIndex     = 0;
 
     static const UINT kShadowAtlasDefaultSize     = 4096;
@@ -647,12 +657,6 @@ public:
     D3D12_CPU_DESCRIPTOR_HANDLE  m_CurrentDSV = {};
     D3D12_CPU_DESCRIPTOR_HANDLE  m_GBufferRTVs[5] = {};
 
-    // The G-buffer region the current world draws into: its view's size, at the G-buffers'
-    // top-left corner.  Passes that switch to another render target (e.g. shadow atlas tiles)
-    // restore it, so the world's later geometry draws stay in its region.
-    D3D12_VIEWPORT               m_WorldViewport = {};
-    D3D12_RECT                   m_WorldScissor  = {};
-
     // The current world's displaced-mesh draws, drawn after its other mesh items, and the index
     // of each mesh item's displaced draw, or kNoDisplacedDraw, so the shadow pass can find a
     // light's casters among them.
@@ -729,7 +733,7 @@ public:
     GEMMETHOD(Present)(Canvas::XGfxSwapChain *pSwapChain) final;
     GEMMETHOD(FinalizeUploadAsShaderResource)(Canvas::XGfxSurface *pSurface) final;
 
-    // Internal: queue a displaced-mesh draw for mesh item itemIndex, called by DrawMesh when it
+    // Internal: queue a displaced-mesh draw for mesh item itemIndex, called by AddMeshDraw when it
     // detects a PatchList4CP mesh paired with a displacement-enabled material.
     Gem::Result SubmitDisplacedDraw(const DisplacedDrawDesc &desc, uint32_t itemIndex);
 
@@ -738,8 +742,9 @@ public:
     ID3D12CommandQueue *GetD3DCommandQueue() { return m_pCommandQueue; }
     UINT64 GetFenceValue() const { return m_FenceValue; }
 
-    // Draws mesh item itemIndex of the current world into the G-buffers.  throw(Gem::GemError)
-    void DrawMesh(const Canvas::GfxMeshItem &item, uint32_t itemIndex);
+    // Prepares mesh item itemIndex of the current world for the geometry pass: appends its draw
+    // to draws, or queues a displaced draw.  throw(Gem::GemError)
+    void AddMeshDraw(const Canvas::GfxMeshItem &item, uint32_t itemIndex, std::vector<MeshDraw> &draws);
 
     // Checks a frame description before anything of it is recorded
     Gem::Result ValidateFrame(const Canvas::GfxFrameDesc &frame) const;

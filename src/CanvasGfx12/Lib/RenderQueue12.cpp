@@ -656,10 +656,10 @@ void CRenderQueue12::EnsureShadowAtlas()
     m_ShadowAtlasSize          = atlasSize;
     m_ShadowAtlasTilesPerSide  = kShadowAtlasTilesPerSide;
 
-    // Note: m_ShadowAtlasDSV is allocated per world (in RecordWorld's
-    // shadow pass block), not here.  The DSV descriptor heap is round-robin and
-    // would otherwise eventually wrap and overwrite our cached slot,
-    // silently rebinding m_ShadowAtlasDSV to whatever resource came next.
+    // The atlas DSV is created per world (in RecordWorld's shadow pass block),
+    // not here.  The DSV descriptor heap is round-robin and would eventually
+    // wrap and overwrite a cached slot, silently rebinding it to whatever
+    // resource came next.
 }
 
 //------------------------------------------------------------------------------------------------
@@ -1772,7 +1772,7 @@ GEMMETHODIMP CRenderQueue12::FinalizeUploadAsShaderResource(Canvas::XGfxSurface 
 }
 
 //------------------------------------------------------------------------------------------------
-void CRenderQueue12::DrawMesh(const Canvas::GfxMeshItem &item, uint32_t itemIndex)
+void CRenderQueue12::AddMeshDraw(const Canvas::GfxMeshItem &item, uint32_t itemIndex, std::vector<MeshDraw> &draws)
 {
     // ValidateMeshItem has checked the item's mesh data, material group, and streams
     {
@@ -1934,56 +1934,22 @@ void CRenderQueue12::DrawMesh(const Canvas::GfxMeshItem &item, uint32_t itemInde
         // Per-object constants are bound as a root CBV (b1) directly from the upload ring.
         D3D12_GPU_VIRTUAL_ADDRESS perObjectCbvAddr = hw.GpuAddress;
 
-        // Set root SRV (param 1) for positions (t0)
-        D3D12_GPU_VIRTUAL_ADDRESS posGpuAddr = pPosBuf->GetD3DResource()->GetGPUVirtualAddress();
-        D3D12_RESOURCE_DESC posDesc = pPosBuf->GetD3DResource()->GetDesc();
-        UINT vertexCount = static_cast<UINT>(posDesc.Width / sizeof(Canvas::Math::FloatVector4));
-        
-        // Create a task for the draw call
-        auto& drawTask = CreateGpuTask("DrawMesh");
-        m_GpuTaskGraph.DeclareBufferUsage(drawTask, pPosBuf,
-            D3D12_BARRIER_SYNC_VERTEX_SHADING,
-            D3D12_BARRIER_ACCESS_SHADER_RESOURCE);
-        if (pNormBuf)
-            m_GpuTaskGraph.DeclareBufferUsage(drawTask, pNormBuf,
-                D3D12_BARRIER_SYNC_VERTEX_SHADING, D3D12_BARRIER_ACCESS_SHADER_RESOURCE);
-        if (pUV0Buf)
-            m_GpuTaskGraph.DeclareBufferUsage(drawTask, pUV0Buf,
-                D3D12_BARRIER_SYNC_VERTEX_SHADING, D3D12_BARRIER_ACCESS_SHADER_RESOURCE);
-        if (pTanBuf)
-            m_GpuTaskGraph.DeclareBufferUsage(drawTask, pTanBuf,
-                D3D12_BARRIER_SYNC_VERTEX_SHADING, D3D12_BARRIER_ACCESS_SHADER_RESOURCE);
-        if (pBoneIBuf)
-            m_GpuTaskGraph.DeclareBufferUsage(drawTask, pBoneIBuf,
-                D3D12_BARRIER_SYNC_VERTEX_SHADING, D3D12_BARRIER_ACCESS_SHADER_RESOURCE);
-        if (pBoneWBuf)
-            m_GpuTaskGraph.DeclareBufferUsage(drawTask, pBoneWBuf,
-                D3D12_BARRIER_SYNC_VERTEX_SHADING, D3D12_BARRIER_ACCESS_SHADER_RESOURCE);
+        MeshDraw draw;
+        draw.pBuffers[0] = pPosBuf;
+        draw.pBuffers[1] = pNormBuf;
+        draw.pBuffers[2] = pUV0Buf;
+        draw.pBuffers[3] = pTanBuf;
+        draw.pBuffers[4] = pBoneIBuf;
+        draw.pBuffers[5] = pBoneWBuf;
         for (UINT i = 0; i < 6; ++i)
-        {
-            if (pTextures[i])
-            {
-                DeclareGpuTextureUsage(drawTask, pTextures[i],
-                    D3D12_BARRIER_LAYOUT_SHADER_RESOURCE,
-                    D3D12_BARRIER_SYNC_PIXEL_SHADING,
-                    D3D12_BARRIER_ACCESS_SHADER_RESOURCE);
-            }
-        }
-        drawTask.RecordFunc = [posGpuAddr, perObjectCbvAddr, meshStreamHandle, materialHandle, boneMatricesGpuAddr, vertexCount, this](ID3D12GraphicsCommandList* pCL)
-        {
-            pCL->SetPipelineState(GetActiveDefaultPSO());
-            pCL->SetGraphicsRootSignature(m_pDefaultRootSig);
-            pCL->OMSetRenderTargets(5, m_GBufferRTVs, FALSE, &m_CurrentDSV);
-            pCL->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-            pCL->SetDescriptorHeaps(2, m_DescriptorHeapsArray);
-            pCL->SetGraphicsRootShaderResourceView(1, posGpuAddr);           // t0 positions
-            pCL->SetGraphicsRootConstantBufferView(2, perObjectCbvAddr);     // b1 per-object
-            pCL->SetGraphicsRootDescriptorTable(3, meshStreamHandle);        // t1-t3, t10-t11
-            pCL->SetGraphicsRootDescriptorTable(4, materialHandle);          // t4-t9 material
-            pCL->SetGraphicsRootShaderResourceView(5, boneMatricesGpuAddr);  // t12 bone palette
-            pCL->DrawInstanced(vertexCount, 1, 0, 0);
-        };
-        m_GpuTaskGraph.InsertTask(drawTask);
+            draw.pTextures[i] = pTextures[i];
+        draw.Positions = pPosBuf->GetD3DResource()->GetGPUVirtualAddress();
+        draw.ObjectConstants = perObjectCbvAddr;
+        draw.Streams = meshStreamHandle;
+        draw.Material = materialHandle;
+        draw.BoneMatrices = boneMatricesGpuAddr;
+        draw.VertexCount = static_cast<UINT>(pPosBuf->GetD3DResource()->GetDesc().Width / sizeof(Canvas::Math::FloatVector4));
+        draws.push_back(draw);
     }
 }
 
@@ -2129,6 +2095,10 @@ void CRenderQueue12::DrawUI(const ViewTarget &view)
         recordOps.push_back(record);
     }
 
+    // The PSOs for the view's format
+    ID3D12PipelineState* pTextPSO = m_pTextPSO;
+    ID3D12PipelineState* pRectPSO = m_pRectPSO;
+
     auto& drawTask = CreateGpuTask("DrawUI");
     DeclareGpuTextureUsage(drawTask, pTarget,
         D3D12_BARRIER_LAYOUT_RENDER_TARGET,
@@ -2143,7 +2113,7 @@ void CRenderQueue12::DrawUI(const ViewTarget &view)
     }
 
     const std::vector<UIRecordOp>* pRecordOps = &recordOps;
-    drawTask.RecordFunc = [pRecordOps, glyphsAddr, targetRTV, viewViewport, this](ID3D12GraphicsCommandList* pCL)
+    drawTask.RecordFunc = [pRecordOps, glyphsAddr, targetRTV, viewViewport, pTextPSO, pRectPSO, this](ID3D12GraphicsCommandList* pCL)
     {
         pCL->OMSetRenderTargets(1, &targetRTV, FALSE, nullptr);
         pCL->RSSetViewports(1, &viewViewport);
@@ -2159,7 +2129,7 @@ void CRenderQueue12::DrawUI(const ViewTarget &view)
                 if (bound != Bound::GlyphRun)
                 {
                     pCL->SetGraphicsRootSignature(m_pTextRootSig);
-                    pCL->SetPipelineState(m_pTextPSO);
+                    pCL->SetPipelineState(pTextPSO);
                     pCL->SetGraphicsRootConstantBufferView(0, record.Constants);
                     pCL->SetGraphicsRootShaderResourceView(1, glyphsAddr);
                     bound = Bound::GlyphRun;
@@ -2171,7 +2141,7 @@ void CRenderQueue12::DrawUI(const ViewTarget &view)
                 if (bound != Bound::Box)
                 {
                     pCL->SetGraphicsRootSignature(m_pRectRootSig);
-                    pCL->SetPipelineState(m_pRectPSO);
+                    pCL->SetPipelineState(pRectPSO);
                     bound = Bound::Box;
                 }
                 pCL->SetGraphicsRootConstantBufferView(0, record.Constants);
@@ -2747,41 +2717,8 @@ void CRenderQueue12::RecordWorld(const Canvas::GfxWorldDesc &world, const ViewTa
         m_DisplacedDrawByItem.assign(world.MeshItemCount, kNoDisplacedDraw);
 
         // The world draws into the G-buffers' top-left corner, the size of its view
-        m_WorldViewport = { 0.0f, 0.0f, static_cast<float>(view.Width), static_cast<float>(view.Height), 0.0f, 1.0f };
-        m_WorldScissor  = { 0, 0, static_cast<LONG>(view.Width), static_cast<LONG>(view.Height) };
-
-        // Geometry pass setup: clear the world's region of the G-buffers and depth buffer, then
-        // set up the geometry pass state
-        {
-            auto& task = CreateGpuTask("GBufferPass");
-            CSurface12* gbuffers[] = { m_pGBufferNormals, m_pGBufferDiffuseColor, m_pGBufferWorldPos, m_pGBufferPBR, m_pGBufferEmissive };
-            for (CSurface12* pGBuffer : gbuffers)
-            {
-                DeclareGpuTextureUsage(task, pGBuffer,
-                    D3D12_BARRIER_LAYOUT_RENDER_TARGET,
-                    D3D12_BARRIER_SYNC_RENDER_TARGET,
-                    D3D12_BARRIER_ACCESS_RENDER_TARGET);
-            }
-            DeclareGpuTextureUsage(task, m_pDepthBuffer,
-                D3D12_BARRIER_LAYOUT_DEPTH_STENCIL_WRITE,
-                D3D12_BARRIER_SYNC_DEPTH_STENCIL,
-                D3D12_BARRIER_ACCESS_DEPTH_STENCIL_WRITE);
-            task.RecordFunc = [this](ID3D12GraphicsCommandList* pCL)
-            {
-                const float clearColor[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
-                for (const auto& rtv : m_GBufferRTVs)
-                    pCL->ClearRenderTargetView(rtv, clearColor, 1, &m_WorldScissor);
-                pCL->ClearDepthStencilView(m_CurrentDSV, D3D12_CLEAR_FLAG_DEPTH, 0.0f, 0, 1, &m_WorldScissor);
-                pCL->OMSetRenderTargets(5, m_GBufferRTVs, FALSE, &m_CurrentDSV);
-                pCL->RSSetViewports(1, &m_WorldViewport);
-                pCL->RSSetScissorRects(1, &m_WorldScissor);
-                pCL->SetPipelineState(GetActiveDefaultPSO());
-                pCL->SetGraphicsRootSignature(m_pDefaultRootSig);
-                pCL->SetDescriptorHeaps(2, m_DescriptorHeapsArray);
-                pCL->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-            };
-            m_GpuTaskGraph.InsertTask(task);
-        }
+        const D3D12_VIEWPORT worldViewport = { 0.0f, 0.0f, static_cast<float>(view.Width), static_cast<float>(view.Height), 0.0f, 1.0f };
+        const D3D12_RECT worldScissor = { 0, 0, static_cast<LONG>(view.Width), static_cast<LONG>(view.Height) };
 
         for (uint32_t i = 0; i < world.LightItemCount; ++i)
             AddLight(world.pLightItems[i]);
@@ -2952,27 +2889,255 @@ void CRenderQueue12::RecordWorld(const Canvas::GfxWorldDesc &world, const ViewTa
         
         D3D12_GPU_VIRTUAL_ADDRESS frameCBVAddress = hw.GpuAddress;
 
-        // Bind per-frame constants for the geometry pass
-        auto& frameConstTask = CreateGpuTask("FrameConstants");
-        frameConstTask.RecordFunc = [frameCBVAddress](ID3D12GraphicsCommandList* pCL)
-        {
-            pCL->SetGraphicsRootConstantBufferView(0, frameCBVAddress);
-        };
-        m_GpuTaskGraph.InsertTask(frameConstTask);
-
-        // The world's mesh items, in order
+        // The world's mesh items, in order.  Displaced meshes queue into m_DisplacedDraws.
+        std::vector<MeshDraw> meshDraws;
+        meshDraws.reserve(world.MeshItemCount);
         for (uint32_t i = 0; i < world.MeshItemCount; ++i)
-            DrawMesh(world.pMeshItems[i], i);
+            AddMeshDraw(world.pMeshItems[i], i, meshDraws);
+
+        // The displaced root signatures declare their texture SRV ranges DATA_STATIC, which
+        // forbids any state change on a resource while a command list that binds it is in
+        // flight.  So a displaced draw binds a texture only once its upload's COMMON ->
+        // SHADER_RESOURCE fixup has retired on the GPU; until then the draw is skipped, and the
+        // scene graph submits it again next frame.
+        auto isReady = [this](Canvas::XGfxSurface* pSurface) -> bool
+        {
+            auto* pSurf = static_cast<CSurface12*>(pSurface);
+            if (!pSurf || !pSurf->m_UploadFixupToken.IsValid())
+                return true;
+            ID3D12Fence* pFence = m_pDevice->GetResourceManager().GetTimelineFence(
+                pSurf->m_UploadFixupToken.TimelineId);
+            return pFence && pFence->GetCompletedValue() >= pSurf->m_UploadFixupToken.Value;
+        };
+
+        // Descriptors and constants of the displaced draws, in the geometry and shadow passes
+        ID3D12Device* pD3DDevice = m_pDevice->GetD3DDevice();
+        const UINT incSize = m_CbvSrvUavIncrement;
+        const D3D12_CPU_DESCRIPTOR_HANDLE srvHeapCpuStart = m_pShaderResourceDescriptorHeap->GetCPUDescriptorHandleForHeapStart();
+        const D3D12_GPU_DESCRIPTOR_HANDLE srvHeapGpuStart = m_pShaderResourceDescriptorHeap->GetGPUDescriptorHandleForHeapStart();
+        auto srvGpuHandle = [&](UINT slot) -> D3D12_GPU_DESCRIPTOR_HANDLE
+        {
+            return CD3DX12_GPU_DESCRIPTOR_HANDLE(srvHeapGpuStart, slot, incSize);
+        };
+        auto createTexture2DSRV = [&](Canvas::XGfxSurface* pSurface, UINT slot)
+        {
+            ID3D12Resource* pRes = static_cast<CSurface12*>(pSurface)->GetD3DResource();
+            D3D12_RESOURCE_DESC desc = pRes->GetDesc();
+            D3D12_SHADER_RESOURCE_VIEW_DESC srv = {};
+            srv.Format                        = desc.Format;
+            srv.ViewDimension                 = D3D12_SRV_DIMENSION_TEXTURE2D;
+            srv.Shader4ComponentMapping       = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+            srv.Texture2D.MostDetailedMip     = 0;
+            srv.Texture2D.MipLevels           = desc.MipLevels;
+            srv.Texture2D.PlaneSlice          = 0;
+            srv.Texture2D.ResourceMinLODClamp = 0.0f;
+            pD3DDevice->CreateShaderResourceView(pRes, &srv, CD3DX12_CPU_DESCRIPTOR_HANDLE(srvHeapCpuStart, slot, incSize));
+        };
+        auto createStructuredBufferSRV = [&](CBuffer12* pBuffer, UINT stride, UINT slot)
+        {
+            ID3D12Resource* pRes = pBuffer->GetD3DResource();
+            D3D12_RESOURCE_DESC desc = pRes->GetDesc();
+            D3D12_SHADER_RESOURCE_VIEW_DESC srv = {};
+            srv.Format                     = DXGI_FORMAT_UNKNOWN;
+            srv.ViewDimension              = D3D12_SRV_DIMENSION_BUFFER;
+            srv.Shader4ComponentMapping    = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+            srv.Buffer.NumElements         = static_cast<UINT>(desc.Width / stride);
+            srv.Buffer.StructureByteStride = stride;
+            pD3DDevice->CreateShaderResourceView(pRes, &srv, CD3DX12_CPU_DESCRIPTOR_HANDLE(srvHeapCpuStart, slot, incSize));
+        };
+
+        // A displaced draw's constants: its world transform and displacement decode
+        const uint64_t displacedCbSize = (sizeof(HlslTypes::HlslDisplacedConstants) + cbAlignment - 1) & ~(cbAlignment - 1);
+        auto uploadDisplacedConstants = [&](const DisplacedDrawDesc& sub) -> D3D12_GPU_VIRTUAL_ADDRESS
+        {
+            HlslTypes::HlslDisplacedConstants tileCb = {};
+            memcpy(&tileCb.World, &sub.World, sizeof(tileCb.World));
+            const Canvas::Math::FloatMatrix4x4 tileNormalMatrix = Canvas::Math::NormalMatrix(sub.World);
+            memcpy(&tileCb.WorldInvTranspose, &tileNormalMatrix, sizeof(tileCb.WorldInvTranspose));
+            tileCb.MapScale = sub.MapScale;
+            tileCb.MapBias  = sub.MapBias;
+
+            HostWriteAllocation tileHw;
+            Gem::ThrowGemError(m_UploadRing.AllocateFromRing(displacedCbSize, tileHw));
+            memcpy(tileHw.pMapped, &tileCb, sizeof(tileCb));
+            return tileHw.GpuAddress;
+        };
+
+        // The resources a displaced draw's vertex, hull, and domain shaders read.
+        // SYNC_VERTEX_SHADING covers VS / HS / DS / GS: the HS reads the displacement map for
+        // distance + curvature LOD, and the DS reads it for the displacement lift.
+        auto declareDisplacedGeometry = [this](Canvas::CGpuTask& task, const DisplacedDrawDesc& sub)
+        {
+            DeclareGpuTextureUsage(task, static_cast<CSurface12*>(sub.pDisplacementMap),
+                D3D12_BARRIER_LAYOUT_SHADER_RESOURCE,
+                D3D12_BARRIER_SYNC_VERTEX_SHADING,
+                D3D12_BARRIER_ACCESS_SHADER_RESOURCE);
+            for (CBuffer12* pBuffer : { sub.pPositions, sub.pUV0s, sub.pNormals })
+            {
+                m_GpuTaskGraph.DeclareBufferUsage(task, pBuffer,
+                    D3D12_BARRIER_SYNC_VERTEX_SHADING,
+                    D3D12_BARRIER_ACCESS_SHADER_RESOURCE);
+            }
+        };
 
         //==========================================================================================
-        // Shadow pass: depth-only displaced-mesh draws into per-light atlas
-        // tiles.  One CGpuTask per (resolved shadow caster x ready displaced
-        // tile).  The first task targeting a given tile clears it; the
-        // remaining tasks for that tile just accumulate depth.  Declared
-        // resource usage (DEPTH_STENCIL_WRITE on the atlas + SHADER_RESOURCE
-        // on each displacement map) drives automatic barriers; the composite's
-        // SHADER_RESOURCE declaration on the atlas downstream finishes
-        // the DSV-write -> SRV-read transition.
+        // Displaced-mesh draws: GPU-tessellated patch lists writing into the G-buffer, with the
+        // same MRT shape as the mesh draws, so the composite picks up displaced pixels uniformly
+        // with the rest of the scene.
+        //==========================================================================================
+        struct DisplacedGeometryDraw
+        {
+            const DisplacedDrawDesc    *pDesc;
+            D3D12_GPU_VIRTUAL_ADDRESS   Constants;
+            D3D12_GPU_DESCRIPTOR_HANDLE Map;
+            D3D12_GPU_DESCRIPTOR_HANDLE Material;
+            D3D12_GPU_DESCRIPTOR_HANDLE ControlPoints;
+            UINT                        ControlPointCount;
+        };
+        std::vector<DisplacedGeometryDraw> displacedDraws;
+        for (const DisplacedDrawDesc& sub : m_DisplacedDraws)
+        {
+            if (sub.ShadowsOnly)
+                continue;
+            if (!isReady(sub.pDisplacementMap) || !isReady(sub.pAlbedo) ||
+                !isReady(sub.pAOMap)           || !isReady(sub.pRoughnessMap))
+            {
+                continue;
+            }
+
+            // Seven contiguous SRV slots, which three descriptor tables index into:
+            //   base+0      -> t0  displacement map     (visibility ALL)
+            //   base+1..+3  -> t1..t3 atlases           (visibility PIXEL)
+            //   base+4..+6  -> t4..t6 pos / UV / normal (visibility VERTEX)
+            constexpr UINT kDisplacedSRVCount = 7;
+            const UINT baseSrvSlot = AllocateSRVSlots(kDisplacedSRVCount);
+            createTexture2DSRV(sub.pDisplacementMap, baseSrvSlot + 0);
+            createTexture2DSRV(sub.pAlbedo,          baseSrvSlot + 1);
+            createTexture2DSRV(sub.pAOMap,           baseSrvSlot + 2);
+            createTexture2DSRV(sub.pRoughnessMap,    baseSrvSlot + 3);
+            createStructuredBufferSRV(sub.pPositions, sizeof(Canvas::Math::FloatVector4), baseSrvSlot + 4);
+            createStructuredBufferSRV(sub.pUV0s,      sizeof(Canvas::Math::FloatVector2), baseSrvSlot + 5);
+            createStructuredBufferSRV(sub.pNormals,   sizeof(Canvas::Math::FloatVector4), baseSrvSlot + 6);
+
+            displacedDraws.push_back({ &sub, uploadDisplacedConstants(sub),
+                srvGpuHandle(baseSrvSlot), srvGpuHandle(baseSrvSlot + 1), srvGpuHandle(baseSrvSlot + 4),
+                sub.CPVertexCount });
+        }
+
+        //==========================================================================================
+        // Geometry pass: clear the world's region of the G-buffers and depth buffer, then draw
+        // the world's mesh items, and its displaced draws after them.
+        //==========================================================================================
+        {
+            ID3D12PipelineState* pDefaultPSO = GetActiveDefaultPSO();
+            ID3D12PipelineState* pDisplacedPSO = nullptr;
+            if (!displacedDraws.empty())
+            {
+                EnsureDisplacedPSO();
+                pDisplacedPSO = GetActiveDisplacedPSO();
+            }
+            const std::array<D3D12_CPU_DESCRIPTOR_HANDLE, 5> gbufferRTVs = std::to_array(m_GBufferRTVs);
+            const D3D12_CPU_DESCRIPTOR_HANDLE depthDSV = m_CurrentDSV;
+
+            auto& task = CreateGpuTask("GeometryPass");
+            CSurface12* gbuffers[] = { m_pGBufferNormals, m_pGBufferDiffuseColor, m_pGBufferWorldPos, m_pGBufferPBR, m_pGBufferEmissive };
+            for (CSurface12* pGBuffer : gbuffers)
+            {
+                DeclareGpuTextureUsage(task, pGBuffer,
+                    D3D12_BARRIER_LAYOUT_RENDER_TARGET,
+                    D3D12_BARRIER_SYNC_RENDER_TARGET,
+                    D3D12_BARRIER_ACCESS_RENDER_TARGET);
+            }
+            DeclareGpuTextureUsage(task, m_pDepthBuffer,
+                D3D12_BARRIER_LAYOUT_DEPTH_STENCIL_WRITE,
+                D3D12_BARRIER_SYNC_DEPTH_STENCIL,
+                D3D12_BARRIER_ACCESS_DEPTH_STENCIL_WRITE);
+            for (const MeshDraw& draw : meshDraws)
+            {
+                for (CBuffer12* pBuffer : draw.pBuffers)
+                {
+                    if (pBuffer)
+                        m_GpuTaskGraph.DeclareBufferUsage(task, pBuffer,
+                            D3D12_BARRIER_SYNC_VERTEX_SHADING,
+                            D3D12_BARRIER_ACCESS_SHADER_RESOURCE);
+                }
+                for (CSurface12* pTexture : draw.pTextures)
+                {
+                    if (pTexture)
+                        DeclareGpuTextureUsage(task, pTexture,
+                            D3D12_BARRIER_LAYOUT_SHADER_RESOURCE,
+                            D3D12_BARRIER_SYNC_PIXEL_SHADING,
+                            D3D12_BARRIER_ACCESS_SHADER_RESOURCE);
+                }
+            }
+            for (const DisplacedGeometryDraw& draw : displacedDraws)
+            {
+                declareDisplacedGeometry(task, *draw.pDesc);
+                for (Canvas::XGfxSurface* pAtlas : { draw.pDesc->pAlbedo, draw.pDesc->pAOMap, draw.pDesc->pRoughnessMap })
+                {
+                    DeclareGpuTextureUsage(task, static_cast<CSurface12*>(pAtlas),
+                        D3D12_BARRIER_LAYOUT_SHADER_RESOURCE,
+                        D3D12_BARRIER_SYNC_PIXEL_SHADING,
+                        D3D12_BARRIER_ACCESS_SHADER_RESOURCE);
+                }
+            }
+
+            // The recording function runs inside InsertTask, so it reads the draws from this
+            // stack frame
+            const std::vector<MeshDraw>* pMeshDraws = &meshDraws;
+            const std::vector<DisplacedGeometryDraw>* pDisplacedDraws = &displacedDraws;
+            task.RecordFunc = [this, pMeshDraws, pDisplacedDraws, gbufferRTVs, depthDSV, worldViewport, worldScissor,
+                               pDefaultPSO, pDisplacedPSO, frameCBVAddress](ID3D12GraphicsCommandList* pCL)
+            {
+                const float clearColor[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+                for (const auto& rtv : gbufferRTVs)
+                    pCL->ClearRenderTargetView(rtv, clearColor, 1, &worldScissor);
+                pCL->ClearDepthStencilView(depthDSV, D3D12_CLEAR_FLAG_DEPTH, 0.0f, 0, 1, &worldScissor);
+                pCL->OMSetRenderTargets(static_cast<UINT>(gbufferRTVs.size()), gbufferRTVs.data(), FALSE, &depthDSV);
+                pCL->RSSetViewports(1, &worldViewport);
+                pCL->RSSetScissorRects(1, &worldScissor);
+                pCL->SetDescriptorHeaps(2, m_DescriptorHeapsArray);
+
+                if (!pMeshDraws->empty())
+                {
+                    pCL->SetPipelineState(pDefaultPSO);
+                    pCL->SetGraphicsRootSignature(m_pDefaultRootSig);
+                    pCL->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+                    pCL->SetGraphicsRootConstantBufferView(0, frameCBVAddress);       // b0 per-frame
+                    for (const MeshDraw& draw : *pMeshDraws)
+                    {
+                        pCL->SetGraphicsRootShaderResourceView(1, draw.Positions);        // t0 positions
+                        pCL->SetGraphicsRootConstantBufferView(2, draw.ObjectConstants);  // b1 per-object
+                        pCL->SetGraphicsRootDescriptorTable(3, draw.Streams);             // t1-t3, t10-t11
+                        pCL->SetGraphicsRootDescriptorTable(4, draw.Material);            // t4-t9 material
+                        pCL->SetGraphicsRootShaderResourceView(5, draw.BoneMatrices);     // t12 bone palette
+                        pCL->DrawInstanced(draw.VertexCount, 1, 0, 0);
+                    }
+                }
+
+                if (!pDisplacedDraws->empty())
+                {
+                    pCL->SetPipelineState(pDisplacedPSO);
+                    pCL->SetGraphicsRootSignature(m_pDisplacedRootSig);
+                    pCL->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_4_CONTROL_POINT_PATCHLIST);
+                    pCL->SetGraphicsRootConstantBufferView(0, frameCBVAddress);
+                    for (const DisplacedGeometryDraw& draw : *pDisplacedDraws)
+                    {
+                        pCL->SetGraphicsRootConstantBufferView(1, draw.Constants);
+                        pCL->SetGraphicsRootDescriptorTable(2, draw.Map);
+                        pCL->SetGraphicsRootDescriptorTable(3, draw.Material);
+                        pCL->SetGraphicsRootDescriptorTable(4, draw.ControlPoints);
+                        pCL->DrawInstanced(draw.ControlPointCount, 1, 0, 0);
+                    }
+                }
+            };
+            m_GpuTaskGraph.InsertTask(task);
+        }
+
+        //==========================================================================================
+        // Shadow pass: depth-only displaced-mesh draws into per-light atlas tiles.  The first
+        // draw into a tile clears it; the rest accumulate depth.  The composite's
+        // SHADER_RESOURCE declaration on the atlas finishes the DSV-write -> SRV-read transition.
         //==========================================================================================
         bool anyResolvedShadowCaster = false;
         for (const auto& c : m_PendingShadowCasters)
@@ -2981,38 +3146,36 @@ void CRenderQueue12::RecordWorld(const Canvas::GfxWorldDesc &world, const ViewTa
         if (anyResolvedShadowCaster && !m_DisplacedDraws.empty())
         {
             EnsureDisplacedShadowPSO();
-            // Re-create the atlas DSV every frame.  The DSV descriptor heap
-            // is a fence-protected ring (m_DSVRing), and a cached handle
-            // from a long-lived resource would eventually be overwritten by
-            // a new DSV pointing to a different resource (m_pDepthBuffer in
-            // particular) -- after that the shadow tasks would write the
-            // scene depth buffer, breaking the geometry pass's depth test.
-            m_ShadowAtlasDSV = CreateDepthStencilView(m_pShadowAtlas);
-
-            ID3D12Device* pD3DDevice = m_pDevice->GetD3DDevice();
-            const UINT incSize = m_CbvSrvUavIncrement;
+            // Create the atlas DSV every frame.  The DSV descriptor heap is a fence-protected
+            // ring (m_DSVRing), and a cached handle would eventually be overwritten by a DSV of
+            // another resource (m_pDepthBuffer in particular), after which the shadow pass
+            // would write the scene depth buffer.
+            const D3D12_CPU_DESCRIPTOR_HANDLE atlasDSV = CreateDepthStencilView(m_pShadowAtlas);
 
             const uint64_t shadowCbAlignedSize =
                 (sizeof(Canvas::Math::FloatMatrix4x4) + cbAlignment - 1) & ~(cbAlignment - 1);
-            const uint64_t displacedCbAlignedSize =
-                (sizeof(HlslTypes::HlslDisplacedConstants) + cbAlignment - 1) & ~(cbAlignment - 1);
 
-            auto isReady = [this](CSurface12* pSurf) -> bool
+            struct ShadowDraw
             {
-                if (!pSurf || !pSurf->m_UploadFixupToken.IsValid())
-                    return true;
-                ID3D12Fence* pFence = m_pDevice->GetResourceManager().GetTimelineFence(
-                    pSurf->m_UploadFixupToken.TimelineId);
-                return pFence && pFence->GetCompletedValue() >= pSurf->m_UploadFixupToken.Value;
+                const DisplacedDrawDesc    *pDesc;
+                D3D12_VIEWPORT              Viewport;
+                D3D12_RECT                  Scissor;
+                bool                        ClearTile;
+                D3D12_GPU_VIRTUAL_ADDRESS   ShadowConstants;
+                D3D12_GPU_VIRTUAL_ADDRESS   Constants;
+                D3D12_GPU_DESCRIPTOR_HANDLE Map;
+                D3D12_GPU_DESCRIPTOR_HANDLE ControlPoints;
+                UINT                        ControlPointCount;
             };
+            std::vector<ShadowDraw> shadowDraws;
 
             for (const auto& caster : m_PendingShadowCasters)
             {
                 if (!caster.Resolved)
                     continue;   // dropped at resolution time -- no shadow region
 
-                // Upload the caster's world->shadow-clip matrix once and
-                // share its CBV across every tile it draws into this atlas tile.
+                // Upload the caster's world->shadow-clip matrix once and share its CBV across
+                // every draw into its atlas tile.
                 HostWriteAllocation shadowHw;
                 Gem::ThrowGemError(m_UploadRing.AllocateFromRing(shadowCbAlignedSize, shadowHw));
                 memcpy(shadowHw.pMapped, &caster.ShadowViewProj, sizeof(caster.ShadowViewProj));
@@ -3040,289 +3203,68 @@ void CRenderQueue12::RecordWorld(const Canvas::GfxWorldDesc &world, const ViewTa
                     if (drawIndex == kNoDisplacedDraw)
                         continue;
                     const DisplacedDrawDesc& sub = m_DisplacedDraws[drawIndex];
-                    auto* pMapSurf = static_cast<CSurface12*>(sub.pDisplacementMap);
-                    if (!isReady(pMapSurf))
+                    if (!isReady(sub.pDisplacementMap))
                         continue;
 
-                    // Per-tile CB: shadow DS reuses HlslDisplacedConstants
-                    // for the world transform + displacement decode.
-                    HlslTypes::HlslDisplacedConstants tileCb = {};
-                    memcpy(&tileCb.World, &sub.World, sizeof(tileCb.World));
-                    const Canvas::Math::FloatMatrix4x4 tileNormalMatrix = Canvas::Math::NormalMatrix(sub.World);
-                    memcpy(&tileCb.WorldInvTranspose, &tileNormalMatrix, sizeof(tileCb.WorldInvTranspose));
-                    tileCb.MapScale = sub.MapScale;
-                    tileCb.MapBias  = sub.MapBias;
-
-                    HostWriteAllocation tileHw;
-                    Gem::ThrowGemError(m_UploadRing.AllocateFromRing(displacedCbAlignedSize, tileHw));
-                    memcpy(tileHw.pMapped, &tileCb, sizeof(tileCb));
-                    const D3D12_GPU_VIRTUAL_ADDRESS perTileCbvAddr = tileHw.GpuAddress;
-
-                    // Four contiguous SRV slots: t0 displacement map,
-                    // t4..t6 positions / UVs / normals.  Two descriptor
-                    // tables index into the same block (t0 at base, CP
+                    // Four contiguous SRV slots: t0 displacement map, t4..t6 positions / UVs /
+                    // normals.  Two descriptor tables index into the block (t0 at base, CP
                     // streams at base+1..base+3).
                     constexpr UINT kShadowSRVCount = 4;
                     const UINT baseSrvSlot = AllocateSRVSlots(kShadowSRVCount);
-                    {
-                        ID3D12Resource* pRes = pMapSurf->GetD3DResource();
-                        D3D12_RESOURCE_DESC desc = pRes->GetDesc();
-                        D3D12_SHADER_RESOURCE_VIEW_DESC srv = {};
-                        srv.Format                        = desc.Format;
-                        srv.ViewDimension                 = D3D12_SRV_DIMENSION_TEXTURE2D;
-                        srv.Shader4ComponentMapping       = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
-                        srv.Texture2D.MostDetailedMip     = 0;
-                        srv.Texture2D.MipLevels           = desc.MipLevels;
-                        srv.Texture2D.PlaneSlice          = 0;
-                        srv.Texture2D.ResourceMinLODClamp = 0.0f;
-                        CD3DX12_CPU_DESCRIPTOR_HANDLE cpu(
-                            m_pShaderResourceDescriptorHeap->GetCPUDescriptorHandleForHeapStart(),
-                            baseSrvSlot, incSize);
-                        pD3DDevice->CreateShaderResourceView(pRes, &srv, cpu);
-                    }
-                    auto writeStructuredBufSRV = [&](UINT slotOffset, ID3D12Resource* pRes, UINT stride)
-                    {
-                        D3D12_RESOURCE_DESC rd = pRes->GetDesc();
-                        D3D12_SHADER_RESOURCE_VIEW_DESC d = {};
-                        d.Format                  = DXGI_FORMAT_UNKNOWN;
-                        d.ViewDimension           = D3D12_SRV_DIMENSION_BUFFER;
-                        d.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
-                        d.Buffer.NumElements      = static_cast<UINT>(rd.Width / stride);
-                        d.Buffer.StructureByteStride = stride;
-                        CD3DX12_CPU_DESCRIPTOR_HANDLE cpu(
-                            m_pShaderResourceDescriptorHeap->GetCPUDescriptorHandleForHeapStart(),
-                            baseSrvSlot + slotOffset, incSize);
-                        pD3DDevice->CreateShaderResourceView(pRes, &d, cpu);
-                    };
-                    writeStructuredBufSRV(1, sub.pPositions->GetD3DResource(), sizeof(Canvas::Math::FloatVector4));
-                    writeStructuredBufSRV(2, sub.pUV0s     ->GetD3DResource(), sizeof(Canvas::Math::FloatVector2));
-                    writeStructuredBufSRV(3, sub.pNormals  ->GetD3DResource(), sizeof(Canvas::Math::FloatVector4));
+                    createTexture2DSRV(sub.pDisplacementMap, baseSrvSlot);
+                    createStructuredBufferSRV(sub.pPositions, sizeof(Canvas::Math::FloatVector4), baseSrvSlot + 1);
+                    createStructuredBufferSRV(sub.pUV0s,      sizeof(Canvas::Math::FloatVector2), baseSrvSlot + 2);
+                    createStructuredBufferSRV(sub.pNormals,   sizeof(Canvas::Math::FloatVector4), baseSrvSlot + 3);
 
-                    CD3DX12_GPU_DESCRIPTOR_HANDLE mapGpu(
-                        m_pShaderResourceDescriptorHeap->GetGPUDescriptorHandleForHeapStart(),
-                        baseSrvSlot, incSize);
-                    CD3DX12_GPU_DESCRIPTOR_HANDLE cpGpu(
-                        m_pShaderResourceDescriptorHeap->GetGPUDescriptorHandleForHeapStart(),
-                        baseSrvSlot + 1, incSize);
-
-                    const uint32_t cpVertexCount = sub.CPVertexCount;
-                    const bool doClear = firstDrawInTile;
+                    // The shadow domain shader reuses HlslDisplacedConstants for the world
+                    // transform and displacement decode
+                    shadowDraws.push_back({ &sub, tileViewport, tileScissor, firstDrawInTile, shadowCbvAddr,
+                        uploadDisplacedConstants(sub), srvGpuHandle(baseSrvSlot), srvGpuHandle(baseSrvSlot + 1),
+                        sub.CPVertexCount });
                     firstDrawInTile = false;
-
-                    auto& shadowTask = CreateGpuTask("ShadowPass_Displaced");
-                    DeclareGpuTextureUsage(shadowTask, pMapSurf,
-                        D3D12_BARRIER_LAYOUT_SHADER_RESOURCE,
-                        D3D12_BARRIER_SYNC_VERTEX_SHADING,   // HS + DS sample
-                        D3D12_BARRIER_ACCESS_SHADER_RESOURCE);
-                    DeclareGpuTextureUsage(shadowTask, m_pShadowAtlas.Get(),
-                        D3D12_BARRIER_LAYOUT_DEPTH_STENCIL_WRITE,
-                        D3D12_BARRIER_SYNC_DEPTH_STENCIL,
-                        D3D12_BARRIER_ACCESS_DEPTH_STENCIL_WRITE);
-
-                    shadowTask.RecordFunc = [this, frameCBVAddress, perTileCbvAddr,
-                                             shadowCbvAddr, mapGpu, cpGpu, cpVertexCount,
-                                             tileViewport, tileScissor, doClear]
-                                            (ID3D12GraphicsCommandList* pCL)
-                    {
-                        pCL->SetPipelineState(m_pDisplacedShadowPSO);
-                        pCL->SetGraphicsRootSignature(m_pDisplacedShadowRootSig);
-                        pCL->OMSetRenderTargets(0, nullptr, FALSE, &m_ShadowAtlasDSV);
-                        pCL->RSSetViewports(1, &tileViewport);
-                        pCL->RSSetScissorRects(1, &tileScissor);
-                        if (doClear)
-                        {
-                            // Reverse-Z far plane = 0.0; scissor-restricted
-                            // clear so we only touch this tile.
-                            pCL->ClearDepthStencilView(m_ShadowAtlasDSV,
-                                D3D12_CLEAR_FLAG_DEPTH, 0.0f, 0, 1, &tileScissor);
-                        }
-                        pCL->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_4_CONTROL_POINT_PATCHLIST);
-                        pCL->SetDescriptorHeaps(2, m_DescriptorHeapsArray);
-                        pCL->SetGraphicsRootConstantBufferView(0, frameCBVAddress);
-                        pCL->SetGraphicsRootConstantBufferView(1, perTileCbvAddr);
-                        pCL->SetGraphicsRootConstantBufferView(2, shadowCbvAddr);
-                        pCL->SetGraphicsRootDescriptorTable(3, mapGpu);
-                        pCL->SetGraphicsRootDescriptorTable(4, cpGpu);
-                        pCL->DrawInstanced(cpVertexCount, 1, 0, 0);
-
-                        // Restore the world's viewport + scissor so later
-                        // geometry tasks draw into the world's G-buffer
-                        // region; without this they inherit the atlas tile
-                        // rect.
-                        pCL->RSSetViewports(1, &m_WorldViewport);
-                        pCL->RSSetScissorRects(1, &m_WorldScissor);
-                    };
-                    m_GpuTaskGraph.InsertTask(shadowTask);
                 }
             }
-        }
 
-        //==========================================================================================
-        // Displaced-mesh draws: GPU-tessellated patch lists writing into the
-        // G-buffer. Same MRT shape as the default geometry pass, so the
-        // composite picks up displaced pixels uniformly with the rest of the
-        // scene.
-        //==========================================================================================
-        if (!m_DisplacedDraws.empty())
-        {
-            EnsureDisplacedPSO();   // make sure both root sig + PSO are available
-            ID3D12Device* pD3DDevice = m_pDevice->GetD3DDevice();
-            const UINT incSize = m_CbvSrvUavIncrement;
-
-            const uint64_t displacedCbSize = (sizeof(HlslTypes::HlslDisplacedConstants) + cbAlignment - 1) & ~(cbAlignment - 1);
-
-            for (const auto& sub : m_DisplacedDraws)
+            if (!shadowDraws.empty())
             {
-                if (sub.ShadowsOnly)
-                    continue;
+                ID3D12PipelineState* pShadowPSO = m_pDisplacedShadowPSO;
 
-                // Don't bind the displacement map until its upload + COMMON->SHADER_RESOURCE
-                // fixup CL has fully retired on the GPU. The displaced root sig
-                // declares the map SRV range as DATA_STATIC, which forbids
-                // any state change on the resource while a CL with the binding
-                // is in flight. By waiting for the fixup token to retire, we
-                // guarantee the layout transition is in the past relative to
-                // any submission that follows. Tiles whose maps are not
-                // yet ready are simply skipped this frame; the scene graph will
-                // re-submit them next frame.
-                // All four displaced-draw-bound surfaces must have their COMMON ->
-                // SHADER_RESOURCE fixup CL retired on the GPU before we can
-                // bind them as DATA_STATIC SRVs. Tiles whose displacement map or
-                // material atlases are not yet ready are simply skipped this
-                // frame; the scene graph re-submits them next frame.
-                auto* pMapSurf    = static_cast<CSurface12*>(sub.pDisplacementMap);
-                auto* pAlbedoSurf = static_cast<CSurface12*>(sub.pAlbedo);
-                auto* pAOSurf     = static_cast<CSurface12*>(sub.pAOMap);
-                auto* pRoughSurf  = static_cast<CSurface12*>(sub.pRoughnessMap);
+                auto& task = CreateGpuTask("ShadowPass");
+                DeclareGpuTextureUsage(task, m_pShadowAtlas.Get(),
+                    D3D12_BARRIER_LAYOUT_DEPTH_STENCIL_WRITE,
+                    D3D12_BARRIER_SYNC_DEPTH_STENCIL,
+                    D3D12_BARRIER_ACCESS_DEPTH_STENCIL_WRITE);
+                for (const ShadowDraw& draw : shadowDraws)
+                    declareDisplacedGeometry(task, *draw.pDesc);
 
-                auto isReady = [this](CSurface12* pSurf) -> bool
+                // The recording function runs inside InsertTask, so it reads the draws from this
+                // stack frame
+                const std::vector<ShadowDraw>* pShadowDraws = &shadowDraws;
+                task.RecordFunc = [this, pShadowDraws, atlasDSV, pShadowPSO, frameCBVAddress](ID3D12GraphicsCommandList* pCL)
                 {
-                    if (!pSurf || !pSurf->m_UploadFixupToken.IsValid())
-                        return true;
-                    ID3D12Fence* pFence = m_pDevice->GetResourceManager().GetTimelineFence(
-                        pSurf->m_UploadFixupToken.TimelineId);
-                    return pFence && pFence->GetCompletedValue() >= pSurf->m_UploadFixupToken.Value;
-                };
-                if (!isReady(pMapSurf)    || !isReady(pAlbedoSurf) ||
-                    !isReady(pAOSurf)     || !isReady(pRoughSurf))
-                {
-                    continue;
-                }
-
-                // ---- Per-tile constant buffer ----
-                HlslTypes::HlslDisplacedConstants tileCb = {};
-                memcpy(&tileCb.World, &sub.World, sizeof(tileCb.World));
-                const Canvas::Math::FloatMatrix4x4 tileNormalMatrix = Canvas::Math::NormalMatrix(sub.World);
-                memcpy(&tileCb.WorldInvTranspose, &tileNormalMatrix, sizeof(tileCb.WorldInvTranspose));
-                tileCb.MapScale = sub.MapScale;
-                tileCb.MapBias  = sub.MapBias;
-
-                HostWriteAllocation tileHw;
-                Gem::ThrowGemError(m_UploadRing.AllocateFromRing(displacedCbSize, tileHw));
-                memcpy(tileHw.pMapped, &tileCb, sizeof(tileCb));
-                D3D12_GPU_VIRTUAL_ADDRESS perTileCbvAddr = tileHw.GpuAddress;
-
-                // ---- SRVs: 7 contiguous slots (displacement map, 3 atlases, 3 CP streams) ----
-                // Three descriptor tables index into this block:
-                //   base+0      -> t0  displacement map     (visibility ALL)
-                //   base+1..+3  -> t1..t3 atlases           (visibility PIXEL)
-                //   base+4..+6  -> t4..t6 pos / UV / normal (visibility VERTEX)
-                constexpr UINT kDisplacedSRVCount = 7;
-                UINT baseSrvSlot = AllocateSRVSlots(kDisplacedSRVCount);
-
-                CD3DX12_GPU_DESCRIPTOR_HANDLE mapGpu(
-                    m_pShaderResourceDescriptorHeap->GetGPUDescriptorHandleForHeapStart(),
-                    baseSrvSlot, incSize);
-                CD3DX12_GPU_DESCRIPTOR_HANDLE materialGpu(
-                    m_pShaderResourceDescriptorHeap->GetGPUDescriptorHandleForHeapStart(),
-                    baseSrvSlot + 1, incSize);
-                CD3DX12_GPU_DESCRIPTOR_HANDLE cpGpu(
-                    m_pShaderResourceDescriptorHeap->GetGPUDescriptorHandleForHeapStart(),
-                    baseSrvSlot + 4, incSize);
-
-                auto createTex2DSRV = [&](CSurface12* pSurf, UINT slotOffset)
-                {
-                    ID3D12Resource* pRes = pSurf->GetD3DResource();
-                    D3D12_RESOURCE_DESC desc = pRes->GetDesc();
-                    D3D12_SHADER_RESOURCE_VIEW_DESC srv = {};
-                    srv.Format                    = desc.Format;
-                    srv.ViewDimension             = D3D12_SRV_DIMENSION_TEXTURE2D;
-                    srv.Shader4ComponentMapping   = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
-                    srv.Texture2D.MostDetailedMip = 0;
-                    srv.Texture2D.MipLevels       = desc.MipLevels;
-                    srv.Texture2D.PlaneSlice      = 0;
-                    srv.Texture2D.ResourceMinLODClamp = 0.0f;
-                    CD3DX12_CPU_DESCRIPTOR_HANDLE cpu(
-                        m_pShaderResourceDescriptorHeap->GetCPUDescriptorHandleForHeapStart(),
-                        baseSrvSlot + slotOffset, incSize);
-                    pD3DDevice->CreateShaderResourceView(pRes, &srv, cpu);
-                };
-                auto createStructuredBufSRV = [&](ID3D12Resource* pRes, UINT stride, UINT slotOffset)
-                {
-                    D3D12_RESOURCE_DESC rd = pRes->GetDesc();
-                    D3D12_SHADER_RESOURCE_VIEW_DESC d = {};
-                    d.Format                     = DXGI_FORMAT_UNKNOWN;
-                    d.ViewDimension              = D3D12_SRV_DIMENSION_BUFFER;
-                    d.Shader4ComponentMapping    = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
-                    d.Buffer.NumElements         = static_cast<UINT>(rd.Width / stride);
-                    d.Buffer.StructureByteStride = stride;
-                    CD3DX12_CPU_DESCRIPTOR_HANDLE cpu(
-                        m_pShaderResourceDescriptorHeap->GetCPUDescriptorHandleForHeapStart(),
-                        baseSrvSlot + slotOffset, incSize);
-                    pD3DDevice->CreateShaderResourceView(pRes, &d, cpu);
-                };
-                createTex2DSRV(pMapSurf,    0);
-                createTex2DSRV(pAlbedoSurf, 1);
-                createTex2DSRV(pAOSurf,     2);
-                createTex2DSRV(pRoughSurf,  3);
-                createStructuredBufSRV(sub.pPositions->GetD3DResource(), sizeof(Canvas::Math::FloatVector4), 4);
-                createStructuredBufSRV(sub.pUV0s     ->GetD3DResource(), sizeof(Canvas::Math::FloatVector2), 5);
-                createStructuredBufSRV(sub.pNormals  ->GetD3DResource(), sizeof(Canvas::Math::FloatVector4), 6);
-
-                const uint32_t cpVertexCount = sub.CPVertexCount;
-
-                auto& drawTask = CreateGpuTask("DrawDisplaced");
-                // SYNC_VERTEX_SHADING covers VS / HS / DS / GS under the
-                // enhanced-barriers grouping. The displacement map is sampled
-                // in the domain shader; the material atlases are sampled in
-                // the pixel shader (SYNC_PIXEL_SHADING).
-                DeclareGpuTextureUsage(drawTask, pMapSurf,
-                    D3D12_BARRIER_LAYOUT_SHADER_RESOURCE,
-                    // SYNC_VERTEX_SHADING covers VS / HS / DS / GS. The HS
-                    // reads the displacement map for distance + curvature
-                    // LOD, the DS reads it for the displacement lift.
-                    D3D12_BARRIER_SYNC_VERTEX_SHADING,
-                    D3D12_BARRIER_ACCESS_SHADER_RESOURCE);
-                DeclareGpuTextureUsage(drawTask, pAlbedoSurf,
-                    D3D12_BARRIER_LAYOUT_SHADER_RESOURCE,
-                    D3D12_BARRIER_SYNC_PIXEL_SHADING,
-                    D3D12_BARRIER_ACCESS_SHADER_RESOURCE);
-                DeclareGpuTextureUsage(drawTask, pAOSurf,
-                    D3D12_BARRIER_LAYOUT_SHADER_RESOURCE,
-                    D3D12_BARRIER_SYNC_PIXEL_SHADING,
-                    D3D12_BARRIER_ACCESS_SHADER_RESOURCE);
-                DeclareGpuTextureUsage(drawTask, pRoughSurf,
-                    D3D12_BARRIER_LAYOUT_SHADER_RESOURCE,
-                    D3D12_BARRIER_SYNC_PIXEL_SHADING,
-                    D3D12_BARRIER_ACCESS_SHADER_RESOURCE);
-
-                drawTask.RecordFunc = [this, frameCBVAddress, perTileCbvAddr,
-                                       mapGpu, materialGpu, cpGpu, cpVertexCount]
-                                      (ID3D12GraphicsCommandList* pCL)
-                {
-                    pCL->SetPipelineState(GetActiveDisplacedPSO());
-                    pCL->SetGraphicsRootSignature(m_pDisplacedRootSig);
-                    pCL->OMSetRenderTargets(5, m_GBufferRTVs, FALSE, &m_CurrentDSV);
+                    pCL->SetPipelineState(pShadowPSO);
+                    pCL->SetGraphicsRootSignature(m_pDisplacedShadowRootSig);
+                    pCL->OMSetRenderTargets(0, nullptr, FALSE, &atlasDSV);
                     pCL->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_4_CONTROL_POINT_PATCHLIST);
                     pCL->SetDescriptorHeaps(2, m_DescriptorHeapsArray);
                     pCL->SetGraphicsRootConstantBufferView(0, frameCBVAddress);
-                    pCL->SetGraphicsRootConstantBufferView(1, perTileCbvAddr);
-                    pCL->SetGraphicsRootDescriptorTable(2, mapGpu);
-                    pCL->SetGraphicsRootDescriptorTable(3, materialGpu);
-                    pCL->SetGraphicsRootDescriptorTable(4, cpGpu);
-                    pCL->DrawInstanced(cpVertexCount, 1, 0, 0);
+                    for (const ShadowDraw& draw : *pShadowDraws)
+                    {
+                        pCL->RSSetViewports(1, &draw.Viewport);
+                        pCL->RSSetScissorRects(1, &draw.Scissor);
+                        if (draw.ClearTile)
+                        {
+                            // Reverse-Z far plane = 0.0; the clear is limited to the tile
+                            pCL->ClearDepthStencilView(atlasDSV, D3D12_CLEAR_FLAG_DEPTH, 0.0f, 0, 1, &draw.Scissor);
+                        }
+                        pCL->SetGraphicsRootConstantBufferView(1, draw.Constants);
+                        pCL->SetGraphicsRootConstantBufferView(2, draw.ShadowConstants);
+                        pCL->SetGraphicsRootDescriptorTable(3, draw.Map);
+                        pCL->SetGraphicsRootDescriptorTable(4, draw.ControlPoints);
+                        pCL->DrawInstanced(draw.ControlPointCount, 1, 0, 0);
+                    }
                 };
-                m_GpuTaskGraph.InsertTask(drawTask);
+                m_GpuTaskGraph.InsertTask(task);
             }
         }
 
@@ -3348,9 +3290,6 @@ void CRenderQueue12::RecordWorld(const Canvas::GfxWorldDesc &world, const ViewTa
             // 2D billboard texture.  Unbound slots hold null SRVs (cube or 2D as
             // appropriate) so the descriptor table stays well defined; the shader's
             // SkyHasCubemap / HasStars / HasMoon flags select active branches.
-            ID3D12Device* pD3DDevice = m_pDevice->GetD3DDevice();
-            const UINT incSize = m_CbvSrvUavIncrement;
-
             constexpr UINT kCompositeSRVCount = 8;
             UINT baseSlot = AllocateSRVSlots(kCompositeSRVCount);
 
@@ -3451,6 +3390,7 @@ void CRenderQueue12::RecordWorld(const Canvas::GfxWorldDesc &world, const ViewTa
             }
 
             // Composite task: transition G-buffers + skybox cubes to SR, the view's target to RT, then draw
+            ID3D12PipelineState* pCompositePSO = m_pCompositePSO;
             auto& compositeTask = CreateGpuTask("CompositePass");
             DeclareGpuTextureUsage(compositeTask, m_pGBufferNormals,
                 D3D12_BARRIER_LAYOUT_SHADER_RESOURCE,
@@ -3507,7 +3447,7 @@ void CRenderQueue12::RecordWorld(const Canvas::GfxWorldDesc &world, const ViewTa
                 D3D12_BARRIER_LAYOUT_RENDER_TARGET,
                 D3D12_BARRIER_SYNC_RENDER_TARGET,
                 D3D12_BARRIER_ACCESS_RENDER_TARGET);
-            compositeTask.RecordFunc = [frameCBVAddress, lightsSRVAddress, tileCountsSRVAddress, tileIndicesSRVAddress, baseGpuHandle, targetRTV, viewViewport, viewScissor, this](ID3D12GraphicsCommandList* pCL)
+            compositeTask.RecordFunc = [frameCBVAddress, lightsSRVAddress, tileCountsSRVAddress, tileIndicesSRVAddress, baseGpuHandle, targetRTV, viewViewport, viewScissor, pCompositePSO, this](ID3D12GraphicsCommandList* pCL)
             {
                 // No clear: every pixel of the view's rectangle is written by the
                 // composite PS (background fills empty G-buffer pixels).
@@ -3515,9 +3455,7 @@ void CRenderQueue12::RecordWorld(const Canvas::GfxWorldDesc &world, const ViewTa
                 pCL->RSSetViewports(1, &viewViewport);
                 pCL->RSSetScissorRects(1, &viewScissor);
                 pCL->SetGraphicsRootSignature(m_pCompositeRootSig);
-                pCL->SetPipelineState(m_pCompositePSO);
-                // Explicit topology: prior draws (e.g. displaced) may have left
-                // the IA in PATCHLIST. Composite PSO expects TRIANGLE.
+                pCL->SetPipelineState(pCompositePSO);
                 pCL->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
                 pCL->SetDescriptorHeaps(2, m_DescriptorHeapsArray);
                 pCL->SetGraphicsRootConstantBufferView(0, frameCBVAddress);

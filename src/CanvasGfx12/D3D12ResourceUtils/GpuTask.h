@@ -324,7 +324,7 @@ public:
     // Queries
     //---------------------------------------------------------------------------------------------
 
-    // Get the work command list (for callers that need direct CL access, e.g. DrawMesh).
+    // Get the work command list (for callers that need direct CL access).
     ID3D12GraphicsCommandList* GetWorkCommandList() const;
 
     // Get the fixup command list (for ECL submission after Dispatch).
