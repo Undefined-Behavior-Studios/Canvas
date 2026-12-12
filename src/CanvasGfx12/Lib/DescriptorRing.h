@@ -61,6 +61,10 @@ public:
     // signalling `fenceValue`; those slots become reclaimable once that fence completes.
     void MarkSubmissionEnd(UINT64 fenceValue);
 
+    // Take back the slots reserved since the most recent MarkSubmissionEnd, for work that is
+    // discarded unsubmitted.
+    void DiscardUnsubmitted();
+
     // Release the slots of every submission whose fence value has completed.
     void Reclaim(UINT64 completedFenceValue);
 
