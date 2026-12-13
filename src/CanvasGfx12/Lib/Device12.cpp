@@ -238,26 +238,16 @@ D3D12_GPU_DESCRIPTOR_HANDLE CDevice12::GetSrvGpuHandle(UINT slot) const
 //------------------------------------------------------------------------------------------------
 void CDevice12::WriteStructuredBufferSRV(UINT slot, CBuffer12* pBuffer, UINT stride)
 {
-    D3D12_CPU_DESCRIPTOR_HANDLE h = GetSrvCpuHandle(slot);
-    if (pBuffer && stride > 0)
-    {
-        D3D12_RESOURCE_DESC rd = pBuffer->GetD3DResource()->GetDesc();
-        D3D12_SHADER_RESOURCE_VIEW_DESC d = {};
-        d.Format                     = DXGI_FORMAT_UNKNOWN;
-        d.ViewDimension              = D3D12_SRV_DIMENSION_BUFFER;
-        d.Shader4ComponentMapping    = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
-        d.Buffer.NumElements         = static_cast<UINT>(rd.Width / stride);
-        d.Buffer.StructureByteStride = stride;
-        m_pD3DDevice->CreateShaderResourceView(pBuffer->GetD3DResource(), &d, h);
-    }
-    else
-    {
-        D3D12_SHADER_RESOURCE_VIEW_DESC nullDesc = {};
-        nullDesc.Format                  = DXGI_FORMAT_R32_FLOAT;
-        nullDesc.ViewDimension           = D3D12_SRV_DIMENSION_BUFFER;
-        nullDesc.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
-        m_pD3DDevice->CreateShaderResourceView(nullptr, &nullDesc, h);
-    }
+    // A null SRV is described as a structured buffer too: shaders declare these slots as
+    // StructuredBuffer, and the debug layer checks the descriptor's kind even when it is null.
+    ID3D12Resource* pResource = pBuffer ? pBuffer->GetD3DResource() : nullptr;
+    D3D12_SHADER_RESOURCE_VIEW_DESC d = {};
+    d.Format                     = DXGI_FORMAT_UNKNOWN;
+    d.ViewDimension              = D3D12_SRV_DIMENSION_BUFFER;
+    d.Shader4ComponentMapping    = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+    d.Buffer.NumElements         = pResource ? static_cast<UINT>(pResource->GetDesc().Width / stride) : 0;
+    d.Buffer.StructureByteStride = stride;
+    m_pD3DDevice->CreateShaderResourceView(pResource, &d, GetSrvCpuHandle(slot));
 }
 
 //------------------------------------------------------------------------------------------------
