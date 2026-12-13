@@ -1301,7 +1301,7 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance,
             .BindTo(logLevel);
 
         logCmd.AddOption(InCommand::OptionType::Variable, "file", 'f')
-            .SetDescription("Log file path (default: CanvasModelViewer.log next to executable)")
+            .SetDescription("Log file path (default: CanvasModelViewer_<timestamp>.log next to executable)")
             .BindTo(logFile);
 
         logCmd.AddOption(InCommand::OptionType::Switch, "console", 'c')
