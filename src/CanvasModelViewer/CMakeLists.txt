@@ -70,6 +70,7 @@ endif()
 # Link with Canvas libraries
 target_link_libraries(CanvasModelViewer PRIVATE
     CanvasUtf8Manifest
+    CanvasD3D12AgilityVersion
     CanvasCore
     CanvasFbx
     CanvasPlatform

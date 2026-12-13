@@ -20,9 +20,8 @@
 #           Inter-Regular.ttf
 #           JetBrainsMono-Regular.ttf
 #       D3D12/
-#           1.616.1/
-#               D3D12Core.dll
-#               d3d12SDKLayers.dll
+#           D3D12Core.dll
+#           d3d12SDKLayers.dll
 #
 # Usage: include(cmake/RuntimeStaging.cmake) from the top-level CMakeLists.txt
 #        AFTER project() and BEFORE any add_subdirectory() calls.

@@ -9,11 +9,13 @@ option(USE_D3D12_AGILITY "Download + use Direct3D 12 Agility SDK instead of Wind
 # Agility SDK (Microsoft.Direct3D.D3D12 NuGet package)
 # ---------------------------------------------------------------------------
 if(WIN32 AND USE_D3D12_AGILITY)
-    message(STATUS "[AgilitySDK] Configuring Agility SDK 1.616.1...")
+    set(AGILITY_SDK_RELEASE "1.621.0")
+    # The runtime's SDK version is the release's minor number (1.621.0 -> 621).
+    string(REGEX REPLACE "^[0-9]+\\.([0-9]+)\\.[0-9]+$" "\\1" AGILITY_SDK_VERSION "${AGILITY_SDK_RELEASE}")
+    message(STATUS "[AgilitySDK] Configuring Agility SDK ${AGILITY_SDK_RELEASE}...")
     set(AGILITY_NUGET_PACKAGE "Microsoft.Direct3D.D3D12")
-    set(AGILITY_SDK_VERSION "1.616.1")
-    set(AGILITY_BASE_DIR "${CMAKE_BINARY_DIR}/_deps/AgilityD3D12")
-    set(AGILITY_NUPKG "${AGILITY_BASE_DIR}/${AGILITY_NUGET_PACKAGE}.${AGILITY_SDK_VERSION}.nupkg")
+    set(AGILITY_BASE_DIR "${CMAKE_BINARY_DIR}/_deps/AgilityD3D12.${AGILITY_SDK_RELEASE}")
+    set(AGILITY_NUPKG "${AGILITY_BASE_DIR}/${AGILITY_NUGET_PACKAGE}.${AGILITY_SDK_RELEASE}.nupkg")
     set(AGILITY_EXTRACT_DIR "${AGILITY_BASE_DIR}/extracted")
     set(AGILITY_INCLUDE_DIR "${AGILITY_EXTRACT_DIR}/build/native/include")
     set(AGILITY_BIN_DIR     "${AGILITY_EXTRACT_DIR}/build/native/bin/x64")
@@ -21,8 +23,8 @@ if(WIN32 AND USE_D3D12_AGILITY)
     file(MAKE_DIRECTORY "${AGILITY_BASE_DIR}")
 
     if(NOT EXISTS "${AGILITY_NUPKG}")
-        message(STATUS "[AgilitySDK] Downloading ${AGILITY_NUGET_PACKAGE} ${AGILITY_SDK_VERSION} ...")
-        file(DOWNLOAD "https://www.nuget.org/api/v2/package/${AGILITY_NUGET_PACKAGE}/${AGILITY_SDK_VERSION}" "${AGILITY_NUPKG}" SHOW_PROGRESS STATUS dl_status)
+        message(STATUS "[AgilitySDK] Downloading ${AGILITY_NUGET_PACKAGE} ${AGILITY_SDK_RELEASE} ...")
+        file(DOWNLOAD "https://www.nuget.org/api/v2/package/${AGILITY_NUGET_PACKAGE}/${AGILITY_SDK_RELEASE}" "${AGILITY_NUPKG}" SHOW_PROGRESS STATUS dl_status)
         list(GET dl_status 0 dl_status_code)
         if(NOT dl_status_code EQUAL 0)
             message(WARNING "[AgilitySDK] Download failed (status=${dl_status}); falling back to Windows SDK d3d12.")
@@ -53,6 +55,14 @@ if(WIN32 AND USE_D3D12_AGILITY)
             set(USE_D3D12_AGILITY OFF CACHE BOOL "" FORCE)
         endif()
     endif()
+endif()
+
+# Defines CANVAS_D3D12_SDK_VERSION, the Agility SDK version, for an executable that links this
+# target. The executable exports it as D3D12SDKVersion so the D3D12 runtime loads the Agility SDK
+# D3D12Core.dll staged beside it. Without the Agility SDK the macro is undefined.
+add_library(CanvasD3D12AgilityVersion INTERFACE)
+if(USE_D3D12_AGILITY AND TARGET D3D12Agility)
+    target_compile_definitions(CanvasD3D12AgilityVersion INTERFACE CANVAS_D3D12_SDK_VERSION=${AGILITY_SDK_VERSION})
 endif()
 
 # Add subdirectories (after defining interface library so it can be consumed)
