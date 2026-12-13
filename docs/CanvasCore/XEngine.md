@@ -9,10 +9,10 @@ Inherits `Gem::XGeneric`. Created by [`CreateEngine`](CanvasCore.md#createengine
 ### LoadPlugin
 
 ```cpp
-Gem::Result LoadPlugin(const char *path, XCanvasPlugin **ppPlugin);
+Gem::Result LoadPlugin(const char *path, XPlugin **ppPlugin);
 ```
 
-Loads the plugin module at `path`, such as `CanvasGfx12.dll`, and keeps it loaded while the engine exists. `*ppPlugin` receives the module's plugin, which creates the objects the module implements, such as a graphics device. Returns the failure from loading the module or getting its plugin, or `OutOfMemory`.
+Loads the plugin module at `path`, such as `CanvasGfx12.dll`, and keeps it loaded while the engine exists. `*ppPlugin` receives the module's [plugin](XPlugin.md), whose family interface, such as `XGfxBackend`, creates the objects the module implements. Returns the failure from loading the module or getting its plugin, or `OutOfMemory`.
 
 ## Creating Objects
 

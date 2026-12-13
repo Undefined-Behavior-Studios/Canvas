@@ -30,17 +30,26 @@ using namespace Gem;
 #include <string>
 #include <thread>
 
-// Shared helper: spin up a real GFX device for tests that need to construct
-// scene-graphs or other objects whose APIs require an XGfxDevice.  Tests run
-// from the runtime image directory so CanvasGfx12.dll is loadable.
+// Shared helper: create a real GFX device, with default settings, for tests that need to
+// construct scene-graphs or other objects whose APIs require an XGfxDevice.  Tests run from the
+// runtime image directory so CanvasGfx12.dll is loadable.
+inline void CreateTestDevice(
+    Canvas::XEngine *pEngine,
+    const char *name,
+    Gem::TGemPtr<Canvas::XGfxDevice>& pDevice)
+{
+    Gem::TGemPtr<Canvas::XPlugin> pPlugin;
+    ASSERT_TRUE(Succeeded(pEngine->LoadPlugin("CanvasGfx12.dll", &pPlugin)));
+    Gem::TGemPtr<Canvas::XGfxBackend> pBackend;
+    ASSERT_TRUE(Succeeded(pPlugin->QueryInterface(&pBackend)));
+    ASSERT_TRUE(Succeeded(pBackend->CreateDevice(pEngine, Canvas::GfxDeviceDesc{}, name, &pDevice)));
+}
+
+// Shared helper: create an engine and a device of it (see CreateTestDevice).
 inline void CreateTestEngineAndDevice(
     Gem::TGemPtr<Canvas::XEngine>& pEngine,
     Gem::TGemPtr<Canvas::XGfxDevice>& pDevice)
 {
     ASSERT_TRUE(Succeeded(Canvas::CreateEngine(nullptr, &pEngine)));
-    Gem::TGemPtr<Canvas::XCanvasPlugin> pPlugin;
-    ASSERT_TRUE(Succeeded(pEngine->LoadPlugin("CanvasGfx12.dll", &pPlugin)));
-    ASSERT_TRUE(Succeeded(pPlugin->CreateObject(
-        pEngine, Canvas::TypeId::GfxDevice, "TestDevice",
-        Canvas::XGfxDevice::IId, reinterpret_cast<void**>(&pDevice))));
+    CreateTestDevice(pEngine, "TestDevice", pDevice);
 }

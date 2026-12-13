@@ -373,12 +373,8 @@ struct ImportedFixture
     void ExpectBuiltModelMatches(std::string_view clipName = {}, std::string_view priorClipName = {})
     {
         Gem::TGemPtr<XGfxDevice> pDevice;
-        {
-            Gem::TGemPtr<XCanvasPlugin> pPlugin;
-            ASSERT_TRUE(Succeeded(pEngine->LoadPlugin("CanvasGfx12.dll", &pPlugin)));
-            ASSERT_TRUE(Succeeded(pPlugin->CreateObject(pEngine, TypeId::GfxDevice, "TestDevice",
-                XGfxDevice::IId, reinterpret_cast<void **>(&pDevice))));
-        }
+        CreateTestDevice(pEngine, "TestDevice", pDevice);
+        ASSERT_NE(nullptr, pDevice.Get());
 
         Gem::TGemPtr<XModel> pModel;
         ASSERT_TRUE(Succeeded(Fbx::BuildModel(pEngine, pDevice, Scene, Fbx::BuildModelOptions{}, &pModel)));

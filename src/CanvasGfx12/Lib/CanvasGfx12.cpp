@@ -83,49 +83,28 @@ DXGI_FORMAT CanvasFormatToDXGIFormat(Canvas::GfxFormat Fmt)
     }
 }
 
-CCanvasPlugin::CCanvasPlugin()
+GEMMETHODIMP CCanvasPlugin::CreateDevice(Canvas::XEngine *pEngine, const Canvas::GfxDeviceDesc &desc, const char *name, Canvas::XGfxDevice **ppDevice)
 {
-#if defined(_DEBUG)
-    bool enableDebugLayer = IsDebuggerPresent() != FALSE;
-
-    // Allow explicit override for local troubleshooting without requiring a debugger.
-    // Values: 0 = force off, 1 = force on.
-    if (const char *pOverride = std::getenv("CANVAS_D3D12_DEBUG_LAYER"))
-    {
-        if (pOverride[0] == '0' && pOverride[1] == '\0')
-            enableDebugLayer = false;
-        else if (pOverride[0] == '1' && pOverride[1] == '\0')
-            enableDebugLayer = true;
-    }
-
-    if (enableDebugLayer)
-    {
-        CComPtr<ID3D12Debug3> pDebug;
-        ThrowFailedHResult(D3D12GetDebugInterface(IID_PPV_ARGS(&pDebug)));
-        pDebug->EnableDebugLayer();
-    }
-#endif
-}
-
-GEMMETHODIMP CCanvasPlugin::CreateObject(Canvas::XEngine *pEngine, Canvas::TypeId typeId, const char *name, Gem::InterfaceId iid, void **ppObject)
-{
-    if (!ppObject)
+    if (!ppDevice)
         return Gem::Result::BadPointer;
-    *ppObject = nullptr;
+    *ppDevice = nullptr;
+
+    switch (desc.Validation)
+    {
+    case Canvas::GfxValidation::Off:
+    case Canvas::GfxValidation::DebugLayer:
+    case Canvas::GfxValidation::GpuBased:
+        break;
+    default:
+        return Gem::Result::InvalidArg;
+    }
 
     try
     {
-        switch(typeId)
-        {
-        case Canvas::TypeId::GfxDevice:
-            {
-                Gem::TGemPtr<CDevice12> pDevice;
-                Gem::ThrowGemError(TGfxObject<CDevice12>::CreateAndRegister(&pDevice, pEngine, name)); // throw(Gem::GemError)
-                return pDevice->QueryInterface(iid, ppObject);
-            }
-        default:
-            return Gem::Result::NotFound;
-        }
+        Gem::TGemPtr<CDevice12> pDevice;
+        Gem::ThrowGemError(TGfxObject<CDevice12>::CreateAndRegister(&pDevice, pEngine, desc, name)); // throw(Gem::GemError)
+        *ppDevice = pDevice.Detach();
+        return Gem::Result::Success;
     }
     catch (const std::bad_alloc &)
     {
@@ -141,7 +120,7 @@ GEMMETHODIMP CCanvasPlugin::CreateObject(Canvas::XEngine *pEngine, Canvas::TypeI
     }
 }
 
-extern "C" CANVASGFX12_API Gem::Result CreateCanvasPlugin(Canvas::XCanvasPlugin **ppPlugin)
+extern "C" CANVASGFX12_API Gem::Result CreateCanvasPlugin(Canvas::XPlugin **ppPlugin)
 {
     try
     {

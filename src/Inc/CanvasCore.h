@@ -299,9 +299,9 @@ struct EventState
 struct
 XEngine : public Gem::XGeneric
 {
-    GEM_INTERFACE_DECLARE(XEngine, 0x4257E2C8A642D63F);
+    GEM_INTERFACE_DECLARE(XEngine, 0x4F7BDC9EAD92A61F);
 
-    GEMMETHOD(LoadPlugin)(const char * path, struct XCanvasPlugin **ppPlugin) = 0;
+    GEMMETHOD(LoadPlugin)(const char * path, struct XPlugin **ppPlugin) = 0;
 
     GEMMETHOD(CreateWorld)(XGfxDevice *pDevice, XWorld **ppWorld, const char * name = nullptr) = 0;
     GEMMETHOD(CreateSceneNode)(XSceneNode **ppNode, const char * name = nullptr) = 0;
@@ -1464,20 +1464,11 @@ struct XRenderer : public XObject
 
 
 //------------------------------------------------------------------------------------------------
-// The kinds of object a plugin may create, one for each Canvas type that a plugin may provide.
-// Each value is permanent: a new type takes the next value, and a value is never reused.
-enum class TypeId : uint32_t
+// The entry point of a plugin module. A plugin also has the interface of its family, such as
+// XGfxBackend, which declares what the plugin creates.
+struct XPlugin : public Gem::XGeneric
 {
-    Undefined = 0,
-    GfxDevice = 1,
-};
-
-//------------------------------------------------------------------------------------------------
-struct XCanvasPlugin : public Gem::XGeneric
-{
-    GEM_INTERFACE_DECLARE(XCanvasPlugin, 0x71974029D6E48055);
-
-    GEMMETHOD(CreateObject)(XEngine *pEngine, TypeId typeId, const char *name, Gem::InterfaceId iid, void **ppObject) = 0;
+    GEM_INTERFACE_DECLARE(XPlugin, 0x2E735976F319BEB9);
 };
 
 //================================================================================================
@@ -1853,7 +1844,7 @@ public:
 
 }
 
-using FnCreateCanvasPlugin = Gem::Result (*)(Canvas::XCanvasPlugin**);
+using FnCreateCanvasPlugin = Gem::Result (*)(Canvas::XPlugin**);
 
 
 

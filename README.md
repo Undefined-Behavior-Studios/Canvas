@@ -91,15 +91,16 @@ Gem::TGemPtr<Canvas::XEngine> pEngine;
 Canvas::CreateEngine(pLogger, &pEngine);
 
 // 2. Load a graphics backend plugin
-Gem::TGemPtr<Canvas::XCanvasPlugin> pPlugin;
+Gem::TGemPtr<Canvas::XPlugin> pPlugin;
 pEngine->LoadPlugin("CanvasGfx12.dll", &pPlugin);
+Gem::TGemPtr<Canvas::XGfxBackend> pBackend;
+pPlugin->QueryInterface(&pBackend);
 
-// 3. Create a graphics device
+// 3. Create a graphics device, with the debug layer on
+Canvas::GfxDeviceDesc deviceDesc;
+deviceDesc.Validation = Canvas::GfxValidation::DebugLayer;
 Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
-pPlugin->CreateObject(
-    pEngine, Canvas::TypeId::GfxDevice,
-    "MyDevice", Canvas::XGfxDevice::IId,
-    reinterpret_cast<void**>(&pDevice));
+pBackend->CreateDevice(pEngine, deviceDesc, "MyDevice", &pDevice);
 
 // 4. Create a swap chain and a renderer
 Canvas::NativeWindow window{};

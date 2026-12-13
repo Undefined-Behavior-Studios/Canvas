@@ -10,7 +10,6 @@ Every interface follows the CanvasCore [thread rules](../../src/CanvasCore/READM
 |---------------------------------------------------|--------------------------------------------|
 | [`XAnimationController`](XAnimationController.md) | The playback of a model instance's clips   |
 | [`XCamera`](XCamera.md)                           | A perspective camera                       |
-| [`XCanvasPlugin`](XCanvasPlugin.md)               | The entry point of a plugin module         |
 | [`XEngine`](XEngine.md)                           | The object that creates every other object |
 | [`XEventHandler`](XEventHandler.md)               | Code that runs when an event is raised     |
 | [`XEventSource`](XEventSource.md)                 | An object that raises events               |
@@ -21,6 +20,7 @@ Every interface follows the CanvasCore [thread rules](../../src/CanvasCore/READM
 | [`XModel`](XModel.md)                             | A template for world objects               |
 | [`XModelBuilder`](XModelBuilder.md)               | Builds models                              |
 | [`XObject`](XObject.md)                           | An object registered with an engine        |
+| [`XPlugin`](XPlugin.md)                           | The entry point of a plugin module         |
 | [`XRenderer`](XRenderer.md)                       | Draws frames of views                      |
 | [`XSceneElement`](XSceneElement.md)               | Something a scene node places in a world   |
 | [`XSceneNode`](XSceneNode.md)                     | A node in a scene graph                    |
