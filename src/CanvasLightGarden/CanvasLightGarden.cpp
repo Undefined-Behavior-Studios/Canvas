@@ -529,6 +529,7 @@ class CApp
 
     GardenConfig m_GardenConfig;
     int m_exitFrameCount;
+    bool m_logFps;
     bool m_startFullscreen;
     Canvas::GfxDebugSeverity m_gfxDebugSeverity = Canvas::GfxDebugSeverity::Warning;
     bool m_cameraActive = true;
@@ -543,11 +544,11 @@ public:
     CApp(const char * title,
          Gem::TGemPtr<Canvas::XLogger> pLogger,
          const GardenConfig& gardenConfig,
-         int exitFrameCount, bool fullscreen,
+         int exitFrameCount, bool logFps, bool fullscreen,
          Canvas::GfxDebugSeverity gfxDebugSeverity = Canvas::GfxDebugSeverity::Warning)
         : m_Title(title), m_pLogger(std::move(pLogger)),
           m_GardenConfig(gardenConfig),
-          m_exitFrameCount(exitFrameCount), m_startFullscreen(fullscreen),
+          m_exitFrameCount(exitFrameCount), m_logFps(logFps), m_startFullscreen(fullscreen),
           m_gfxDebugSeverity(gfxDebugSeverity) {}
 
     bool Initialize()
@@ -644,6 +645,7 @@ public:
             if (fpsDt > 0.5f)
             {
                 m_fps = static_cast<float>(fpsCounter) / fpsDt;
+                if (m_logFps) Canvas::LogInfo(m_pLogger.Get(), "FPS: %.1f", m_fps);
                 fpsTime = currTime;
                 fpsCounter = 0;
             }
@@ -914,7 +916,9 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance,
     GardenConfig gardenConfig;
     int exitFrameCount = -1;
     bool fullscreen = false;
+    std::string logFile;
     bool logConsole = false;
+    bool logFps = false;
     std::string logLevel = "warn";
     std::string gfxMaxSev = "warning";
 
@@ -940,9 +944,19 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance,
             .BindTo(gardenConfig.ShadowsAll);
 
         auto& logCmd = root.AddSubCommand("log");
+        logCmd.SetDescription("Configure logging output");
         logCmd.AddOption(InCommand::OptionType::Variable, "level", 'l')
+            .SetDescription("Set logging level")
             .SetDomain({"trace","debug","info","warn","error","critical","off"}).BindTo(logLevel);
-        logCmd.AddOption(InCommand::OptionType::Switch, "console", 'c').BindTo(logConsole);
+        logCmd.AddOption(InCommand::OptionType::Variable, "file", 'f')
+            .SetDescription("Log file path (default: CanvasLightGarden_<timestamp>.log next to executable)")
+            .BindTo(logFile);
+        logCmd.AddOption(InCommand::OptionType::Switch, "console", 'c')
+            .SetDescription("Spawn a console window with live log output")
+            .BindTo(logConsole);
+        logCmd.AddOption(InCommand::OptionType::Switch, "fps")
+            .SetDescription("Log FPS to the log output")
+            .BindTo(logFps);
         logCmd.AddOption(InCommand::OptionType::Variable, "gfx-max-sev")
             .SetDescription("Cap graphics debug-layer verbosity, independent of the Canvas log level (debug builds only)")
             .SetDomain({"off", "corruption", "error", "warning", "info", "verbose"})
@@ -994,14 +1008,20 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance,
     else if (gfxMaxSev == "info")       gfxDebugSeverity = Canvas::GfxDebugSeverity::Info;
     else if (gfxMaxSev == "verbose")    gfxDebugSeverity = Canvas::GfxDebugSeverity::Verbose;
 
-    wchar_t exeBuf[MAX_PATH] = {};
-    GetModuleFileNameW(nullptr, exeBuf, MAX_PATH);
-    auto now = std::chrono::system_clock::now();
-    std::time_t tt = std::chrono::system_clock::to_time_t(now);
-    std::tm tm{}; localtime_s(&tm, &tt);
-    char tbuf[32]; std::strftime(tbuf, sizeof(tbuf), "%Y%m%d%H%M%S", &tm);
-    auto logPath = std::filesystem::path(exeBuf).parent_path()
-                 / (std::string("CanvasLightGarden_") + tbuf + ".log");
+    std::filesystem::path logPath;
+    if (logFile.empty())
+    {
+        wchar_t exeBuf[MAX_PATH] = {};
+        GetModuleFileNameW(nullptr, exeBuf, MAX_PATH);
+        auto now = std::chrono::system_clock::now();
+        std::time_t tt = std::chrono::system_clock::to_time_t(now);
+        std::tm tm{}; localtime_s(&tm, &tt);
+        char tbuf[32]; std::strftime(tbuf, sizeof(tbuf), "%Y%m%d%H%M%S", &tm);
+        logPath = std::filesystem::path(exeBuf).parent_path()
+                / (std::string("CanvasLightGarden_") + tbuf + ".log");
+    }
+    else
+        logPath = logFile;
 
     std::unique_ptr<CConsole> pConsole;
     if (logConsole) pConsole = std::make_unique<CConsole>();
@@ -1021,7 +1041,7 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance,
     int result = 0;
     {
         CApp app("CanvasLightGarden",
-                 pLogger, gardenConfig, exitFrameCount, fullscreen, gfxDebugSeverity);
+                 pLogger, gardenConfig, exitFrameCount, logFps, fullscreen, gfxDebugSeverity);
         if (!app.Initialize())
         {
             MessageBoxA(nullptr, "Initialization failed; see log for details.",
