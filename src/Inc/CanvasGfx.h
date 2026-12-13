@@ -863,11 +863,41 @@ namespace Canvas
 
         // Cap the verbosity of the backend's debug / validation layer (see
         // GfxDebugSeverity).  Best-effort: a no-op on backends with no debug
-        // layer or in builds where one is not active.  May be called any time
-        // after device creation.
+        // layer or on a device created with GfxValidation::Off.  May be called
+        // any time after device creation.
         GEMMETHOD_(void, SetDebugMessageSeverity)(GfxDebugSeverity maxSeverity) = 0;
 
         GEMMETHOD_(uint64_t, GetMeshBoundsGeneration)() const = 0;
+    };
+
+    //------------------------------------------------------------------------------------------------
+    // How thoroughly a device checks the work it is given. Each level includes the checks of the
+    // levels before it.
+    enum class GfxValidation : uint32_t
+    {
+        Off,         // no validation
+        DebugLayer,  // the graphics API's validation layer checks every call (D3D12: the debug layer)
+        GpuBased,    // also checks shader work on the GPU (D3D12: GPU-based validation); much slower
+    };
+
+    //------------------------------------------------------------------------------------------------
+    // The settings a device is created with.
+    struct GfxDeviceDesc
+    {
+        GfxValidation Validation = GfxValidation::Off;
+    };
+
+    //------------------------------------------------------------------------------------------------
+    // The plugin interface of a graphics backend, such as CanvasGfx12.dll. The app gets it from the
+    // XPlugin that XEngine::LoadPlugin returns.
+    struct XGfxBackend : public XPlugin
+    {
+        GEM_INTERFACE_DECLARE(XGfxBackend, 0x93CD603989442FCE);
+
+        // Creates a device, registered with pEngine and named name. Each device has its own
+        // settings: creating one changes no other device of the backend. Returns Unavailable when
+        // the backend cannot provide desc.Validation. On failure, *ppDevice is set to nullptr.
+        GEMMETHOD(CreateDevice)(XEngine *pEngine, const GfxDeviceDesc &desc, const char *name, XGfxDevice **ppDevice) = 0;
     };
 }
 

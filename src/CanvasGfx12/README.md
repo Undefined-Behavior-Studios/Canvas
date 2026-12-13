@@ -27,7 +27,7 @@ All public types are [GEM](../../deps/GEM) interfaces. GEM is a lightweight COM-
 
 ## Plugin Entry Point
 
-The DLL exports a `CreateCanvasPlugin` factory. CanvasCore calls this after `LoadPlugin` to obtain an `XCanvasPlugin` instance, which in turn creates `CDevice12` objects on demand. The plugin has no static registration; all wiring happens through GEM interface discovery.
+The DLL exports a `CreateCanvasPlugin` factory. CanvasCore calls this in `LoadPlugin` to obtain the plugin, whose `XGfxBackend` interface creates `CDevice12` objects on demand. The plugin has no static registration; all wiring happens through GEM interface discovery.
 
 ## Life of a Frame
 
@@ -80,7 +80,9 @@ A complete bootstrap sequence showing device creation, scene setup, and the rend
 
 `CDevice12` is the root object for the backend. It wraps an `ID3D12Device10` and owns the two major infrastructure pieces: the resource manager and the copy queue. It creates its one render queue when it is created, holds it, and serves as the factory for swap chains, buffers, surfaces, materials, mesh data, and UI elements. Like every object the device creates, the render queue and swap chains point back at the device weakly, so the app releases the device last.
 
-On initialization, CDevice12 creates the D3D12 device, queries adapter information, and in debug builds registers a validation-layer message callback that routes diagnostics through the Canvas logger.
+On initialization, CDevice12 creates the D3D12 device, queries adapter information, and, when the device runs with validation, registers a validation-layer message callback that routes diagnostics through the Canvas logger.
+
+Each device comes from its own `ID3D12DeviceFactory`, with `D3D12_DEVICE_FACTORY_FLAG_DISALLOW_STORING_NEW_DEVICE_AS_SINGLETON` set, so it is a D3D12 device of its own rather than the runtime's shared device for the adapter. The device's `GfxDeviceDesc::Validation` configures that factory's `ID3D12Debug` interface: `DebugLayer` enables the debug layer, and `GpuBased` also enables GPU-based validation. The setting applies to that device alone, and CanvasGfx12 changes no process-wide D3D12 state. The device logs its level at info level as `D3D12 validation: off|debug-layer|gpu-based`.
 
 ### Ownership and Destruction Order
 
@@ -688,13 +690,13 @@ ctest --build-config Release --output-on-failure
 
 ### PIX and Validation Layer
 
-In debug builds, CDevice12 registers a message callback with `ID3D12InfoQueue1` that routes validation-layer diagnostics through the Canvas logger. All resources are tagged with descriptive names, making them identifiable in PIX captures and validation output.
+On a device created with validation, CDevice12 registers a message callback with `ID3D12InfoQueue1` that routes validation-layer diagnostics through the Canvas logger. All resources are tagged with descriptive names, making them identifiable in PIX captures and validation output.
 
 ### Diagnostic Workflow
 
 When investigating a rendering issue:
 
-1. **Enable the D3D12 debug layer** by building in Debug configuration. Validation messages appear in the Canvas log output.
+1. **Enable the D3D12 debug layer** by creating the device with `GfxValidation::DebugLayer`, or `GfxValidation::GpuBased` for shader-level checks; the samples' `--gfx-validation` option sets it. Validation messages appear in the Canvas log output.
 2. **Capture a PIX frame** to inspect the command list, resource states, and descriptor contents. Named resources and task names make the capture readable.
 3. **Check the returned `Gem::Result`**: a task graph refuses an invalid usage declaration by throwing, and the render queue returns `InvalidArg`.
 4. **Inspect the G-buffer** in PIX by examining individual render targets after the geometry pass. Missing geometry often points to incorrect material flags or missing vertex stream declarations.

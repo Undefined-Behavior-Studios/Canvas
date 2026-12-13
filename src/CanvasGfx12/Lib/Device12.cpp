@@ -11,7 +11,6 @@
 #include "Material12.h"
 
 //------------------------------------------------------------------------------------------------
-#if defined(_DEBUG)
 static void __stdcall D3D12DebugMessageCallback(
     D3D12_MESSAGE_CATEGORY /*Category*/,
     D3D12_MESSAGE_SEVERITY Severity,
@@ -48,11 +47,11 @@ static void __stdcall D3D12DebugMessageCallback(
         // Never let exceptions escape across the D3D runtime boundary.
     }
 }
-#endif
 
 //------------------------------------------------------------------------------------------------
-CDevice12::CDevice12(Canvas::XEngine* pEngine, const char * name) :
-    TGfxObject(pEngine)
+CDevice12::CDevice12(Canvas::XEngine* pEngine, const Canvas::GfxDeviceDesc &desc, const char * name) :
+    TGfxObject(pEngine),
+    m_Validation(desc.Validation)
 {
     if (name != nullptr)
         SetName(name);
@@ -66,7 +65,6 @@ CDevice12::~CDevice12()
     m_pRenderQueueImpl = nullptr;
     m_pRenderQueue = nullptr;
 
-#if defined(_DEBUG)
     // Unregister the debug callback first - the spec guarantees this will not
     // return until any outstanding callbacks have completed, so it is safe to
     // release the cached logger immediately afterwards.
@@ -77,7 +75,6 @@ CDevice12::~CDevice12()
     }
     m_pInfoQueue1.Release();
     m_pDebugLogger = nullptr;
-#endif
 
     // Drain the copy queue and unregister its timeline before tearing down the
     // resource manager - the copy queue defers releases through the manager's
@@ -95,9 +92,27 @@ void CDevice12::Initialize()
     // Creation catches a GemError and returns its result, so each failure is thrown as one.
     try
     {
-        // Create the device
+        // Each device comes from its own factory, kept out of the runtime's per-adapter device
+        // singleton, so its validation applies to it alone
+        CComPtr<ID3D12DeviceFactory> pDeviceFactory;
+        ThrowFailedHResult(D3D12GetInterface(CLSID_D3D12DeviceFactory, IID_PPV_ARGS(&pDeviceFactory)));
+        ThrowFailedHResult(pDeviceFactory->SetFlags(D3D12_DEVICE_FACTORY_FLAG_DISALLOW_STORING_NEW_DEVICE_AS_SINGLETON));
+        if (m_Validation != Canvas::GfxValidation::Off)
+        {
+            // Fails when the debug layer is not installed
+            CComPtr<ID3D12Debug3> pDebug;
+            if (FAILED(pDeviceFactory->GetConfigurationInterface(CLSID_D3D12Debug, IID_PPV_ARGS(&pDebug))))
+            {
+                Canvas::LogError(GetLogger(), "CDevice12::Initialize: the D3D12 debug layer is unavailable");
+                throw Gem::GemError(Gem::Result::Unavailable);
+            }
+            pDebug->EnableDebugLayer();
+            if (m_Validation == Canvas::GfxValidation::GpuBased)
+                pDebug->SetEnableGPUBasedValidation(TRUE);
+        }
+
         CComPtr<ID3D12Device10> pDevice;
-        ThrowFailedHResult(D3D12CreateDevice(nullptr, D3D_FEATURE_LEVEL_11_0, IID_PPV_ARGS(&pDevice)));
+        ThrowFailedHResult(pDeviceFactory->CreateDevice(nullptr, D3D_FEATURE_LEVEL_11_0, IID_PPV_ARGS(&pDevice)));
         m_pD3DDevice.Attach(pDevice.Detach());
 
         if (GetName())
@@ -138,12 +153,21 @@ void CDevice12::Initialize()
                             deviceName, adapterDesc.VendorId, adapterDesc.DeviceId);
         }
 
-#if defined(_DEBUG)
+        const char *validationName = "off";
+        switch (m_Validation)
+        {
+        case Canvas::GfxValidation::DebugLayer: validationName = "debug-layer"; break;
+        case Canvas::GfxValidation::GpuBased:   validationName = "gpu-based";   break;
+        default: break;
+        }
+        Canvas::LogInfo(GetLogger(), "D3D12 validation: %s", validationName);
+
         // Register a debug layer message callback so D3D12 validation messages
         // are routed through the Canvas logger. This is best-effort - older
         // runtimes that lack ID3D12InfoQueue1 will simply skip registration.
         CComPtr<ID3D12InfoQueue1> pInfoQueue1;
-        if (SUCCEEDED(m_pD3DDevice->QueryInterface(IID_PPV_ARGS(&pInfoQueue1))))
+        if (m_Validation != Canvas::GfxValidation::Off &&
+            SUCCEEDED(m_pD3DDevice->QueryInterface(IID_PPV_ARGS(&pInfoQueue1))))
         {
             m_pDebugLogger = GetLogger();
             DWORD cookie = 0;
@@ -164,7 +188,6 @@ void CDevice12::Initialize()
                 m_pDebugLogger = nullptr;
             }
         }
-#endif
 
         m_ResourceManager.Initialize(this);
         m_CopyQueue.Initialize(this);
@@ -987,7 +1010,6 @@ GEMMETHODIMP CDevice12::UploadTextureRegion(
 //------------------------------------------------------------------------------------------------
 GEMMETHODIMP_(void) CDevice12::SetDebugMessageSeverity(Canvas::GfxDebugSeverity maxSeverity)
 {
-#if defined(_DEBUG)
     // No-op when the debug layer / info queue is unavailable (e.g. the debug
     // layer was not enabled, or RegisterMessageCallback failed during init).
     if (!m_pInfoQueue1)
@@ -1026,8 +1048,5 @@ GEMMETHODIMP_(void) CDevice12::SetDebugMessageSeverity(Canvas::GfxDebugSeverity 
         filter.DenyList.pSeverityList = denied;
         m_pInfoQueue1->AddStorageFilterEntries(&filter);
     }
-#else
-    (void)maxSeverity;
-#endif
 }
 

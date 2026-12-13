@@ -150,23 +150,20 @@ TEST(CanvasInterfacesTest, PluginCreationErrors)
 {
     Gem::TGemPtr<XEngine> pEngine;
     ASSERT_TRUE(Succeeded(Canvas::CreateEngine(nullptr, &pEngine)));
-    Gem::TGemPtr<Canvas::XCanvasPlugin> pPlugin;
+    Gem::TGemPtr<Canvas::XPlugin> pPlugin;
     ASSERT_TRUE(Succeeded(pEngine->LoadPlugin("CanvasGfx12.dll", &pPlugin)));
+    Gem::TGemPtr<Canvas::XGfxBackend> pBackend;
+    ASSERT_TRUE(Succeeded(pPlugin->QueryInterface(&pBackend)));
 
-    EXPECT_EQ(Gem::Result::BadPointer, pPlugin->CreateObject(
-        pEngine, Canvas::TypeId::GfxDevice, "Device", Canvas::XGfxDevice::IId, nullptr));
+    EXPECT_EQ(Gem::Result::BadPointer, pBackend->CreateDevice(
+        pEngine, Canvas::GfxDeviceDesc{}, "Device", nullptr));
 
-    // A type the plugin does not provide
-    void *pElement = reinterpret_cast<void *>(1);
-    EXPECT_EQ(Gem::Result::NotFound, pPlugin->CreateObject(
-        pEngine, Canvas::TypeId::Undefined, "Undefined", Canvas::XGfxDevice::IId, &pElement));
-    EXPECT_EQ(nullptr, pElement);
-
-    // An interface the object does not have
-    pElement = reinterpret_cast<void *>(1);
-    EXPECT_EQ(Gem::Result::NoInterface, pPlugin->CreateObject(
-        pEngine, Canvas::TypeId::GfxDevice, "Device", Canvas::XGfxRenderQueue::IId, &pElement));
-    EXPECT_EQ(nullptr, pElement);
+    // A validation level that is not a GfxValidation value
+    Canvas::GfxDeviceDesc desc;
+    desc.Validation = static_cast<Canvas::GfxValidation>(99);
+    Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
+    EXPECT_EQ(Gem::Result::InvalidArg, pBackend->CreateDevice(pEngine, desc, "Device", &pDevice));
+    EXPECT_EQ(nullptr, pDevice.Get());
 }
 
 TEST(CanvasInterfacesTest, WorldUIGraphs)
@@ -292,7 +289,7 @@ TEST(CanvasInterfacesTest, ConcurrentLoadPlugin)
     ASSERT_TRUE(Succeeded(Canvas::CreateEngine(nullptr, &pEngine)));
 
     constexpr int ThreadCount = 8;
-    Gem::TGemPtr<Canvas::XCanvasPlugin> plugins[ThreadCount];
+    Gem::TGemPtr<Canvas::XPlugin> plugins[ThreadCount];
     Gem::Result results[ThreadCount] = {};
     std::vector<std::thread> threads;
     for (int i = 0; i < ThreadCount; ++i)
@@ -3510,11 +3507,9 @@ TEST(CanvasInterfacesTest, ExecuteFrameViews)
 
     // A target, mesh data, background surface, or UI surface of another device
     {
-        Gem::TGemPtr<Canvas::XCanvasPlugin> pPlugin;
-        ASSERT_TRUE(Succeeded(pEngine->LoadPlugin("CanvasGfx12.dll", &pPlugin)));
         Gem::TGemPtr<Canvas::XGfxDevice> pOtherDevice;
-        ASSERT_TRUE(Succeeded(pPlugin->CreateObject(pEngine, Canvas::TypeId::GfxDevice, "OtherDevice",
-            Canvas::XGfxDevice::IId, reinterpret_cast<void **>(&pOtherDevice))));
+        CreateTestDevice(pEngine, "OtherDevice", pOtherDevice);
+        ASSERT_NE(nullptr, pOtherDevice.Get());
         Gem::TGemPtr<Canvas::XGfxSurface> pOtherTarget;
         ASSERT_TRUE(Succeeded(pOtherDevice->CreateSurface(Canvas::GfxSurfaceDesc::SurfaceDesc2D(
             Canvas::GfxFormat::R8G8B8A8_UNorm, 128, 64, Canvas::GfxSurfaceFlags::RenderTarget, 1), &pOtherTarget)));

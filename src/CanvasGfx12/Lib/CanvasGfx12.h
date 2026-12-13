@@ -194,16 +194,16 @@ public:
 };
 
 class CCanvasPlugin :
-    public Gem::TGeneric<Canvas::XCanvasPlugin>
+    public Gem::TGeneric<Canvas::XGfxBackend>
 {
 public:
     BEGIN_GEM_INTERFACE_MAP()
-        GEM_INTERFACE_ENTRY(Canvas::XCanvasPlugin)
+        GEM_INTERFACE_ENTRY(Canvas::XGfxBackend)
+        GEM_INTERFACE_ENTRY(Canvas::XPlugin)
     END_GEM_INTERFACE_MAP()
 
-    CCanvasPlugin();
     void Initialize() {}
     void Uninitialize() {}
 
-    GEMMETHOD(CreateObject)(Canvas::XEngine *pEngine, Canvas::TypeId typeId, const char *name, Gem::InterfaceId iid, void **ppObject) final;
+    GEMMETHOD(CreateDevice)(Canvas::XEngine *pEngine, const Canvas::GfxDeviceDesc &desc, const char *name, Canvas::XGfxDevice **ppDevice) final;
 };

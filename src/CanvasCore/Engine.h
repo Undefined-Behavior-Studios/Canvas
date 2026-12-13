@@ -57,7 +57,7 @@ public:
     }
 
 public:
-    Gem::Result LoadPlugin(XCanvasPlugin **ppPlugin)
+    Gem::Result LoadPlugin(XPlugin **ppPlugin)
     {
         if (!ppPlugin)
         {
@@ -72,7 +72,7 @@ public:
 
         try
         {
-            Gem::TGemPtr<XCanvasPlugin> pPlugin;
+            Gem::TGemPtr<XPlugin> pPlugin;
             Gem::ThrowGemError(pfnCreatePlugin(&pPlugin));
             *ppPlugin = pPlugin.Detach();
         }
@@ -136,7 +136,7 @@ public:
     GEMMETHOD(RegisterObject)(XObject *) final;
     GEMMETHOD(UnregisterObject)(XObject *) final;
 
-    GEMMETHOD(LoadPlugin)(const char * path, XCanvasPlugin **ppPlugin) final;
+    GEMMETHOD(LoadPlugin)(const char * path, XPlugin **ppPlugin) final;
     GEMMETHOD(CreateWorld)(XGfxDevice *pDevice, XWorld **ppWorld, const char * name = nullptr) final;
     GEMMETHOD(CreateSceneNode)(XSceneNode **ppNode, const char * name = nullptr) final;
     GEMMETHOD(CreateWorldObject)(_In_opt_ XModel *pModel, XWorldObject **ppObject, const char * name = nullptr) final;

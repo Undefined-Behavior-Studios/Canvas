@@ -25,7 +25,7 @@ Canvas implements its own interfaces, and an app passes to Canvas only objects t
 
 ## Plugin Architecture
 
-Graphics backends are loaded at runtime as shared libraries. The host calls `XEngine::LoadPlugin(path)`, which loads the library and calls its exported `CreateCanvasPlugin` factory. This keeps CanvasCore free of any graphics-API dependency and leaves room for alternative backends.
+Plugins, such as graphics backends, are shared libraries loaded at runtime. The host calls `XEngine::LoadPlugin(path)`, which loads the library, calls its exported `CreateCanvasPlugin` factory, and returns the module's `XPlugin`. Each family of plugins declares a typed interface that inherits `XPlugin`, and the host gets it with `QueryInterface`. A graphics backend's interface is `XGfxBackend`. A family interface's creation methods take typed descriptions of what they create, such as the validation a graphics device runs with. This keeps CanvasCore free of any graphics-API dependency and leaves room for alternative backends.
 
 ## Threads
 

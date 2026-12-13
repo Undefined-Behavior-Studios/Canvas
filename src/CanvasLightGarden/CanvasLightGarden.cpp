@@ -41,6 +41,13 @@ using Canvas::Platform::Key;
 namespace
 {
 
+// A debug build runs with the graphics debug layer unless --gfx-validation says otherwise
+#if defined(_DEBUG)
+constexpr const char *kDefaultGfxValidation = "debug-layer";
+#else
+constexpr const char *kDefaultGfxValidation = "off";
+#endif
+
 using Canvas::Math::FloatVector2;
 using Canvas::Math::FloatVector4;
 using Canvas::Math::FloatMatrix4x4;
@@ -510,7 +517,7 @@ class CApp
     Gem::TGemPtr<Canvas::Platform::XWindow> m_pWindow;
     Gem::TGemPtr<Canvas::Platform::XRawInput>  m_pInput;
     Gem::TGemPtr<Canvas::XEngine>           m_pEngine;
-    Gem::TGemPtr<Canvas::XCanvasPlugin>     m_pGfxPlugin;
+    Gem::TGemPtr<Canvas::XGfxBackend>       m_pGfxBackend;
     Gem::TGemPtr<Canvas::XGfxDevice>        m_pDevice;
     Gem::TGemPtr<Canvas::XRenderer>         m_pRenderer;
     Gem::TGemPtr<Canvas::XGfxSwapChain>     m_pSwapChain;
@@ -532,6 +539,7 @@ class CApp
     bool m_logFps;
     bool m_startFullscreen;
     Canvas::GfxDebugSeverity m_gfxDebugSeverity = Canvas::GfxDebugSeverity::Warning;
+    Canvas::GfxValidation m_gfxValidation = Canvas::GfxValidation::Off;
     bool m_cameraActive = true;
     int m_lastClientW = 0, m_lastClientH = 0;
 
@@ -545,11 +553,12 @@ public:
          Gem::TGemPtr<Canvas::XLogger> pLogger,
          const GardenConfig& gardenConfig,
          int exitFrameCount, bool logFps, bool fullscreen,
-         Canvas::GfxDebugSeverity gfxDebugSeverity = Canvas::GfxDebugSeverity::Warning)
+         Canvas::GfxDebugSeverity gfxDebugSeverity,
+         Canvas::GfxValidation gfxValidation)
         : m_Title(title), m_pLogger(std::move(pLogger)),
           m_GardenConfig(gardenConfig),
           m_exitFrameCount(exitFrameCount), m_logFps(logFps), m_startFullscreen(fullscreen),
-          m_gfxDebugSeverity(gfxDebugSeverity) {}
+          m_gfxDebugSeverity(gfxDebugSeverity), m_gfxValidation(gfxValidation) {}
 
     bool Initialize()
     {
@@ -570,16 +579,17 @@ public:
             Gem::ThrowGemError(Canvas::CreateEngine(m_pLogger.Get(), &m_pEngine));
 
             step = "load_gfx_plugin";
-            Gem::ThrowGemError(m_pEngine->LoadPlugin("CanvasGfx12.dll", &m_pGfxPlugin));
+            Gem::TGemPtr<Canvas::XPlugin> pGfxPlugin;
+            Gem::ThrowGemError(m_pEngine->LoadPlugin("CanvasGfx12.dll", &pGfxPlugin));
+            Gem::ThrowGemError(pGfxPlugin->QueryInterface(&m_pGfxBackend));
 
             step = "create_device";
-            Gem::ThrowGemError(m_pGfxPlugin->CreateObject(
-                m_pEngine, Canvas::TypeId::GfxDevice,
-                "MainDevice", Canvas::XGfxDevice::IId,
-                reinterpret_cast<void**>(&m_pDevice)));
+            Canvas::GfxDeviceDesc deviceDesc;
+            deviceDesc.Validation = m_gfxValidation;
+            Gem::ThrowGemError(m_pGfxBackend->CreateDevice(m_pEngine, deviceDesc, "MainDevice", &m_pDevice));
 
             // Cap graphics debug-layer verbosity per the --gfx-max-sev option
-            // (no-op in release builds / on backends without a debug layer).
+            // (no-op when the device runs without validation).
             m_pDevice->SetDebugMessageSeverity(m_gfxDebugSeverity);
 
             step = "create_world";
@@ -921,6 +931,7 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance,
     bool logFps = false;
     std::string logLevel = "warn";
     std::string gfxMaxSev = "warning";
+    std::string gfxValidation = kDefaultGfxValidation;
 
     try
     {
@@ -939,6 +950,10 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance,
             .SetDescription("Exit after N frames (testing)").BindTo(exitFrameCount);
         root.AddOption(InCommand::OptionType::Switch, "fullscreen")
             .SetDescription("Start in borderless fullscreen").BindTo(fullscreen);
+        root.AddOption(InCommand::OptionType::Variable, "gfx-validation")
+            .SetDescription("Graphics validation (default: debug-layer in debug builds, off in release builds)")
+            .SetDomain({"off", "debug-layer", "gpu-based"})
+            .BindTo(gfxValidation);
         root.AddOption(InCommand::OptionType::Switch, "shadows-all")
             .SetDescription("Request shadows on every light (no-op until engine supports point/spot shadows)")
             .BindTo(gardenConfig.ShadowsAll);
@@ -958,7 +973,7 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance,
             .SetDescription("Log FPS to the log output")
             .BindTo(logFps);
         logCmd.AddOption(InCommand::OptionType::Variable, "gfx-max-sev")
-            .SetDescription("Cap graphics debug-layer verbosity, independent of the Canvas log level (debug builds only)")
+            .SetDescription("Cap graphics debug-layer verbosity, independent of the Canvas log level (with --gfx-validation other than off)")
             .SetDomain({"off", "corruption", "error", "warning", "info", "verbose"})
             .BindTo(gfxMaxSev);
 
@@ -1008,6 +1023,10 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance,
     else if (gfxMaxSev == "info")       gfxDebugSeverity = Canvas::GfxDebugSeverity::Info;
     else if (gfxMaxSev == "verbose")    gfxDebugSeverity = Canvas::GfxDebugSeverity::Verbose;
 
+    Canvas::GfxValidation gfxValidationLevel = Canvas::GfxValidation::Off;
+    if      (gfxValidation == "debug-layer") gfxValidationLevel = Canvas::GfxValidation::DebugLayer;
+    else if (gfxValidation == "gpu-based")   gfxValidationLevel = Canvas::GfxValidation::GpuBased;
+
     std::filesystem::path logPath;
     if (logFile.empty())
     {
@@ -1041,7 +1060,7 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance,
     int result = 0;
     {
         CApp app("CanvasLightGarden",
-                 pLogger, gardenConfig, exitFrameCount, logFps, fullscreen, gfxDebugSeverity);
+                 pLogger, gardenConfig, exitFrameCount, logFps, fullscreen, gfxDebugSeverity, gfxValidationLevel);
         if (!app.Initialize())
         {
             MessageBoxA(nullptr, "Initialization failed; see log for details.",

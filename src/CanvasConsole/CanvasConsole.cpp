@@ -33,13 +33,14 @@ int main()
     Gem::TGemPtr<Canvas::XEngine> pEngine;
     Gem::Result result = Canvas::CreateEngine(nullptr, &pEngine);
 
-    Gem::TGemPtr<Canvas::XCanvasPlugin> pPlugin;
+    Gem::TGemPtr<Canvas::XPlugin> pPlugin;
     result = pEngine->LoadPlugin("CanvasGfx12.dll", &pPlugin);
 
+    Gem::TGemPtr<Canvas::XGfxBackend> pBackend;
+    result = pPlugin->QueryInterface(&pBackend);
+
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
-    result = pPlugin->CreateObject(
-        pEngine, Canvas::TypeId::GfxDevice, "ConsoleDevice",
-        Canvas::XGfxDevice::IId, reinterpret_cast<void**>(&pDevice));
+    result = pBackend->CreateDevice(pEngine, Canvas::GfxDeviceDesc{}, "ConsoleDevice", &pDevice);
 
     Gem::TGemPtr<Canvas::XWorld> pWorld;
     result = pEngine->CreateWorld(pDevice, &pWorld);

@@ -45,7 +45,7 @@ public:
         GEM_INTERFACE_ENTRY(Canvas::XObject)
     END_GEM_INTERFACE_MAP()
 
-    CDevice12(Canvas::XEngine* pEngine, const char * name = nullptr);
+    CDevice12(Canvas::XEngine* pEngine, const Canvas::GfxDeviceDesc &desc, const char * name = nullptr);
     ~CDevice12();
 
     void Initialize();
@@ -78,14 +78,15 @@ public:
         return pEngine ? pEngine->GetLogger() : nullptr;
     }
 
-#if defined(_DEBUG)
+    // The validation the device was created with
+    Canvas::GfxValidation m_Validation = Canvas::GfxValidation::Off;
+
     // Cached ref-counted logger for the debug layer callback. The callback
     // may fire from internal D3D12 threads, so we avoid reaching through
-    // m_pEngine (which can be cleared without synchronisation).
+    // m_pEngine (which can be cleared without synchronization).
     Gem::TGemPtr<Canvas::XLogger> m_pDebugLogger;
     CComPtr<ID3D12InfoQueue1> m_pInfoQueue1;
     DWORD m_debugCallbackCookie = 0;
-#endif
 
     // Device-level resource manager (queue-agnostic): owns the resource allocator
     // (placed + committed), the bucketed buffer pool, and per-timeline retired/

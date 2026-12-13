@@ -4,7 +4,7 @@ An object created by an [engine](XEngine.md), or by a plugin the engine loaded, 
 
 An object has a name, and several objects may share one. Logs name objects by it, and [`XSceneNode::FindChild`](XSceneNode.md#findchild) and [`XWorldObject::FindNode`](XWorldObject.md#findnode) find scene nodes by it. A [world object](XWorldObject.md)'s [unique name](../../src/CanvasCore/README.md#worlds-and-world-objects), which its world finds it by, is separate from its name.
 
-Inherits `Gem::XGeneric`. Every CanvasCore object but `XEngine`, `XLogger`, and `XCanvasPlugin` is an `XObject`.
+Inherits `Gem::XGeneric`. Every CanvasCore object but `XEngine`, `XLogger`, and `XPlugin` is an `XObject`.
 
 ## Methods
 

@@ -341,7 +341,7 @@ Gem::Result CANVAS_API CreateEngine(XLogger *pLogger, XEngine **ppEngine)
     }
 }
 
-GEMMETHODIMP CEngine::LoadPlugin(const char * path, XCanvasPlugin **ppPlugin)
+GEMMETHODIMP CEngine::LoadPlugin(const char * path, XPlugin **ppPlugin)
 {
     CFunctionSentinel sentinel("XEngine::LoadPlugin", m_pLogger);
 

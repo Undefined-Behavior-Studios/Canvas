@@ -22,6 +22,13 @@ using Canvas::Platform::Key;
 namespace
 {
 
+// A debug build runs with the graphics debug layer unless --gfx-validation says otherwise
+#if defined(_DEBUG)
+constexpr const char *kDefaultGfxValidation = "debug-layer";
+#else
+constexpr const char *kDefaultGfxValidation = "off";
+#endif
+
 //------------------------------------------------------------------------------------------------
 // Decodes an FBX-imported texture (file path or embedded bytes) into an
 // XGfxSurface and uploads pixels via the device copy queue. Returns false on
@@ -216,7 +223,7 @@ class CApp
     Gem::TGemPtr<Canvas::XEngine> m_pEngine;
     Gem::TGemPtr<Canvas::XWorld> m_pWorld;
     Gem::TGemPtr<Canvas::XCamera> m_pCamera;
-    Gem::TGemPtr<Canvas::XCanvasPlugin> m_pGfxPlugin;
+    Gem::TGemPtr<Canvas::XPlugin> m_pGfxPlugin;
     Gem::TGemPtr<Canvas::XGfxDevice> m_pGfxDevice;
     Gem::TGemPtr<Canvas::XGfxSwapChain> m_pGfxSwapChain;
     Gem::TGemPtr<Canvas::XRenderer> m_pRenderer;
@@ -238,6 +245,7 @@ class CApp
     bool m_logFps;
     bool m_startFullscreen = false;
     Canvas::GfxDebugSeverity m_gfxDebugSeverity = Canvas::GfxDebugSeverity::Warning;
+    Canvas::GfxValidation m_gfxValidation = Canvas::GfxValidation::Off;
     bool m_cameraActive = true;   // true: cursor hidden + camera control; false: cursor free
     std::string m_modeString;
     float m_fps = 0.0f;
@@ -720,13 +728,15 @@ public:
         bool logFps = false,
         std::filesystem::path modelPath = {},
         bool startFullscreen = false,
-        Canvas::GfxDebugSeverity gfxDebugSeverity = Canvas::GfxDebugSeverity::Warning) :
+        Canvas::GfxDebugSeverity gfxDebugSeverity = Canvas::GfxDebugSeverity::Warning,
+        Canvas::GfxValidation gfxValidation = Canvas::GfxValidation::Off) :
         m_pLogger(pLogger),
         m_Title(szTitle),
         m_exitFrameCount(exitFrameCount),
         m_logFps(logFps),
         m_startFullscreen(startFullscreen),
         m_gfxDebugSeverity(gfxDebugSeverity),
+        m_gfxValidation(gfxValidation),
         m_ModelPath(std::move(modelPath))
         {
         }
@@ -764,21 +774,20 @@ public:
 
             initStep = "load_graphics_plugin";
             // Load the graphics plugin
-            Gem::TGemPtr<Canvas::XCanvasPlugin> pGfxPlugin;
+            Gem::TGemPtr<Canvas::XPlugin> pGfxPlugin;
             Gem::ThrowGemError(pEngine->LoadPlugin("CanvasGfx12.dll", &pGfxPlugin));
+            Gem::TGemPtr<Canvas::XGfxBackend> pGfxBackend;
+            Gem::ThrowGemError(pGfxPlugin->QueryInterface(&pGfxBackend));
 
             initStep = "create_device";
             // Create the graphics device
+            Canvas::GfxDeviceDesc deviceDesc;
+            deviceDesc.Validation = m_gfxValidation;
             Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
-            Gem::ThrowGemError(pGfxPlugin->CreateObject(
-                pEngine,
-                Canvas::TypeId::GfxDevice,
-                "MainDevice",
-                Canvas::XGfxDevice::IId,
-                (void**)&pDevice));
+            Gem::ThrowGemError(pGfxBackend->CreateDevice(pEngine, deviceDesc, "MainDevice", &pDevice));
 
             // Cap graphics debug-layer verbosity per the --gfx-max-sev option
-            // (no-op in release builds / on backends without a debug layer).
+            // (no-op when the device runs without validation).
             pDevice->SetDebugMessageSeverity(m_gfxDebugSeverity);
 
             initStep = "create_world";
@@ -1267,6 +1276,7 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance,
     bool logConsole = false;
     bool logFps = false;
     std::string gfxMaxSev = "warning";
+    std::string gfxValidation = kDefaultGfxValidation;
     std::string fbxPath;
     int exitFrameCount = -1;  // -1 means don't exit automatically
     bool fullscreen = false;
@@ -1289,6 +1299,11 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance,
         rootCmd.AddOption(InCommand::OptionType::Switch, "fullscreen")
             .SetDescription("Start in borderless fullscreen mode (toggle at runtime with Alt+Enter)")
             .BindTo(fullscreen);
+
+        rootCmd.AddOption(InCommand::OptionType::Variable, "gfx-validation")
+            .SetDescription("Graphics validation (default: debug-layer in debug builds, off in release builds)")
+            .SetDomain({"off", "debug-layer", "gpu-based"})
+            .BindTo(gfxValidation);
 
         // "log" subcommand - all logging configuration lives here
         //   CanvasModelViewer.exe log --level debug --file mylog.txt --console --fps
@@ -1313,7 +1328,7 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance,
             .BindTo(logFps);
 
         logCmd.AddOption(InCommand::OptionType::Variable, "gfx-max-sev")
-            .SetDescription("Cap graphics debug-layer verbosity, independent of the Canvas log level (debug builds only)")
+            .SetDescription("Cap graphics debug-layer verbosity, independent of the Canvas log level (with --gfx-validation other than off)")
             .SetDomain({"off", "corruption", "error", "warning", "info", "verbose"})
             .BindTo(gfxMaxSev);
 
@@ -1391,6 +1406,12 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance,
     else if (gfxMaxSev == "verbose")
         gfxDebugSeverity = Canvas::GfxDebugSeverity::Verbose;
 
+    Canvas::GfxValidation gfxValidationLevel = Canvas::GfxValidation::Off;
+    if (gfxValidation == "debug-layer")
+        gfxValidationLevel = Canvas::GfxValidation::DebugLayer;
+    else if (gfxValidation == "gpu-based")
+        gfxValidationLevel = Canvas::GfxValidation::GpuBased;
+
     // Determine log file path - default to a timestamped file next to the executable
     wchar_t exePathBuf[MAX_PATH] = {};
     GetModuleFileNameW(nullptr, exePathBuf, MAX_PATH);
@@ -1442,7 +1463,7 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance,
     if (!fbxPath.empty())
         modelPath = std::filesystem::path(std::u8string(fbxPath.begin(), fbxPath.end()));
 
-    std::unique_ptr<CApp> pApp(std::make_unique<CApp>(szTitle, pLogger, exitFrameCount, logFps, modelPath, fullscreen, gfxDebugSeverity));
+    std::unique_ptr<CApp> pApp(std::make_unique<CApp>(szTitle, pLogger, exitFrameCount, logFps, modelPath, fullscreen, gfxDebugSeverity, gfxValidationLevel));
 
     // Initialize the application
     if (!pApp->Initialize())
