@@ -52,6 +52,7 @@ endif()
 
 target_link_libraries(CanvasTerrainViewer PRIVATE
     CanvasUtf8Manifest
+    CanvasD3D12AgilityVersion
     CanvasCore
     CanvasPlatform
     InCommandLib

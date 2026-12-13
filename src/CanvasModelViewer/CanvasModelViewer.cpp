@@ -132,11 +132,13 @@ Canvas::XCamera *FindCamera(Canvas::XSceneNode *pNode)
 } // anonymous namespace
 
 //------------------------------------------------------------------------------------------------
-// D3D12 Agility SDK version exports - required to activate newer D3D12 APIs
-// These should be exported from the main executable for best compatibility
+// D3D12 Agility SDK exports: the D3D12 runtime loads D3D12Core.dll from D3D12SDKPath when its
+// SDK version matches D3D12SDKVersion.
 //------------------------------------------------------------------------------------------------
-extern "C" { __declspec(dllexport) extern const UINT D3D12SDKVersion = 616; }
+#ifdef CANVAS_D3D12_SDK_VERSION
+extern "C" { __declspec(dllexport) extern const UINT D3D12SDKVersion = CANVAS_D3D12_SDK_VERSION; }
 extern "C" { __declspec(dllexport) extern const char* D3D12SDKPath = ".\\D3D12\\"; }
+#endif
 
 //------------------------------------------------------------------------------------------------
 // CConsole - allocates a dedicated console window for live log output.

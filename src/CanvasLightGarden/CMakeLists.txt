@@ -44,6 +44,7 @@ endif()
 
 target_link_libraries(CanvasLightGarden PRIVATE
     CanvasUtf8Manifest
+    CanvasD3D12AgilityVersion
     CanvasCore
     CanvasPlatform
     InCommandLib
