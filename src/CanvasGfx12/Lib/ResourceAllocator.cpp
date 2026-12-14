@@ -44,16 +44,13 @@ void CResourceAllocator::Initialize(CDevice12* pDevice)
 {
     m_pDevice = pDevice;
 
-    // Query tight alignment support
-#ifndef D3D12_FEATURE_TIGHT_ALIGNMENT
-    m_TightAlignmentSupported = false;
-#else
+    // Tight alignment is optional hardware support: without it, the small pool uses standard
+    // 64KB placement alignment
     D3D12_FEATURE_DATA_TIGHT_ALIGNMENT tightData = {};
-    HRESULT hr = pDevice->GetD3DDevice()->CheckFeatureSupport(
-        D3D12_FEATURE_TIGHT_ALIGNMENT, &tightData, sizeof(tightData));
+    HRESULT hr = pDevice->CheckFeatureSupport(
+        D3D12_FEATURE_D3D12_TIGHT_ALIGNMENT, &tightData, sizeof(tightData));
     m_TightAlignmentSupported = SUCCEEDED(hr) &&
         tightData.SupportTier >= D3D12_TIGHT_ALIGNMENT_TIER_1;
-#endif
 
     // Small pool: 256B units / 512KB heaps when tight, else 64KB units / 4MB heaps
     if (m_TightAlignmentSupported)
@@ -99,6 +96,21 @@ Gem::Result CResourceAllocator::Alloc(
 {
     try
     {
+        // With tight alignment, a resource's alignment depends on the flag that asks for it, so
+        // the small pool's fit is checked with the flag set
+        if (m_TightAlignmentSupported)
+        {
+            D3D12_RESOURCE_DESC tightDesc = desc;
+            tightDesc.Flags |= D3D12_RESOURCE_FLAG_USE_TIGHT_ALIGNMENT;
+            const D3D12_RESOURCE_ALLOCATION_INFO tightInfo =
+                m_pDevice->GetD3DDevice()->GetResourceAllocationInfo(0, 1, &tightDesc);
+            if (tightInfo.SizeInBytes <= m_SmallPool.HeapSizeInBytes && tightInfo.Alignment <= m_SmallPool.UnitSize)
+            {
+                out.AllocatorTier = 1;
+                return AllocPlaced(m_SmallPool, tightDesc, tightInfo, out, name);
+            }
+        }
+
         D3D12_RESOURCE_ALLOCATION_INFO allocInfo =
             m_pDevice->GetD3DDevice()->GetResourceAllocationInfo(0, 1, &desc);
 
@@ -150,20 +162,11 @@ Gem::Result CResourceAllocator::AllocPlaced(
                             * pool.UnitSize;
     EnsureHeap(pool, heapIndex);
 
-    D3D12_RESOURCE_DESC localDesc = desc;
-#ifdef D3D12_RESOURCE_FLAG_USE_TIGHT_ALIGNMENT
-    if (&pool == &m_SmallPool && m_TightAlignmentSupported)
-    {
-        localDesc.Flags |= D3D12_RESOURCE_FLAG_USE_TIGHT_ALIGNMENT;
-        localDesc.Alignment = pool.UnitSize;
-    }
-#endif
-
     CComPtr<ID3D12Resource> pResource;
     ThrowFailedHResult(m_pDevice->GetD3DDevice()->CreatePlacedResource(
         pool.Heaps[heapIndex],
         offsetInHeap,
-        &localDesc,
+        &desc,
         D3D12_RESOURCE_STATE_COMMON,
         nullptr,
         IID_PPV_ARGS(&pResource)));

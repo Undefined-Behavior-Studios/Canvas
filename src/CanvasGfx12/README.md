@@ -146,7 +146,7 @@ Two heap pools cover the sub-committed range:
 | **Small** | 256 B or 64 KB | 512 KB or 4 MB | Textures and buffers that fit in a single small heap |
 | **Large** | 64 KB | 64 MB | Buffers and textures up to 64 MB |
 
-The small pool's unit size depends on hardware support for tight alignment, queried via `D3D12_FEATURE_TIGHT_ALIGNMENT` at initialization. When tight alignment is available the small pool uses 256-byte units; otherwise it falls back to 64 KB.
+The small pool's unit size depends on hardware support for tight alignment, queried via `D3D12_FEATURE_D3D12_TIGHT_ALIGNMENT` at initialization. When tight alignment is available the small pool uses 256-byte units; otherwise it falls back to 64 KB.
 
 ### Allocation Routing
 
