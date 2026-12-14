@@ -4,15 +4,17 @@
 // owns every output pixel, so the render-target clear color is irrelevant.
 // Outputs final lit color to the back buffer (SV_Target0).
 
-// G-buffer textures (t0-t2), optional skybox cubes (t3 = A, t4 = B), an
-// optional stars cube (t5), and an optional moon sprite (t6).  Unbound
-// slots hold null SRVs; the shader's HasCubemap / HasStars / HasMoon
-// flags select active branches.  The sun has no texture -- it's a
-// procedural disc in the composite, driven by SunDirAndCosRadius +
-// SunColorAndIntensity.
+// G-buffer textures (t0-t1), the scene depth (t2), optional skybox cubes
+// (t3 = A, t4 = B), an optional stars cube (t5), and an optional moon
+// sprite (t6).  Unbound slots hold null SRVs; the shader's HasCubemap /
+// HasStars / HasMoon flags select active branches.  The sun has no
+// texture -- it's a procedural disc in the composite, driven by
+// SunDirAndCosRadius + SunColorAndIntensity.
 Texture2D   GBufferNormals      : register(t0);
 Texture2D   GBufferDiffuseColor : register(t1);
-Texture2D   GBufferWorldPos     : register(t2);
+// Scene depth (R32_Float over the D32_Float reverse-Z depth buffer), in
+// the G-buffers' top-left corner like them
+Texture2D<float> SceneDepth     : register(t2);
 TextureCube SkyCubeA            : register(t3);
 TextureCube SkyCubeB            : register(t4);
 TextureCube StarsCube           : register(t5);
@@ -49,10 +51,6 @@ StructuredBuffer<HlslLight> Lights : register(t8);
 // Lights[PerFrame.GlobalLightCount + b].
 StructuredBuffer<uint2> LightZBins     : register(t9);
 StructuredBuffer<uint>  LightTileMasks : register(t10);
-
-// Scene depth (R32_Float over the D32_Float reverse-Z depth buffer), in
-// the G-buffers' top-left corner like them
-Texture2D<float> SceneDepth : register(t11);
 
 static const float PI = 3.14159265358979323846;
 static const float INV_PI = 1.0 / PI;
@@ -346,7 +344,6 @@ float4 PSComposite(FSInput input) : SV_Target0
     float2 gbufferUV = input.TexCoord * PerFrame.GBufferUVScale;
     float4 normalSample  = GBufferNormals.Sample(PointSampler, gbufferUV);
     float4 diffuseSample = GBufferDiffuseColor.Sample(PointSampler, gbufferUV);
-    float4 worldPosSample = GBufferWorldPos.Sample(PointSampler, gbufferUV);
 
     // No geometry at this pixel: emit the scene background (solid color
     // or skybox) plus the stars + procedural sun + moon billboard, then
@@ -369,7 +366,21 @@ float4 PSComposite(FSInput input) : SV_Target0
     // Decode world-space normal from [0,1] -> [-1,1]
     float3 N = normalize(normalSample.rgb * 2.0 - 1.0);
     float3 albedo = diffuseSample.rgb;
-    float3 P = worldPosSample.xyz;
+
+    // The pixel's view depth from the reverse-Z depth buffer, in the
+    // G-buffers' corner like the rest of the pixel, and its world position:
+    // the camera's position plus the pixel's view-space position in the
+    // camera's basis.  Built from depth relative to the camera, it is
+    // accurate to single precision at any distance from the world origin.
+    uint2 pixel = uint2(input.Position.xy - PerFrame.ViewOrigin);
+    float depth = SceneDepth.Load(int3(pixel, 0));
+    float viewDepth = PerFrame.ProjectionDepthBias / (depth - PerFrame.ProjectionDepthScale);
+    float2 ndc = float2(input.TexCoord.x * 2.0 - 1.0, 1.0 - input.TexCoord.y * 2.0);
+    float2 viewXY = (ndc - PerFrame.ProjectionXY.zw) / PerFrame.ProjectionXY.xy * viewDepth;
+    float3 P = PerFrame.CameraWorldPos.xyz
+             + PerFrame.CamRightAndAspect.xyz * viewXY.x
+             + PerFrame.CamUp.xyz * viewXY.y
+             + PerFrame.CamForwardAndTanHalfFov.xyz * viewDepth;
 
     // The global lights light every pixel
     float3 totalLight = float3(0.0, 0.0, 0.0);
@@ -377,12 +388,7 @@ float4 PSComposite(FSInput input) : SV_Target0
         totalLight += EvaluateLight(Lights[g], P, N);
 
     // The binned lights that both the pixel's tile mask and its z-bin
-    // select.  The pixel's view depth comes from the reverse-Z depth
-    // buffer, in the G-buffers' corner like the rest of the pixel.  The
-    // clamps guard pixels on the view's right and bottom edges.
-    uint2 pixel = uint2(input.Position.xy - PerFrame.ViewOrigin);
-    float depth = SceneDepth.Load(int3(pixel, 0));
-    float viewDepth = PerFrame.ProjectionDepthBias / (depth - PerFrame.ProjectionDepthScale);
+    // select.  The clamps guard pixels on the view's right and bottom edges.
     float zBinF = floor(log2(viewDepth) * PerFrame.LightZBinScale + PerFrame.LightZBinBias);
     uint zBin = (uint)clamp(zBinF, 0.0, (float)(PerFrame.LightZBinCount - 1));
     uint2 binRange = LightZBins[zBin];

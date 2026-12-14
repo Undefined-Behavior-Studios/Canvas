@@ -37,7 +37,6 @@ GBufferOutput PSPrimary(PS_INPUT Input)
     output.Normals = float4(N * 0.5 + 0.5, 1.0);
 
     output.DiffuseColor = float4(albedo.rgb, 1.0);
-    output.WorldPos = float4(Input.WorldPosition, 1.0);
 
     // ----- PBR: Roughness / Metallic / AO.
     float roughness = PerObject.RoughMetalAOFactor.x;

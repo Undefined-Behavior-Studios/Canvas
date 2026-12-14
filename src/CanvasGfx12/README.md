@@ -310,11 +310,11 @@ All PSOs are created lazily on first use and cached for the lifetime of the rend
 - Slot 3: descriptor table covering CBV[2] at b1-b2, SRV[9] at t1-t9, UAV[2] at u1-u2.
 - Static sampler s0: linear wrap with anisotropic mip filtering.
 - No input layout. Vertices are fetched from structured buffers using `SV_VertexID`.
-- 5 render targets matching the G-buffer formats. D32_Float depth with reverse-Z.
+- 4 render targets matching the G-buffer formats. D32_Float depth with reverse-Z.
 
 **Composition pass**:
 - Slot 0: root CBV at b0 for per-frame constants (camera, light counts, light tile and z-bin parameters, shadow atlas parameters, sky/background parameters).
-- Slot 1: descriptor table with SRV[8] at t0-t7: G-buffer (normals t0, diffuse t1, world position t2), optional skybox cube A (t3), optional skybox cube B (t4), optional stars cube (t5), optional moon billboard texture (t6), optional shadow atlas (t7); and SRV[1] at t11: the depth buffer, read as R32_Float. Unbound slots hold null SRVs; shader flags select active branches.
+- Slot 1: descriptor table with SRV[8] at t0-t7: G-buffer (normals t0, diffuse t1), the depth buffer read as R32_Float (t2), optional skybox cube A (t3), optional skybox cube B (t4), optional stars cube (t5), optional moon billboard texture (t6), optional shadow atlas (t7). Unbound slots hold null SRVs; shader flags select active branches.
 - Slot 2: root SRV at t8 for `StructuredBuffer<HlslLight>` (the per-frame light table, sized to `PerFrame.LightCount`). Always bound; a one-element dummy is uploaded when no lights are visible so the slot is never null.
 - Slot 3: root SRV at t9 for `StructuredBuffer<uint2>` - the light z-bins: each z-bin's lowest and highest binned light index (see [Light Binning](#light-binning)).
 - Slot 4: root SRV at t10 for `StructuredBuffer<uint>` - the light tile masks: each tile's `LightTileWordCount` mask words, back to back in tile order. A one-element dummy is bound when there are no binned lights.
@@ -337,15 +337,16 @@ All PSOs are created lazily on first use and cached for the lifetime of the rend
 
 ### G-Buffer
 
-The geometry pass writes to five render targets simultaneously:
+The geometry pass writes to four render targets simultaneously:
 
 | Target | Format | Content |
 |---|---|---|
-| 0 | R10G10B10A2_UNorm | World-space normals (encoded to [0,1]) |
+| 0 | R10G10B10A2_UNorm | World-space normals (encoded to [0,1]), coverage flag in alpha |
 | 1 | R10G10B10A2_UNorm | Diffuse albedo color |
-| 2 | R16G16B16A16_Float | World-space position, coverage flag in alpha |
-| 3 | R8G8B8A8_UNorm | Roughness (R), metallic (G), ambient occlusion (B) |
-| 4 | R11G11B10_Float | Linear emissive color |
+| 2 | R8G8B8A8_UNorm | Roughness (R), metallic (G), ambient occlusion (B) |
+| 3 | R11G11B10_Float | Linear emissive color |
+
+A pixel's world position comes from the depth buffer: the composition rebuilds it from the pixel's depth (see [Composition](#composition)).
 
 A D32_Float depth buffer uses reverse-Z with `GREATER_EQUAL` comparison. In reverse-Z the near plane maps to 1.0 and the far plane to 0.0, which distributes floating-point precision more evenly across the depth range and virtually eliminates z-fighting at large distances. The depth buffer also has shader-resource usage, so the composition reads it through an R32_Float SRV, as it does the shadow atlas. G-buffers are created lazily and grow to the largest view of a frame that draws a world; they never shrink, so frames whose world views differ in size share them. A world draws into their top-left corner, the size of its view, and clears only that region. Their formats are fixed, so the pipeline states that draw into them last the life of the render queue.
 
@@ -421,13 +422,15 @@ The per-world constants carry `GlobalLightCount`, `LightTileCountX`, `LightTileC
 
 After a world's geometry and shadow passes are inserted, the render queue inserts a composition task that reads the G-buffers and the depth buffer in the shader-resource layout, so the task graph emits their transitions from render target and depth write. The composition shader owns every pixel of the view's rectangle: G-buffer pixels receive deferred lighting; pixels with no geometry (normal alpha == 0) are filled by the world's background. Its viewport is the view's rectangle, and `GBufferUVScale` in the per-world constants maps the view's texture coordinates onto the world's corner of the G-buffers.
 
-Three of the five G-buffer targets are bound as SRVs for the lighting path:
+Two of the four G-buffer targets and the depth buffer are bound as SRVs for the lighting path:
 
-| SRV Slot | G-Buffer Target |
+| SRV Slot | Surface |
 |---|---|
 | t0 | Normals |
 | t1 | Diffuse color |
-| t2 | World position |
+| t2 | Depth buffer, read as R32_Float |
+
+The composition shader rebuilds each lit pixel's world position from its depth. It takes the pixel's view depth from its reverse-Z depth `d` as `ProjectionDepthBias / (d - ProjectionDepthScale)`, its view-space x and y from its NDC position, the view depth, and the projection's x and y terms (`ProjectionXY`), and its world position as the camera's world position plus that view-space position in the camera's basis. Built relative to the camera, the position is accurate to single precision at any distance from the world origin.
 
 The PBR and emissive targets are written by the geometry pass but are not yet consumed by the composition shader. They are reserved for a future physically-based lighting pass that will incorporate roughness, metallic, AO, and emissive terms. The current composition shader performs Lambertian diffuse lighting only.
 
@@ -596,7 +599,7 @@ Shaders are compiled offline from HLSL source to CSO files using DXC. CMake cust
 
 `HlslTypes.h` is included by both C++ and HLSL code. It defines the constant buffer layouts that cross the CPU/GPU boundary:
 
-**HlslPerFrameConstants** (register b0): view-projection matrix, camera world position and basis vectors (for fullscreen view-ray reconstruction), light count and global light count, exposure multiplier, shadow atlas global parameters (`ShadowAtlasSize`, `ShadowPcfTexelStep`), light tile and z-bin parameters (see [Light Binning](#light-binning)), and scene background parameters (solid color, skybox cubemap flags and blend factor, orientation quaternion, intensity, stars parameters, procedural sun disc parameters, moon billboard parameters). The per-frame light table itself is **not** in this CB; it lives in a separate `StructuredBuffer<HlslLight>` bound at `t8` and sized to `LightCount`. The light z-bins and tile masks are two more structured buffers, at `t9` / `t10`.
+**HlslPerFrameConstants** (register b0): view-projection matrix, camera world position and basis vectors (for fullscreen view rays and world positions), the projection's depth and x / y terms (`ProjectionDepthScale`, `ProjectionDepthBias`, `ProjectionXY`, for view depths and world positions), light count and global light count, exposure multiplier, shadow atlas global parameters (`ShadowAtlasSize`, `ShadowPcfTexelStep`), light tile and z-bin parameters (see [Light Binning](#light-binning)), and scene background parameters (solid color, skybox cubemap flags and blend factor, orientation quaternion, intensity, stars parameters, procedural sun disc parameters, moon billboard parameters). The per-frame light table itself is **not** in this CB; it lives in a separate `StructuredBuffer<HlslLight>` bound at `t8` and sized to `LightCount`. The light z-bins and tile masks are two more structured buffers, at `t9` / `t10`.
 
 **HlslPerObjectConstants** (register b1): world transform, inverse-transpose for normals, base color / emissive / roughness-metallic-AO factors, and material flag bits.
 
@@ -617,7 +620,7 @@ Shaders are compiled offline from HLSL source to CSO files using DXC. CMake cust
 
 **VSPrimary** transforms vertices from structured buffers. Positions are multiplied by the world matrix and then by the view-projection matrix using the row-vector convention (`v * M`). Normals are transformed by the inverse-transpose. UV and tangent streams are conditionally fetched based on material flags.
 
-**PSPrimary** writes to the five G-buffer targets. When a normal map is present and tangents are available, it constructs a TBN matrix and transforms the sampled normal to world space. PBR parameters are conditionally sampled and multiplied by their factors. When a flag is clear the corresponding texture sample is skipped and only the factor value is used.
+**PSPrimary** writes to the four G-buffer targets. When a normal map is present and tangents are available, it constructs a TBN matrix and transforms the sampled normal to world space. PBR parameters are conditionally sampled and multiplied by their factors. When a flag is clear the corresponding texture sample is skipped and only the factor value is used.
 
 ### Composition Shaders
 

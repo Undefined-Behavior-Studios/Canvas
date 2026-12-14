@@ -192,12 +192,10 @@ public:
     // G-buffer render targets for deferred shading
     Gem::TGemPtr<CSurface12> m_pGBufferNormals;
     Gem::TGemPtr<CSurface12> m_pGBufferDiffuseColor;
-    Gem::TGemPtr<CSurface12> m_pGBufferWorldPos;
     Gem::TGemPtr<CSurface12> m_pGBufferPBR;       // R=Roughness, G=Metallic, B=AO, A=spare
     Gem::TGemPtr<CSurface12> m_pGBufferEmissive;  // RGB linear emissive
     Canvas::GfxFormat m_GBufferNormalsFormat  = Canvas::GfxFormat::R10G10B10A2_UNorm;
     Canvas::GfxFormat m_GBufferDiffuseFormat  = Canvas::GfxFormat::R10G10B10A2_UNorm;
-    Canvas::GfxFormat m_GBufferWorldPosFormat = Canvas::GfxFormat::R16G16B16A16_Float;
     Canvas::GfxFormat m_GBufferPBRFormat      = Canvas::GfxFormat::R8G8B8A8_UNorm;
     Canvas::GfxFormat m_GBufferEmissiveFormat = Canvas::GfxFormat::R11G11B10_Float;
     UINT m_GBufferWidth = 0;
@@ -246,7 +244,7 @@ public:
     };
     std::vector<PendingShadowCaster> m_PendingShadowCasters;
     D3D12_CPU_DESCRIPTOR_HANDLE  m_CurrentDSV = {};
-    D3D12_CPU_DESCRIPTOR_HANDLE  m_GBufferRTVs[5] = {};
+    D3D12_CPU_DESCRIPTOR_HANDLE  m_GBufferRTVs[4] = {};
 
     // The current world's displaced-mesh draws, drawn after its other mesh items, and the index
     // of each mesh item's displaced draw, or kNoDisplacedDraw, so the shadow pass can find a

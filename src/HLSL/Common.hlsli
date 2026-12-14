@@ -7,7 +7,6 @@ struct VS_INPUT
 struct PS_INPUT
 {
     float3 Normal : Normal;
-    float3 WorldPosition : WorldPosition;
     float2 TexCoord : TexCoord0;
     float4 Tangent : Tangent;       // xyz = tangent, w = bitangent sign
     float4 ClipPosition : SV_Position;
@@ -16,11 +15,10 @@ struct PS_INPUT
 // G-buffer MRT output from the geometry pass pixel shader
 struct GBufferOutput
 {
-    float4 Normals      : SV_Target0;   // RGB = world-space normal (encoded), A = unused
+    float4 Normals      : SV_Target0;   // RGB = world-space normal (encoded), A = coverage
     float4 DiffuseColor : SV_Target1;   // RGB = albedo, A = unused
-    float4 WorldPos     : SV_Target2;   // RGB = world position, A = coverage
-    float4 PBR          : SV_Target3;   // R = roughness, G = metallic, B = AO, A = unused
-    float4 Emissive     : SV_Target4;   // RGB = linear emissive, A = unused
+    float4 PBR          : SV_Target2;   // R = roughness, G = metallic, B = AO, A = unused
+    float4 Emissive     : SV_Target3;   // RGB = linear emissive, A = unused
 };
 
 #include "HlslTypes.h"

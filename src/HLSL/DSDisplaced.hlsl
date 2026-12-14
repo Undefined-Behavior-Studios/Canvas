@@ -18,7 +18,6 @@
 struct DSOutput
 {
     float2 TexCoord     : TEXCOORD0;     // [0,1]^2 across the tile - PS material UV
-    float3 WorldPos     : WORLDPOS;
     float3 Normal       : NORMAL;
     float4 ClipPosition : SV_Position;
 };
@@ -94,7 +93,6 @@ DSOutput DSDisplaced(
 
     DSOutput o;
     o.TexCoord     = tileUv;
-    o.WorldPos     = worldPos;
     o.Normal       = ComputeDisplacedNormal(tileUv, baseN, patch);
     o.ClipPosition = mul(float4(worldPos, 1.0), PerFrame.ViewProj);
     return o;
