@@ -60,8 +60,12 @@ endif()
 # Link with CanvasCore library
 target_link_libraries(CanvasConsole PRIVATE
     CanvasUtf8Manifest
+    CanvasD3D12AgilityVersion
     CanvasCore
 )
+
+# Loads the graphics plugin and its shaders at runtime
+canvas_target_runtime(CanvasConsole)
 
 # Use precompiled headers
 target_precompile_headers(CanvasConsole PRIVATE pch.h)

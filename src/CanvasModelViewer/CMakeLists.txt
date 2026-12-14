@@ -78,6 +78,9 @@ target_link_libraries(CanvasModelViewer PRIVATE
     InCommandHeaders
 )
 
+# Loads the graphics plugin and its shaders at runtime
+canvas_target_runtime(CanvasModelViewer)
+
 # Use precompiled headers
 target_precompile_headers(CanvasModelViewer PRIVATE pch.h)
 

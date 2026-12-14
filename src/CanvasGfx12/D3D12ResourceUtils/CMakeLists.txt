@@ -42,13 +42,8 @@ if(WIN32)
         _LIB
     )
 
-    if(TARGET D3D12Agility)
-        message(STATUS "D3D12ResourceUtils: Using Agility SDK headers and Windows SDK libraries")
-        # Link with the D3D12Agility interface library publicly so consumers get access to headers
-        target_link_libraries(D3D12ResourceUtils PUBLIC D3D12Agility)
-    else()
-        target_link_libraries(D3D12ResourceUtils PUBLIC d3d12 dxgi d3dcompiler)
-    endif()
+    # Link with the D3D12Agility interface library publicly so consumers get access to headers
+    target_link_libraries(D3D12ResourceUtils PUBLIC D3D12Agility)
 endif()
 
 # Use precompiled headers

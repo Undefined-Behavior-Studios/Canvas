@@ -111,8 +111,18 @@ void CDevice12::Initialize()
                 pDebug->SetEnableGPUBasedValidation(TRUE);
         }
 
-        CComPtr<ID3D12Device10> pDevice;
-        ThrowFailedHResult(pDeviceFactory->CreateDevice(nullptr, D3D_FEATURE_LEVEL_11_0, IID_PPV_ARGS(&pDevice)));
+        // A runtime older than the Agility SDK CanvasGfx12 is built against has no
+        // ID3D12Device16. The executable loads the Agility runtime by exporting D3D12SDKVersion
+        // and D3D12SDKPath.
+        CComPtr<ID3D12Device16> pDevice;
+        const HRESULT hrCreate = pDeviceFactory->CreateDevice(nullptr, D3D_FEATURE_LEVEL_11_0, IID_PPV_ARGS(&pDevice));
+        if (hrCreate == E_NOINTERFACE)
+        {
+            Canvas::LogError(GetLogger(), "CDevice12::Initialize: the D3D12 runtime predates Agility SDK %u; "
+                             "the executable exports D3D12SDKVersion and D3D12SDKPath to load it", D3D12_SDK_VERSION);
+            throw Gem::GemError(Gem::Result::Unavailable);
+        }
+        ThrowFailedHResult(hrCreate);
         m_pD3DDevice.Attach(pDevice.Detach());
 
         if (GetName())

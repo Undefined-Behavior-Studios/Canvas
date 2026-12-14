@@ -51,6 +51,9 @@ target_link_libraries(CanvasLightGarden PRIVATE
     InCommandHeaders
 )
 
+# Loads the graphics plugin and its shaders at runtime
+canvas_target_runtime(CanvasLightGarden)
+
 target_precompile_headers(CanvasLightGarden PRIVATE pch.h)
 
 install(TARGETS CanvasLightGarden

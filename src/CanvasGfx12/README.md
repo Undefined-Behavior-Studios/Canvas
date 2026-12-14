@@ -9,10 +9,11 @@ This document describes the current state of the design. CanvasGfx12 is still be
 CanvasGfx12 requires:
 
 - **Windows 10 version 1909 or later** with a D3D12-capable GPU.
-- **D3D12 Enhanced Barriers** support. The backend creates an `ID3D12Device10` and uses `D3D12_BARRIER_LAYOUT` / `ID3D12GraphicsCommandList7::Barrier`. Drivers that do not support Enhanced Barriers will fail at device creation.
+- **The D3D12 Agility SDK** whose version `src/CanvasGfx12/CMakeLists.txt` names. CMake downloads it from NuGet when it configures the build, and the build stops if it cannot. CanvasGfx12 compiles against its headers, and the build stages its runtime in a `D3D12` folder beside the executables. Each executable that creates a device exports `D3D12SDKVersion` (from the `CanvasD3D12AgilityVersion` target) and `D3D12SDKPath` so that it loads that runtime; on an older runtime, device creation logs why and returns `Unavailable`.
+- **D3D12 Enhanced Barriers** support. The backend creates an `ID3D12Device16` and uses `D3D12_BARRIER_LAYOUT` / `ID3D12GraphicsCommandList7::Barrier`. Drivers that do not support Enhanced Barriers will fail at device creation.
 - **D3D_FEATURE_LEVEL_11_0** as the minimum feature level.
 
-The device is created with `D3D12CreateDevice(nullptr, D3D_FEATURE_LEVEL_11_0, ...)`, which selects the default adapter. Tight-alignment support is queried at runtime and used opportunistically for smaller heap units when available.
+The device is created with `ID3D12DeviceFactory::CreateDevice(nullptr, D3D_FEATURE_LEVEL_11_0, ...)`, which selects the default adapter. Tight-alignment support is queried at runtime and used opportunistically for smaller heap units when available.
 
 ## Overview
 
@@ -78,7 +79,7 @@ A complete bootstrap sequence showing device creation, scene setup, and the rend
 
 ## Device
 
-`CDevice12` is the root object for the backend. It wraps an `ID3D12Device10` and owns the two major infrastructure pieces: the resource manager and the copy queue. It creates its one render queue when it is created, holds it, and serves as the factory for swap chains, buffers, surfaces, materials, mesh data, and UI elements. Like every object the device creates, the render queue and swap chains point back at the device weakly, so the app releases the device last.
+`CDevice12` is the root object for the backend. It wraps an `ID3D12Device16` and owns the two major infrastructure pieces: the resource manager and the copy queue. It creates its one render queue when it is created, holds it, and serves as the factory for swap chains, buffers, surfaces, materials, mesh data, and UI elements. Like every object the device creates, the render queue and swap chains point back at the device weakly, so the app releases the device last.
 
 On initialization, CDevice12 creates the D3D12 device, queries adapter information, and, when the device runs with validation, registers a validation-layer message callback that routes diagnostics through the Canvas logger.
 

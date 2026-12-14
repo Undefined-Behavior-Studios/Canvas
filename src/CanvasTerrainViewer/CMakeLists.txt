@@ -60,6 +60,9 @@ target_link_libraries(CanvasTerrainViewer PRIVATE
     NlohmannJson
 )
 
+# Loads the graphics plugin and its shaders at runtime
+canvas_target_runtime(CanvasTerrainViewer)
+
 target_precompile_headers(CanvasTerrainViewer PRIVATE pch.h)
 
 install(TARGETS CanvasTerrainViewer
