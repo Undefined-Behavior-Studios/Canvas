@@ -27,6 +27,10 @@ class CUIGraph : public TObject<XUIGraph>
     CUIDrawList m_DrawList;
     CUIDrawList m_NextDrawList;
 
+    // For each depth of an update's walk, the children of the node being walked at that depth,
+    // in draw order.  Kept between updates so a walk reuses their storage.
+    std::vector<std::vector<CUINodeImpl*>> m_DrawOrderChildren;
+
 public:
     BEGIN_GEM_INTERFACE_MAP()
         GEM_INTERFACE_ENTRY(XUIGraph)

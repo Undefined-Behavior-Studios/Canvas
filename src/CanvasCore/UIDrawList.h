@@ -84,15 +84,22 @@ struct CUIGlyphAtlas
 // What a UI element adds the primitives that draw it to: a UI graph's next draw list, and the
 // graph's glyph atlas, which text is laid out against.  Each primitive added takes the builder's
 // opacity, which the graph sets to the product of the opacities of the node being drawn and its
-// ancestors.  Primitives are in pixels from the graph's origin, at the builder's scale of pixels
-// to a UI unit.
+// ancestors, and the builder's clip rectangle, which the graph sets to what clips that node's
+// box or elements.  Primitives are in pixels from the graph's origin, at the builder's scale of
+// pixels to a UI unit.
 class CUIDrawBuilder
 {
+public:
+    // The clip rectangle of a primitive that nothing clips
+    static constexpr GfxUIRect NoClip = { -FLT_MAX, -FLT_MAX, FLT_MAX, FLT_MAX };
+
+private:
     CUIDrawList &m_DrawList;
     CUIGlyphAtlas &m_GlyphAtlas;
     XGfxDevice *m_pDevice;
     float m_Scale;
     float m_Opacity = 1.0f;
+    GfxUIRect m_ClipRect = NoClip;
 
 public:
     CUIDrawBuilder(CUIDrawList &drawList, CUIGlyphAtlas &glyphAtlas, XGfxDevice *pDevice, float scale) :
@@ -105,6 +112,7 @@ public:
     float GetScale() const { return m_Scale; }
 
     void SetOpacity(float opacity) { m_Opacity = opacity; }
+    void SetClipRect(const GfxUIRect &clipRect) { m_ClipRect = clipRect; }
 
     // Adds box.
     Gem::Result AddBox(const GfxUIBox &box);

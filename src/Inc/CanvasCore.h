@@ -1351,7 +1351,7 @@ struct XUITextElement : public XUIElement
 //------------------------------------------------------------------------------------------------
 struct XUINode : public XObject
 {
-    GEM_INTERFACE_DECLARE(XUINode, 0xBE81684BE4542F1D);
+    GEM_INTERFACE_DECLARE(XUINode, 0x0CFA4C8B28AD2E82);
 
     GEMMETHOD(AddChild)(_In_ XUINode* pChild) = 0;
     GEMMETHOD(RemoveChild)(_In_ XUINode* pChild) = 0;
@@ -1377,6 +1377,16 @@ struct XUINode : public XObject
     GEMMETHOD_(void, SetCornerRadii)(const UICornerRadii& radii) = 0;
     GEMMETHOD_(float, GetOpacity)() const = 0;
     GEMMETHOD_(void, SetOpacity)(float opacity) = 0;
+
+    // Visibility, clipping, hit testing, and draw order
+    GEMMETHOD_(bool, IsVisible)() const = 0;
+    GEMMETHOD_(void, SetVisible)(bool visible) = 0;
+    GEMMETHOD_(bool, GetClipsContents)() const = 0;
+    GEMMETHOD_(void, SetClipsContents)(bool clipsContents) = 0;
+    GEMMETHOD_(bool, IsHitTestable)() const = 0;
+    GEMMETHOD_(void, SetHitTestable)(bool hitTestable) = 0;
+    GEMMETHOD_(int32_t, GetLayer)() const = 0;
+    GEMMETHOD_(void, SetLayer)(int32_t layer) = 0;
 
     GEMMETHOD(BindElement)(_In_ XUIElement* pElement) = 0;
     GEMMETHOD(UnbindElement)(_In_ XUIElement* pElement) = 0;

@@ -3812,6 +3812,206 @@ TEST(CanvasInterfacesTest, UIGraphNodeBoxes)
     EXPECT_EQ(35.0f, c.Rect.Bottom);
 }
 
+TEST(CanvasInterfacesTest, UINodeVisibilityProperties)
+{
+    Gem::TGemPtr<XEngine> pEngine;
+    Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
+    CreateTestEngineAndDevice(pEngine, pDevice);
+
+    Gem::TGemPtr<Canvas::XUIGraph> pGraph;
+    ASSERT_TRUE(Succeeded(pEngine->CreateUIGraph(pDevice, &pGraph)));
+    Gem::TGemPtr<Canvas::XUINode> pNode;
+    ASSERT_TRUE(Succeeded(pGraph->CreateNode(nullptr, &pNode)));
+
+    // A new node is visible, hit-testable, unclipped, and in layer 0
+    EXPECT_TRUE(pNode->IsVisible());
+    EXPECT_FALSE(pNode->GetClipsContents());
+    EXPECT_TRUE(pNode->IsHitTestable());
+    EXPECT_EQ(0, pNode->GetLayer());
+
+    pNode->SetVisible(false);
+    pNode->SetClipsContents(true);
+    pNode->SetHitTestable(false);
+    pNode->SetLayer(INT32_MIN);
+    EXPECT_FALSE(pNode->IsVisible());
+    EXPECT_TRUE(pNode->GetClipsContents());
+    EXPECT_FALSE(pNode->IsHitTestable());
+    EXPECT_EQ(INT32_MIN, pNode->GetLayer());
+}
+
+TEST(CanvasInterfacesTest, UIGraphHiddenNodes)
+{
+    RendererFixture f;
+    f.Create();
+    auto pTarget = f.MakeTarget(640, 480);
+
+    Gem::TGemPtr<Canvas::XUIGraph> pGraph;
+    ASSERT_TRUE(Succeeded(f.pEngine->CreateUIGraph(f.pDevice, &pGraph)));
+
+    // root -> A -> A1, A2; root -> B.  Each box's red channel names its node.
+    Gem::TGemPtr<Canvas::XUINode> pA, pA1, pA2, pB;
+    ASSERT_TRUE(Succeeded(pGraph->CreateNode(nullptr, &pA)));
+    ASSERT_TRUE(Succeeded(pGraph->CreateNode(pA, &pA1)));
+    ASSERT_TRUE(Succeeded(pGraph->CreateNode(pA, &pA2)));
+    ASSERT_TRUE(Succeeded(pGraph->CreateNode(nullptr, &pB)));
+    float name = 0.0f;
+    for (Canvas::XUINode *pNode : {pA.Get(), pA1.Get(), pA2.Get(), pB.Get()})
+    {
+        pNode->SetSize(Canvas::Math::FloatVector2(10.0f, 10.0f));
+        pNode->SetBackgroundColor(Canvas::UIColor{ name++, 0.0f, 0.0f, 1.0f });
+    }
+
+    auto DrawnNames = [&]()
+    {
+        std::vector<float> names;
+        EXPECT_TRUE(Succeeded(pGraph->Update()));
+        EXPECT_TRUE(Succeeded(RenderUIGraphFrame(f, pGraph, pTarget)));
+        const RecordedDrawList &drawList = LastDrawList(f);
+        for (const Canvas::GfxUIPrimitive &primitive : drawList.Primitives)
+            names.push_back(drawList.Boxes[primitive.Index].FillColor.RGBA[0]);
+        return names;
+    };
+
+    // A hidden node draws nothing, nor does its subtree
+    pA1->SetVisible(false);
+    EXPECT_EQ((std::vector<float>{ 0.0f, 2.0f, 3.0f }), DrawnNames());
+    pA->SetVisible(false);
+    EXPECT_EQ((std::vector<float>{ 3.0f }), DrawnNames());
+
+    // Showing a node again draws it and its visible descendants
+    pA->SetVisible(true);
+    EXPECT_EQ((std::vector<float>{ 0.0f, 2.0f, 3.0f }), DrawnNames());
+
+    // A hidden root draws nothing
+    pGraph->GetRootNode()->SetVisible(false);
+    EXPECT_TRUE(DrawnNames().empty());
+}
+
+TEST(CanvasInterfacesTest, UIGraphLayers)
+{
+    RendererFixture f;
+    f.Create();
+    auto pTarget = f.MakeTarget(640, 480);
+
+    Gem::TGemPtr<Canvas::XUIGraph> pGraph;
+    ASSERT_TRUE(Succeeded(f.pEngine->CreateUIGraph(f.pDevice, &pGraph)));
+
+    // root -> N0 (layer 1) -> N0a (layer -5); root -> N1 (layer 0), N2 (layer -1), N3 (layer 0).
+    // Each box's red channel names its node, N0a being 4.
+    Gem::TGemPtr<Canvas::XUINode> pN0, pN1, pN2, pN3, pN0a;
+    ASSERT_TRUE(Succeeded(pGraph->CreateNode(nullptr, &pN0)));
+    ASSERT_TRUE(Succeeded(pGraph->CreateNode(nullptr, &pN1)));
+    ASSERT_TRUE(Succeeded(pGraph->CreateNode(nullptr, &pN2)));
+    ASSERT_TRUE(Succeeded(pGraph->CreateNode(nullptr, &pN3)));
+    ASSERT_TRUE(Succeeded(pGraph->CreateNode(pN0, &pN0a)));
+    float name = 0.0f;
+    for (Canvas::XUINode *pNode : {pN0.Get(), pN1.Get(), pN2.Get(), pN3.Get(), pN0a.Get()})
+    {
+        pNode->SetSize(Canvas::Math::FloatVector2(10.0f, 10.0f));
+        pNode->SetBackgroundColor(Canvas::UIColor{ name++, 0.0f, 0.0f, 1.0f });
+    }
+    pN0->SetLayer(1);
+    pN2->SetLayer(-1);
+    pN0a->SetLayer(-5);
+
+    // Siblings draw in increasing layer, in child order within a layer, and a node's children
+    // draw after it whatever their layers
+    ASSERT_TRUE(Succeeded(pGraph->Update()));
+    ASSERT_TRUE(Succeeded(RenderUIGraphFrame(f, pGraph, pTarget)));
+    const RecordedDrawList &drawList = LastDrawList(f);
+    const float expected[] = { 2.0f, 1.0f, 3.0f, 0.0f, 4.0f };
+    ASSERT_EQ(std::size(expected), drawList.Primitives.size());
+    for (size_t i = 0; i < std::size(expected); ++i)
+        EXPECT_EQ(expected[i], drawList.Boxes[drawList.Primitives[i].Index].FillColor.RGBA[0]) << "primitive " << i;
+
+    // Child order is unchanged
+    Canvas::XUINode *pRoot = pGraph->GetRootNode();
+    EXPECT_EQ(pN0.Get(), pRoot->GetFirstChild());
+    EXPECT_EQ(pN1.Get(), pN0->GetNextSibling());
+    EXPECT_EQ(pN2.Get(), pN1->GetNextSibling());
+    EXPECT_EQ(pN3.Get(), pN2->GetNextSibling());
+}
+
+TEST(CanvasInterfacesTest, UIGraphClipping)
+{
+    std::ifstream file(CANVAS_FONT_INTER, std::ios::binary);
+    ASSERT_TRUE(file.is_open()) << CANVAS_FONT_INTER;
+    std::vector<uint8_t> data((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+
+    RendererFixture f;
+    f.Create();
+    auto pTarget = f.MakeTarget(640, 480);
+
+    Gem::TGemPtr<Canvas::XFont> pFont;
+    ASSERT_TRUE(Succeeded(f.pEngine->CreateFont(data.data(), data.size(), "Inter", &pFont)));
+
+    Gem::TGemPtr<Canvas::XUIGraph> pGraph;
+    ASSERT_TRUE(Succeeded(f.pEngine->CreateUIGraph(f.pDevice, &pGraph)));
+
+    // root -> P (clips, with text) -> C (clips) -> D; root -> E; root -> F (clips to no area) -> G
+    Gem::TGemPtr<Canvas::XUINode> pP, pC, pD, pE, pF, pG;
+    ASSERT_TRUE(Succeeded(pGraph->CreateNode(nullptr, &pP)));
+    ASSERT_TRUE(Succeeded(pGraph->CreateNode(pP, &pC)));
+    ASSERT_TRUE(Succeeded(pGraph->CreateNode(pC, &pD)));
+    ASSERT_TRUE(Succeeded(pGraph->CreateNode(nullptr, &pE)));
+    ASSERT_TRUE(Succeeded(pGraph->CreateNode(nullptr, &pF)));
+    ASSERT_TRUE(Succeeded(pGraph->CreateNode(pF, &pG)));
+    for (Canvas::XUINode *pNode : {pP.Get(), pC.Get(), pD.Get(), pE.Get(), pF.Get(), pG.Get()})
+    {
+        pNode->SetSize(Canvas::Math::FloatVector2(100.0f, 100.0f));
+        pNode->SetBackgroundColor(Canvas::UIColor{ 1.0f, 1.0f, 1.0f, 1.0f });
+    }
+
+    // P's padding box is (11, 22) to (107, 66)
+    pP->SetLocalPosition(Canvas::Math::FloatVector2(10.0f, 20.0f));
+    pP->SetSize(Canvas::Math::FloatVector2(100.0f, 50.0f));
+    pP->SetBorderWidths({ 1.0f, 2.0f, 3.0f, 4.0f });
+    pP->SetClipsContents(true);
+    Gem::TGemPtr<Canvas::XUITextElement> pText;
+    ASSERT_TRUE(Succeeded(f.pEngine->CreateUITextElement(&pText)));
+    ASSERT_TRUE(Succeeded(pP->BindElement(pText)));
+    pText->SetFont(pFont);
+    pText->SetText("Hi");
+
+    // C, at (60, 50), overhangs P's padding box
+    pC->SetLocalPosition(Canvas::Math::FloatVector2(50.0f, 30.0f));
+    pC->SetClipsContents(true);
+
+    // F's border leaves its padding box no area
+    pF->SetSize(Canvas::Math::FloatVector2(10.0f, 10.0f));
+    pF->SetBorderWidths({ 5.0f, 5.0f, 5.0f, 5.0f });
+    pF->SetBorderColor(Canvas::UIColor{ 1.0f, 1.0f, 1.0f, 1.0f });
+    pF->SetClipsContents(true);
+
+    ASSERT_TRUE(Succeeded(pGraph->Update()));
+    ASSERT_TRUE(Succeeded(RenderUIGraphFrame(f, pGraph, pTarget)));
+    const RecordedDrawList &drawList = LastDrawList(f);
+
+    // P's box, P's text, C's box, D's box, E's box, F's box; G draws nothing
+    ASSERT_EQ(6u, drawList.Primitives.size());
+    EXPECT_EQ(Canvas::GfxUIPrimitiveType::GlyphRun, drawList.Primitives[1].Type);
+    auto ExpectClip = [&](size_t index, float left, float top, float right, float bottom)
+    {
+        const Canvas::GfxUIRect &clip = drawList.Primitives[index].ClipRect;
+        EXPECT_EQ(left, clip.Left) << "primitive " << index;
+        EXPECT_EQ(top, clip.Top) << "primitive " << index;
+        EXPECT_EQ(right, clip.Right) << "primitive " << index;
+        EXPECT_EQ(bottom, clip.Bottom) << "primitive " << index;
+    };
+
+    // A clipping node's own box draws whole; its elements and children draw in its padding box
+    ExpectClip(0, -FLT_MAX, -FLT_MAX, FLT_MAX, FLT_MAX);
+    ExpectClip(1, 11.0f, 22.0f, 107.0f, 66.0f);
+    ExpectClip(2, 11.0f, 22.0f, 107.0f, 66.0f);
+
+    // Clipping nests: D draws in both C's padding box and P's
+    ExpectClip(3, 60.0f, 50.0f, 107.0f, 66.0f);
+
+    // A node with no clipping ancestor draws unclipped
+    ExpectClip(4, -FLT_MAX, -FLT_MAX, FLT_MAX, FLT_MAX);
+    ExpectClip(5, -FLT_MAX, -FLT_MAX, FLT_MAX, FLT_MAX);
+}
+
 TEST(CanvasInterfacesTest, UIGraphTextDrawList)
 {
     std::ifstream file(CANVAS_FONT_INTER, std::ios::binary);

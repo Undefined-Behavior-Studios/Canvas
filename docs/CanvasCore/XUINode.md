@@ -93,6 +93,46 @@ void SetOpacity(float opacity);
 
 Get or set this node's opacity, from 0, transparent, to 1, opaque, the default. It multiplies the alpha of everything the node and its subtree draw: a primitive draws at the product of its node's opacity and its ancestors'. A node whose opacity, or an ancestor's, is 0 draws nothing. `SetOpacity` clamps a value below 0, or NaN, to 0, and a value above 1 to 1.
 
+## Visibility, Clipping, and Draw Order
+
+A node draws its box, then its bound elements in binding order, then its children in draw order. [CanvasUI](../CanvasUI.md#nodes) describes how each of these properties affects drawing, layout, and input.
+
+### IsVisible, SetVisible
+
+```cpp
+bool IsVisible() const;
+void SetVisible(bool visible);
+```
+
+Get or set whether this node is visible. A node starts visible. A hidden node, with its subtree, draws nothing, takes no space in layout, and receives no input.
+
+### GetClipsContents, SetClipsContents
+
+```cpp
+bool GetClipsContents() const;
+void SetClipsContents(bool clipsContents);
+```
+
+Get or set whether this node clips its contents. A node starts with clipping off. A node that clips its contents draws its elements and its descendants only inside its padding box: its box inside its border. Its own box draws whole. Clipping nests: a node's contents are clipped to the padding box of every clipping ancestor too.
+
+### IsHitTestable, SetHitTestable
+
+```cpp
+bool IsHitTestable() const;
+void SetHitTestable(bool hitTestable);
+```
+
+Get or set whether hit testing considers this node. A node starts hit-testable. A node that is not hit-testable is skipped by hit testing, and its children are still tested, so a decorative label over a button lets the button receive the click.
+
+### GetLayer, SetLayer
+
+```cpp
+int32_t GetLayer() const;
+void SetLayer(int32_t layer);
+```
+
+Get or set this node's layer, a signed integer that orders it among its siblings for drawing, 0 by default. Siblings draw in increasing layer, and in child order within a layer, so a later sibling draws over an earlier one. A layer changes only draw order: the order `GetFirstChild` and `GetNextSibling` give is unchanged.
+
 ## Children
 
 ### AddChild
