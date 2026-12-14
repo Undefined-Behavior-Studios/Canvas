@@ -72,6 +72,10 @@ public:
 
     ID3D12Device16 *GetD3DDevice() const { return m_pD3DDevice; }
 
+    // Reports the device's support for feature, as of the D3D12 SDK version CanvasGfx12 is built
+    // against.
+    HRESULT CheckFeatureSupport(D3D12_FEATURE feature, void *pData, UINT dataSize) const;
+
     Canvas::XLogger *GetLogger()
     {
         auto pEngine = GetEngine();

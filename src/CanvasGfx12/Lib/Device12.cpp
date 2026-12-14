@@ -217,6 +217,14 @@ void CDevice12::Initialize()
 }
 
 //------------------------------------------------------------------------------------------------
+HRESULT CDevice12::CheckFeatureSupport(D3D12_FEATURE feature, void *pData, UINT dataSize) const
+{
+    // CheckFeatureSupport1 caps what it reports at the given SDK version, so a newer runtime
+    // reports nothing CanvasGfx12 was not written for
+    return m_pD3DDevice->CheckFeatureSupport1(feature, pData, dataSize, D3D12_SDK_VERSION);
+}
+
+//------------------------------------------------------------------------------------------------
 void CDevice12::InitializeDescriptorHeap()
 {
     D3D12_DESCRIPTOR_HEAP_DESC desc = {};
