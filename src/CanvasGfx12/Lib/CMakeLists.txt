@@ -55,20 +55,12 @@ if(WIN32)
         _USRDLL
     )
 
-    if(TARGET D3D12Agility)
-        message(STATUS "CanvasGfx12: Linking against Agility SDK")
-        target_sources(CanvasGfx12 PRIVATE "${AGILITY_D3DX12_FORMAT_TABLE_SRC}")
-        set_source_files_properties("${AGILITY_D3DX12_FORMAT_TABLE_SRC}" PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
-        target_link_libraries(CanvasGfx12 PRIVATE
-            D3D12Agility dxguid
-            kernel32 user32 gdi32 winspool comdlg32 advapi32 shell32 ole32 oleaut32 uuid odbc32 odbccp32
-        )
-    else()
-        target_link_libraries(CanvasGfx12 PRIVATE
-            d3d12 dxgi d3dcompiler dxguid
-            kernel32 user32 gdi32 winspool comdlg32 advapi32 shell32 ole32 oleaut32 uuid odbc32 odbccp32
-        )
-    endif()
+    target_sources(CanvasGfx12 PRIVATE "${AGILITY_D3DX12_FORMAT_TABLE_SRC}")
+    set_source_files_properties("${AGILITY_D3DX12_FORMAT_TABLE_SRC}" PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
+    target_link_libraries(CanvasGfx12 PRIVATE
+        D3D12Agility dxguid
+        kernel32 user32 gdi32 winspool comdlg32 advapi32 shell32 ole32 oleaut32 uuid odbc32 odbccp32
+    )
 endif()
 
 # Link with other Canvas libraries
@@ -92,25 +84,21 @@ install(TARGETS CanvasGfx12
 install(FILES $<TARGET_PDB_FILE:CanvasGfx12> DESTINATION ${CANVAS_INSTALL_DEST}/bin OPTIONAL)
 
 
-# Stage Agility SDK DLLs into the shared runtime image directory
-set(AGILITY_BIN_PATH "${CMAKE_BINARY_DIR}/_deps/AgilityD3D12.${AGILITY_SDK_RELEASE}/extracted/build/native/bin/x64")
-if(WIN32 AND EXISTS "${AGILITY_BIN_PATH}/D3D12Core.dll")
+if(WIN32)
+    # Stage Agility SDK DLLs into the shared runtime image directory
     set(AGILITY_RUNTIME_DIR ${CANVAS_RUNTIME_DIR}/D3D12)
     add_custom_command(TARGET CanvasGfx12 POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E make_directory "${AGILITY_RUNTIME_DIR}"
         COMMAND ${CMAKE_COMMAND} -E echo "[AgilitySDK] Copying runtime DLLs to ${AGILITY_RUNTIME_DIR}"
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${AGILITY_BIN_PATH}/D3D12Core.dll" "${AGILITY_RUNTIME_DIR}/D3D12Core.dll"
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${AGILITY_BIN_PATH}/d3d12SDKLayers.dll" "${AGILITY_RUNTIME_DIR}/d3d12SDKLayers.dll"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${AGILITY_BIN_DIR}/D3D12Core.dll" "${AGILITY_RUNTIME_DIR}/D3D12Core.dll"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${AGILITY_BIN_DIR}/d3d12SDKLayers.dll" "${AGILITY_RUNTIME_DIR}/d3d12SDKLayers.dll"
         VERBATIM
     )
-endif()
 
-# Install D3D12 Agility SDK runtime DLLs if they exist
-if(WIN32 AND EXISTS "${AGILITY_BIN_PATH}/D3D12Core.dll")
-    message(STATUS "Adding D3D12 Agility SDK DLLs to install manifest")
-    install(FILES 
-        "${AGILITY_BIN_PATH}/D3D12Core.dll"
-        "${AGILITY_BIN_PATH}/d3d12SDKLayers.dll"
+    # Install the Agility SDK runtime DLLs
+    install(FILES
+        "${AGILITY_BIN_DIR}/D3D12Core.dll"
+        "${AGILITY_BIN_DIR}/d3d12SDKLayers.dll"
         DESTINATION ${CANVAS_INSTALL_DEST}/bin/D3D12
     )
 endif()

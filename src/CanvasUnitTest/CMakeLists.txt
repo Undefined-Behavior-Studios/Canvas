@@ -100,6 +100,7 @@ endif()
 # Link with Canvas libraries
 target_link_libraries(CanvasUnitTest PRIVATE
     CanvasUtf8Manifest
+    CanvasD3D12AgilityVersion
     CanvasCore
     CanvasPkg
     CanvasProject
@@ -112,6 +113,9 @@ target_link_libraries(CanvasUnitTest PRIVATE
     GTest::gtest
     GTest::gtest_main
 )
+
+# Loads the graphics plugin and its shaders at runtime
+canvas_target_runtime(CanvasUnitTest)
 
 # The FBX files cpkg's import tests and the CanvasFbx tests read.
 target_compile_definitions(CanvasUnitTest PRIVATE

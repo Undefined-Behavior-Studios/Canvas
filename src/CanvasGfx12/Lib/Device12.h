@@ -38,7 +38,7 @@ inline constexpr D3D12_HEAP_TYPE GfxMemoryUsageToD3D12HeapType(Canvas::GfxMemory
 class CDevice12 : public TGfxObject<Canvas::XGfxDevice>
 {
 public:
-    CComPtr<ID3D12Device10> m_pD3DDevice;
+    CComPtr<ID3D12Device16> m_pD3DDevice;
 
     BEGIN_GEM_INTERFACE_MAP()
         GEM_INTERFACE_ENTRY(Canvas::XGfxDevice)
@@ -70,7 +70,7 @@ public:
     // override above would otherwise hide it).
     using Canvas::XGfxDevice::CreateMeshData;
 
-    ID3D12Device10 *GetD3DDevice() const { return m_pD3DDevice; }
+    ID3D12Device16 *GetD3DDevice() const { return m_pD3DDevice; }
 
     Canvas::XLogger *GetLogger()
     {

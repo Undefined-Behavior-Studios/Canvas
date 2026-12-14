@@ -4,6 +4,11 @@
 #include "pch.h"
 #include <iostream>
 
+// D3D12 Agility SDK exports: the D3D12 runtime loads D3D12Core.dll from D3D12SDKPath when its
+// SDK version matches D3D12SDKVersion.
+extern "C" { __declspec(dllexport) extern const UINT D3D12SDKVersion = CANVAS_D3D12_SDK_VERSION; }
+extern "C" { __declspec(dllexport) extern const char* D3D12SDKPath = ".\\D3D12\\"; }
+
 float DoVectorThing(float v[2])
 {
     return v[0] + v[1];
