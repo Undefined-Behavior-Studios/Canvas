@@ -3541,7 +3541,7 @@ Gem::Result CRenderQueue12::ValidateFrame(const Canvas::GfxFrameDesc &frame) con
 
         // Views draw with blending, so the target's format is a blendable render-target format
         D3D12_FEATURE_DATA_FORMAT_SUPPORT formatSupport = { desc.Format };
-        if (FAILED(m_pDevice->GetD3DDevice()->CheckFeatureSupport(
+        if (FAILED(m_pDevice->CheckFeatureSupport(
                 D3D12_FEATURE_FORMAT_SUPPORT, &formatSupport, sizeof(formatSupport))) ||
             !(formatSupport.Support1 & D3D12_FORMAT_SUPPORT1_RENDER_TARGET) ||
             !(formatSupport.Support1 & D3D12_FORMAT_SUPPORT1_BLENDABLE))

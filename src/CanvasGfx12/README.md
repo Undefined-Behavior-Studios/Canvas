@@ -13,7 +13,7 @@ CanvasGfx12 requires:
 - **D3D12 Enhanced Barriers** support. The backend creates an `ID3D12Device16` and uses `D3D12_BARRIER_LAYOUT` / `ID3D12GraphicsCommandList7::Barrier`. Drivers that do not support Enhanced Barriers will fail at device creation.
 - **D3D_FEATURE_LEVEL_11_0** as the minimum feature level.
 
-The device is created with `ID3D12DeviceFactory::CreateDevice(nullptr, D3D_FEATURE_LEVEL_11_0, ...)`, which selects the default adapter. Tight-alignment support is queried at runtime and used opportunistically for smaller heap units when available.
+The device is created with `ID3D12DeviceFactory::CreateDevice(nullptr, D3D_FEATURE_LEVEL_11_0, ...)`, which selects the default adapter. Feature queries use `ID3D12Device16::CheckFeatureSupport1` with the Agility SDK version CanvasGfx12 is built against, so a newer runtime reports no capability CanvasGfx12 was not written for. Tight-alignment support is queried at runtime and used opportunistically for smaller heap units when available.
 
 ## Overview
 
