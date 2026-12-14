@@ -172,7 +172,7 @@ Rendering follows CanvasCore's [thread rules](../src/CanvasCore/README.md#thread
 
 Directions the current design leaves room for. None are committed plans:
 
-- **Techniques in CanvasCore.** The renderer owns the passes, such as shadows, the G-buffer, Forward+ lighting, and the composite, over a thin interface for each graphics API that creates resources and pipelines, places barriers, and records commands. Each new graphics backend then implements that thin interface, and every backend shares one set of techniques.
+- **Techniques in CanvasCore.** The renderer owns the passes, such as shadows, the G-buffer, light binning, and the composite, over a thin interface for each graphics API that creates resources and pipelines, places barriers, and records commands. Each new graphics backend then implements that thin interface, and every backend shares one set of techniques.
 - **View masks.** Content of one scene graph shown in some views and hidden in others, such as a player's own first-person arms, or editor gizmos drawn in an editor's view of a world and hidden in the game's. Renderable elements and lights carry a mask, `RenderSceneGraph` takes the view's mask, and the culler skips what lies outside it.
 - **Culling in the backend.** A graphics backend can keep render items between frames and cull each view itself, on the GPU or on a render thread, in place of the culler. The frame sequence is unchanged.
 - **Ordering by dependency.** A frame sequence can order its views by what they sample, in place of listing them in order.

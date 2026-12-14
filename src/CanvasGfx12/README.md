@@ -45,7 +45,8 @@ pRenderQueue->ExecuteFrame(f)    Checks the whole description; a frame that
                                  contents, in order:
                                    World:
                                      Pack lights, fit shadows, bin lights into
-                                     the view's tiles, upload per-world constants.
+                                     the view's tiles and z-bins, upload
+                                     per-world constants.
                                      Insert the geometry pass: clear the view's
                                      corner of the G-buffers and depth buffer,
                                      then draw every mesh item and displaced draw.
@@ -312,11 +313,11 @@ All PSOs are created lazily on first use and cached for the lifetime of the rend
 - 5 render targets matching the G-buffer formats. D32_Float depth with reverse-Z.
 
 **Composition pass**:
-- Slot 0: root CBV at b0 for per-frame constants (camera, light count, tile-grid dimensions, shadow atlas parameters, sky/background parameters).
-- Slot 1: descriptor table with SRV[8] at t0-t7: G-buffer (normals t0, diffuse t1, world position t2), optional skybox cube A (t3), optional skybox cube B (t4), optional stars cube (t5), optional moon billboard texture (t6), optional shadow atlas (t7). Unbound slots hold null SRVs; shader flags select active branches.
+- Slot 0: root CBV at b0 for per-frame constants (camera, light counts, light tile and z-bin parameters, shadow atlas parameters, sky/background parameters).
+- Slot 1: descriptor table with SRV[8] at t0-t7: G-buffer (normals t0, diffuse t1, world position t2), optional skybox cube A (t3), optional skybox cube B (t4), optional stars cube (t5), optional moon billboard texture (t6), optional shadow atlas (t7); and SRV[1] at t11: the depth buffer, read as R32_Float. Unbound slots hold null SRVs; shader flags select active branches.
 - Slot 2: root SRV at t8 for `StructuredBuffer<HlslLight>` (the per-frame light table, sized to `PerFrame.LightCount`). Always bound; a one-element dummy is uploaded when no lights are visible so the slot is never null.
-- Slot 3: root SRV at t9 for `StructuredBuffer<uint>` - per-tile active light count (one uint per screen tile in row-major order).
-- Slot 4: root SRV at t10 for `StructuredBuffer<uint>` - packed per-tile light indices, `MAX_LIGHTS_PER_TILE` uints per tile (fixed stride). Indexed as `tile * MAX_LIGHTS_PER_TILE + i` for `i < TileLightCounts[tile]`. Both tile buffers are rebuilt by `BuildTileLightLists` each frame and uploaded into the ring; a one-element dummy is bound when the framebuffer has no tiles.
+- Slot 3: root SRV at t9 for `StructuredBuffer<uint2>` - the light z-bins: each z-bin's lowest and highest binned light index (see [Light Binning](#light-binning)).
+- Slot 4: root SRV at t10 for `StructuredBuffer<uint>` - the light tile masks: each tile's `LightTileWordCount` mask words, back to back in tile order. A one-element dummy is bound when there are no binned lights.
 - Static samplers: s0 = point/clamp (G-buffer texel fetch), s1 = linear/wrap (cubemap / stars sampling), s2 = linear/clamp (moon billboard), s3 = hardware PCF comparison sampler (GREATER_EQUAL reverse-Z, OPAQUE_WHITE border for shadow atlas).
 - Single render target at the view's format. No depth.
 
@@ -346,7 +347,7 @@ The geometry pass writes to five render targets simultaneously:
 | 3 | R8G8B8A8_UNorm | Roughness (R), metallic (G), ambient occlusion (B) |
 | 4 | R11G11B10_Float | Linear emissive color |
 
-A D32_Float depth buffer uses reverse-Z with `GREATER_EQUAL` comparison. In reverse-Z the near plane maps to 1.0 and the far plane to 0.0, which distributes floating-point precision more evenly across the depth range and virtually eliminates z-fighting at large distances. G-buffers are created lazily and grow to the largest view of a frame that draws a world; they never shrink, so frames whose world views differ in size share them. A world draws into their top-left corner, the size of its view, and clears only that region. Their formats are fixed, so the pipeline states that draw into them last the life of the render queue.
+A D32_Float depth buffer uses reverse-Z with `GREATER_EQUAL` comparison. In reverse-Z the near plane maps to 1.0 and the far plane to 0.0, which distributes floating-point precision more evenly across the depth range and virtually eliminates z-fighting at large distances. The depth buffer also has shader-resource usage, so the composition reads it through an R32_Float SRV, as it does the shadow atlas. G-buffers are created lazily and grow to the largest view of a frame that draws a world; they never shrink, so frames whose world views differ in size share them. A world draws into their top-left corner, the size of its view, and clears only that region. Their formats are fixed, so the pipeline states that draw into them last the life of the render queue.
 
 ### Geometry Drawing
 
@@ -383,9 +384,7 @@ The displaced shadow PSO shares the VS and HS bytecode (ensuring shadow tessella
 
 ### Light Submission
 
-A world's light items are packed in order by `AddLight`. Each light's attenuation and cull distance are pre-computed on the CPU and packed into an `HlslLight` struct. The packed lights are uploaded per world as a `StructuredBuffer<HlslLight>` (bound at root slot 2 / shader register `t8`), sized to the world's light count - no fixed cap; the count scales with scene complexity the same way mesh-item count does.
-
-After the lights are added and `ResolveShadowCasters` has run, `BuildTileLightLists` divides the view's rectangle into `LIGHT_TILE_SIZE_PIXELS` * `LIGHT_TILE_SIZE_PIXELS` (32x32) tiles, constructs each tile's sub-frustum by remapping the world's view-projection to the tile's NDC sub-rect, and bins each spatial light's influence AABB against it. Always-on lights (ambient / directional) are pre-baked into every tile's list. The resulting per-tile counts and packed indices are uploaded as two `StructuredBuffer<uint>`s (root slots 3 / 4 at `t9` / `t10`) capped at `MAX_LIGHTS_PER_TILE` (32) per tile. The composite shader picks the owning tile from `SV_Position` less the view's origin, reads its count, and iterates only those light indices - turning the per-pixel cost from O(visible lights) into O(tile lights).
+`AddLight` packs each of a world's light items into an `HlslLight` struct, with its attenuation and cutoff distance computed on the CPU. Global lights, those without a cutoff distance (ambient, directional, and area lights), pack at the front of the light table, and point and spot lights follow them; `GlobalLightCount` in the per-world constants counts the global lights. The packed lights are uploaded per world as a `StructuredBuffer<HlslLight>` (bound at root slot 2 / shader register `t8`), sized to the world's light count, so the count scales with scene complexity the same way mesh-item count does.
 
 For a directional light item with `LightFlags::CastsShadows`, `AddLight` queues a `PendingShadowCaster` record, and `ResolveShadowCasters` then:
 
@@ -398,9 +397,29 @@ After the geometry pass, the world inserts one `ShadowPass` task with a draw per
 
 The shadow pass uses a dedicated depth-only PSO (`m_pDisplacedShadowPSO`) that reuses the existing `VSDisplaced` + `HSDisplaced` bytecode (so shadow tessellation tracks the camera and matches receiver LOD, preventing Peter Panning) and pairs them with `DSDisplacedShadow` (writes only `SV_Position` from a `b2` `HlslShadowConstants` matrix) with no pixel shader. Conservative caster-side `DepthBias` + `SlopeScaledDepthBias` are baked into the PSO; a light item's `ShadowSlopeScaleBias` is unused, and only the receiver-side constant + normal-offset terms vary per light.
 
+### Light Binning
+
+The composition shader lights each pixel with the global lights and with the point and spot lights that can reach it. It finds those lights through two structures over the view, built each frame after `ResolveShadowCasters` has run: tile masks, which select lights by the pixel's place on the screen, and z-bins, which select them by its view depth. A light is a candidate for a pixel when both select it.
+
+`BinLights` builds them. It depends on no D3D12 types: from the light table, the view and projection matrices, and the view's size, it produces the z-bins, the tile masks, and the per-world constants that describe them, and the render queue uploads its results.
+
+**Light bounds and order.** Each point or spot light bounds its reach with a sphere centered at its position, or a spot light's apex, with its cutoff distance (`AttenuationAndRange.w`) as the radius. These are the binned lights. `BinLights` sorts them in the light table, after the global lights, by the view depth of their centers, so a light's binned index (its light-table index less `GlobalLightCount`) is its place in that order.
+
+**Z-bins.** The view's depth, between the camera's near and far clip distances, divides into `LIGHT_ZBIN_COUNT` (4096) z-bins whose boundaries grow exponentially with depth, so a bin's thickness grows in proportion to its distance, as a tile's width in the world does. Each z-bin holds the lowest and highest binned index of the lights whose spheres reach its depths; with the lights sorted by depth, the lights between them are the bin's candidates. A z-bin that no light reaches holds a lowest index above its highest.
+
+**Tile masks.** The view's rectangle divides into square tiles of `LIGHT_TILE_SIZE_PIXELS` (32) pixels, numbered in row order from the top left, with the right column and bottom row covering what remains. Each tile holds a mask with one bit per binned light, in `LightTileWordCount` words of 32 bits: bit `b % 32` of word `b / 32` is set when light `b`'s sphere covers part of the tile. A light covers the tiles of the screen rectangle that bounds its sphere's projection, or the whole view when its sphere reaches the camera's near plane. A sphere outside the view frustum covers no tile and reaches no z-bin.
+
+**Cost and size.** `BinLights` touches each binned light once for the sort, then for the tiles and z-bins it covers; distant lights, small on the screen, cover few of either. The z-bins take a fixed 32 KB. The tile masks take the tile count times `LightTileWordCount` words, about 1 MB for 4,000 binned lights over 1920 x 1080 pixels. There is no cap on the number of lights a pixel considers.
+
+**Buffers.** The z-bins upload as a `StructuredBuffer<uint2>` of (lowest, highest) binned indices at root slot 3 (`t9`), and the tile masks as a `StructuredBuffer<uint>` holding each tile's words back to back at root slot 4 (`t10`). Both upload into the upload ring, sized each frame to fit.
+
+**Shading.** The composition shader reads the pixel's reverse-Z depth `d` from the depth buffer and takes its view depth as `ProjectionDepthBias / (d - ProjectionDepthScale)`. Reverse-Z float depth keeps this view depth's error a near-constant fraction of the depth at every distance, as the z-bins' thicknesses are. The shader takes the pixel's z-bin as `floor(log2(depth) * LightZBinScale + LightZBinBias)`, clamped to the bins. Its tile is `SV_Position` less `ViewOrigin`, divided by the tile size. It lights the pixel with the first `GlobalLightCount` lights of the light table. Then, for each of its tile's mask words that holds part of its z-bin's index range, it clears the bits outside that range and lights the pixel with each light whose bit remains set.
+
+The per-world constants carry `GlobalLightCount`, `LightTileCountX`, `LightTileCountY`, `LightTileSizePixels`, `LightTileWordCount`, `LightZBinCount`, `ProjectionDepthScale` and `ProjectionDepthBias` (the projection's depth terms, from its `[2][2]` and `[3][2]` elements, so that `d = ProjectionDepthScale + ProjectionDepthBias / depth`), and `LightZBinScale` and `LightZBinBias` (the z-bin mapping, `LIGHT_ZBIN_COUNT / log2(far / near)` and `-log2(near)` times that scale).
+
 ### Composition
 
-After a world's geometry and shadow passes are inserted, the render queue inserts a composition task that reads the G-buffers in the shader-resource layout, so the task graph emits their transition from render target. The composition shader owns every pixel of the view's rectangle: G-buffer pixels receive deferred lighting; pixels with no geometry (normal alpha == 0) are filled by the world's background. Its viewport is the view's rectangle, and `GBufferUVScale` in the per-world constants maps the view's texture coordinates onto the world's corner of the G-buffers.
+After a world's geometry and shadow passes are inserted, the render queue inserts a composition task that reads the G-buffers and the depth buffer in the shader-resource layout, so the task graph emits their transitions from render target and depth write. The composition shader owns every pixel of the view's rectangle: G-buffer pixels receive deferred lighting; pixels with no geometry (normal alpha == 0) are filled by the world's background. Its viewport is the view's rectangle, and `GBufferUVScale` in the per-world constants maps the view's texture coordinates onto the world's corner of the G-buffers.
 
 Three of the five G-buffer targets are bound as SRVs for the lighting path:
 
@@ -412,7 +431,7 @@ Three of the five G-buffer targets are bound as SRVs for the lighting path:
 
 The PBR and emissive targets are written by the geometry pass but are not yet consumed by the composition shader. They are reserved for a future physically-based lighting pass that will incorporate roughness, metallic, AO, and emissive terms. The current composition shader performs Lambertian diffuse lighting only.
 
-The composition task binds the composition PSO for the view's format, sets the view's target as the single render target, and draws a fullscreen triangle over the view's rectangle. The pixel shader decodes normals, loops over the light array, accumulates contributions, applies an exposure multiplier, and writes the final color.
+The composition task binds the composition PSO for the view's format, sets the view's target as the single render target, and draws a fullscreen triangle over the view's rectangle. The pixel shader decodes normals, loops over the global lights and the lights its tile mask and z-bin select, accumulates contributions, applies an exposure multiplier, and writes the final color.
 
 ### Background and Skybox
 
@@ -577,7 +596,7 @@ Shaders are compiled offline from HLSL source to CSO files using DXC. CMake cust
 
 `HlslTypes.h` is included by both C++ and HLSL code. It defines the constant buffer layouts that cross the CPU/GPU boundary:
 
-**HlslPerFrameConstants** (register b0): view-projection matrix, camera world position and basis vectors (for fullscreen view-ray reconstruction), light count, exposure multiplier, shadow atlas global parameters (`ShadowAtlasSize`, `ShadowPcfTexelStep`), Forward+ tile-grid parameters (`LightTileCountX`, `LightTileCountY`, `LightTileSizePixels`), and scene background parameters (solid color, skybox cubemap flags and blend factor, orientation quaternion, intensity, stars parameters, procedural sun disc parameters, moon billboard parameters). The per-frame light table itself is **not** in this CB; it lives in a separate `StructuredBuffer<HlslLight>` bound at `t8` and sized to `LightCount`. The tile-binning indirection lives in two more `StructuredBuffer<uint>`s at `t9` / `t10`.
+**HlslPerFrameConstants** (register b0): view-projection matrix, camera world position and basis vectors (for fullscreen view-ray reconstruction), light count and global light count, exposure multiplier, shadow atlas global parameters (`ShadowAtlasSize`, `ShadowPcfTexelStep`), light tile and z-bin parameters (see [Light Binning](#light-binning)), and scene background parameters (solid color, skybox cubemap flags and blend factor, orientation quaternion, intensity, stars parameters, procedural sun disc parameters, moon billboard parameters). The per-frame light table itself is **not** in this CB; it lives in a separate `StructuredBuffer<HlslLight>` bound at `t8` and sized to `LightCount`. The light z-bins and tile masks are two more structured buffers, at `t9` / `t10`.
 
 **HlslPerObjectConstants** (register b1): world transform, inverse-transpose for normals, base color / emissive / roughness-metallic-AO factors, and material flag bits.
 
@@ -604,7 +623,7 @@ Shaders are compiled offline from HLSL source to CSO files using DXC. CMake cust
 
 **VSFullscreen** generates a fullscreen triangle from `SV_VertexID` with no vertex buffer. Three vertices at `(0,0)`, `(2,0)`, `(0,2)` in UV space map to a triangle that covers the entire screen.
 
-**PSComposite** reads the G-buffer surfaces and performs deferred lighting. It decodes normals from [0,1] back to [-1,1], loops over the active lights, and accumulates contributions based on light type. Point and spot lights use attenuation and cull-distance values pre-computed on the CPU. The result is scaled by the exposure multiplier.
+**PSComposite** reads the G-buffer surfaces and performs deferred lighting. It decodes normals from [0,1] back to [-1,1], loops over the global lights and the lights its tile mask and z-bin select, and accumulates contributions based on light type. Point and spot lights use attenuation and cull-distance values pre-computed on the CPU. The result is scaled by the exposure multiplier.
 
 ### Text Shaders
 
@@ -709,6 +728,8 @@ CanvasGfx12 is under active development. The architecture is intended to support
 
 - Compute shader passes and UAV-driven workflows.
 - Cascaded shadow maps for directional lights and shadow support for point / spot lights.
+- Light binning in a GPU compute pass.
+- Cone-shaped bounds for spot lights in light binning, in place of the sphere of their range.
 - Full PBR lighting in the composition shader (roughness, metallic, AO, emissive G-buffer targets are already populated by the geometry pass but not yet consumed).
 - Multi-threaded command recording across the task graph.
 - Additional rendering techniques beyond the current deferred pipeline.
