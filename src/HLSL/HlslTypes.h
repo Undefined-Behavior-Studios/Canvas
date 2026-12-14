@@ -159,6 +159,12 @@ struct ALIGN16 HlslPerFrameConstants
     float  _LightBinPad0;
     float  _LightBinPad1;
 
+    // The projection's x and y terms, (P[0][0], P[1][1], P[2][0], P[2][1]),
+    // so that NDC x = (view x / view depth) * P[0][0] + P[2][0], and
+    // likewise y.  With the view depth, they rebuild a pixel's view-space
+    // position, which the camera's position and basis take to world space.
+    float4 ProjectionXY;
+
     // The view the composite draws into.  ViewOrigin is the top-left of
     // the view's rectangle in target pixels, so SV_Position less it is a
     // pixel of the view.  The world draws into the G-buffers' top-left

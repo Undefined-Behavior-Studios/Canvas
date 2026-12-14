@@ -48,7 +48,6 @@ PS_INPUT VSPrimary(VS_INPUT Input)
         worldNrm  = normalize(mul(float4(nrm, 0.0f), PerObject.WorldInvTranspose).xyz);
     }
 
-    Output.WorldPosition = worldPos3;
     Output.Normal        = worldNrm;
     Output.ClipPosition  = mul(float4(worldPos3, 1.0f), PerFrame.ViewProj);
 

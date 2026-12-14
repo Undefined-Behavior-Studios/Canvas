@@ -694,7 +694,6 @@ void CRenderQueue12::EnsureGBuffers(UINT width, UINT height)
     // Work recorded before may still use the old G-buffers
     DeferRelease(m_pGBufferNormals.Get());
     DeferRelease(m_pGBufferDiffuseColor.Get());
-    DeferRelease(m_pGBufferWorldPos.Get());
     DeferRelease(m_pGBufferPBR.Get());
     DeferRelease(m_pGBufferEmissive.Get());
     
@@ -724,19 +723,6 @@ void CRenderQueue12::EnsureGBuffers(UINT width, UINT height)
         Gem::TGemPtr<CSurface12> pGBuffer;
         pSurface->QueryInterface(&pGBuffer);
         m_pGBufferDiffuseColor = pGBuffer;
-    }
-
-    // World position G-buffer
-    {
-        Canvas::GfxSurfaceDesc desc = Canvas::GfxSurfaceDesc::SurfaceDesc2D(
-            m_GBufferWorldPosFormat, width, height, flags);
-
-        Gem::TGemPtr<Canvas::XGfxSurface> pSurface;
-        Gem::ThrowGemError(m_pDevice->CreateSurface(desc, &pSurface));
-
-        Gem::TGemPtr<CSurface12> pGBuffer;
-        pSurface->QueryInterface(&pGBuffer);
-        m_pGBufferWorldPos = pGBuffer;
     }
 
     // PBR G-buffer (R=Roughness, G=Metallic, B=AO, A=spare)
@@ -835,12 +821,11 @@ void CRenderQueue12::EnsureDefaultPSOWireframe()
     psoDesc.DSVFormat = DXGI_FORMAT_D32_FLOAT;
     psoDesc.SampleMask = UINT_MAX;
     psoDesc.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
-    psoDesc.NumRenderTargets = 5;
+    psoDesc.NumRenderTargets = 4;
     psoDesc.RTVFormats[0] = CanvasFormatToDXGIFormat(m_GBufferNormalsFormat);
     psoDesc.RTVFormats[1] = CanvasFormatToDXGIFormat(m_GBufferDiffuseFormat);
-    psoDesc.RTVFormats[2] = CanvasFormatToDXGIFormat(m_GBufferWorldPosFormat);
-    psoDesc.RTVFormats[3] = CanvasFormatToDXGIFormat(m_GBufferPBRFormat);
-    psoDesc.RTVFormats[4] = CanvasFormatToDXGIFormat(m_GBufferEmissiveFormat);
+    psoDesc.RTVFormats[2] = CanvasFormatToDXGIFormat(m_GBufferPBRFormat);
+    psoDesc.RTVFormats[3] = CanvasFormatToDXGIFormat(m_GBufferEmissiveFormat);
     psoDesc.SampleDesc.Count = 1;
     psoDesc.SampleDesc.Quality = 0;
 
@@ -869,7 +854,7 @@ void CRenderQueue12::EnsureDefaultPSO()
         Gem::ThrowGemError(Gem::Result::Fail);
     }
     
-    // Create PSO - geometry pass writes to G-buffer MRTs (normals + diffuse + world pos)
+    // Create PSO - geometry pass writes to G-buffer MRTs (normals + diffuse + PBR + emissive)
     D3D12_GRAPHICS_PIPELINE_STATE_DESC psoDesc = {};
     psoDesc.pRootSignature = m_pDefaultRootSig;
     psoDesc.VS = { vsBytecode.data(), vsBytecode.size() };
@@ -901,13 +886,12 @@ void CRenderQueue12::EnsureDefaultPSO()
     psoDesc.SampleMask = UINT_MAX;
     psoDesc.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
     
-    // MRT: five G-buffer render targets - Normals, Diffuse, WorldPos, PBR, Emissive
-    psoDesc.NumRenderTargets = 5;
+    // MRT: four G-buffer render targets - Normals, Diffuse, PBR, Emissive
+    psoDesc.NumRenderTargets = 4;
     psoDesc.RTVFormats[0] = CanvasFormatToDXGIFormat(m_GBufferNormalsFormat);
     psoDesc.RTVFormats[1] = CanvasFormatToDXGIFormat(m_GBufferDiffuseFormat);
-    psoDesc.RTVFormats[2] = CanvasFormatToDXGIFormat(m_GBufferWorldPosFormat);
-    psoDesc.RTVFormats[3] = CanvasFormatToDXGIFormat(m_GBufferPBRFormat);
-    psoDesc.RTVFormats[4] = CanvasFormatToDXGIFormat(m_GBufferEmissiveFormat);
+    psoDesc.RTVFormats[2] = CanvasFormatToDXGIFormat(m_GBufferPBRFormat);
+    psoDesc.RTVFormats[3] = CanvasFormatToDXGIFormat(m_GBufferEmissiveFormat);
     psoDesc.SampleDesc.Count = 1;
     psoDesc.SampleDesc.Quality = 0;
     
@@ -936,7 +920,6 @@ static void BuildDisplacedPSODesc(D3D12_GRAPHICS_PIPELINE_STATE_DESC &out,
                                 ID3D12RootSignature *pRootSig,
                                 DXGI_FORMAT normalsFmt,
                                 DXGI_FORMAT diffuseFmt,
-                                DXGI_FORMAT worldPosFmt,
                                 DXGI_FORMAT pbrFmt,
                                 DXGI_FORMAT emissiveFmt,
                                 bool wireframe)
@@ -973,12 +956,11 @@ static void BuildDisplacedPSODesc(D3D12_GRAPHICS_PIPELINE_STATE_DESC &out,
 
     out.SampleMask = UINT_MAX;
     out.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_PATCH;
-    out.NumRenderTargets = 5;
+    out.NumRenderTargets = 4;
     out.RTVFormats[0] = normalsFmt;
     out.RTVFormats[1] = diffuseFmt;
-    out.RTVFormats[2] = worldPosFmt;
-    out.RTVFormats[3] = pbrFmt;
-    out.RTVFormats[4] = emissiveFmt;
+    out.RTVFormats[2] = pbrFmt;
+    out.RTVFormats[3] = emissiveFmt;
     out.SampleDesc.Count   = 1;
     out.SampleDesc.Quality = 0;
 }
@@ -1071,7 +1053,6 @@ void CRenderQueue12::EnsureDisplacedPSO()
     BuildDisplacedPSODesc(psoDesc, vs, hs, ds, ps, m_pDisplacedRootSig,
         CanvasFormatToDXGIFormat(m_GBufferNormalsFormat),
         CanvasFormatToDXGIFormat(m_GBufferDiffuseFormat),
-        CanvasFormatToDXGIFormat(m_GBufferWorldPosFormat),
         CanvasFormatToDXGIFormat(m_GBufferPBRFormat),
         CanvasFormatToDXGIFormat(m_GBufferEmissiveFormat),
         /*wireframe*/ false);
@@ -1098,7 +1079,6 @@ void CRenderQueue12::EnsureDisplacedPSOWireframe()
     BuildDisplacedPSODesc(psoDesc, vs, hs, ds, ps, m_pDisplacedRootSig,
         CanvasFormatToDXGIFormat(m_GBufferNormalsFormat),
         CanvasFormatToDXGIFormat(m_GBufferDiffuseFormat),
-        CanvasFormatToDXGIFormat(m_GBufferWorldPosFormat),
         CanvasFormatToDXGIFormat(m_GBufferPBRFormat),
         CanvasFormatToDXGIFormat(m_GBufferEmissiveFormat),
         /*wireframe*/ true);
@@ -1469,13 +1449,13 @@ void CRenderQueue12::EnsureCompositePSO(DXGI_FORMAT rtvFormat)
     // Composite root signature:
     //   Slot 0: Root CBV (b0) -- per-frame constants (camera, sky params, light counts,
     //           light tile and z-bin parameters).
-    //   Slot 1: Descriptor table with SRV[8] at t0-t7 and SRV[1] at t11:
-    //             t0-t2 = G-buffer (normals, diffuse, world pos) [Texture2D]
+    //   Slot 1: Descriptor table with SRV[8] at t0-t7:
+    //             t0-t1 = G-buffer (normals, diffuse)            [Texture2D]
+    //             t2    = depth buffer (R32_Float)               [Texture2D]
     //             t3-t4 = optional skybox cubes A / B            [TextureCube]
     //             t5    = optional stars cube                    [TextureCube]
     //             t6    = optional moon billboard texture        [Texture2D]
     //             t7    = optional shadow atlas (R32_Float)      [Texture2D]
-    //             t11   = depth buffer (R32_Float)               [Texture2D]
     //           Unbound slots hold null SRVs and the shader's
     //           SkyHasCubemap / HasStars / HasMoon / per-light ShadowFlags
     //           flags select active branches.  The sun has no texture
@@ -1527,16 +1507,14 @@ void CRenderQueue12::EnsureCompositePSO(DXGI_FORMAT rtvFormat)
         D3D12_COMPARISON_FUNC_GREATER_EQUAL,
         D3D12_STATIC_BORDER_COLOR_OPAQUE_WHITE);
 
-    CD3DX12_DESCRIPTOR_RANGE1 srvRanges[2];
-    srvRanges[0].Init(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 8, 0, 0,   // SRV[8] at t0-t7, space0
-                      D3D12_DESCRIPTOR_RANGE_FLAG_DESCRIPTORS_VOLATILE, 0);
-    srvRanges[1].Init(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 11, 0,  // SRV[1] at t11, after them
-                      D3D12_DESCRIPTOR_RANGE_FLAG_DESCRIPTORS_VOLATILE, 8);
+    CD3DX12_DESCRIPTOR_RANGE1 srvRange;
+    srvRange.Init(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 8, 0, 0,  // SRV[8] at t0-t7, space0
+                  D3D12_DESCRIPTOR_RANGE_FLAG_DESCRIPTORS_VOLATILE, 0);
 
     std::vector<CD3DX12_ROOT_PARAMETER1> compositeRootParams(5);
     compositeRootParams[0].InitAsConstantBufferView(0, 0, D3D12_ROOT_DESCRIPTOR_FLAG_DATA_VOLATILE,
                                                     D3D12_SHADER_VISIBILITY_PIXEL);
-    compositeRootParams[1].InitAsDescriptorTable(2, srvRanges, D3D12_SHADER_VISIBILITY_PIXEL);
+    compositeRootParams[1].InitAsDescriptorTable(1, &srvRange, D3D12_SHADER_VISIBILITY_PIXEL);
     // Lights structured buffer as a root SRV at t8.  Root SRVs are
     // untyped; the shader's `StructuredBuffer<HlslLight>` declaration
     // supplies the element shape.  DATA_VOLATILE matches the upload
@@ -2592,6 +2570,8 @@ void CRenderQueue12::RecordWorld(const Canvas::GfxWorldDesc &world, const ViewTa
         frameConstants.LightZBinBias        = m_LightBins.ZBinBias;
         frameConstants.ProjectionDepthScale = world.Projection[2][2];
         frameConstants.ProjectionDepthBias  = world.Projection[3][2];
+        frameConstants.ProjectionXY = {
+            world.Projection[0][0], world.Projection[1][1], world.Projection[2][0], world.Projection[2][1] };
 
         // Scene background -> per-frame constants.  The cube SRVs themselves
         // are bound below as part of the composite descriptor table, and the
@@ -2843,11 +2823,11 @@ void CRenderQueue12::RecordWorld(const Canvas::GfxWorldDesc &world, const ViewTa
                 EnsureDisplacedPSO();
                 pDisplacedPSO = GetActiveDisplacedPSO();
             }
-            const std::array<D3D12_CPU_DESCRIPTOR_HANDLE, 5> gbufferRTVs = std::to_array(m_GBufferRTVs);
+            const std::array<D3D12_CPU_DESCRIPTOR_HANDLE, 4> gbufferRTVs = std::to_array(m_GBufferRTVs);
             const D3D12_CPU_DESCRIPTOR_HANDLE depthDSV = m_CurrentDSV;
 
             auto& task = CreateGpuTask("GeometryPass");
-            CSurface12* gbuffers[] = { m_pGBufferNormals, m_pGBufferDiffuseColor, m_pGBufferWorldPos, m_pGBufferPBR, m_pGBufferEmissive };
+            CSurface12* gbuffers[] = { m_pGBufferNormals, m_pGBufferDiffuseColor, m_pGBufferPBR, m_pGBufferEmissive };
             for (CSurface12* pGBuffer : gbuffers)
             {
                 DeclareGpuTextureUsage(task, pGBuffer,
@@ -3088,14 +3068,14 @@ void CRenderQueue12::RecordWorld(const Canvas::GfxWorldDesc &world, const ViewTa
                 static_cast<LONG>(view.Left), static_cast<LONG>(view.Top),
                 static_cast<LONG>(view.Left + view.Width), static_cast<LONG>(view.Top + view.Height) };
 
-            // CPU work: allocate SRV descriptors and create SRVs.  Slots 0-2 are the
-            // G-buffer Texture2D SRVs (always present); slots 3-4 are skybox cube
-            // SRVs; slot 5 is the optional stars cube; slot 6 is the optional moon
-            // 2D billboard texture; slot 7 is the optional shadow atlas; slot 8 is the
-            // depth buffer (t11).  Unbound slots hold null SRVs (cube or 2D as
-            // appropriate) so the descriptor table stays well defined; the shader's
-            // SkyHasCubemap / HasStars / HasMoon flags select active branches.
-            constexpr UINT kCompositeSRVCount = 9;
+            // CPU work: allocate SRV descriptors and create SRVs.  Slots 0-1 are the
+            // G-buffer Texture2D SRVs and slot 2 the depth buffer (always present);
+            // slots 3-4 are skybox cube SRVs; slot 5 is the optional stars cube; slot 6
+            // is the optional moon 2D billboard texture; slot 7 is the optional shadow
+            // atlas.  Unbound slots hold null SRVs (cube or 2D as appropriate) so the
+            // descriptor table stays well defined; the shader's SkyHasCubemap /
+            // HasStars / HasMoon flags select active branches.
+            constexpr UINT kCompositeSRVCount = 8;
             UINT baseSlot = AllocateSRVSlots(kCompositeSRVCount);
 
             CD3DX12_CPU_DESCRIPTOR_HANDLE baseCpuHandle(m_pShaderResourceDescriptorHeap->GetCPUDescriptorHandleForHeapStart(), baseSlot, incSize);
@@ -3104,8 +3084,20 @@ void CRenderQueue12::RecordWorld(const Canvas::GfxWorldDesc &world, const ViewTa
             pD3DDevice->CreateShaderResourceView(m_pGBufferNormals->GetD3DResource(), nullptr, baseCpuHandle);
             CD3DX12_CPU_DESCRIPTOR_HANDLE diffuseSrvHandle(baseCpuHandle, 1, incSize);
             pD3DDevice->CreateShaderResourceView(m_pGBufferDiffuseColor->GetD3DResource(), nullptr, diffuseSrvHandle);
-            CD3DX12_CPU_DESCRIPTOR_HANDLE worldPosSrvHandle(baseCpuHandle, 2, incSize);
-            pD3DDevice->CreateShaderResourceView(m_pGBufferWorldPos->GetD3DResource(), nullptr, worldPosSrvHandle);
+
+            // Depth buffer SRV at t2, read as R32_Float for each pixel's view depth
+            {
+                D3D12_SHADER_RESOURCE_VIEW_DESC srv = {};
+                srv.Format                          = DXGI_FORMAT_R32_FLOAT;
+                srv.ViewDimension                   = D3D12_SRV_DIMENSION_TEXTURE2D;
+                srv.Shader4ComponentMapping         = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+                srv.Texture2D.MostDetailedMip       = 0;
+                srv.Texture2D.MipLevels             = 1;
+                srv.Texture2D.PlaneSlice            = 0;
+                srv.Texture2D.ResourceMinLODClamp   = 0.0f;
+                CD3DX12_CPU_DESCRIPTOR_HANDLE cpu(baseCpuHandle, 2, incSize);
+                pD3DDevice->CreateShaderResourceView(m_pDepthBuffer->GetD3DResource(), &srv, cpu);
+            }
 
             // Skybox cube SRVs at t3 / t4.  D3D12 permits a null resource paired
             // with an explicit SRV desc; sampling such a descriptor returns zero,
@@ -3194,20 +3186,6 @@ void CRenderQueue12::RecordWorld(const Canvas::GfxWorldDesc &world, const ViewTa
                 pD3DDevice->CreateShaderResourceView(pRes, &srv, cpu);
             }
 
-            // Depth buffer SRV at t11, read as R32_Float for each pixel's view depth
-            {
-                D3D12_SHADER_RESOURCE_VIEW_DESC srv = {};
-                srv.Format                          = DXGI_FORMAT_R32_FLOAT;
-                srv.ViewDimension                   = D3D12_SRV_DIMENSION_TEXTURE2D;
-                srv.Shader4ComponentMapping         = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
-                srv.Texture2D.MostDetailedMip       = 0;
-                srv.Texture2D.MipLevels             = 1;
-                srv.Texture2D.PlaneSlice            = 0;
-                srv.Texture2D.ResourceMinLODClamp   = 0.0f;
-                CD3DX12_CPU_DESCRIPTOR_HANDLE cpu(baseCpuHandle, 8, incSize);
-                pD3DDevice->CreateShaderResourceView(m_pDepthBuffer->GetD3DResource(), &srv, cpu);
-            }
-
             // Composite task: transition G-buffers + skybox cubes to SR, the view's target to RT, then draw
             ID3D12PipelineState* pCompositePSO = m_pCompositePSO;
             auto& compositeTask = CreateGpuTask("CompositePass");
@@ -3215,9 +3193,6 @@ void CRenderQueue12::RecordWorld(const Canvas::GfxWorldDesc &world, const ViewTa
                 D3D12_BARRIER_SYNC_PIXEL_SHADING,
                 D3D12_BARRIER_ACCESS_SHADER_RESOURCE);
             DeclareGpuTextureUsage(compositeTask, m_pGBufferDiffuseColor,
-                D3D12_BARRIER_SYNC_PIXEL_SHADING,
-                D3D12_BARRIER_ACCESS_SHADER_RESOURCE);
-            DeclareGpuTextureUsage(compositeTask, m_pGBufferWorldPos,
                 D3D12_BARRIER_SYNC_PIXEL_SHADING,
                 D3D12_BARRIER_ACCESS_SHADER_RESOURCE);
             DeclareGpuTextureUsage(compositeTask, m_pDepthBuffer,
@@ -3488,9 +3463,8 @@ void CRenderQueue12::PrepareWorldTargets(UINT width, UINT height)
 
     m_GBufferRTVs[0] = CreateRenderTargetView(m_pGBufferNormals, 0, 0, 0);
     m_GBufferRTVs[1] = CreateRenderTargetView(m_pGBufferDiffuseColor, 0, 0, 0);
-    m_GBufferRTVs[2] = CreateRenderTargetView(m_pGBufferWorldPos, 0, 0, 0);
-    m_GBufferRTVs[3] = CreateRenderTargetView(m_pGBufferPBR, 0, 0, 0);
-    m_GBufferRTVs[4] = CreateRenderTargetView(m_pGBufferEmissive, 0, 0, 0);
+    m_GBufferRTVs[2] = CreateRenderTargetView(m_pGBufferPBR, 0, 0, 0);
+    m_GBufferRTVs[3] = CreateRenderTargetView(m_pGBufferEmissive, 0, 0, 0);
     m_CurrentDSV = CreateDepthStencilView(m_pDepthBuffer);
 }
 
