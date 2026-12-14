@@ -35,12 +35,14 @@ CGlyphCache::CGlyphCache(uint32_t atlasSize)
 
 CGlyphCache::~CGlyphCache() = default;
 
-bool CGlyphCache::GetCachedGlyph(uint32_t codepoint, GlyphAtlasEntry &outEntry) const
+bool CGlyphCache::GetCachedGlyph(uint32_t codepoint, const CTrueTypeFont &font, GlyphAtlasEntry &outEntry) const
 {
-    auto it = m_CachedGlyphs.find(codepoint);
+    auto it = m_CachedGlyphs.find({ font.GetId(), font.GetGlyphIndex(codepoint) });
     if (it != m_CachedGlyphs.end())
     {
+        // Codepoints that map to one glyph share its entry
         outEntry = it->second;
+        outEntry.Codepoint = codepoint;
         return true;
     }
     return false;
@@ -49,10 +51,11 @@ bool CGlyphCache::GetCachedGlyph(uint32_t codepoint, GlyphAtlasEntry &outEntry) 
 //------------------------------------------------------------------------------------------------
 bool CGlyphCache::CacheGlyphForFont(uint32_t codepoint, CTrueTypeFont &font, GlyphAtlasEntry &outEntry)
 {
-    if (GetCachedGlyph(codepoint, outEntry))
+    if (GetCachedGlyph(codepoint, font, outEntry))
         return true;
 
     uint16_t glyphIndex = font.GetGlyphIndex(codepoint);
+    const GlyphKey key = { font.GetId(), glyphIndex };
 
     GlyphOutline outline;
     if (!font.GetGlyphOutline(glyphIndex, outline))
@@ -71,7 +74,7 @@ bool CGlyphCache::CacheGlyphForFont(uint32_t codepoint, CTrueTypeFont &font, Gly
         outEntry.BitmapHeight = 0.0f;
         outEntry.AtlasU0 = outEntry.AtlasV0 = 0.0f;
         outEntry.AtlasU1 = outEntry.AtlasV1 = 0.0f;
-        m_CachedGlyphs[codepoint] = outEntry;
+        m_CachedGlyphs[key] = outEntry;
         return true;
     }
 
@@ -107,7 +110,7 @@ bool CGlyphCache::CacheGlyphForFont(uint32_t codepoint, CTrueTypeFont &font, Gly
     m_StagingBuffer.insert(m_StagingBuffer.end(), sdfBitmap.Data.begin(), sdfBitmap.Data.end());
     m_PendingUploads.push_back(upload);
 
-    m_CachedGlyphs[codepoint] = outEntry;
+    m_CachedGlyphs[key] = outEntry;
     return true;
 }
 

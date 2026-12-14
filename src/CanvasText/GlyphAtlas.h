@@ -72,7 +72,8 @@ public:
     CGlyphCache(uint32_t atlasSize = 512);
     ~CGlyphCache();
 
-    bool GetCachedGlyph(uint32_t codepoint, GlyphAtlasEntry &outEntry) const;
+    // A glyph is cached per font: fonts that share a codepoint each get their own entry
+    bool GetCachedGlyph(uint32_t codepoint, const CTrueTypeFont &font, GlyphAtlasEntry &outEntry) const;
 
     size_t GetCachedGlyphCount() const { return m_CachedGlyphs.size(); }
     uint32_t GetAtlasSize() const { return m_AtlasSize; }
@@ -86,10 +87,28 @@ public:
     bool CacheGlyphForFont(uint32_t codepoint, CTrueTypeFont &font, GlyphAtlasEntry &outEntry);
 
 private:
+    // A font's glyph, by the font's id and the glyph's index in it
+    struct GlyphKey
+    {
+        uint64_t FontId;
+        uint16_t GlyphIndex;
+        bool operator==(const GlyphKey &other) const
+        {
+            return FontId == other.FontId && GlyphIndex == other.GlyphIndex;
+        }
+    };
+    struct GlyphKeyHash
+    {
+        size_t operator()(const GlyphKey &key) const
+        {
+            return std::hash<uint64_t>()(key.FontId * 65536 + key.GlyphIndex);
+        }
+    };
+
     struct Impl;
     std::unique_ptr<Impl> m_pImpl;
     uint32_t m_AtlasSize;
-    std::unordered_map<uint32_t, GlyphAtlasEntry> m_CachedGlyphs;
+    std::unordered_map<GlyphKey, GlyphAtlasEntry, GlyphKeyHash> m_CachedGlyphs;
     std::vector<PendingGlyphUpload> m_PendingUploads;
     std::vector<uint8_t> m_StagingBuffer;
 };
