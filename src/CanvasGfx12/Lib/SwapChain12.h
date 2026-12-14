@@ -21,7 +21,10 @@ class CSwapChain12 :
     class CRenderQueue12 *m_pRenderQueue = nullptr; // weak pointer
     // DXGI frame pacing
     HANDLE m_hFrameLatencyWaitableObject = nullptr;
+    HWND m_hWnd = nullptr;
     bool m_TearingSupported = false;
+
+    bool WindowCoversMonitor() const;
 
 public:
 
