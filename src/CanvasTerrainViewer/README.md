@@ -49,9 +49,9 @@ not throwaway.
 
 | Input            | Action                                                                 |
 |------------------|------------------------------------------------------------------------|
-| `Tab`            | Toggle camera mode: **ACTIVE** (cursor hidden, mouse-look + WASD) <-> **FREE** (cursor visible, camera locked). The HUD shows the current mode. |
-| `W A S D`        | Move (active mode). `Space` / `Ctrl` raise / lower; `Shift` for fast.  |
-| Mouse            | Look around (active mode, cursor captured).                            |
+| Right mouse button | Hold to control the camera: the cursor hides and the mouse and `W A S D` move the camera. Released, the cursor is free and the camera stays put. The HUD shows the current mode. |
+| `W A S D`        | Move, while the right mouse button is held. `Space` / `Ctrl` raise / lower; `Shift` for fast. |
+| Mouse            | Look around, while the right mouse button is held.                     |
 | `Alt+Enter`      | Toggle borderless fullscreen on the monitor that most-contains the window. |
 | `G`              | Toggle wireframe.                                                      |
 | `[` / `]`        | Scrub day/night -/+15 minutes.                                         |
