@@ -3,8 +3,8 @@
 //
 // Expands per-glyph instance data into screen-aligned quads using SV_VertexID.
 // Each glyph is 6 vertices (2 triangles).  vertexId / 6 selects the glyph;
-// vertexId % 6 selects the corner within the quad.  A draw of a glyph run
-// starts at vertex FirstGlyph * 6, so SV_VertexID selects the run's glyphs.
+// vertexId % 6 selects the corner within the quad.  SV_VertexID counts from
+// zero in each draw, so Glyphs is bound at the run's first glyph.
 //================================================================================================
 
 #include "HlslTypes.h"
