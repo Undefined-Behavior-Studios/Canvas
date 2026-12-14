@@ -327,7 +327,7 @@ All PSOs are created lazily on first use and cached for the lifetime of the rend
 - Slot 2: descriptor table with SRV[1] at t1 for the glyph run's atlas page.
 - Static sampler s0: linear clamp.
 - Premultiplied alpha blending: `ONE / INV_SRC_ALPHA`.
-- The vertex shader expands each glyph instance to a 6-vertex quad using `SV_VertexID`. A glyph run draws from vertex `FirstGlyph * 6`.
+- The vertex shader expands each glyph instance to a 6-vertex quad using `SV_VertexID`. A glyph run binds the glyph buffer's root SRV at its first glyph and draws from vertex 0, since `SV_VertexID` counts from zero in each draw.
 
 **Rect pass** (boxes):
 - Slot 0: root CBV at b0 for `HlslRectConstants` (screen size, opacity, the box's rectangle, corner radii, border widths, fill color, and border colors), visible to both shaders.

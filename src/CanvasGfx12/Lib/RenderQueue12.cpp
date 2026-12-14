@@ -1935,7 +1935,7 @@ void CRenderQueue12::DrawUI(const ViewTarget &view)
         D3D12_RECT                  Scissor;
         D3D12_GPU_VIRTUAL_ADDRESS   Constants;
         D3D12_GPU_DESCRIPTOR_HANDLE AtlasPage;
-        UINT                        StartVertex;
+        D3D12_GPU_VIRTUAL_ADDRESS   Glyphs;
         UINT                        VertexCount;
     };
     std::vector<UIRecordOp> recordOps;
@@ -2007,7 +2007,9 @@ void CRenderQueue12::DrawUI(const ViewTarget &view)
             record.IsGlyphRun = true;
             record.Constants = textConstantsAddr;
             record.AtlasPage = GetAtlasPageSRV(op.pAtlasPage);
-            record.StartVertex = op.FirstGlyph * 6;
+            // The run's glyphs bind at its first glyph, since SV_VertexID counts from zero in
+            // every draw
+            record.Glyphs = glyphsAddr + uint64_t(op.FirstGlyph) * sizeof(HlslTypes::HlslGlyphInstance);
             record.VertexCount = op.GlyphCount * 6;
         }
         else
@@ -2043,7 +2045,7 @@ void CRenderQueue12::DrawUI(const ViewTarget &view)
     }
 
     const std::span<const UIRecordOp> uiRecordOps = m_GpuTaskGraph.CopyToArena(std::span<const UIRecordOp>(recordOps));
-    m_GpuTaskGraph.SetRecordFunction(drawTask, [uiRecordOps, glyphsAddr, targetRTV, viewViewport, pTextPSO, pRectPSO, this](ID3D12GraphicsCommandList* pCL)
+    m_GpuTaskGraph.SetRecordFunction(drawTask, [uiRecordOps, targetRTV, viewViewport, pTextPSO, pRectPSO, this](ID3D12GraphicsCommandList* pCL)
     {
         pCL->OMSetRenderTargets(1, &targetRTV, FALSE, nullptr);
         pCL->RSSetViewports(1, &viewViewport);
@@ -2061,9 +2063,9 @@ void CRenderQueue12::DrawUI(const ViewTarget &view)
                     pCL->SetGraphicsRootSignature(m_pTextRootSig);
                     pCL->SetPipelineState(pTextPSO);
                     pCL->SetGraphicsRootConstantBufferView(0, record.Constants);
-                    pCL->SetGraphicsRootShaderResourceView(1, glyphsAddr);
                     bound = Bound::GlyphRun;
                 }
+                pCL->SetGraphicsRootShaderResourceView(1, record.Glyphs);
                 pCL->SetGraphicsRootDescriptorTable(2, record.AtlasPage);
             }
             else
@@ -2077,7 +2079,7 @@ void CRenderQueue12::DrawUI(const ViewTarget &view)
                 pCL->SetGraphicsRootConstantBufferView(0, record.Constants);
             }
             pCL->RSSetScissorRects(1, &record.Scissor);
-            pCL->DrawInstanced(record.VertexCount, 1, record.StartVertex, 0);
+            pCL->DrawInstanced(record.VertexCount, 1, 0, 0);
         }
     });
     m_GpuTaskGraph.InsertTask(drawTask);
