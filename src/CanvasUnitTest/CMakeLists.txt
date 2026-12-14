@@ -37,6 +37,7 @@ add_executable(CanvasUnitTest
     FrameRecorder.h
     GpuTaskGraphTest.cpp
     JsonTextTest.cpp
+    LightBinningTest.cpp
     RendererTest.cpp
     SchemaCheck.cpp
     SchemaCheck.h
@@ -110,6 +111,7 @@ target_link_libraries(CanvasUnitTest PRIVATE
     CanvasText
     RectanglePacker
     D3D12ResourceUtils
+    LightBinning
     GTest::gtest
     GTest::gtest_main
 )

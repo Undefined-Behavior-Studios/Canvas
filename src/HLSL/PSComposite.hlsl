@@ -37,24 +37,22 @@ SamplerComparisonState ShadowCmpSampler  : register(s3);
 
 ConstantBuffer<HlslPerFrameConstants> PerFrame : register(b0);
 
-// Per-frame light table.  Sized to PerFrame.LightCount; uploaded by
-// the engine each frame from the visible-light set produced by the
-// Scene's LightBVH cull + importance sort.  Bound as a root SRV (no
-// descriptor table entry, so the descriptor heap slot count for the
-// composite stays at 8).
+// Per-frame light table, sized to PerFrame.LightCount: the global lights
+// (ambient, directional, area), then the binned lights (point, spot),
+// sorted by view depth.  Bound as a root SRV.
 StructuredBuffer<HlslLight> Lights : register(t8);
 
-// Forward+ tile data.  Together with PerFrame.LightTileCountX /
-// LightTileSizePixels these let a pixel resolve the (up to
-// MAX_LIGHTS_PER_TILE) light indices that actually influence its
-// screen tile.  TileLightCounts[t] holds the active index count for
-// tile t; TileLightIndices[t * MAX_LIGHTS_PER_TILE + i] is the i-th
-// index (into the Lights buffer above) for that tile.  Always-on
-// lights (ambient / directional) are pre-baked into every tile's list
-// by the engine, so the shader's per-tile loop is the sole light
-// iteration -- no separate "global" pass.
-StructuredBuffer<uint> TileLightCounts  : register(t9);
-StructuredBuffer<uint> TileLightIndices : register(t10);
+// Light binning.  LightZBins[z] holds the first and last binned light
+// that reach z-bin z (first > last when none do).  LightTileMasks holds
+// each tile's PerFrame.LightTileWordCount words, with bit b % 32 of word
+// b / 32 set when binned light b covers the tile.  Binned light b is
+// Lights[PerFrame.GlobalLightCount + b].
+StructuredBuffer<uint2> LightZBins     : register(t9);
+StructuredBuffer<uint>  LightTileMasks : register(t10);
+
+// Scene depth (R32_Float over the D32_Float reverse-Z depth buffer), in
+// the G-buffers' top-left corner like them
+Texture2D<float> SceneDepth : register(t11);
 
 static const float PI = 3.14159265358979323846;
 static const float INV_PI = 1.0 / PI;
@@ -282,6 +280,66 @@ float4 SampleMoonBillboard(float3 viewDir)
                   tex.a   * intensity);
 }
 
+// The light one light gives a surface at world position P with normal N,
+// before the surface's albedo
+float3 EvaluateLight(HlslLight light, float3 P, float3 N)
+{
+    if (light.Type == LIGHT_DIRECTIONAL)
+    {
+        // Directional lights store their forward/emission direction.
+        // Lambert needs the vector from surface toward the light source.
+        float3 L = normalize(-light.DirectionOrPosition.xyz);
+        float NdotL = saturate(dot(N, L));
+        float shadow = SampleDirectionalShadow(light, P, N);
+        return light.Color.rgb * (NdotL * shadow);
+    }
+
+    if (light.Type == LIGHT_AMBIENT)
+        return light.Color.rgb;
+
+    if (light.Type != LIGHT_POINT && light.Type != LIGHT_SPOT)
+        return float3(0.0, 0.0, 0.0);
+
+    float3 toLight = light.DirectionOrPosition.xyz - P;
+    float distSq = dot(toLight, toLight);
+    if (distSq <= 1e-8)
+        return float3(0.0, 0.0, 0.0);
+
+    float dist = sqrt(distSq);
+
+    // Cutoff distance is precomputed on the CPU and stored in .w
+    float cutoffDist = light.AttenuationAndRange.w;
+    if (cutoffDist <= 0.0 || dist > cutoffDist)
+        return float3(0.0, 0.0, 0.0);
+
+    float3 L = toLight / dist;
+    float NdotL = saturate(dot(N, L));
+    float attenuation = ComputeAttenuation(light.AttenuationAndRange, dist, distSq);
+
+    if (light.Type == LIGHT_POINT)
+    {
+        // Blender/FBX point light power is flux-like. Convert isotropic flux to
+        // directional intensity by dividing by 4*pi before distance attenuation.
+        return light.Color.rgb * (NdotL * attenuation * INV_FOUR_PI);
+    }
+
+    if (NdotL <= 0.0)
+        return float3(0.0, 0.0, 0.0);
+
+    float3 lightForward = normalize(light.DirectionAndSpot.xyz);
+    float cosTheta = dot(-L, lightForward);
+    float outerCos = light.DirectionAndSpot.w;
+    float innerCos = light.Color.w;
+    float cone = smoothstep(outerCos, max(innerCos, outerCos + 1e-4), cosTheta);
+    if (cone <= 0.0)
+        return float3(0.0, 0.0, 0.0);
+
+    // Treat spot light intensity as total cone flux. Convert to directional
+    // intensity using cone solid angle: Omega = 2*pi*(1-cos(theta_outer)).
+    float coneSolidAngle = max(2.0 * PI * (1.0 - outerCos), 1e-4);
+    return light.Color.rgb * (NdotL * cone * attenuation * rcp(coneSolidAngle));
+}
+
 float4 PSComposite(FSInput input) : SV_Target0
 {
     // Sample the world's corner of the G-buffers
@@ -313,101 +371,46 @@ float4 PSComposite(FSInput input) : SV_Target0
     float3 albedo = diffuseSample.rgb;
     float3 P = worldPosSample.xyz;
 
-    // Accumulate lighting from all active lights
+    // The global lights light every pixel
     float3 totalLight = float3(0.0, 0.0, 0.0);
+    for (uint g = 0; g < PerFrame.GlobalLightCount; ++g)
+        totalLight += EvaluateLight(Lights[g], P, N);
 
-    // Forward+: find the view tile owning this pixel, read its
-    // light-index count, and iterate only the lights the engine binned
-    // into this tile.  Always-on lights (ambient / directional) are
-    // already present in every tile's list, so this single loop covers
-    // them too.  The clamp guards pixels that fall exactly on the
-    // right/bottom edge of the view (SV_Position.xy is the pixel
-    // center, so within-bounds pixels never trip it, but out-of-range
-    // view sizes or partial tiles might).  The grid covers the view's
-    // rectangle, so the pixel is taken relative to its origin.
-    uint2 tileXY = uint2(input.Position.xy - PerFrame.ViewOrigin) / PerFrame.LightTileSizePixels;
-    tileXY.x = min(tileXY.x, PerFrame.LightTileCountX - 1);
-    tileXY.y = min(tileXY.y, PerFrame.LightTileCountY - 1);
-    uint tileIdx  = tileXY.y * PerFrame.LightTileCountX + tileXY.x;
-    uint tileBase = tileIdx * MAX_LIGHTS_PER_TILE;
-    uint tileCount = TileLightCounts[tileIdx];
+    // The binned lights that both the pixel's tile mask and its z-bin
+    // select.  The pixel's view depth comes from the reverse-Z depth
+    // buffer, in the G-buffers' corner like the rest of the pixel.  The
+    // clamps guard pixels on the view's right and bottom edges.
+    uint2 pixel = uint2(input.Position.xy - PerFrame.ViewOrigin);
+    float depth = SceneDepth.Load(int3(pixel, 0));
+    float viewDepth = PerFrame.ProjectionDepthBias / (depth - PerFrame.ProjectionDepthScale);
+    float zBinF = floor(log2(viewDepth) * PerFrame.LightZBinScale + PerFrame.LightZBinBias);
+    uint zBin = (uint)clamp(zBinF, 0.0, (float)(PerFrame.LightZBinCount - 1));
+    uint2 binRange = LightZBins[zBin];
 
-    for (uint i = 0; i < tileCount; ++i)
+    if (binRange.x <= binRange.y)
     {
-        HlslLight light = Lights[TileLightIndices[tileBase + i]];
+        uint2 tileXY = pixel / PerFrame.LightTileSizePixels;
+        tileXY.x = min(tileXY.x, PerFrame.LightTileCountX - 1);
+        tileXY.y = min(tileXY.y, PerFrame.LightTileCountY - 1);
+        uint tileBase = (tileXY.y * PerFrame.LightTileCountX + tileXY.x) * PerFrame.LightTileWordCount;
 
-        if (light.Type == LIGHT_DIRECTIONAL)
+        uint firstWord = binRange.x / 32;
+        uint lastWord  = binRange.y / 32;
+        for (uint w = firstWord; w <= lastWord; ++w)
         {
-            // Directional lights store their forward/emission direction.
-            // Lambert needs the vector from surface toward the light source.
-            float3 L = normalize(-light.DirectionOrPosition.xyz);
-            float NdotL = saturate(dot(N, L));
-            float shadow = SampleDirectionalShadow(light, P, N);
-            totalLight += light.Color.rgb * (NdotL * shadow);
-        }
-        else if (light.Type == LIGHT_POINT)
-        {
-            float3 toLight = light.DirectionOrPosition.xyz - P;
-            float distSq = dot(toLight, toLight);
-            if (distSq <= 1e-8)
-                continue;
+            // Clear the bits outside the z-bin's range
+            uint mask = LightTileMasks[tileBase + w];
+            if (w == firstWord)
+                mask &= 0xFFFFFFFFu << (binRange.x % 32);
+            if (w == lastWord)
+                mask &= 0xFFFFFFFFu >> (31 - binRange.y % 32);
 
-            float dist = sqrt(distSq);
-
-            // Cutoff distance is precomputed on the CPU and stored in .w
-            float cutoffDist = light.AttenuationAndRange.w;
-            if (cutoffDist <= 0.0 || dist > cutoffDist)
-                continue;
-
-            float3 L = toLight / dist;
-            float NdotL = saturate(dot(N, L));
-            float attenuation = ComputeAttenuation(light.AttenuationAndRange, dist, distSq);
-
-            // Blender/FBX point light power is flux-like. Convert isotropic flux to
-            // directional intensity by dividing by 4*pi before distance attenuation.
-            attenuation *= INV_FOUR_PI;
-
-            totalLight += light.Color.rgb * (NdotL * attenuation);
-        }
-        else if (light.Type == LIGHT_SPOT)
-        {
-            float3 toLight = light.DirectionOrPosition.xyz - P;
-            float distSq = dot(toLight, toLight);
-            if (distSq <= 1e-8)
-                continue;
-
-            float dist = sqrt(distSq);
-
-            // Cutoff distance is precomputed on the CPU and stored in .w
-            float cutoffDist = light.AttenuationAndRange.w;
-            if (cutoffDist <= 0.0 || dist > cutoffDist)
-                continue;
-
-            float3 L = toLight / dist;
-            float NdotL = saturate(dot(N, L));
-            if (NdotL <= 0.0)
-                continue;
-
-            float3 lightForward = normalize(light.DirectionAndSpot.xyz);
-            float cosTheta = dot(-L, lightForward);
-            float outerCos = light.DirectionAndSpot.w;
-            float innerCos = light.Color.w;
-            float cone = smoothstep(outerCos, max(innerCos, outerCos + 1e-4), cosTheta);
-            if (cone <= 0.0)
-                continue;
-
-            float attenuation = ComputeAttenuation(light.AttenuationAndRange, dist, distSq);
-
-            // Treat spot light intensity as total cone flux. Convert to directional
-            // intensity using cone solid angle: Omega = 2*pi*(1-cos(theta_outer)).
-            float coneSolidAngle = max(2.0 * PI * (1.0 - outerCos), 1e-4);
-            attenuation *= rcp(coneSolidAngle);
-
-            totalLight += light.Color.rgb * (NdotL * cone * attenuation);
-        }
-        else if (light.Type == LIGHT_AMBIENT)
-        {
-            totalLight += light.Color.rgb;
+            while (mask != 0)
+            {
+                uint bit = firstbitlow(mask);
+                mask &= mask - 1;
+                totalLight += EvaluateLight(Lights[PerFrame.GlobalLightCount + w * 32 + bit], P, N);
+            }
         }
     }
 

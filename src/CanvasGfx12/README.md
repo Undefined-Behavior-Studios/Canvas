@@ -250,7 +250,7 @@ ExecuteFrame      Check the frame description; record and dispatch its views
 Present           Dispatch remaining work, present the swap chain, reclaim resources
 ```
 
-`ExecuteFrame` checks the whole frame description before recording anything, so a frame that fails changes nothing, and logs why it refuses a frame as an error (`RefuseFrame`), naming the view, world, item, or draw list at fault. The checks include each target's format, which must be a blendable render-target format, and its sample count, which must be one, so creating a view's pipeline states succeeds. Work recorded before the frame, such as texture uploads, is dispatched first, so the frame graph then holds only the frame's work; a failure while recording, such as running out of memory, discards the open graph unsubmitted (`CGpuTaskGraph::Discard`), its draw lists' surface writes included, along with the frame's world state and UI draw lists, and takes back the upload and descriptor ring space the frame allocated (`DiscardUnsubmitted`). Each view resolves its target's render-target view and rectangle once (`BeginView`), and its contents record in order into that rectangle. Every world of the frame draws into the same G-buffers and depth buffer, in their top-left corner at the size of its view.
+`ExecuteFrame` checks the whole frame description before recording anything, so a frame that fails changes nothing, and logs why it refuses a frame as an error (`RefuseFrame`), naming the view, world, item, or draw list at fault. The checks include each world's projection, which must be a reverse-Z perspective projection with finite clip distances for light binning and the composite's view depth, each target's format, which must be a blendable render-target format, and its sample count, which must be one, so creating a view's pipeline states succeeds. Work recorded before the frame, such as texture uploads, is dispatched first, so the frame graph then holds only the frame's work; a failure while recording, such as running out of memory, discards the open graph unsubmitted (`CGpuTaskGraph::Discard`), its draw lists' surface writes included, along with the frame's world state and UI draw lists, and takes back the upload and descriptor ring space the frame allocated (`DiscardUnsubmitted`). Each view resolves its target's render-target view and rectangle once (`BeginView`), and its contents record in order into that rectangle. Every world of the frame draws into the same G-buffers and depth buffer, in their top-left corner at the size of its view.
 
 After dispatching, `ExecuteFrame` waits for the GPU to finish the frame three before it and reclaims completed resources, so a caller that renders without presenting stays as far ahead of the GPU, and holds as much, as one that presents. The single-threaded design means there is no locking on these paths; calling them from multiple threads causes undefined behavior.
 
@@ -676,6 +676,7 @@ During `Update`, the scene graph marks dirty transforms and propagates them down
 | `Lib/MeshData12.*` | Per-material-group vertex buffers |
 | `Lib/CanvasGfx12.*` | GEM interface helpers and plugin glue |
 | `D3D12ResourceUtils/` | Resource base classes, subresource layout tracking, the GPU task graph, and allocator recycling |
+| `LightBinning/` | `BinLights`: the z-bins and tile masks of a view's point and spot lights, with no D3D12 types (see [Light Binning](#light-binning)) |
 
 ### D3D12ResourceUtils
 
@@ -697,6 +698,7 @@ Unit tests live in `src/CanvasUnitTest` and use GoogleTest. Tests relevant to Ca
 |---|---|
 | `GpuTaskGraphTest.cpp` | Compiled dependencies and barriers: stacked reads, fork and join, raster order, derived layouts, per-subresource state, fixup barriers, layout-only usages, merged and refused usages, refused tasks |
 | `D3D12ResourceUtilsTest.cpp` | Subresource count computation, layout tracking, planar format handling |
+| `LightBinningTest.cpp` | `BinLights`: depth order, tile and z-bin coverage, lights behind the camera, past the far clip, beside the view, or reaching the near clip, a large light just past the near clip, many lights in one tile and z-bin, partial tiles |
 | `CanvasInterfacesTest.cpp` | GEM interface maps and QueryInterface behavior |
 
 Run the tests with:

@@ -124,7 +124,7 @@ Each graphics device has one render queue, which it creates with itself and hold
 | `GfxViewContent` | One of a view's contents: a world description or a draw list, by its index in the frame |
 | `GfxViewDesc` | A view: its target and rectangle |
 | `GfxRect` | A rectangle of a target, in pixels; an empty rectangle is the whole target |
-| `GfxWorldDesc` | A scene graph drawn into a view: the camera's view and projection matrices and lens, the world's background, options such as wireframe geometry, its mesh and light items, the shadow casters of each light, and the view's shadow bounds |
+| `GfxWorldDesc` | A scene graph drawn into a view: the camera's view and projection matrices (a reverse-Z perspective projection with finite clip distances) and lens, the world's background, options such as wireframe geometry, its mesh and light items, the shadow casters of each light, and the view's shadow bounds |
 | `GfxMeshItem` | One draw of a mesh: its mesh data, material group, world matrix, bounds, per-instance data such as a skinning palette, and whether it draws in the view or only casts shadows |
 | `GfxLightItem` | One light: its kind, color, intensity, position or direction, range, and shadow settings |
 | `GfxUIDrawList` | A UI graph's primitives, in the view's pixels |
