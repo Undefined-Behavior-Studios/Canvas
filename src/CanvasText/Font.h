@@ -116,10 +116,16 @@ private:
     // Unitsquare per em (scale factor)
     uint16_t m_UnitsPerEm;
 
+    uint64_t m_Id;
+
 public:
     CTrueTypeFont();
     ~CTrueTypeFont();
-    
+
+    // An id no other font of the process has, even one at the same address after this one is
+    // destroyed
+    uint64_t GetId() const { return m_Id; }
+
     // Load font from file data
     // Returns true on success, false if malformed
     bool LoadFromBuffer(const uint8_t *pData, size_t dataSize);
@@ -164,6 +170,8 @@ private:
     // Parse hmtx table entries for a range of glyphs
     bool ParseHmtxEntry(uint16_t glyphIndex, float &outAdvanceWidth, float &outLeftBearing) const;
     
+    static uint64_t NextId();
+
     // Read helpers
     static uint8_t ReadU8(const uint8_t *pData, uint32_t &offset);
     static int8_t ReadI8(const uint8_t *pData, uint32_t &offset);
@@ -222,6 +230,7 @@ inline Canvas::CTrueTypeFont::CTrueTypeFont()
     : m_GlyfTableOffset(0), m_GlyfTableSize(0)
     , m_HmtxTableOffset(0), m_HmtxTableSize(0)
     , m_NumGlyphs(0), m_UnitsPerEm(1000)
+    , m_Id(NextId())
 {
     std::memset(&m_Metrics, 0, sizeof(m_Metrics));
 }

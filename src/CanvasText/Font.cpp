@@ -8,9 +8,17 @@
 #include "Font.h"
 #include <cstring>
 #include <algorithm>
+#include <atomic>
 
 namespace Canvas
 {
+
+//------------------------------------------------------------------------------------------------
+uint64_t CTrueTypeFont::NextId()
+{
+    static std::atomic<uint64_t> s_NextId{ 1 };
+    return s_NextId.fetch_add(1, std::memory_order_relaxed);
+}
 
 //------------------------------------------------------------------------------------------------
 // Binary Reader Helpers (big-endian, as per TrueType spec)

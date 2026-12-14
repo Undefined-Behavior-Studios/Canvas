@@ -468,5 +468,45 @@ TEST(TextFontLoadTest, NormalizeXDividesUnitsPerEm)
     EXPECT_NEAR(1.0f, normalized, 1e-5f) << "NormalizeX(UnitsPerEm) must equal 1.0";
 }
 
+//================================================================================================
+TEST(TextGlyphCacheTest, FontsSharingACodepointGetTheirOwnGlyphs)
+{
+    std::ifstream file(CANVAS_FONT_INTER, std::ios::binary);
+    ASSERT_TRUE(file.is_open()) << CANVAS_FONT_INTER;
+    const std::vector<uint8_t> data((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+
+    // Two fonts from the same data are still two fonts
+    CTrueTypeFont fontA;
+    CTrueTypeFont fontB;
+    ASSERT_TRUE(fontA.LoadFromBuffer(data.data(), data.size()));
+    ASSERT_TRUE(fontB.LoadFromBuffer(data.data(), data.size()));
+    EXPECT_NE(fontA.GetId(), fontB.GetId());
+
+    CGlyphCache cache;
+    GlyphAtlasEntry entryA;
+    GlyphAtlasEntry entryB;
+    ASSERT_TRUE(cache.CacheGlyphForFont('A', fontA, entryA));
+    ASSERT_TRUE(cache.CacheGlyphForFont('A', fontB, entryB));
+    EXPECT_EQ(2u, cache.GetCachedGlyphCount());
+    EXPECT_EQ(2u, cache.GetPendingUploads().size());
+    EXPECT_FALSE(entryA.AtlasU0 == entryB.AtlasU0 && entryA.AtlasV0 == entryB.AtlasV0)
+        << "Each font's glyph must have its own place in the atlas";
+
+    // A font's second request for a glyph finds its own entry
+    GlyphAtlasEntry again;
+    ASSERT_TRUE(cache.GetCachedGlyph('A', fontA, again));
+    EXPECT_EQ(entryA.AtlasU0, again.AtlasU0);
+    EXPECT_EQ(entryA.AtlasV0, again.AtlasV0);
+    ASSERT_TRUE(cache.CacheGlyphForFont('A', fontB, again));
+    EXPECT_EQ(entryB.AtlasU0, again.AtlasU0);
+    EXPECT_EQ(entryB.AtlasV0, again.AtlasV0);
+    EXPECT_EQ(2u, cache.GetCachedGlyphCount());
+
+    // A font that has cached nothing finds no entry
+    CTrueTypeFont fontC;
+    ASSERT_TRUE(fontC.LoadFromBuffer(data.data(), data.size()));
+    EXPECT_FALSE(cache.GetCachedGlyph('A', fontC, again));
+}
+
 } // namespace CanvasUnitTest
 
