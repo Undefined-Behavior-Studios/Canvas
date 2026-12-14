@@ -26,12 +26,12 @@ typedef uint32_t uint;
 #define LIGHT_SPOT        3
 #define LIGHT_AREA        4
 
-// Forward+ tile parameters.  The composite shader divides
-// SV_Position.xy by LIGHT_TILE_SIZE_PIXELS to find the screen tile
-// owning a pixel; that tile's row in TileLightIndices lists up to
-// MAX_LIGHTS_PER_TILE indices into the per-frame Lights buffer.
+// Light binning (see LightBinning.h).  The view's rectangle divides into
+// square tiles LIGHT_TILE_SIZE_PIXELS on a side, each with a mask of the
+// binned lights that cover it, and its view depth into LIGHT_ZBIN_COUNT
+// z-bins, each with the range of binned lights that reach it.
 #define LIGHT_TILE_SIZE_PIXELS 32
-#define MAX_LIGHTS_PER_TILE     32
+#define LIGHT_ZBIN_COUNT       4096
 
 #ifdef __cplusplus
 namespace HlslTypes {
@@ -137,15 +137,27 @@ struct ALIGN16 HlslPerFrameConstants
     float  _MoonPad1;
     float  _MoonPad2;
 
-    // Forward+ tile-binning parameters.  LightTileCountX/Y give the
-    // grid dimensions for the current framebuffer (ceil(W / tileSize),
-    // ceil(H / tileSize)); LightTileSizePixels is the square tile edge
-    // length and matches LIGHT_TILE_SIZE_PIXELS.  The shader uses these
-    // to index TileLightCounts (t9) and TileLightIndices (t10).
+    // Light binning.  The first GlobalLightCount lights of the light
+    // table light every pixel; the binned lights follow them.  The tile
+    // grid covers the view's rectangle, LightTileCountX x LightTileCountY
+    // tiles of LightTileSizePixels, each with LightTileWordCount mask
+    // words in LightTileMasks (t10).  A pixel's view depth is
+    // ProjectionDepthBias / (d - ProjectionDepthScale) for reverse-Z
+    // depth d, and its z-bin in LightZBins (t9) is
+    // floor(log2(depth) * LightZBinScale + LightZBinBias), clamped to
+    // LightZBinCount z-bins.
     uint   LightTileCountX;
     uint   LightTileCountY;
     uint   LightTileSizePixels;
-    uint   _LightTilePad0;
+    uint   LightTileWordCount;
+    uint   GlobalLightCount;
+    uint   LightZBinCount;
+    float  LightZBinScale;
+    float  LightZBinBias;
+    float  ProjectionDepthScale;
+    float  ProjectionDepthBias;
+    float  _LightBinPad0;
+    float  _LightBinPad1;
 
     // The view the composite draws into.  ViewOrigin is the top-left of
     // the view's rectangle in target pixels, so SV_Position less it is a

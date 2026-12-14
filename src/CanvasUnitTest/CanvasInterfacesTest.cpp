@@ -3444,7 +3444,7 @@ TEST(CanvasInterfacesTest, ExecuteFrameViews)
 
     Canvas::GfxWorldDesc world;
     world.View = Canvas::Math::FloatMatrix4x4::Identity();
-    world.Projection = Canvas::Math::FloatMatrix4x4::Identity();
+    world.Projection = Canvas::Math::PerspectiveReverseZ(1.0f, 1.0f, 0.1f, 100.0f);
     world.FovAngle = 1.0f;
     world.pMeshItems = &mesh;
     world.MeshItemCount = 1;
@@ -3539,6 +3539,22 @@ TEST(CanvasInterfacesTest, ExecuteFrameViews)
         Expect(Gem::Result::InvalidArg, "surface write to a surface of another device");
         ui.pSurfaceWrites = nullptr;
         ui.SurfaceWriteCount = 0;
+    }
+
+    // Projections other than reverse-Z perspective with finite clip distances
+    {
+        const Canvas::Math::FloatMatrix4x4 projection = world.Projection;
+        world.Projection = Canvas::Math::FloatMatrix4x4::Identity();
+        Expect(Gem::Result::InvalidArg, "identity projection");
+        world.Projection = Canvas::Math::PerspectiveForwardZ(1.0f, 1.0f, 0.1f, 100.0f);
+        Expect(Gem::Result::InvalidArg, "forward-Z projection");
+        world.Projection = Canvas::Math::OrthoReverseZ(10.0f, 10.0f, 0.1f, 100.0f);
+        Expect(Gem::Result::InvalidArg, "orthographic projection");
+        world.Projection = projection;
+        world.Projection[2][2] = 0.0f;
+        world.Projection[3][2] = 0.1f;
+        Expect(Gem::Result::InvalidArg, "infinite far clip");
+        world.Projection = projection;
     }
 
     views[1].View.Rect = { 64, 0, 129, 64 };

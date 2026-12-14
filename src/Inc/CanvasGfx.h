@@ -565,6 +565,8 @@ namespace Canvas
 
     // A world's scene graph as one camera sees it, drawn into a view.  View and Projection are
     // the camera's matrices, with the projection's aspect ratio taken from the view's rectangle;
+    // Projection is a reverse-Z perspective projection with finite clip distances, such as
+    // Math::PerspectiveReverseZ makes;
     // FovAngle is its vertical field of view in radians, and ExposureStops its exposure.  The
     // world's lights light only its own mesh items.  pShadowCasters holds indices into
     // pMeshItems, and ShadowBounds is the world-space region whose shadows the view shows.

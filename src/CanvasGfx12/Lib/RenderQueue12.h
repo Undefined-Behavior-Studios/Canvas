@@ -7,6 +7,7 @@
 #include "CanvasGfx12.h"
 #include "GpuTask.h"
 #include "HlslTypes.h"
+#include "LightBinning.h"
 #include "CommandAllocatorPool.h"
 #include "ResourceManager.h"
 #include "UploadRing.h"
@@ -211,24 +212,17 @@ public:
     PipelineStateByFormat m_CompositePSOs;
 
     // The world's light table, accumulated by AddLight and uploaded as a
-    // StructuredBuffer<HlslLight> at the composite root SRV slot.  Reused
+    // StructuredBuffer<HlslLight> at the composite root SRV slot: its
+    // m_GlobalLightCount global lights, then its binned lights.  Reused
     // (not freed) across worlds via clear() in ResetWorldState.
     std::vector<HlslTypes::HlslLight> m_Lights;
     // Mirrors m_Lights.size() and indexes PendingShadowCaster::LightSlotIndex.
     uint32_t m_LightCount = 0;
+    uint32_t m_GlobalLightCount = 0;
 
-    // Forward+ tile binning state.  Built each frame by
-    // BuildTileLightLists() after AddLight has finished
-    // accumulating m_Lights; uploaded as two structured buffers
-    // (counts at t9, indices at t10) consumed by the composite PS.
-    // Sizes scale with framebuffer dimensions: m_LightTileCountX/Y =
-    // ceil(W/H over LIGHT_TILE_SIZE_PIXELS), m_TileLightCounts has
-    // one uint per tile, m_TileLightIndices has MAX_LIGHTS_PER_TILE
-    // uints per tile (fixed-stride layout).
-    std::vector<uint32_t> m_TileLightCounts;
-    std::vector<uint32_t> m_TileLightIndices;
-    uint32_t              m_LightTileCountX = 0;
-    uint32_t              m_LightTileCountY = 0;
+    // The z-bins and tile masks of the world's binned lights, which
+    // BinLights fills for the view being drawn
+    Canvas::LightBins m_LightBins;
 
     // Shadow-caster intents recorded by AddLight (one per directional
     // light item with LightFlags::CastsShadows).  Resolved by
@@ -566,18 +560,6 @@ private:
     // RecordWorld after its lights are added and before its constants
     // are uploaded.
     void ResolveShadowCasters(const Canvas::Math::AABB &shadowBounds);
-
-    // Build the per-frame Forward+ tile light-index lists from the
-    // accumulated m_Lights and the current framebuffer dimensions.
-    // Constructs an off-center sub-frustum per screen tile (computed
-    // from the active camera's view-projection), intersects each
-    // light's influence AABB against it, and packs the resulting
-    // indices into m_TileLightCounts / m_TileLightIndices.  Always-on
-    // lights (ambient / directional) are pre-baked into every tile's
-    // list so the composite PS only runs one loop per pixel.
-    void BuildTileLightLists(uint32_t framebufferWidth,
-                             uint32_t framebufferHeight,
-                             const Canvas::Math::FloatMatrix4x4& viewProj);
 
     // Build a texel-snapped world-to-shadow-clip matrix for a directional
     // light, fitting the ortho box to a world-space scene AABB.  Projects

@@ -60,6 +60,7 @@ endif()
 
 # Add subdirectories (after defining interface library so it can be consumed)
 add_subdirectory(D3D12ResourceUtils)
+add_subdirectory(LightBinning)
 add_subdirectory(Lib)
 
 
