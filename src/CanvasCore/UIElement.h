@@ -117,6 +117,11 @@ protected:
     UICornerRadii m_CornerRadii;
     float m_Opacity = 1.0f;
 
+    bool m_Visible = true;
+    bool m_ClipsContents = false;
+    bool m_HitTestable = true;
+    int32_t m_Layer = 0;
+
     // A bound element, and its XUIElementInternal, which the element holds
     struct BoundElement
     {
@@ -178,6 +183,15 @@ public:
     GEMMETHOD_(void, SetCornerRadii)(const UICornerRadii& radii) final { m_CornerRadii = radii; }
     GEMMETHOD_(float, GetOpacity)() const final { return m_Opacity; }
     GEMMETHOD_(void, SetOpacity)(float opacity) final;
+
+    GEMMETHOD_(bool, IsVisible)() const final { return m_Visible; }
+    GEMMETHOD_(void, SetVisible)(bool visible) final { m_Visible = visible; }
+    GEMMETHOD_(bool, GetClipsContents)() const final { return m_ClipsContents; }
+    GEMMETHOD_(void, SetClipsContents)(bool clipsContents) final { m_ClipsContents = clipsContents; }
+    GEMMETHOD_(bool, IsHitTestable)() const final { return m_HitTestable; }
+    GEMMETHOD_(void, SetHitTestable)(bool hitTestable) final { m_HitTestable = hitTestable; }
+    GEMMETHOD_(int32_t, GetLayer)() const final { return m_Layer; }
+    GEMMETHOD_(void, SetLayer)(int32_t layer) final { m_Layer = layer; }
 
     GEMMETHOD(BindElement)(_In_ XUIElement* pElement) final;
     GEMMETHOD(UnbindElement)(_In_ XUIElement* pElement) final;

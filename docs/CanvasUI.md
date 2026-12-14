@@ -46,7 +46,7 @@ A node has:
 - **Classes**, names a [style sheet](#style) selects nodes by, such as `"toolbar"` or `"danger"`.
 - **States**: hovered, pressed, focused, disabled, selected, checked, and expanded. CanvasUI sets hovered, pressed, and focused from input; the app and [controls](#controls) set the others.
 - **Visibility.** A hidden node, with its subtree, takes no space in layout, draws nothing, and receives no input.
-- **Clipping.** A node that clips draws its descendants only inside its padding box.
+- **Clipping.** A node that clips its contents draws its elements and its descendants only inside its padding box. Its own box draws whole.
 - **Hit testing.** A node that is not hit-testable is skipped by hit testing, and its children are still tested, so a decorative label over a button lets the button receive the click.
 - **Draw order.** A node draws its box, then its elements in the order they were bound, then its children in order. A child's **layer**, a signed integer, reorders it among its siblings: siblings draw in increasing layer, and in child order within a layer.
 
@@ -244,7 +244,7 @@ A draw list holds:
 | **Glyph run** | Glyph quads from one glyph atlas page, each with a color, as signed distance field or coverage glyphs |
 | **Image** | A rectangle of a surface, with a tint color, as a quad, or as nine quads for a nine-slice image, drawn within its fill: a rectangle for a linear fill, or a sector around a center for a radial fill |
 
-Each primitive has a **clip rectangle**, the intersection of the padding boxes of its clipping ancestors, and an opacity, the product of its node's and its ancestors' opacities. A graphics backend draws a draw list in order, blending each primitive over the ones before it in premultiplied alpha, and needs no knowledge of nodes, layout, or text.
+Each primitive has a **clip rectangle**, the intersection of the padding boxes of its node's clipping ancestors, and of its node's own padding box when the primitive draws one of the node's elements and the node clips its contents, and an opacity, the product of its node's and its ancestors' opacities. A graphics backend draws a draw list in order, blending each primitive over the ones before it in premultiplied alpha, and needs no knowledge of nodes, layout, or text.
 
 Glyph atlas pages are surfaces of the graph's graphics device. A glyph is added to an atlas page the first time it is drawn, and the next frame that draws the graph's draw list carries the glyph's pixels as a write to the page, which the graphics backend makes before it draws the draw list.
 

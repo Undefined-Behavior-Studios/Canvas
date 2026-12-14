@@ -15,9 +15,6 @@ namespace
 // id of 0 matches no graph.
 std::atomic<uint64_t> s_NextGlyphCacheId = 1;
 
-// The clip rectangle of a primitive with no clipping ancestor
-constexpr GfxUIRect kNoClip = { -FLT_MAX, -FLT_MAX, FLT_MAX, FLT_MAX };
-
 // Moves every rectangle of drawList by (dx, dy) pixels
 void OffsetDrawList(CUIDrawList &drawList, float dx, float dy)
 {
@@ -53,16 +50,24 @@ GfxUIRect PixelBorderBox(const XUINode &node, const Math::FloatVector2 &position
              ToPixelEdge(position.X + size.X, scale), ToPixelEdge(position.Y + size.Y, scale) };
 }
 
-// Adds the box of node, whose border box is rect in pixels from the graph's origin and at position
-// in UI units, unless it draws nothing: a box with no area, or with a transparent background and
-// no border edge that has both a width and an opaque part.  Each border's inner edge, an edge of
-// the padding box, is rounded to a whole pixel too, so each border is a whole number of pixels.
-Gem::Result AddNodeBox(CUIDrawBuilder &builder, XUINode &node, const GfxUIRect &rect, const Math::FloatVector2 &position)
+// Whether rect has no area
+bool IsEmpty(const GfxUIRect &rect)
 {
-    if (!(rect.Right > rect.Left && rect.Bottom > rect.Top))
-        return Gem::Result::Success;
+    return !(rect.Right > rect.Left && rect.Bottom > rect.Top);
+}
 
-    const float scale = builder.GetScale();
+// The part of a that lies in b
+GfxUIRect Intersect(const GfxUIRect &a, const GfxUIRect &b)
+{
+    return { std::max(a.Left, b.Left), std::max(a.Top, b.Top),
+             std::min(a.Right, b.Right), std::min(a.Bottom, b.Bottom) };
+}
+
+// The width in pixels of each edge of the border of node, whose border box is rect in pixels from
+// the graph's origin and at position in UI units.  Each border's inner edge, an edge of the
+// padding box, is rounded to a whole pixel, so each border is a whole number of pixels.
+UIEdges PixelBorderWidths(const XUINode &node, const GfxUIRect &rect, const Math::FloatVector2 &position, float scale)
+{
     const Math::FloatVector2 &size = node.GetSize();
     const UIEdges &units = node.GetBorderWidths();
     UIEdges widths;
@@ -70,6 +75,27 @@ Gem::Result AddNodeBox(CUIDrawBuilder &builder, XUINode &node, const GfxUIRect &
     widths.Top = std::max(0.0f, ToPixelEdge(position.Y + units.Top, scale) - rect.Top);
     widths.Right = std::max(0.0f, rect.Right - ToPixelEdge(position.X + size.X - units.Right, scale));
     widths.Bottom = std::max(0.0f, rect.Bottom - ToPixelEdge(position.Y + size.Y - units.Bottom, scale));
+    return widths;
+}
+
+// The padding box of node, whose border box is rect in pixels from the graph's origin and at
+// position in UI units: the border box inside its border, which may leave no area
+GfxUIRect PixelPaddingBox(const XUINode &node, const GfxUIRect &rect, const Math::FloatVector2 &position, float scale)
+{
+    const UIEdges widths = PixelBorderWidths(node, rect, position, scale);
+    return { rect.Left + widths.Left, rect.Top + widths.Top, rect.Right - widths.Right, rect.Bottom - widths.Bottom };
+}
+
+// Adds the box of node, whose border box is rect in pixels from the graph's origin and at position
+// in UI units, unless it draws nothing: a box with no area, or with a transparent background and
+// no border edge that has both a width and an opaque part.
+Gem::Result AddNodeBox(CUIDrawBuilder &builder, XUINode &node, const GfxUIRect &rect, const Math::FloatVector2 &position)
+{
+    if (IsEmpty(rect))
+        return Gem::Result::Success;
+
+    const float scale = builder.GetScale();
+    const UIEdges widths = PixelBorderWidths(node, rect, position, scale);
 
     const UIBorderColors &colors = node.GetBorderColors();
     const UIColor &background = node.GetBackgroundColor();
@@ -110,7 +136,7 @@ Gem::Result CUIDrawBuilder::AddBox(const GfxUIBox &box)
     try
     {
         m_DrawList.Primitives.push_back({ GfxUIPrimitiveType::Box,
-            static_cast<uint32_t>(m_DrawList.Boxes.size()), kNoClip, m_Opacity });
+            static_cast<uint32_t>(m_DrawList.Boxes.size()), m_ClipRect, m_Opacity });
         m_DrawList.Boxes.push_back(box);
     }
     catch (const std::bad_alloc &)
@@ -136,7 +162,7 @@ Gem::Result CUIDrawBuilder::AddGlyphRun(uint32_t glyphCount, GfxUIGlyph **ppGlyp
         run.FirstGlyph = static_cast<uint32_t>(m_DrawList.Glyphs.size());
         run.GlyphCount = glyphCount;
         m_DrawList.Primitives.push_back({ GfxUIPrimitiveType::GlyphRun,
-            static_cast<uint32_t>(m_DrawList.GlyphRuns.size()), kNoClip, m_Opacity });
+            static_cast<uint32_t>(m_DrawList.GlyphRuns.size()), m_ClipRect, m_Opacity });
         m_DrawList.GlyphRuns.push_back(run);
         m_DrawList.Glyphs.resize(m_DrawList.Glyphs.size() + glyphCount);
         *ppGlyphs = m_DrawList.Glyphs.data() + run.FirstGlyph;
@@ -238,78 +264,105 @@ Gem::Result CUIGraph::UpdateNodes(CExpiredHandlerRelease &release)
 
     try
     {
-        // Pre-order along the node links: a node's box, then its elements, then its children in
-        // order, so a later node draws over an earlier one.  The walk takes no native stack per
-        // level; path holds the global position and opacity of each node on the path from the
-        // root, an opacity being the product of the node's and its ancestors'.
+        // Pre-order: a node's box, then its elements, then its children in draw order, so a later
+        // node draws over an earlier one.  The walk takes no native stack per level; path holds an
+        // entry for each node on the path from the root, and m_DrawOrderChildren, at the node's
+        // depth, holds the node's children in draw order.
         struct PathEntry
         {
-            Math::FloatVector2 Position;
-            float Opacity;
+            Math::FloatVector2 Position;    // The node's global position
+            float Opacity;                  // The product of the node's and its ancestors' opacities
+            GfxUIRect ContentClip;          // What clips the node's elements and descendants
+            bool ContentDraws;              // Whether the node's elements and descendants draw
+            size_t NextChild;               // The next of the node's children to walk
         };
         std::vector<PathEntry> path;
-        auto Enter = [&path](XUINode *pEntered)
+
+        // Draws pVisited, a child of the node of path.back() unless path is empty, gathers its
+        // children in draw order, and adds its entry to path
+        auto Visit = [&](CUINodeImpl *pVisited)
         {
-            const Math::FloatVector2 &local = pEntered->GetLocalPosition();
-            PathEntry entry = { local, pEntered->GetOpacity() };
+            pVisited->GetEventSource().CollectExpiredHandlers(release);
+
+            const Math::FloatVector2 &local = pVisited->GetLocalPosition();
+            PathEntry entry = { local, pVisited->GetOpacity(), CUIDrawBuilder::NoClip, pVisited->IsVisible(), 0 };
             if (!path.empty())
             {
                 const PathEntry &parent = path.back();
                 entry.Position = Math::FloatVector2(parent.Position.X + local.X, parent.Position.Y + local.Y);
                 entry.Opacity *= parent.Opacity;
+                entry.ContentClip = parent.ContentClip;
+                entry.ContentDraws = entry.ContentDraws && parent.ContentDraws;
             }
-            path.push_back(entry);
-        };
 
-        CUINodeImpl* pRoot = m_pRootNode.Get();
-        CUINodeImpl* pNode = pRoot;
-        Enter(pRoot);
-        while (pNode)
-        {
-            pNode->GetEventSource().CollectExpiredHandlers(release);
-
-            // A node with no opacity draws nothing, nor does its subtree, which inherits it.  The
-            // walk still visits the subtree for its expired handlers.
-            const PathEntry &entry = path.back();
-            if (m_pDevice && entry.Opacity > 0.0f)
+            // A hidden node, a node with no opacity, and a node clipped to no area draw nothing,
+            // nor does their subtree.  The walk still visits the subtree for its expired handlers.
+            const bool draws = entry.ContentDraws && m_pDevice && entry.Opacity > 0.0f && !IsEmpty(entry.ContentClip);
+            entry.ContentDraws = draws;
+            if (draws)
             {
                 builder.SetOpacity(entry.Opacity);
+                builder.SetClipRect(entry.ContentClip);
 
                 // The node's elements draw from its border box's rounded top-left corner
-                const GfxUIRect rect = PixelBorderBox(*pNode, entry.Position, m_Scale);
-                Gem::Result result = AddNodeBox(builder, *pNode, rect, entry.Position);
+                const GfxUIRect rect = PixelBorderBox(*pVisited, entry.Position, m_Scale);
+                Gem::Result result = AddNodeBox(builder, *pVisited, rect, entry.Position);
                 if (Gem::Failed(result))
                     return result;
 
-                for (uint32_t i = 0; i < pNode->GetBoundElementCount(); ++i)
+                // A node that clips its contents clips its elements and descendants, but not its
+                // own box, to its padding box
+                if (pVisited->GetClipsContents())
                 {
-                    if (!pNode->GetBoundElement(i)->IsVisible())
+                    entry.ContentClip = Intersect(entry.ContentClip, PixelPaddingBox(*pVisited, rect, entry.Position, m_Scale));
+                    entry.ContentDraws = !IsEmpty(entry.ContentClip);
+                    builder.SetClipRect(entry.ContentClip);
+                }
+
+                for (uint32_t i = 0; entry.ContentDraws && i < pVisited->GetBoundElementCount(); ++i)
+                {
+                    if (!pVisited->GetBoundElement(i)->IsVisible())
                         continue;
 
-                    result = pNode->GetBoundElementInternal(i)->AddToDrawList(builder,
+                    result = pVisited->GetBoundElementInternal(i)->AddToDrawList(builder,
                         Math::FloatVector2(rect.Left, rect.Top));
                     if (Gem::Failed(result))
                         return result;
                 }
             }
 
-            if (XUINode* pChild = pNode->GetFirstChild())
+            // Siblings draw in increasing layer, and in child order within a layer
+            const size_t depth = path.size();
+            if (m_DrawOrderChildren.size() <= depth)
+                m_DrawOrderChildren.resize(depth + 1);
+            std::vector<CUINodeImpl*> &children = m_DrawOrderChildren[depth];
+            children.clear();
+            for (XUINode *pChild = pVisited->GetFirstChild(); pChild; pChild = pChild->GetNextSibling())
+                children.push_back(static_cast<CUINodeImpl*>(pChild));
+            auto ByLayer = [](const CUINodeImpl *pA, const CUINodeImpl *pB) { return pA->GetLayer() < pB->GetLayer(); };
+            if (!std::is_sorted(children.begin(), children.end(), ByLayer))
+                std::stable_sort(children.begin(), children.end(), ByLayer);
+
+            path.push_back(entry);
+            return Gem::Result::Success;
+        };
+
+        Gem::Result result = Visit(m_pRootNode.Get());
+        if (Gem::Failed(result))
+            return result;
+        while (!path.empty())
+        {
+            PathEntry &entry = path.back();
+            const std::vector<CUINodeImpl*> &children = m_DrawOrderChildren[path.size() - 1];
+            if (entry.NextChild == children.size())
             {
-                Enter(pChild);
-                pNode = static_cast<CUINodeImpl*>(pChild);
+                path.pop_back();
                 continue;
             }
-            while (pNode != pRoot && !pNode->GetNextSibling())
-            {
-                pNode = pNode->GetParentImpl();
-                path.pop_back();
-            }
-            if (pNode == pRoot)
-                break;
 
-            path.pop_back();
-            pNode = static_cast<CUINodeImpl*>(pNode->GetNextSibling());
-            Enter(pNode);
+            result = Visit(children[entry.NextChild++]);
+            if (Gem::Failed(result))
+                return result;
         }
     }
     catch (const std::bad_alloc &)
