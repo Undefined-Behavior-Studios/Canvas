@@ -14,9 +14,9 @@
 // shadows; point and spot lights run shadow-free.
 //
 // Controls:
-//   WASD / Space-Ctrl : move
-//   Mouse             : look
-//   Tab               : toggle camera capture
+//   Right mouse button: hold to control the camera (hides the cursor)
+//   WASD / Space-Ctrl : move, while the right mouse button is held
+//   Mouse             : look, while the right mouse button is held
 //   Alt+Enter         : toggle borderless fullscreen
 //   Esc               : exit
 
@@ -35,6 +35,7 @@ extern "C" { __declspec(dllexport) extern const UINT D3D12SDKVersion = CANVAS_D3
 extern "C" { __declspec(dllexport) extern const char* D3D12SDKPath = ".\\D3D12\\"; }
 
 using Canvas::Platform::Key;
+using Canvas::Platform::MouseButton;
 
 namespace
 {
@@ -538,7 +539,6 @@ class CApp
     bool m_startFullscreen;
     Canvas::GfxDebugSeverity m_gfxDebugSeverity = Canvas::GfxDebugSeverity::Warning;
     Canvas::GfxValidation m_gfxValidation = Canvas::GfxValidation::Off;
-    bool m_cameraActive = true;
     int m_lastClientW = 0, m_lastClientH = 0;
 
     float m_CameraYaw = 0.0f;
@@ -634,8 +634,6 @@ public:
             Canvas::Platform::XWindow* pWindow;
             ~CursorGuard() { pWindow->SetMouseCaptured(false); }
         } cursorGuard{ m_pWindow.Get() };
-
-        m_pWindow->SetMouseCaptured(true);
 
         auto prevTime = clock::time_point{};
         auto fpsTime  = clock::now();
@@ -833,16 +831,13 @@ private:
         if (hasFocus && (m_pInput->IsKeyDown(Key::LeftAlt) || m_pInput->IsKeyDown(Key::RightAlt)) && m_pInput->IsKeyPressed(Key::Enter))
             m_pWindow->SetFullscreen(!m_pWindow->IsFullscreen());
 
-        if (hasFocus && m_pInput->IsKeyPressed(Key::Tab))
-            m_cameraActive = !m_cameraActive;
+        // Holding the right mouse button controls the camera: it captures the mouse, which hides
+        // the cursor, and mouse look and WASD move the camera.  Otherwise the pointer is free.
+        const bool cameraControl = hasFocus && m_pInput->IsMouseButtonDown(MouseButton::Right);
+        if (cameraControl != m_pWindow->IsMouseCaptured())
+            m_pWindow->SetMouseCaptured(cameraControl);
 
-        const bool wantCapture = hasFocus && m_cameraActive;
-        if (wantCapture && !m_pWindow->IsMouseCaptured())
-            m_pWindow->SetMouseCaptured(true);
-        else if (!wantCapture && m_pWindow->IsMouseCaptured())
-            m_pWindow->SetMouseCaptured(false);
-
-        if (!hasFocus || !m_cameraActive)
+        if (!cameraControl)
             return;
 
         float dx = 0, dy = 0;

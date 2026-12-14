@@ -23,9 +23,14 @@ extern "C" { __declspec(dllexport) extern const UINT D3D12SDKVersion = CANVAS_D3
 extern "C" { __declspec(dllexport) extern const char* D3D12SDKPath = ".\\D3D12\\"; }
 
 using Canvas::Platform::Key;
+using Canvas::Platform::MouseButton;
 
 namespace
 {
+
+// The camera-mode indicator's text while the right mouse button controls the camera, and otherwise
+constexpr const char *kCameraActiveText = "Camera: ACTIVE";
+constexpr const char *kCameraIdleText = "Camera: hold right mouse button to control";
 
 // A debug build runs with the graphics debug layer unless --gfx-validation says otherwise
 #if defined(_DEBUG)
@@ -385,7 +390,6 @@ class CTerrainApp
     bool              m_startFullscreen = false;
     Canvas::GfxDebugSeverity m_gfxDebugSeverity = Canvas::GfxDebugSeverity::Warning;
     Canvas::GfxValidation m_gfxValidation = Canvas::GfxValidation::Off;
-    bool              m_cameraActive = true;   // ACTIVE: cursor hidden + camera control; FREE: cursor visible
     std::string       m_modeString;
     int               m_lastClientW = 0;
     int               m_lastClientH = 0;
@@ -1069,7 +1073,7 @@ public:
                 cfg.Color = Canvas::UIColor{ 0.4f, 1.0f, 0.4f, 1.0f };
                 m_pModeText->SetLayoutConfig(cfg);
             }
-            m_pModeText->SetText("Camera: ACTIVE (Tab to release)");
+            m_pModeText->SetText(kCameraIdleText);
 
             return true;
         }
@@ -1111,8 +1115,6 @@ public:
             ~CursorGuard() { p->SetMouseCaptured(false); }
         } cursorGuard{m_pWindow.Get()};
 
-        m_pWindow->SetMouseCaptured(true);
-
         for (; running;)
         {
             time_point currTime = clock::now();
@@ -1146,7 +1148,6 @@ public:
                 }
             }
 
-            // Window focus + camera-mode -> mouse capture management.
             const bool hasFocus = m_pWindow->HasFocus();
 
             // Alt+Enter toggles borderless fullscreen.  Edge-detected via raw input
@@ -1155,16 +1156,12 @@ public:
             if (hasFocus && (m_pInput->IsKeyDown(Key::LeftAlt) || m_pInput->IsKeyDown(Key::RightAlt)) && m_pInput->IsKeyPressed(Key::Enter))
                 m_pWindow->SetFullscreen(!m_pWindow->IsFullscreen());
 
-            // TAB toggles camera control mode: ACTIVE (cursor hidden + camera
-            // control) vs FREE (cursor visible, no control).
-            if (hasFocus && m_pInput->IsKeyPressed(Key::Tab))
-                m_cameraActive = !m_cameraActive;
-
-            const bool wantCapture = hasFocus && m_cameraActive;
-            if (wantCapture && !m_pWindow->IsMouseCaptured())
-                m_pWindow->SetMouseCaptured(true);
-            else if (!wantCapture && m_pWindow->IsMouseCaptured())
-                m_pWindow->SetMouseCaptured(false);
+            // Holding the right mouse button controls the camera: it captures the mouse, which
+            // hides the cursor, and mouse look and WASD move the camera.  Otherwise the pointer
+            // is free.
+            const bool cameraControl = hasFocus && m_pInput->IsMouseButtonDown(MouseButton::Right);
+            if (cameraControl != m_pWindow->IsMouseCaptured())
+                m_pWindow->SetMouseCaptured(cameraControl);
 
             // Camera mouse-look.
             float dx = 0.0f, dy = 0.0f;
@@ -1193,7 +1190,7 @@ public:
 
             if (hasFocus && m_pInput->IsKeyDown(Key::Escape)) { running = false; break; }
 
-            if (hasFocus && m_cameraActive)
+            if (cameraControl)
             {
                 Canvas::Math::FloatVector4 moveDir(0.0f, 0.0f, 0.0f, 0.0f);
                 if (m_pInput->IsKeyDown(Key::W))                                               moveDir = moveDir + forward;
@@ -1253,16 +1250,14 @@ public:
 
             // Camera-mode indicator.
             {
-                const char* modeStr = m_cameraActive
-                    ? "Camera: ACTIVE (Tab to release)"
-                    : "Camera: FREE (Tab to control)";
+                const char* modeStr = cameraControl ? kCameraActiveText : kCameraIdleText;
                 if (m_modeString != modeStr)
                 {
                     m_modeString = modeStr;
                     m_pModeText->SetText(modeStr);
                     Canvas::TextLayoutConfig cfg;
                     cfg.FontSize = 16.0f;
-                    cfg.Color = m_cameraActive
+                    cfg.Color = cameraControl
                         ? Canvas::UIColor{ 0.4f, 1.0f, 0.4f, 1.0f }
                         : Canvas::UIColor{ 1.0f, 0.8f, 0.3f, 1.0f };
                     m_pModeText->SetLayoutConfig(cfg);
