@@ -546,7 +546,7 @@ Each upload ring is private to exactly one queue, so its fence-value markers are
 
 ## Swap Chain
 
-`CSwapChain12` wraps an `IDXGISwapChain4` created with the `FLIP_SEQUENTIAL` swap effect. At construction it queries tearing support via `IDXGIFactory5::CheckFeatureSupport` and, when available, sets `DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING` for variable refresh rate displays.
+`CSwapChain12` wraps an `IDXGISwapChain4` created with the `FLIP_DISCARD` swap effect. At construction it queries tearing support via `IDXGIFactory5::CheckFeatureSupport` and, when available, sets `DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING` for variable refresh rate displays. Each present passes `DXGI_PRESENT_ALLOW_TEARING` only while the window's client area covers its monitor (borderless fullscreen). A windowed swap chain presents without tearing, since DWM can promote it to independent flip, where a tearing present flips mid-scanout.
 
 Frame pacing uses a DXGI frame-latency waitable object. `WaitForFrameLatency` blocks until the compositor is ready for the next present. The back buffer surface is re-associated on each present to track DXGI's buffer rotation.
 

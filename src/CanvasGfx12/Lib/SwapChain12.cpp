@@ -80,6 +80,7 @@ CSwapChain12::CSwapChain12(Canvas::XEngine* pEngine, HWND hWnd, bool Windowed, c
     m_pDXGIFactory.Attach(pFactory.Detach());
     m_pSwapChain.Attach(pSwapChain4.Detach());
     m_pSurface.Attach(pSurface.Detach());
+    m_hWnd = hWnd;
     m_TearingSupported = !!tearingSupported;
 
     if (name)
@@ -93,9 +94,11 @@ Gem::Result CSwapChain12::Present()
     {
         std::unique_lock<std::mutex> Lock(m_mutex);
 
-        // Queue the Present
+        // Queue the Present. Tearing is allowed only while the window covers its monitor
+        // (borderless fullscreen). A windowed swap chain that DWM promotes to independent
+        // flip would otherwise flip mid-scanout and show bands of other frames.
         UINT presentFlags = 0;
-        if (m_TearingSupported)
+        if (m_TearingSupported && WindowCoversMonitor())
             presentFlags |= DXGI_PRESENT_ALLOW_TEARING;
         ThrowFailedHResult(m_pSwapChain->Present(0, presentFlags));
 
@@ -120,6 +123,25 @@ Gem::Result CSwapChain12::Present()
     }
 
     return Gem::Result::Success;
+}
+
+bool CSwapChain12::WindowCoversMonitor() const
+{
+    RECT client{};
+    if (!GetClientRect(m_hWnd, &client))
+        return false;
+    POINT topLeft{ client.left, client.top };
+    POINT bottomRight{ client.right, client.bottom };
+    if (!ClientToScreen(m_hWnd, &topLeft) || !ClientToScreen(m_hWnd, &bottomRight))
+        return false;
+
+    MONITORINFO monitorInfo{ sizeof(monitorInfo) };
+    if (!GetMonitorInfoW(MonitorFromWindow(m_hWnd, MONITOR_DEFAULTTONEAREST), &monitorInfo))
+        return false;
+
+    const RECT &monitor = monitorInfo.rcMonitor;
+    return topLeft.x <= monitor.left && topLeft.y <= monitor.top &&
+        bottomRight.x >= monitor.right && bottomRight.y >= monitor.bottom;
 }
 
 GEMMETHODIMP CSwapChain12::GetSurface(Canvas::XGfxSurface **ppSurface)
