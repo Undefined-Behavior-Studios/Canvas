@@ -234,7 +234,7 @@ struct XBehavior : public Gem::XGeneric
 
 ### Lifecycle
 
-Canvas calls a behavior's lifecycle callbacks on its world's [callback thread](../src/CanvasCore/README.md#threads), from inside `XWorld::Update`, and its event handlers from inside `RaiseEvent` (see Handlers below). OnCreate, OnActivate, OnDeactivate, and OnDestroy are delivered after the world's events and before it updates its world objects, including for the world objects the events' handlers release; OnUpdate is delivered during the update of its world object (see Open Issue 2):
+Canvas calls a behavior's lifecycle callbacks on its game's [update thread](../src/CanvasCore/README.md#the-update-thread), from inside `XWorld::Update`, and its event handlers from inside `RaiseEvent` (see Handlers below). OnCreate, OnActivate, OnDeactivate, and OnDestroy are delivered after the world's events and before it updates its world objects, including for the world objects the events' handlers release; OnUpdate is delivered during the update of its world object (see Open Issue 2):
 
 1. **OnCreate**, with the behavior's binding, once the binding's world object is in a world and the instantiation that created the world object, including the world objects of its nested instances, is complete. For a binding whose behavior comes from its type's factory, Canvas calls `CreateBehavior` immediately before OnCreate. A factory whose `CreateBehavior` fails, or a behavior whose `OnCreate` fails, has its failure logged, and the binding has no behavior and receives no further callback.
 2. **OnActivate**, after OnCreate when its world object is active, and when its world object becomes active; **OnDeactivate** when its world object becomes inactive.
@@ -247,9 +247,9 @@ A disabled binding's behavior receives OnActivate and OnDeactivate like any othe
 
 **Teardown.** Releasing the last reference to a world object or a binding, from any thread, delivers no callback, as for every Canvas object: a behavior frees its resources in its destructor. Releasing the last reference to a world delivers no callback to the behaviors of the hosts it holds, including those pending release.
 
-**Calls from a callback.** A behavior's callback may call any method of the objects in its world's [exclusion group](../src/CanvasCore/README.md#exclusion-groups), such as its world, its world objects, their hosts, and their bindings, except `XGame::Update`, `XWorld::Update`, and `XUIGraph::Update`. A binding it adds or removes, including its own, and a world object it releases, including its own, receive their callbacks at the next `XWorld::Update`. A behavior whose binding is removed during the current `XWorld::Update` receives no further OnUpdate in it, and a behavior whose binding is removed, or whose world object is released, receives no further call from the handlers `BehaviorBase::Listen` added.
+**Calls from a callback.** A behavior's callback may call any method of its game's [live objects](../src/CanvasCore/README.md#the-update-thread), such as its world, its world objects, their hosts, and their bindings, except `XGame::Update`. A binding it adds or removes, including its own, and a world object it releases, including its own, receive their callbacks at the next `XWorld::Update`. A behavior whose binding is removed during the current `XWorld::Update` receives no further OnUpdate in it, and a behavior whose binding is removed, or whose world object is released, receives no further call from the handlers `BehaviorBase::Listen` added.
 
-**Handlers.** A behavior's event handlers run on its world's callback thread, inside the `RaiseEvent` that delivers each event: inside `XWorld::Update` for the events of a behavior's callback or of the world, and outside it for an event the game raises between updates. A handler runs nested inside the callback or handler that raised its event, which may be a callback of the same behavior. A handler may call what a behavior's callback may call.
+**Handlers.** A behavior's event handlers run on its game's update thread, inside the `RaiseEvent` that delivers each event: inside `XWorld::Update` for the events of a behavior's callback or of the world, and outside it for an event the game raises between updates. A handler runs nested inside the callback or handler that raised its event, which may be a callback of the same behavior. A handler may call what a behavior's callback may call.
 
 ### UI Graph Nodes
 
@@ -258,24 +258,23 @@ A binding on a UI graph node follows the rules this spec gives for a binding on 
 | For a binding on a world object | For a binding on a UI graph node |
 |---|---|
 | Its world object | Its UI graph node |
-| Its world, and `XWorld::Update` | The world that holds its UI graph, and `XWorld::Update`; for a UI graph created with `XEngine::CreateUIGraph`, the UI graph, and `XUIGraph::Update` |
-| The world's callback thread | The world's callback thread; for a UI graph created on its own, the UI graph's callback thread |
-| The elapsed time | The `dtime` of `XWorld::Update`; for a UI graph created on its own, the `dtime` of `XUIGraph::Update(float dtime)` |
-| Active | In its UI graph's tree, under the root node, while the UI graph is in a world or created on its own |
-| In a world, once its instantiation is complete | In the tree of a UI graph that is in a world or created on its own, once the instantiation that created the node, if any, is complete |
+| Its world, and `XWorld::Update` | The world that holds its UI graph, and `XWorld::Update`; for one of the game's own UI graphs, the UI graph, and `XUIGraph::Update` |
+| The elapsed time | The `dtime` of `XWorld::Update`; for one of the game's own UI graphs, the `dtime` of its `XUIGraph::Update` |
+| Active | In its UI graph's tree, under the root node, while the UI graph is in a world or is one of the game's own |
+| In a world, once its instantiation is complete | In the tree of a UI graph that is in a world or is one of the game's own, once the instantiation that created the node, if any, is complete |
 | Released from its world | Released with `XUIGraph::ReleaseNode`, with its subtree, or its UI graph removed from its world with `XWorld::RemoveUIGraph` |
-| Held by its world until the next `XWorld::Update` | Held by its world, or by its UI graph created on its own, until the next update |
+| Held by its world until the next `XWorld::Update` | Held by its world, or by its UI graph when the graph is one of the game's own, until the next update |
 | Another binding of a world object its instantiation created | Another binding of a UI graph node its instantiation created |
 
-`XUIGraph::ReleaseNode` releases a node and its subtree, as `XWorld::ReleaseWorldObject` releases a world object. `XUINode::RemoveChild` takes a node out of the tree, as `XWorld::DetachObject` takes a world object out of the graph, so that the app may add it back: the node's behaviors receive OnDeactivate at the next update, and the graph holds a removed node whose subtree has behaviors until then. Adding the node back before then cancels the OnDeactivate. A node released with `ReleaseNode` that the app adds back before the next update likewise has its pending OnDeactivate and OnDestroy cancelled. Releasing the last reference to a UI graph created on its own delivers no callback to the behaviors of its nodes, including those pending release. A binding on a UI graph node has no `NodeReference` parameter: `AddBinding`, and instantiating a bundle, fail with `Gem::Result::InvalidArg` for a binding on a UI graph node whose type has one. A UI graph node becomes inactive when it or an ancestor is removed from the tree, and active again when it is added back. A world delivers the OnUpdate of its UI graphs' bindings during its UI graphs' update, after its world objects' update.
+`XUIGraph::ReleaseNode` releases a node and its subtree, as `XWorld::ReleaseWorldObject` releases a world object. `XUINode::RemoveChild` takes a node out of the tree, as `XWorld::DetachObject` takes a world object out of the graph, so that the app may add it back: the node's behaviors receive OnDeactivate at the next update, and the graph holds a removed node whose subtree has behaviors until then. Adding the node back before then cancels the OnDeactivate. A node released with `ReleaseNode` that the app adds back before the next update likewise has its pending OnDeactivate and OnDestroy cancelled. Releasing the last reference to one of the game's own UI graphs delivers no callback to the behaviors of its nodes, including those pending release. A binding on a UI graph node has no `NodeReference` parameter: `AddBinding`, and instantiating a bundle, fail with `Gem::Result::InvalidArg` for a binding on a UI graph node whose type has one. A UI graph node becomes inactive when it or an ancestor is removed from the tree, and active again when it is added back. A world delivers the OnUpdate of its UI graphs' bindings during its UI graphs' update, after its world objects' update.
 
 ### Threads
 
-- **One thread per world.** Every call Canvas makes to game or script code for a world, `XBehaviorFactory::CreateBehavior` and each `XBehavior` callback, is made on the world's callback thread, from inside `XWorld::Update`, and each event handler from inside `RaiseEvent` on that thread. Canvas worker threads, such as those that load content, create bindings and make no such calls.
-- **No concurrency within a world.** Every call for a world is made on one thread, so calls for a world never overlap except by nesting: a handler runs inside the callback or handler that raised its event.
+- **One thread per game.** Every call Canvas makes to game or script code for a world, `XBehaviorFactory::CreateBehavior` and each `XBehavior` callback, is made on its game's update thread, from inside `XWorld::Update`, and each event handler from inside `RaiseEvent` on that thread. Canvas worker threads, such as those that load content, make no such calls.
+- **No concurrency within a game.** Every call for a game is made on one thread, so calls for a game never overlap except by nesting: a handler runs inside the callback or handler that raised its event.
 - **Destructors.** A behavior's destructor runs on the thread that releases its last reference, which may be any thread. A destructor frees the behavior's own resources, and calls neither Canvas nor other behaviors.
 - **Registration.** `XEngine::RegisterBehaviorType` may be called from any thread, and the engine carries out registrations one at a time. A world uses a registration from its next `XWorld::Update` on.
-- **Several worlds.** Worlds with different callback threads make their calls on their own threads, so a factory that serves bindings in several such worlds may be called on more than one thread at once.
+- **Several games.** Games with different update threads make their calls on their own threads, so a factory that serves bindings in several such games may be called on more than one thread at once.
 
 ## Communication
 
@@ -400,7 +399,7 @@ Behaviors are independent of the language that implements them:
 - A behavior type is a name and a schema, and any code that registers a behavior factory for it, or passes behaviors to `AddBinding`, carries it out.
 - Schemas are data, so a language that declares parameters in its source generates schema files with a tool, and content builds and editors read them the same way.
 - `XBehavior` and `XBehaviorFactory` are GEM interfaces, which a binding layer wraps for another language.
-- Every callback for one world is on its callback thread.
+- Every callback for one game is on its update thread.
 
 ## Open Issues
 
@@ -413,8 +412,8 @@ Behaviors are independent of the language that implements them:
 7. **Script code in packages.** May a package carry script source or bytecode as assets, which a script runtime loads to register factories for the types its scripts carry out?
 8. **Services.** How a behavior reaches what lies outside its world, such as the game runtime to request a world, or app systems such as input.
 9. **Actions.** Actions a behavior type declares, such as a door's `Open`, that input and the connections content declares run (see [Events](Events.md#future-directions)).
-10. **Factories across threads.** A factory serving bindings in worlds with different callback threads may be called on more than one thread at once: whether a factory serves the worlds of one thread, or every factory is thread-safe.
+10. **Factories across threads.** A factory serving bindings in games with different update threads may be called on more than one thread at once: whether a factory serves the games of one thread, or every factory is thread-safe.
 11. **Reloading code.** Replacing a type's factory, and recreating the behaviors of its bindings from their parameter values.
 12. **World objects that change worlds.** A world object released from one world and added to another: whether its bindings receive new behaviors from their factories, and what becomes of behaviors the app passed.
 13. **Bindings in model templates.** How a model template carries the bindings of the world objects created from it, and the binding row of CanvasCore's instantiation table.
-14. **Lasting references.** A reference a behavior may keep across callbacks: a **weak handle**, a 64-bit value holding a slot index and a generation in an engine-wide table grown from the engine's object registry, which resolves to its object, or to null once the object is released (a world object after its pending release, a UI graph node after `XUIGraph::ReleaseNode`, a binding once it is removed) or freed. Resolving is bound to the object's callback thread. Open: whether a detached world object's handle resolves, such as a pooled projectile's. Observers that hold handles check them when they run, so world objects and UI graph nodes raise no lifecycle events for their release.
+14. **Lasting references.** A reference a behavior may keep across callbacks: a **weak handle**, a 64-bit value holding a slot index and a generation in an engine-wide table grown from the engine's object registry, which resolves to its object, or to null once the object is released (a world object after its pending release, a UI graph node after `XUIGraph::ReleaseNode`, a binding once it is removed) or freed. Resolving is bound to the object's game's update thread. Open: whether a detached world object's handle resolves, such as a pooled projectile's. Observers that hold handles check them when they run, so world objects and UI graph nodes raise no lifecycle events for their release.

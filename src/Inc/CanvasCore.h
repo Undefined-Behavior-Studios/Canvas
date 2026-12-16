@@ -362,7 +362,7 @@ XEventHandler : public Gem::XGeneric
 {
     GEM_INTERFACE_DECLARE(XEventHandler, 0xAF0B1A32CAA2B56D);
 
-    // Called on the source's callback thread, from inside the RaiseEvent that delivers the event.
+    // Called on the engine's update thread, from inside the RaiseEvent that delivers the event.
     GEMMETHOD_(void, Invoke)(const Event &event, EventState &state) = 0;
 
     // Returns true once the handler will never run again.  A source releases an expired handler
@@ -391,7 +391,7 @@ XEventSource : public Gem::XGeneric
     // Delivers an event of type, with the arguments in the order the type declares them, before
     // it returns.  Returns Gem::Result::InvalidArg for arguments that do not match the type, and
     // Gem::Result::WrongThread, changing nothing, when called from a thread other than the
-    // source's callback thread.
+    // engine's update thread.
     GEMMETHOD(RaiseEvent)(EventTypeId type, uint32_t argCount, _In_reads_opt_(argCount) const Value *pArgs) = 0;
 };
 
@@ -1417,8 +1417,8 @@ struct XUIGraph : public XObject
     GEMMETHOD_(float, GetScale)() = 0;
     GEMMETHOD(SetScale)(float scale) = 0;
 
-    // Returns Gem::Result::WrongThread when called from a thread other than the UI graph's
-    // callback thread.
+    // Returns Gem::Result::WrongThread when called from a thread other than the engine's
+    // update thread.
     GEMMETHOD(Update)() = 0;
 };
 
@@ -1442,14 +1442,14 @@ struct XRenderer : public XObject
     GEMMETHOD(BeginView)(const GfxViewDesc &view) = 0;
 
     // Renders the scene graph of the camera's world into the view, as the camera sees it, with
-    // its aspect ratio taken from the view's rectangle.  Called on the world's exclusion group.
+    // its aspect ratio taken from the view's rectangle.  Called on the engine's update thread.
     // Returns Gem::Result::Unavailable between views or when the camera's node is outside its
     // world's scene graph, BadPointer when pCamera is nullptr, or InvalidArg when the world was
     // created with another device, each leaving the view unchanged.
     GEMMETHOD(RenderSceneGraph)(XCamera *pCamera) = 0;
 
     // Renders the draw list of the UI graph's last update into the view, over what the view
-    // has drawn.  Called on the graph's exclusion group.  Returns Gem::Result::Unavailable
+    // has drawn.  Called on the engine's update thread.  Returns Gem::Result::Unavailable
     // between views, BadPointer when pGraph is nullptr, or InvalidArg when the graph was
     // created with another device, each leaving the view unchanged.
     GEMMETHOD(RenderUIGraph)(XUIGraph *pGraph) = 0;

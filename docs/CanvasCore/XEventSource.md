@@ -21,7 +21,7 @@ Gem::Result AddHandler(EventTypeId type, XEventHandler *pHandler, EventPhase pha
 Gem::Result RemoveHandler(EventTypeId type, XEventHandler *pHandler, EventPhase phase = EventPhase::Bubble);
 ```
 
-`AddHandler` adds `pHandler` for the events of `type` in `phase`, which is `Preview` or `Bubble`, as [Routing](../Events.md#routing) describes, and holds it. A handler added for several types, phases, or sources is called for each. `RemoveHandler` removes it and releases it. A handler added during the delivery of an event receives the next event, and one removed during delivery is not called again, including for the event being delivered. Both are calls on the source's [exclusion group](../../src/CanvasCore/README.md#exclusion-groups).
+`AddHandler` adds `pHandler` for the events of `type` in `phase`, which is `Preview` or `Bubble`, as [Routing](../Events.md#routing) describes, and holds it. A handler added for several types, phases, or sources is called for each. `RemoveHandler` removes it and releases it. A handler added during the delivery of an event receives the next event, and one removed during delivery is not called again, including for the event being delivered. Both are called on the engine's [update thread](../../src/CanvasCore/README.md#the-update-thread).
 
 | Result          | When                                                              |
 |-----------------|-------------------------------------------------------------------|

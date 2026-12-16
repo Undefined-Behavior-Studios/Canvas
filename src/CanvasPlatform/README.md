@@ -252,7 +252,7 @@ The static library is installed to `${CANVAS_INSTALL_DEST}/lib` and the public h
 
 ## Threads
 
-Every window of an app is created on one thread, the app's **window thread**, which calls the windows' `XWindow` methods, `PumpMessages` among them. The raw-input queries and `GetInputMessages` read state the window latched in `PumpMessages`, so the app calls them from any thread, serialized with that window's `PumpMessages`, as the [exclusion group](../CanvasCore/README.md#threads) rules describe. `LoadImageData` runs on any thread.
+Every window of an app is created on one thread, the app's **window thread**, which calls the windows' `XWindow` methods, `PumpMessages` among them. The raw-input queries and `GetInputMessages` read state the window latched in `PumpMessages`, so the app calls them from any thread, serialized with that window's `PumpMessages`. `LoadImageData` runs on any thread.
 
 ## Open Issues
 
