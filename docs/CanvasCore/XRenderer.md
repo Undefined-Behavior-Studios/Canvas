@@ -101,7 +101,7 @@ The first call for a world builds the bounding volume hierarchies that find what
 Gem::Result RenderUIGraph(XUIGraph *pGraph);
 ```
 
-Renders the draw list of the UI graph's last update into the view, over what the view has drawn. The draw list is in the view's pixels, placed by the graph's [bounds](XUIGraph.md#bounds-and-scale). Called on the graph's [exclusion group](../../src/CanvasCore/README.md#threads).
+Renders the draw list of the UI graph's last update into the view, over what the view has drawn. The draw list is in the view's pixels, placed by the graph's [bounds](XUIGraph.md#bounds-and-scale). Called on the engine's [update thread](../../src/CanvasCore/README.md#the-update-thread).
 
 | Result        | When                                                              |
 |---------------|-------------------------------------------------------------------|

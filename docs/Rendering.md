@@ -78,7 +78,7 @@ pRenderer->EndFrame();
 pRenderer->Present(pSwapChain);                       // each swap chain drawn into
 ```
 
-Graphs are updated before they are rendered, by `XWorld::Update` for a world's scene graph and UI graphs and by `XUIGraph::Update` for a UI graph the engine holds, and are rendered as they stand.
+Graphs are updated before they are rendered, by `XWorld::Update` for a world's scene graph and UI graphs and by `XUIGraph::Update` for a game's own UI graph, both inside `XGame::Update`, and are rendered as they stand.
 
 The frame's views draw in the order they began. A view that samples a surface sees what the views before it in the frame drew into that surface, so a minimap's view comes before the view that shows the minimap, in the same frame. After the frame, each texture it drew into is ready to sample. `Present` presents a swap chain, showing what the frame drew into its back buffer.
 
@@ -86,10 +86,10 @@ The same frame sequence describes a frame whether an app makes its calls or a ga
 
 ## Renderer
 
-A renderer belongs to the engine and draws frames with one graphics device's render queue:
+A renderer belongs to a game and draws frames with the render queue of the game's graphics device:
 
 ```cpp
-Gem::Result XEngine::CreateRenderer(XGfxDevice *pDevice, XRenderer **ppRenderer);
+Gem::Result XGame::CreateRenderer(XRenderer **ppRenderer);
 ```
 
 Between `BeginFrame` and `EndFrame`, the renderer builds the frame's description:
@@ -157,7 +157,7 @@ Drawing a view is the same for every view, whatever is drawn into it: the target
 
 ## Threads
 
-Rendering follows CanvasCore's [thread rules](../src/CanvasCore/README.md#threads). A renderer is called from one thread at a time. `RenderSceneGraph` is also a call on its camera's world's exclusion group, and `RenderUIGraph` on its UI graph's, so each is kept from overlapping the updates of what it renders. The render queue is called by its renderer.
+Rendering follows CanvasCore's [thread rules](../src/CanvasCore/README.md#threads). A renderer is a live object of its game, called on the game's update thread, so rendering never overlaps the updates of what it renders. The render queue is called by its renderer.
 
 ## Where Each Part Is Specified
 

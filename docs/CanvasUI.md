@@ -22,10 +22,10 @@ A node is an [event source](Events.md#event-sources), which raises the [input an
 
 ## Hosting
 
-A UI graph is created by `XWorld::CreateUIGraph`, which makes it one of the world's UI graphs, or by `XEngine::CreateUIGraph`, which makes a graph shown independently of every world.
+A UI graph is created by `XWorld::CreateUIGraph`, which makes it one of the world's UI graphs, or by `XGame::CreateUIGraph`, which makes it one of the game's own UI graphs, shown independently of every world.
 
 - **World UI graphs** are updated by `XWorld::Update`, after the world's world objects, and drawn over the rendered world, each over the UI graphs created before it. A world's HUD and menus are its UI graphs.
-- **Independent UI graphs** are updated and drawn by the app, such as a console drawn over every world, or the panels of a tool window.
+- **Game UI graphs** are updated by `XGame::Update`, after the active world, and drawn by the app, such as a console drawn over every world, or the panels of a tool window.
 
 A UI graph is rendered into a view, a rectangle of a target surface (see [Rendering](Rendering.md#views)), with `XRenderer::RenderUIGraph`. Its **bounds**, set with `XUIGraph::SetBounds`, are a rectangle in whole pixels of that view, which the root node fills; what lies outside the view's rectangle is clipped. The target is a window's back buffer or a texture, so a UI drawn into a texture can be shown on an object in a world, such as a screen on a wall. A UI shows a world in a view drawn in a node's box, such as an editor's 3D panel, or through an image element whose image is a surface a world is drawn into, such as a minimap.
 
@@ -250,7 +250,7 @@ Glyph atlas pages are surfaces of the graph's graphics device. A glyph is added 
 
 ## Threads
 
-A UI graph follows CanvasCore's [thread rules](../src/CanvasCore/README.md#threads). A world's UI graphs, their nodes, and their elements are in the world's [exclusion group](../src/CanvasCore/README.md#exclusion-groups), and an independent UI graph and its contents are an exclusion group of their own. A UI graph calls app code, its nodes' event handlers and its lists' and trees' `XUIItemSource` methods, on its [callback thread](../src/CanvasCore/README.md#callback-threads): the world's callback thread from inside `XWorld::Update`, and an independent UI graph's callback thread from inside `XUIGraph::Update(float dtime)`, which the app calls with the time elapsed since its previous call. A handler may change any node of the graph. `XUIGraph::Update` processes the queued input messages in order, hit testing each against the layout of the previous update, then resolves styles, lays out, and builds the draw list, so the changes made during an update, by input or by handlers, show in its draw list.
+A UI graph follows CanvasCore's [thread rules](../src/CanvasCore/README.md#threads). A UI graph, its nodes, and their elements are live objects of its game, called on the game's [update thread](../src/CanvasCore/README.md#the-update-thread). A UI graph calls app code, its nodes' event handlers and its lists' and trees' `XUIItemSource` methods, on that thread, from inside its `XUIGraph::Update`, which `XGame::Update` runs: inside the world's `XWorld::Update` for a world's UI graph, and after the active world's update for a game's own UI graph. A handler may change any node of the graph. `XUIGraph::Update` processes the queued input messages in order, hit testing each against the layout of the previous update, then resolves styles, lays out, and builds the draw list, so the changes made during an update, by input or by handlers, show in its draw list.
 
 ## Future Directions
 
