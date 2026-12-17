@@ -78,7 +78,7 @@ pRenderer->EndFrame();
 pRenderer->Present(pSwapChain);                       // each swap chain drawn into
 ```
 
-Graphs are updated before they are rendered, by `XWorld::Update` for a world's scene graph and UI graphs and by `XUIGraph::Update` for a game's own UI graph, both inside `XGame::Update`, and are rendered as they stand.
+Graphs are updated before they are rendered, by `XWorld::Update` for a world's scene graph and UI graphs and by `XUIGraph::Update` for a game's own UI graph, both inside `XEngine::Update`, and are rendered as they stand.
 
 The frame's views draw in the order they began. A view that samples a surface sees what the views before it in the frame drew into that surface, so a minimap's view comes before the view that shows the minimap, in the same frame. After the frame, each texture it drew into is ready to sample. `Present` presents a swap chain, showing what the frame drew into its back buffer.
 
@@ -158,7 +158,7 @@ Drawing a view is the same for every view, whatever is drawn into it: the target
 
 ## Threads
 
-Rendering follows CanvasCore's [thread rules](../src/CanvasCore/README.md#threads). A renderer is a [live object](../src/CanvasCore/README.md#live-objects) of its game, called on the game's [update thread](../src/CanvasCore/README.md#the-update-thread), so rendering never overlaps the updates of what it renders. The render queue is called by its renderer.
+Rendering follows CanvasCore's [thread rules](../src/CanvasCore/README.md#threads). A renderer is a [live object](../src/CanvasCore/README.md#live-objects) of its game, called on its engine's [update thread](../src/CanvasCore/README.md#the-update-thread), so rendering never overlaps the updates of what it renders. The render queue is called by its renderer.
 
 ## Where Each Part Is Specified
 

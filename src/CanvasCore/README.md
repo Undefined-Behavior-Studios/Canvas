@@ -1,6 +1,6 @@
 # CanvasCore
 
-CanvasCore is the Canvas engine core: the engine, which holds an app's games, [worlds and world objects](#worlds-and-world-objects), the scene graph, models, cameras, lights, UI graphs, and the **game runtime** that opens a game from its built [project](../CanvasProject/README.md) and runs its [worlds](#game-worlds). It takes no dependency on a graphics API; a graphics backend is loaded at runtime as a [plugin](#plugin-architecture). Its public interface is `src/Inc/CanvasCore.h`.
+CanvasCore is the Canvas engine core: the [engine](#the-engine), which runs the games an app holds, [worlds and world objects](#worlds-and-world-objects), the scene graph, models, cameras, lights, UI graphs, and the **game runtime** that opens a game from its built [project](../CanvasProject/README.md) and runs its [worlds](#game-worlds). It takes no dependency on a graphics API; a graphics backend is loaded at runtime as a [plugin](#plugin-architecture). Its public interface is `src/Inc/CanvasCore.h`.
 
 This spec is the **Canvas engine spec** that the [CanvasPkg](../CanvasPkg/README.md) and [CanvasProject](../CanvasProject/README.md) specs refer to: it defines how the engine opens a built project, activates its worlds, resolves path references, and instantiates package content.
 
@@ -10,7 +10,7 @@ CanvasCore's API has three layers:
 
 | Layer | Holds | Used by |
 |---|---|---|
-| **Engine** | `XEngine`: plugins, type registrations, and its games | Every app |
+| **Engine** | `XEngine`: plugins, type registrations, its games, and their [update](#the-engine) | Every app |
 | **Game runtime** | `XGame`, `XWorldRequest`, and the [streaming](#streaming) of package content | Every app, to hold its worlds; an app that runs a game's content opens the game from its built project |
 | **World API** | `XWorld`, `XWorldObject`, scene nodes and their elements (`XMeshInstance`, `XMeshField`, `XCamera`, `XLight`, ...), `XModel`, `XUIGraph` | An app that builds and renders its own worlds, such as a model viewer, and the game runtime |
 
@@ -70,9 +70,9 @@ These rules cover every public CanvasCore interface. A graphics backend states i
 
 ### The Update Thread
 
-Each game has one **update thread**, the thread that creates it with `XEngine::CreateGame`. Canvas objects are not thread-safe, and a game's [live objects](#live-objects) are called only on its update thread. A method that returns a `Gem::Result`, called on a live object from another thread, changes nothing and returns `Gem::Result::WrongThread`, and Debug builds log every call on a live object from another thread.
+Each engine has one **update thread**, the thread that calls `CreateEngine`. Canvas objects are not thread-safe, and the [live objects](#live-objects) of an engine's games, with the `XEngine` methods that create, destroy, or update them, are called only on the engine's update thread. A method that returns a `Gem::Result`, called on one of them from another thread, changes nothing and returns `Gem::Result::WrongThread`, and Debug builds log every call on a live object from another thread.
 
-The app runs the game with `XGame::Update`, once per frame on the update thread (see [Games](#games)). It is the one call that advances the game: the updates of the game's worlds and UI graphs, `XWorld::Update` and `XUIGraph::Update`, run inside it.
+The app runs the engine with `XEngine::Update`, once per frame on the update thread (see [The Engine](#the-engine)). It is the one call that advances the engine's games: each game's update, with the updates of its worlds and UI graphs, `XWorld::Update` and `XUIGraph::Update`, runs inside it. An app that runs games on separate threads creates an engine for each, and a process holds any number of engines.
 
 ### Any-Thread Calls
 
@@ -84,15 +84,15 @@ These calls may be made from any thread, concurrently:
 
 An `XModelBuilder` is called by one thread at a time, which may be any thread, so a worker thread builds a model, and the graphics backend's creation calls build GPU resources on worker threads under the backend's own rules.
 
-**Final release.** Releasing the last reference to an object frees it on the thread that releases it. A live object's life ends on its game's update thread, when its container destroys it, so the last reference to a destroyed object is released on any thread. Releasing the engine's last reference destroys its games, so an app that releases it on another thread than a game's update thread destroys that game first.
+**Final release.** Releasing the last reference to an object frees it on the thread that releases it. A live object's life ends on the update thread, when its container destroys it, so the last reference to a destroyed object is released on any thread. The engine's last reference is released on its update thread, since releasing it destroys its games.
 
 ### App Code
 
-Canvas calls app code, such as behaviors, behavior factories, event handlers, and UI item sources, only on the update thread, from inside two calls: `XGame::Update` and `RaiseEvent`. Every other call runs no app code, and the events it causes are raised later, from an `XGame::Update`. The exceptions are the [log sink](#worker-threads) and the destructors of the app objects Canvas holds, which run on the thread that releases their last reference. App code that Canvas calls may call any method of its game's live objects except `XGame::Update`.
+Canvas calls app code, such as behaviors, behavior factories, event handlers, and UI item sources, only on the update thread, from inside two calls: `XEngine::Update` and `RaiseEvent`. Every other call runs no app code, and the events it causes are raised later, from an `XEngine::Update`. The exceptions are the [log sink](#worker-threads) and the destructors of the app objects Canvas holds, which run on the thread that releases their last reference. App code that Canvas calls may call any method of its engine's live objects except `XEngine::Update`.
 
 ### Worker Threads
 
-- **Worker threads call no app code, and report later.** Worker threads, Canvas's own and the app's, build immutable content, such as models and their GPU resources, and the update thread puts it to use. Canvas reports the results of its own work as events raised from a later `XGame::Update`.
+- **Worker threads call no app code, and report later.** Worker threads, Canvas's own and the app's, build immutable content, such as models and their GPU resources, and the update thread puts it to use. Canvas reports the results of its own work as events raised from a later `XEngine::Update`.
 - **The update thread waits only for work within a frame.** Canvas may split the work of an update across worker threads and wait for it within that update, such as for culling or animation. Long-running work, such as loading, reports its results at a later update, and the update thread waits for none of it.
 - **Teardown delivers no callbacks.** Destroying a world or a game, and releasing the last reference to an object, cancels pending work and delivers no callback to the behaviors and handlers it holds. Worker threads the object uses stop first.
 - **Log sinks are called from any thread.** The `XLogger` an app passes to `CreateEngine` may be called from any thread, concurrently. It is the one app-supplied interface Canvas calls from its own threads.
@@ -100,6 +100,28 @@ Canvas calls app code, such as behaviors, behavior factories, event handlers, an
 ### Loading on Several Threads
 
 Content is loaded in two steps: worker threads build immutable content, such as models with `XModelBuilder` and their GPU resources, and the update thread instantiates it into the game's worlds. A game loads its packages' content the same way (see [Streaming](#streaming)). An app that saves a world on another thread copies the state it saves on the update thread, and serializes the copy on the other thread.
+
+## The Engine
+
+The engine holds the games an app runs, and updates them:
+
+```cpp
+Gem::Result CreateEngine(XLogger *pLogger, XEngine **ppEngine);
+Gem::Result XEngine::Update(float dtime);
+```
+
+The app calls `Update` once per frame on the update thread, with the real time elapsed since its previous call, in seconds. The app's loop keeps its windows' message pump and the wall clock, and paces its frames:
+
+```cpp
+while (running)
+{
+    // Pump window messages
+    pEngine->Update(dtime);     // each game: its events, its active world, its own UI graphs
+    // Render and present
+}
+```
+
+`Update` updates each game with `dtime`, in the order the games were created (see [Game Update](#game-update)). Every change the app can observe in a game happens inside `Update`, and between two calls everything the app reads from the engine's games is stable.
 
 ## Worlds and World Objects
 
@@ -156,9 +178,9 @@ A world is an [event source](../../docs/Events.md#event-sources), and raises the
 |---|---|---|
 | `ParentDestroyed` | `Object`: the world object | A world object is due for destruction |
 
-- **Update thread.** A world raises its events on its game's [update thread](#the-update-thread).
+- **Update thread.** A world raises its events on its engine's [update thread](#the-update-thread).
 - **Delivery.** A world raises its events from inside `XWorld::Update`, before it updates the world's world objects, in the order they happen. A call that causes an event, such as `XWorld::DestroyWorldObject`, raises no event itself. A world object due for destruction that has been moved or detached when its event is due has none.
-- **Calls from a handler.** A handler may call any method of its game's live objects except `XGame::Update`, as [app code that Canvas calls](#app-code) may. The events its calls cause are raised by the same `XWorld::Update`, before it updates the world's world objects.
+- **Calls from a handler.** A handler may call any method of its engine's live objects except `XEngine::Update`, as [app code that Canvas calls](#app-code) may. The events its calls cause are raised by the same `XWorld::Update`, before it updates the world's world objects.
 
 ## Games
 
@@ -176,7 +198,7 @@ Gem::Result XEngine::CreateGame(const GameDesc &desc, XGame **ppGame);
 Gem::Result XEngine::DestroyGame(XGame *pGame);
 ```
 
-The game renders with `pDevice`, and the thread that calls `CreateGame` is its [update thread](#the-update-thread). A game created with a `ProjectPath` is opened from a **built project**, the form of a project manifest that a project build writes (see CanvasProject's [Building a Project](../CanvasProject/README.md#building-a-project)). A game created without one has no packages, and the app builds its worlds in code.
+The game renders with `pDevice`. A game created with a `ProjectPath` is opened from a **built project**, the form of a project manifest that a project build writes (see CanvasProject's [Building a Project](../CanvasProject/README.md#building-a-project)). A game created without one has no packages, and the app builds its worlds in code.
 
 **Opening a built project.** `CreateGame` reads and validates the manifest, and opens every package it lists with `CCpkgReader`, reading each package's header and name directories and no payload. The packages and their [package names](../CanvasProject/README.md#package-names) are then fixed for the game's lifetime.
 
@@ -192,13 +214,11 @@ Gem::Result XGame::DestroyWorld(XWorld *pWorld);
 Gem::Result XGame::ActivateWorld(XWorld *pWorld);
 ```
 
-`CreateWorld` creates a world in the game, with a root node and no world objects, which renders with the game's device. `DestroyWorld` destroys a world that is not the game's active world, with everything in it. `ActivateWorld` makes one of the game's worlds the active world at the next `Update`, and supersedes an outstanding [request](#requesting-a-world).
+`CreateWorld` creates a world in the game, with a root node and no world objects, which renders with the game's device. `DestroyWorld` destroys a world that is not the game's active world, with everything in it. `ActivateWorld` makes one of the game's worlds the active world at the game's next update, and supersedes an outstanding [request](#requesting-a-world).
 
-**Update.** The app calls `XGame::Update` once per frame on the update thread. Every change the app can observe in the game happens inside `Update`: a request's status, the active world, instances that finished loading, and the events that report them. Between two calls to `Update`, everything the app reads from the game is stable. `Update` updates the active world, as `XWorld::Update` does, and then the game's own UI graphs, as `XUIGraph::Update` does.
+### Game Update
 
-```cpp
-Gem::Result XGame::Update(float dtime);
-```
+`XEngine::Update` updates each of its games in turn. A game's update raises its events, updates its active world, as `XWorld::Update` does, and then updates its own UI graphs, as `XUIGraph::Update` does. Every change the app can observe in a game happens inside its update: a request's status, the active world, instances that finished loading, and the events that report them. The game's other worlds keep their state.
 
 ## Game Worlds
 
@@ -216,12 +236,12 @@ Every change of the active world is a request:
 Gem::Result XGame::RequestWorld(const char *worldPath, XWorldRequest **ppRequest);
 ```
 
-`worldPath` is one of the built project's `worlds` entries, written `package/bundle` with the package's project name. `RequestWorld` returns an error for a request it can reject at once, such as a world the built project does not list, and otherwise returns a request that the engine carries out over later calls to `Update`: it loads the world, and activates it once it is loaded. The app requests worlds today; content that requests worlds, such as a menu button or a portal, uses the same operation.
+`worldPath` is one of the built project's `worlds` entries, written `package/bundle` with the package's project name. `RequestWorld` returns an error for a request it can reject at once, such as a world the built project does not list, and otherwise returns a request that the game carries out over its later updates: it loads the world, and activates it once it is loaded. The app requests worlds today; content that requests worlds, such as a menu button or a portal, uses the same operation.
 
 - **One request is outstanding.** A new request supersedes the outstanding one, which then reports `Superseded`.
 - **A failed request leaves the active world active.** A world that fails to load, such as one with a path reference that does not resolve, is reported as failed, and the active world is unchanged.
 
-An `XWorldRequest` reports its progress. Its status changes only inside `Update`:
+An `XWorldRequest` reports its progress. Its status changes only inside the game's update:
 
 | Status | Meaning |
 |---|---|
@@ -241,10 +261,10 @@ A game is an [event source](../../docs/Events.md#event-sources), and raises thes
 | `WorldDeactivated` | `World`: the world | The active world is replaced |
 | `WorldRequestFailed` | `Request`: the request | A request fails |
 
-- **Delivery.** A game raises its events on its update thread, from inside `Update`, in the order they happen. A call that causes an event, such as `RequestWorld`, raises no event itself.
-- **Calls from a handler.** A handler may call any method of the game's live objects, such as `RequestWorld` or a method of one of its worlds, except `XGame::Update`. A world requested from inside a handler is carried out by later calls to `Update`.
+- **Delivery.** A game raises its events on its engine's update thread, from inside its update, in the order they happen. A call that causes an event, such as `RequestWorld`, raises no event itself.
+- **Calls from a handler.** A handler may call any method of its engine's live objects, such as `RequestWorld` or a method of one of its game's worlds, except `XEngine::Update`. A world requested from inside a handler is carried out by the game's later updates.
 
-Handling these events is optional: polling an `XWorldRequest` and calling `GetActiveWorld` observe the same changes, since both change only inside `Update`.
+Handling these events is optional: polling an `XWorldRequest` and calling `GetActiveWorld` observe the same changes, since both change only inside the game's update.
 
 
 ## Path Resolution
@@ -300,7 +320,7 @@ A game's content moves through these states:
 | **World active** | The loaded world that is the game's active world |
 | **Region resident** | A world region's content, loaded while the region's `StreamingBounds` is near a streaming source, as a top-level world object |
 
-Loading runs on worker threads, and its results are applied inside `Update`. Which worlds stay loaded when they are not active, what a streaming source is, the distances at which regions load and unload, and how content requested at runtime is loaded, are open; they are the next part of this spec to define.
+Loading runs on worker threads, and its results are applied inside the game's update. Which worlds stay loaded when they are not active, what a streaming source is, the distances at which regions load and unload, and how content requested at runtime is loaded, are open; they are the next part of this spec to define.
 
 ## API Reference
 
@@ -326,5 +346,5 @@ Directions the current design leaves room for. None are committed plans:
   A stage that handles an input stops it from reaching the stages after it, so a click on a button does not also reach gameplay. Every stage raises [events](../../docs/Events.md): actions as events that game code and behaviors handle, and pointer events on a picked world object as on a UI graph node. `XUIGraph::SendInput` stays the way to pass input to a UI graph the pipeline does not reach, such as one drawn into a texture on an object in a world, and `XRawInput` stays the way to poll device state.
 - **Overlay content**: UI content types in packages, so a world declares its overlays, and an interface for pushing an overlay over the active world.
 - **Content-driven requests**: content that requests worlds and instances, such as a menu button bound to a world or a script on a portal, through the same operations the app uses.
-- **Game frames**: a game holds the composition of its frames, its [frame sequence](../../docs/Rendering.md#frame-sequence), the views it draws and the graphs rendered into each, built through public `XGame` methods as its worlds are. The app's loop calls the game to update and to render its frames, and the app keeps the message pump and the wall clock.
-- **Deferred calls**: a call, made from any thread, that queues work to run on a game's update thread at its next `XGame::Update`, so that a loading thread hands its results to the game through Canvas instead of through a queue of the app's own. It relates to deferred event delivery ([Events Open Issue 2](../../docs/Events.md#open-issues)).
+- **Game frames**: a game holds the composition of its frames, its [frame sequence](../../docs/Rendering.md#frame-sequence), the views it draws and the graphs rendered into each, built through public `XGame` methods as its worlds are. `XEngine::Update` renders each game's frames after updating it, and the app keeps its loop, the message pump, and the wall clock.
+- **Deferred calls**: a call, made from any thread, that queues work to run on an engine's update thread at its next `XEngine::Update`, so that a loading thread hands its results to a game through Canvas instead of through a queue of the app's own. It relates to deferred event delivery ([Events Open Issue 2](../../docs/Events.md#open-issues)).
