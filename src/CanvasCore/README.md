@@ -10,7 +10,7 @@ CanvasCore's API has three layers:
 
 | Layer | Holds | Used by |
 |---|---|---|
-| **Engine** | `XEngine`: plugins, type registrations, its games, and their [update](#the-engine) | Every app |
+| **Engine** | `XEngine`: plugins, type registrations, its games, their [update](#the-engine), and their [clocks](#clocks) | Every app |
 | **Game runtime** | `XGame`, `XWorldRequest`, and the [streaming](#streaming) of package content | Every app, to hold its worlds; an app that runs a game's content opens the game from its built project |
 | **World API** | `XWorld`, `XWorldObject`, scene nodes and their elements (`XMeshInstance`, `XMeshField`, `XCamera`, `XLight`, ...), `XModel`, `XUIGraph` | An app that builds and renders its own worlds, such as a model viewer, and the game runtime |
 
@@ -116,12 +116,32 @@ The app calls `Update` once per frame on the update thread, with the real time e
 while (running)
 {
     // Pump window messages
-    pEngine->Update(dtime);     // each game: its events, its active world, its own UI graphs
+    pEngine->Update(dtime);     // each game: its clock, its events, its active world, its own UI graphs
     // Render and present
 }
 ```
 
-`Update` updates each game with `dtime`, in the order the games were created (see [Game Update](#game-update)). Every change the app can observe in a game happens inside `Update`, and between two calls everything the app reads from the engine's games is stable.
+`Update` advances the engine's clock by `dtime`, then updates each game, in the order the games were created (see [Game Update](#game-update)). Every change the app can observe in a game happens inside `Update`, and between two calls everything the app reads from the engine's games is stable.
+
+### Clocks
+
+Time is kept by **clocks**, which form a tree: the engine's clock, each game's clock under it, and each world's clock under its game's.
+
+```cpp
+Gem::Result XEngine::SetMaxStep(float seconds);
+void XGame::SetPaused(bool paused);         // likewise XWorld
+void XGame::SetTimeScale(float scale);      // likewise XWorld
+double XGame::GetElapsedTime();             // likewise XEngine and XWorld
+```
+
+- **Steps.** `Update` gives the engine's clock a step of `dtime`, clamped to the engine's maximum step, 0.25 seconds by default, so a stall or a breakpoint does not lurch the games forward. Each other clock's step is its parent's step times its **time scale**, or zero while it is **paused**.
+- **Defaults.** A clock starts unpaused with a time scale of 1, so it follows its parent one to one until its pause or time scale is set. The app and behaviors set a game's or a world's pause and time scale, and the latest setting holds.
+- **Elapsed time.** Each clock accumulates its steps into its elapsed time since its creation.
+- **Which clock.** A world's content, its world objects with their behaviors and animation, and its UI graphs, runs on its world's clock, so pausing a game pauses its worlds. A game's own UI graph runs on the game's clock, or on the engine's once `XUIGraph::SetClock(UIClock::Engine)` sets it, so a pause menu animates while its game is paused.
+
+**Precision.** A step is a `float` in seconds. Elapsed time is a `double` in seconds: a `float` holds elapsed time to 2 ms after 4.5 hours and to 7.8 ms after a day, where a `double` holds it to about 0.1 microseconds after 30 years.
+
+**Local timelines.** An animation clip's time, a particle's age, and a cutscene's position are positions on **local timelines**. A local timeline maps a clock's elapsed time to a position in its own range, through an offset, a scale, and wrapping or clamping. Its consumer computes the mapping in `double`, and the position, bounded by its range, is a `float`.
 
 ## Worlds and World Objects
 
@@ -218,7 +238,7 @@ Gem::Result XGame::ActivateWorld(XWorld *pWorld);
 
 ### Game Update
 
-`XEngine::Update` updates each of its games in turn. A game's update raises its events, updates its active world, as `XWorld::Update` does, and then updates its own UI graphs, as `XUIGraph::Update` does. Every change the app can observe in a game happens inside its update: a request's status, the active world, instances that finished loading, and the events that report them. The game's other worlds keep their state.
+`XEngine::Update` updates each of its games in turn. A game's update advances its clock, raises its events, updates its active world, as `XWorld::Update` does, and then updates its own UI graphs, as `XUIGraph::Update` does. Every change the app can observe in a game happens inside its update: a request's status, the active world, instances that finished loading, and the events that report them. The game's other worlds keep their state, and their clocks hold.
 
 ## Game Worlds
 
@@ -347,4 +367,5 @@ Directions the current design leaves room for. None are committed plans:
 - **Overlay content**: UI content types in packages, so a world declares its overlays, and an interface for pushing an overlay over the active world.
 - **Content-driven requests**: content that requests worlds and instances, such as a menu button bound to a world or a script on a portal, through the same operations the app uses.
 - **Game frames**: a game holds the composition of its frames, its [frame sequence](../../docs/Rendering.md#frame-sequence), the views it draws and the graphs rendered into each, built through public `XGame` methods as its worlds are. `XEngine::Update` renders each game's frames after updating it, and the app keeps its loop, the message pump, and the wall clock.
+- **Counted pauses**: a clock's pause counted per request, as a streaming unit's pins are, so that two owners of a pause, such as a pause menu and a cutscene, do not end each other's.
 - **Deferred calls**: a call, made from any thread, that queues work to run on an engine's update thread at its next `XEngine::Update`, so that a loading thread hands its results to a game through Canvas instead of through a queue of the app's own. It relates to deferred event delivery ([Events Open Issue 2](../../docs/Events.md#open-issues)).
