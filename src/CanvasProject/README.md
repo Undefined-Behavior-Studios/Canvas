@@ -89,7 +89,7 @@ For the example above, the built project is `build/game.cproj.json`:
 
 The `Textures` package declares the name `Textures` in its source, and builds to `library.cpkg`, after its package file: a package's file name and its names are independent.
 
-The engine opens a built project: a manifest whose every entry is a `package`. How a game runs the project's content is defined by the [Canvas engine spec](../CanvasCore/README.md).
+The engine opens a built project: a manifest whose every entry is a `package`. How a game session runs the project's content is defined by the [Canvas engine spec](../CanvasCore/README.md).
 
 ## Package Names
 

@@ -245,7 +245,7 @@ A disabled binding's behavior receives OnActivate and OnDeactivate like any othe
 
 **Pending destruction.** A world holds a destroyed world object that has bindings until its next `XWorld::Update`, which delivers its behaviors' OnDeactivate, if it is active, and OnDestroy, and then completes its destruction. A host is therefore whole, with its nodes and bindings, during its behaviors' OnDestroy, and a world object a behavior destroys from its own callback, including its own world object, stays whole until that callback returns.
 
-**Teardown.** Destroying a world or a game, and releasing the engine, delivers no callback to the behaviors of the hosts they hold, including those pending destruction: a behavior frees its resources in its destructor. Releasing a reference to a world object or a binding delivers no callback, since a reference keeps only the object's memory.
+**Teardown.** Destroying a world or a game session, and releasing the engine, delivers no callback to the behaviors of the hosts they hold, including those pending destruction: a behavior frees its resources in its destructor. Releasing a reference to a world object or a binding delivers no callback, since a reference keeps only the object's memory.
 
 **Calls from a callback.** A behavior's callback may call any method of its engine's [live objects](../src/CanvasCore/README.md#live-objects), such as its world, its world objects, their hosts, and their bindings, except `XEngine::Update`. A binding it creates or destroys, including its own, and a world object it destroys, including its own, receive their callbacks at the next `XWorld::Update`. A behavior whose binding is destroyed during the current `XWorld::Update` receives no further OnUpdate in it, and a behavior whose binding is destroyed, or whose world object is destroyed, receives no further call from the handlers `BehaviorBase::Listen` added.
 
@@ -258,12 +258,12 @@ A binding on a UI graph node follows the rules this spec gives for a binding on 
 | For a binding on a world object | For a binding on a UI graph node |
 |---|---|
 | Its world object | Its UI graph node |
-| Its world, and `XWorld::Update` | The world that holds its UI graph, and `XWorld::Update`; for one of the game's own UI graphs, the UI graph, and `XUIGraph::Update` |
-| The step of its world's clock | The step of its world's clock; for one of the game's own UI graphs, the step of the clock it runs on |
-| Active | In its UI graph's tree, under the root node, while the UI graph is in a world or is one of the game's own |
-| In a world, once its instantiation is complete | In the tree of a UI graph that is in a world or is one of the game's own, once the instantiation that created the node, if any, is complete |
-| Destroyed | Destroyed with `XUIGraph::DestroyNode`, with its subtree, or with its UI graph, by `XWorld::DestroyUIGraph` or `XGame::DestroyUIGraph` |
-| Held by its world until the next `XWorld::Update` | Held by its world, or by its game when its UI graph is one of the game's own, until the next update |
+| Its world, and `XWorld::Update` | The world that holds its UI graph, and `XWorld::Update`; for one of the game session's own UI graphs, the UI graph, and `XUIGraph::Update` |
+| The step of its world's clock | The step of its world's clock; for one of the game session's own UI graphs, the step of the clock it runs on |
+| Active | In its UI graph's tree, under the root node, while the UI graph is in a world or is one of the game session's own |
+| In a world, once its instantiation is complete | In the tree of a UI graph that is in a world or is one of the game session's own, once the instantiation that created the node, if any, is complete |
+| Destroyed | Destroyed with `XUIGraph::DestroyNode`, with its subtree, or with its UI graph, by `XWorld::DestroyUIGraph` or `XGameSession::DestroyUIGraph` |
+| Held by its world until the next `XWorld::Update` | Held by its world, or by its game session when its UI graph is one of the game session's own, until the next update |
 | Another binding of a world object its instantiation created | Another binding of a UI graph node its instantiation created |
 
 `XUIGraph::DestroyNode` destroys a node and its subtree, as `XWorld::DestroyWorldObject` destroys a world object. `XUINode::RemoveChild` takes a node out of the tree, as `XWorld::DetachObject` takes a world object out of the graph, so that the app may add it back: the node's behaviors receive OnDeactivate at the next update, and the graph holds a removed node whose subtree has behaviors until then. Adding the node back before then cancels the OnDeactivate. A binding on a UI graph node has no `NodeReference` parameter: `CreateBinding`, and instantiating a bundle, fail with `Gem::Result::InvalidArg` for a binding on a UI graph node whose type has one. A UI graph node becomes inactive when it or an ancestor is removed from the tree, and active again when it is added back. A world delivers the OnUpdate of its UI graphs' bindings during its UI graphs' update, after its world objects' update.
@@ -271,10 +271,10 @@ A binding on a UI graph node follows the rules this spec gives for a binding on 
 ### Threads
 
 - **One thread per engine.** Every call Canvas makes to game or script code for a world, `XBehaviorFactory::CreateBehavior` and each `XBehavior` callback, is made on its engine's update thread, from inside `XWorld::Update`, and each event handler from inside `RaiseEvent` on that thread. Canvas worker threads, such as those that load content, make no such calls.
-- **No concurrency within an engine.** Every call for an engine's games is made on one thread, so those calls never overlap except by nesting: a handler runs inside the callback or handler that raised its event.
+- **No concurrency within an engine.** Every call for an engine's game sessions is made on one thread, so those calls never overlap except by nesting: a handler runs inside the callback or handler that raised its event.
 - **Destructors.** A behavior's destructor runs on the thread that releases its last reference, which may be any thread. A destructor frees the behavior's own resources, and calls neither Canvas nor other behaviors.
 - **Registration.** `XEngine::RegisterBehaviorType` may be called from any thread, and the engine carries out registrations one at a time. A world uses a registration from its next `XWorld::Update` on.
-- **Several engines.** Each engine makes its calls on its own update thread, so a factory that serves bindings in the games of several engines may be called on more than one thread at once.
+- **Several engines.** Each engine makes its calls on its own update thread, so a factory that serves bindings in the game sessions of several engines may be called on more than one thread at once.
 
 ## Communication
 
@@ -399,7 +399,7 @@ Behaviors are independent of the language that implements them:
 - A behavior type is a name and a schema, and any code that registers a behavior factory for it, or passes behaviors to `CreateBinding`, carries it out.
 - Schemas are data, so a language that declares parameters in its source generates schema files with a tool, and content builds and editors read them the same way.
 - `XBehavior` and `XBehaviorFactory` are GEM interfaces, which a binding layer wraps for another language.
-- Every callback for one engine's games is on its update thread.
+- Every callback for one engine's game sessions is on its update thread.
 
 ## Open Issues
 
@@ -412,7 +412,7 @@ Behaviors are independent of the language that implements them:
 7. **Script code in packages.** May a package carry script source or bytecode as assets, which a script runtime loads to register factories for the types its scripts carry out?
 8. **Services.** How a behavior reaches what lies outside its world, such as the game runtime to request a world, or app systems such as input.
 9. **Actions.** Actions a behavior type declares, such as a door's `Open`, that input and the connections content declares run (see [Events](Events.md#future-directions)).
-10. **Factories across threads.** A factory serving bindings in the games of several engines may be called on more than one thread at once: whether a factory serves one engine, or every factory is thread-safe.
+10. **Factories across threads.** A factory serving bindings in the game sessions of several engines may be called on more than one thread at once: whether a factory serves one engine, or every factory is thread-safe.
 11. **Reloading code.** Replacing a type's factory, and recreating the behaviors of its bindings from their parameter values.
 12. **World objects that change worlds.** Moving a world object from one world to another, which no operation does today: whether its bindings receive new behaviors from their factories, and what becomes of behaviors the app passed.
 13. **Bindings in model templates.** How a model template carries the bindings of the world objects created from it, and the binding row of CanvasCore's instantiation table.

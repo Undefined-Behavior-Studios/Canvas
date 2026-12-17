@@ -1,8 +1,8 @@
 # CanvasCore
 
-CanvasCore is the Canvas engine core: the [engine](#the-engine), which runs the games an app holds, [worlds and world objects](#worlds-and-world-objects), the scene graph, models, cameras, lights, UI graphs, and the **game runtime**, which runs the [worlds](#game-worlds) of a game, including those of a built [project](../CanvasProject/README.md). It takes no dependency on a graphics API; a graphics backend is loaded at runtime as a [plugin](#plugin-architecture). Its public interface is `src/Inc/CanvasCore.h`.
+CanvasCore is the Canvas engine core: the [engine](#the-engine), which runs an app's [game session](#game-sessions), [worlds and world objects](#worlds-and-world-objects), the scene graph, models, cameras, lights, UI graphs, and the **game runtime**, which runs the [worlds](#game-worlds) of a game session, including those of a built [project](../CanvasProject/README.md). It takes no dependency on a graphics API; a graphics backend is loaded at runtime as a [plugin](#plugin-architecture). Its public interface is `src/Inc/CanvasCore.h`.
 
-This spec is the **Canvas engine spec** that the [CanvasPkg](../CanvasPkg/README.md) and [CanvasProject](../CanvasProject/README.md) specs refer to: it defines how a game activates a built project's worlds, resolves path references, and instantiates package content.
+This spec is the **Canvas engine spec** that the [CanvasPkg](../CanvasPkg/README.md) and [CanvasProject](../CanvasProject/README.md) specs refer to: it defines how a game session activates a built project's worlds, resolves path references, and instantiates package content.
 
 ## Layers
 
@@ -10,11 +10,11 @@ CanvasCore's API has three layers:
 
 | Layer | Holds | Used by |
 |---|---|---|
-| **Engine** | `XEngine`: plugins, type registrations, its [graphics device and renderer](#graphics-device-and-renderer), its games, their [update](#the-engine), and their [clocks](#clocks) | Every app |
-| **Game runtime** | `XGame`, `XWorldRequest`, and the [streaming](#streaming) of package content | Every app, to hold and run its worlds |
+| **Engine** | `XEngine`: plugins, type registrations, its [graphics device and renderer](#graphics-device-and-renderer), its game sessions, their [update](#the-engine), and their [clocks](#clocks) | Every app |
+| **Game runtime** | `XGameSession`, `XWorldRequest`, and the [streaming](#streaming) of package content | Every app, to hold and run its worlds |
 | **World API** | `XWorld`, `XWorldObject`, scene nodes and their elements (`XMeshInstance`, `XMeshField`, `XCamera`, `XLight`, ...), `XModel`, `XUIGraph` | An app that builds and renders its own worlds, such as a model viewer, and the game runtime |
 
-Every world belongs to a game, so an app that builds its own worlds creates a game to hold them, and a game that runs a built project's content holds the worlds its packages define. Each world the game runtime runs is an `XWorld`, and each instance of package content is a world object.
+Every world belongs to a game session, so an app that builds its own worlds creates a game session to hold them, and a game session that runs a built project's content holds the worlds its packages define. Each world the game runtime runs is an `XWorld`, and each instance of package content is a world object.
 
 ## GEM Interface Model
 
@@ -54,12 +54,12 @@ A graphics backend holds no engine: the devices it creates belong to the engine 
 
 ## Live Objects
 
-A **live object** is an object that changes as its game runs: a game, its worlds and everything in them, and its own UI graphs and everything in them. Every live object has a **container**, which creates it and destroys it:
+A **live object** is an object that changes as its game session runs: a game session, its worlds and everything in them, and its own UI graphs and everything in them. Every live object has a **container**, which creates it and destroys it:
 
 | Container | Creates | Destroys |
 |---|---|---|
-| `XEngine` | Its games, with `CreateGame` | `DestroyGame` |
-| `XGame` | Its worlds and its own UI graphs, with `CreateWorld` and `CreateUIGraph` | `DestroyWorld`, `DestroyUIGraph` |
+| `XEngine` | Its game sessions, with `CreateGameSession` | `DestroyGameSession` |
+| `XGameSession` | Its worlds and its own UI graphs, with `CreateWorld` and `CreateUIGraph` | `DestroyWorld`, `DestroyUIGraph` |
 | `XWorld` | Its world objects, scene nodes, the nodes' elements, and UI graphs, with `CreateWorldObject`, `CreateSceneNode`, `CreateCamera`, `CreateLight`, `CreateMeshInstance` and the other element kinds, and `CreateUIGraph` | `DestroyWorldObject`, `DestroySceneNode`, `DestroyElement`, `DestroyUIGraph` |
 | `XUIGraph` | Its nodes and their elements, with `CreateNode`, and `CreateUITextElement` and the other UI element kinds | `DestroyNode`, `DestroyElement` |
 | A [behavior host](../../docs/Behaviors.md#behavior-hosts) | Its bindings, with `CreateBinding` | `DestroyBinding` |
@@ -68,9 +68,9 @@ A **live object** is an object that changes as its game runs: a game, its worlds
 - **Elements are created on a node.** A world or a UI graph creates each element on one of its nodes, such as `XWorld::CreateCamera(pNode, ...)`, and the node holds the element for its life. Destroying a node destroys its elements. Everything in a world or a UI graph is created and destroyed by that world or graph, and a node parameter says where it goes.
 - **Destroyed by its container.** `Destroy` ends an object's life, with the lives of the objects it contains. It releases the object's device resources at once, and the [render queue](../../docs/Rendering.md#render-queue) holds those that frames in flight use until the GPU has finished with them, so the app never synchronizes with the GPU to destroy an object. Destroying a world object or a UI graph node that has behavior bindings completes at the next update, which delivers its behaviors' callbacks (see [Worlds and World Objects](#worlds-and-world-objects)).
 - **A reference keeps an object's memory, not its life.** `Create` gives the caller a reference, which it keeps, copies, and releases as any GEM reference. A container holds each live object it contains, so the app's reference to a living object is never its last. After its object is destroyed, a reference reaches a **destroyed object**: each of its methods that returns a `Gem::Result` changes nothing and returns `Gem::Result::Unavailable`, each other method returns null, zero, or empty, and Debug builds log the call. `XObject::IsAlive` returns whether an object lives. A reference kept across frames, such as a behavior's reference to another world object, reaches a destroyed object once its object is destroyed.
-- **The engine is the root.** The app owns its `XEngine`, created with `CreateEngine`. Releasing the last reference to the engine destroys its games, with everything they contain, then releases its renderer and graphics device.
+- **The engine is the root.** The app owns its `XEngine`, created with `CreateEngine`. Releasing the last reference to the engine destroys its game sessions, with everything they contain, then releases its renderer and graphics device.
 
-Objects that do not change as a game runs, such as models, fonts, plugins, the engine's graphics device and renderer, and the graphics backend's resources, are not live objects. The app owns its references to them, and each lives while any reference to it does.
+Objects that do not change as a game session runs, such as models, fonts, plugins, the engine's graphics device and renderer, and the graphics backend's resources, are not live objects. The app owns its references to them, and each lives while any reference to it does.
 
 ## Threads
 
@@ -78,9 +78,9 @@ These rules cover every public CanvasCore interface. A graphics backend states i
 
 ### The Update Thread
 
-Each engine has one **update thread**, the thread that calls `CreateEngine`. Canvas objects are not thread-safe, and the [live objects](#live-objects) of an engine's games, with the `XEngine` methods that create, destroy, or update them, are called only on the engine's update thread. A method that returns a `Gem::Result`, called on one of them from another thread, changes nothing and returns `Gem::Result::WrongThread`, and Debug builds log every call on a live object from another thread.
+Each engine has one **update thread**, the thread that calls `CreateEngine`. Canvas objects are not thread-safe, and the [live objects](#live-objects) of an engine's game sessions, with the `XEngine` methods that create, destroy, or update them, are called only on the engine's update thread. A method that returns a `Gem::Result`, called on one of them from another thread, changes nothing and returns `Gem::Result::WrongThread`, and Debug builds log every call on a live object from another thread.
 
-The app runs the engine with `XEngine::Update`, once per frame on the update thread (see [The Engine](#the-engine)). It is the one call that advances the engine's games: each game's update, with the updates of its worlds and UI graphs, `XWorld::Update` and `XUIGraph::Update`, runs inside it. An app that runs games on separate threads creates an engine for each, and a process holds any number of engines.
+The app runs the engine with `XEngine::Update`, once per frame on the update thread (see [The Engine](#the-engine)). It is the one call that advances the engine's game sessions: each game session's update, with the updates of its worlds and UI graphs, `XWorld::Update` and `XUIGraph::Update`, runs inside it. An app that runs game sessions on separate threads creates an engine for each, and a process holds any number of engines.
 
 ### Any-Thread Calls
 
@@ -88,7 +88,7 @@ These calls may be made from any thread, concurrently:
 
 - `AddRef`, `Release`, and `QueryInterface`, on every object.
 - `LoadPlugin`, and the `XEngine` methods that register types and create objects other than live objects, such as `RegisterEventType`, `RegisterBehaviorType`, `CreateFont`, and `CreateModelBuilder`.
-- The methods of an `XModel` that read it. A model is immutable once built, and every game's world objects may instantiate it.
+- The methods of an `XModel` that read it. A model is immutable once built, and the world objects of every game session may instantiate it.
 
 An `XModelBuilder` is called by one thread at a time, which may be any thread, so a worker thread builds a model, and the graphics backend's creation calls build GPU resources on worker threads under the backend's own rules.
 
@@ -102,16 +102,16 @@ Canvas calls app code, such as behaviors, behavior factories, event handlers, an
 
 - **Worker threads call no app code, and report later.** Worker threads, Canvas's own and the app's, build immutable content, such as models and their GPU resources, and the update thread puts it to use. Canvas reports the results of its own work as events raised from a later `XEngine::Update`.
 - **The update thread waits only for work within a frame.** Canvas may split the work of an update across worker threads and wait for it within that update, such as for culling or animation. Long-running work, such as loading, reports its results at a later update, and the update thread waits for none of it.
-- **Teardown delivers no callbacks.** Destroying a world or a game, and releasing the last reference to an object, cancels pending work and delivers no callback to the behaviors and handlers it holds. Worker threads the object uses stop first.
+- **Teardown delivers no callbacks.** Destroying a world or a game session, and releasing the last reference to an object, cancels pending work and delivers no callback to the behaviors and handlers it holds. Worker threads the object uses stop first.
 - **Log sinks are called from any thread.** The `XLogger` an app passes to `CreateEngine` may be called from any thread, concurrently. It and an `XGfxBackend` the app implements, with the devices and resources the backend creates, are the app-supplied interfaces Canvas calls from its own threads; a backend's calls follow the thread rules of the graphics device interfaces.
 
 ### Loading on Several Threads
 
-Content is loaded in two steps: worker threads build immutable content, such as models with `XModelBuilder` and their GPU resources, and the update thread instantiates it into the game's worlds. A game loads its packages' content the same way (see [Streaming](#streaming)). An app that saves a world on another thread copies the state it saves on the update thread, and serializes the copy on the other thread.
+Content is loaded in two steps: worker threads build immutable content, such as models with `XModelBuilder` and their GPU resources, and the update thread instantiates it into a game session's worlds. A game session loads its packages' content the same way (see [Streaming](#streaming)). An app that saves a world on another thread copies the state it saves on the update thread, and serializes the copy on the other thread.
 
 ## The Engine
 
-The engine holds an app's graphics device and renderer, and the games the app runs, and updates the games:
+The engine holds an app's graphics device and renderer, and the app's game session, and updates the game session:
 
 ```cpp
 struct EngineDesc
@@ -133,41 +133,41 @@ The app calls `Update` once per frame on the update thread, with the real time e
 while (running)
 {
     // Pump window messages
-    pEngine->Update(dtime);     // each game: its clock, its events, its active world, its own UI graphs
+    pEngine->Update(dtime);     // the game session: its clock, its events, its active world, its own UI graphs
     // Render and present
 }
 ```
 
-`Update` advances the engine's clock by `dtime`, then updates each game, in the order the games were created (see [Game Update](#game-update)). Every change the app can observe in a game happens inside `Update`, and between two calls everything the app reads from the engine's games is stable.
+`Update` advances the engine's clock by `dtime`, then updates the engine's game session (see [Game Session Update](#game-session-update)); an engine that holds several game sessions updates them in the order they were created. Every change the app can observe in a game session happens inside `Update`, and between two calls everything the app reads from the engine's game sessions is stable.
 
 ### Graphics Device and Renderer
 
 An engine has one **graphics device** and one [renderer](../../docs/Rendering.md#renderer), which `CreateEngine` creates and the engine holds for its whole life:
 
 ```cpp
-XGfxDevice *XEngine::GetDevice();
+XGfxDevice *XEngine::GetGfxDevice();
 XRenderer *XEngine::GetRenderer();
 ```
 
-The worlds and UI graphs of every game the engine holds, and the content they show, use the engine's graphics device, and its renderer draws them with the device's render queue. The app creates its swap chains and other device resources, such as models, with the engine's device. The renderer is called on the engine's [update thread](#the-update-thread).
+The worlds and UI graphs of every game session the engine holds, and the content they show, use the engine's graphics device, and its renderer draws them with the device's render queue. The app creates its swap chains and other device resources, such as models, with the engine's device. The renderer is called on the engine's [update thread](#the-update-thread).
 
-An engine created with no `pGraphicsBackend` has no graphics device or renderer, and `GetDevice` and `GetRenderer` return `nullptr`. Its games hold no worlds or UI graphs: creating one fails with `Gem::Result::Unavailable`.
+An engine created with no `pGraphicsBackend` has no graphics device or renderer, and `GetGfxDevice` and `GetRenderer` return `nullptr`. Its game sessions hold no worlds or UI graphs: creating one fails with `Gem::Result::Unavailable`.
 
 ### Clocks
 
-Time is kept by **clocks**, which form a tree: the engine's clock, each game's clock under it, and each world's clock under its game's.
+Time is kept by **clocks**, which form a tree: the engine's clock, each game session's clock under it, and each world's clock under its game session's.
 
 ```cpp
 Gem::Result XEngine::SetMaxStep(float seconds);
-void XGame::SetPaused(bool paused);         // likewise XWorld
-void XGame::SetTimeScale(float scale);      // likewise XWorld
-double XGame::GetElapsedTime();             // likewise XEngine and XWorld
+void XGameSession::SetPaused(bool paused);      // likewise XWorld
+void XGameSession::SetTimeScale(float scale);   // likewise XWorld
+double XGameSession::GetElapsedTime();          // likewise XEngine and XWorld
 ```
 
-- **Steps.** `Update` gives the engine's clock a step of `dtime`, clamped to the engine's maximum step, 0.25 seconds by default, so a stall or a breakpoint does not lurch the games forward. Each other clock's step is its parent's step times its **time scale**, or zero while it is **paused**.
-- **Defaults.** A clock starts unpaused with a time scale of 1, so it follows its parent one to one until its pause or time scale is set. The app and behaviors set a game's or a world's pause and time scale, and the latest setting holds.
+- **Steps.** `Update` gives the engine's clock a step of `dtime`, clamped to the engine's maximum step, 0.25 seconds by default, so a stall or a breakpoint does not lurch the game sessions forward. Each other clock's step is its parent's step times its **time scale**, or zero while it is **paused**.
+- **Defaults.** A clock starts unpaused with a time scale of 1, so it follows its parent one to one until its pause or time scale is set. The app and behaviors set a game session's or a world's pause and time scale, and the latest setting holds.
 - **Elapsed time.** Each clock accumulates its steps into its elapsed time since its creation.
-- **Which clock.** A world's content, its world objects with their behaviors and animation, and its UI graphs, runs on its world's clock, so pausing a game pauses its worlds. A game's own UI graph runs on the game's clock, or on the engine's once `XUIGraph::SetClock(UIClock::Engine)` sets it, so a pause menu animates while its game is paused.
+- **Which clock.** A world's content, its world objects with their behaviors and animation, and its UI graphs, runs on its world's clock, so pausing a game session pauses its worlds. A game session's own UI graph runs on the game session's clock, or on the engine's once `XUIGraph::SetClock(UIClock::Engine)` sets it, so a pause menu animates while its game session is paused.
 
 **Precision.** A step is a `float` in seconds. Elapsed time is a `double` in seconds: a `float` holds elapsed time to 2 ms after 4.5 hours and to 7.8 ms after a day, where a `double` holds it to about 0.1 microseconds after 30 years.
 
@@ -177,7 +177,7 @@ double XGame::GetElapsedTime();             // likewise XEngine and XWorld
 
 A **world** (`XWorld`) is everything that exists in one place, such as a game level, an entire open world with streaming regions, a main menu, or a loading screen. Several worlds may exist and be shown at once, such as a loading screen shown until the next level is ready, or a character preview drawn over a game in progress. Each world holds its own state, such as its background and its UI graphs. Settings that apply to every world, such as display gamma, upscaling, the frame-rate display, and logging, belong to the engine as a whole.
 
-A world holds a scene graph, a set of **world objects** (`XWorldObject`), and the **UI graphs** of its screen-space UI, such as its HUD and menus, drawn over the rendered world. A UI graph shown independently of every world, such as a console, is one of the game's own UI graphs.
+A world holds a scene graph, a set of **world objects** (`XWorldObject`), and the **UI graphs** of its screen-space UI, such as its HUD and menus, drawn over the rendered world. A UI graph shown independently of every world, such as a console, is one of the game session's own UI graphs.
 
 A world object holds the state of something in a world: an instance of a model, with its nodes, skeleton instances, and animation controller, nodes the app builds itself, or state with no nodes at all, such as a computer opponent in a strategy game. A world object has a scene node as its **root node**, the top of the nodes it is made of, or has no root node and no nodes. `XWorld::CreateWorldObject` creates a world object in the world, not yet placed: an [instance](#instantiation) of a model, whose root node is the instance root, or an empty world object, which the app gives a root node with `XWorldObject::SetRootNode`. `XWorld::DestroyWorldObject` destroys it (see Destruction below). A world object is in its world for its whole life.
 
@@ -232,53 +232,55 @@ A world is an [event source](../../docs/Events.md#event-sources), and raises the
 - **Delivery.** A world raises its events from inside `XWorld::Update`, before it updates the world's world objects, in the order they happen. A call that causes an event, such as `XWorld::DestroyWorldObject`, raises no event itself. A world object due for destruction that has been moved or detached when its event is due has none.
 - **Calls from a handler.** A handler may call any method of its engine's live objects except `XEngine::Update`, as [app code that Canvas calls](#app-code) may. The events its calls cause are raised by the same `XWorld::Update`, before it updates the world's world objects.
 
-## Games
+## Game Sessions
 
-A **game** (`XGame`) holds the worlds of one game and its own UI graphs, and runs its active world. The engine creates and destroys its games:
+A **game session** (`XGameSession`) is one run of a game: it holds the run's worlds and its own UI graphs, and runs its active world. The engine creates and destroys its game sessions:
 
 ```cpp
-Gem::Result XEngine::CreateGame(const char *name, XGame **ppGame);
-Gem::Result XEngine::DestroyGame(XGame *pGame);
+Gem::Result XEngine::CreateGameSession(const char *name, XGameSession **ppSession);
+Gem::Result XEngine::DestroyGameSession(XGameSession *pSession);
 ```
 
-`CreateGame` creates a game with no worlds, and the engine holds it until `DestroyGame` or the engine's release. `DestroyGame` destroys a game, with its worlds and its own UI graphs.
+`CreateGameSession` creates a game session with no worlds, and the engine holds it until `DestroyGameSession` or the engine's release. `DestroyGameSession` destroys a game session, with its worlds and its own UI graphs.
+
+An app usually runs one game session. An engine holds several when separate runs share its graphics device, renderer, and loaded content, each with its own worlds, clock, and active world: an editor's edit session beside a play session that tests the game in the editor, or the server session and client sessions of a networked game run in one process.
 
 **Worlds.**
 
 ```cpp
-Gem::Result XGame::CreateWorld(XWorld **ppWorld, const char *name = nullptr);
-Gem::Result XGame::DestroyWorld(XWorld *pWorld);
-Gem::Result XGame::ActivateWorld(XWorld *pWorld);
+Gem::Result XGameSession::CreateWorld(XWorld **ppWorld, const char *name = nullptr);
+Gem::Result XGameSession::DestroyWorld(XWorld *pWorld);
+Gem::Result XGameSession::ActivateWorld(XWorld *pWorld);
 ```
 
-`CreateWorld` creates a world in the game, with a root node and no world objects, which renders with the engine's graphics device. `DestroyWorld` destroys a world that is not the game's active world, with everything in it. `ActivateWorld` makes one of the game's worlds the active world at the game's next update, and supersedes an outstanding [request](#requesting-a-world).
+`CreateWorld` creates a world in the game session, with a root node and no world objects, which renders with the engine's graphics device. `DestroyWorld` destroys a world that is not the game session's active world, with everything in it. `ActivateWorld` makes one of the game session's worlds the active world at the game session's next update, and supersedes an outstanding [request](#requesting-a-world).
 
-### Game Update
+### Game Session Update
 
-`XEngine::Update` updates each of its games in turn. A game's update advances its clock, raises its events, updates its active world, as `XWorld::Update` does, and then updates its own UI graphs, as `XUIGraph::Update` does. Every change the app can observe in a game happens inside its update: a request's status, the active world, instances that finished loading, and the events that report them. The game's other worlds keep their state, and their clocks hold.
+`XEngine::Update` updates its game session, or each of its game sessions in turn. A game session's update advances its clock, raises its events, updates its active world, as `XWorld::Update` does, and then updates its own UI graphs, as `XUIGraph::Update` does. Every change the app can observe in a game session happens inside its update: a request's status, the active world, instances that finished loading, and the events that report them. The game session's other worlds keep their state, and their clocks hold.
 
 ## Game Worlds
 
-A game that runs a built project's content offers the worlds the built project lists in `worlds`. Each entry is a **world definition**: one [world bundle](../CanvasPkg/README.md#worlds), its always-present content, and its [world regions](../CanvasPkg/README.md#world-regions). Loading a world definition creates an `XWorld`, and the game keeps it supplied while it is loaded, adding and removing the world objects of its regions as they stream.
+A game session that runs a built project's content offers the worlds the built project lists in `worlds`. Each entry is a **world definition**: one [world bundle](../CanvasPkg/README.md#worlds), its always-present content, and its [world regions](../CanvasPkg/README.md#world-regions). Loading a world definition creates an `XWorld`, and the game session keeps it supplied while it is loaded, adding and removing the world objects of its regions as they stream.
 
-- **One world is active.** From the first activation on, a game has exactly one **active world**: the world its latest successful request activated. Other worlds may be loaded at the same time, such as the next level loading while a loading screen is active.
+- **One world is active.** From the first activation on, a game session has exactly one **active world**: the world its latest successful request activated. Other worlds may be loaded at the same time, such as the next level loading while a loading screen is active.
 - **Menus and HUDs are UI graphs.** A world's menus and HUD are its [UI graphs](#worlds-and-world-objects), drawn over the rendered world. A startup screen is a world whose content is mostly UI, and an in-game options screen can be a UI graph of the current world.
-- `XGame::GetActiveWorld` returns the active world, or null before the first activation.
+- `XGameSession::GetActiveWorld` returns the active world, or null before the first activation.
 
 ### Requesting a World
 
 Every change of the active world is a request:
 
 ```cpp
-Gem::Result XGame::RequestWorld(const char *worldPath, XWorldRequest **ppRequest);
+Gem::Result XGameSession::RequestWorld(const char *worldPath, XWorldRequest **ppRequest);
 ```
 
-`worldPath` is one of the built project's `worlds` entries, written `package/bundle` with the package's project name. `RequestWorld` returns an error for a request it can reject at once, such as a world the built project does not list, and otherwise returns a request that the game carries out over its later updates: it loads the world, and activates it once it is loaded. The app requests worlds today; content that requests worlds, such as a menu button or a portal, uses the same operation.
+`worldPath` is one of the built project's `worlds` entries, written `package/bundle` with the package's project name. `RequestWorld` returns an error for a request it can reject at once, such as a world the built project does not list, and otherwise returns a request that the game session carries out over its later updates: it loads the world, and activates it once it is loaded. The app requests worlds today; content that requests worlds, such as a menu button or a portal, uses the same operation.
 
 - **One request is outstanding.** A new request supersedes the outstanding one, which then reports `Superseded`.
 - **A failed request leaves the active world active.** A world that fails to load, such as one with a path reference that does not resolve, is reported as failed, and the active world is unchanged.
 
-An `XWorldRequest` reports its progress. Its status changes only inside the game's update:
+An `XWorldRequest` reports its progress. Its status changes only inside the game session's update:
 
 | Status | Meaning |
 |---|---|
@@ -288,9 +290,9 @@ An `XWorldRequest` reports its progress. Its status changes only inside the game
 | `Failed` | The world did not load; `GetResult` returns the cause, and the log holds the details |
 | `Superseded` | A later request replaced this one before it was activated |
 
-### Game Events
+### Game Session Events
 
-A game is an [event source](../../docs/Events.md#event-sources), and raises these events:
+A game session is an [event source](../../docs/Events.md#event-sources), and raises these events:
 
 | Event type | Arguments | Raised when |
 |---|---|---|
@@ -298,21 +300,21 @@ A game is an [event source](../../docs/Events.md#event-sources), and raises thes
 | `WorldDeactivated` | `World`: the world | The active world is replaced |
 | `WorldRequestFailed` | `Request`: the request | A request fails |
 
-- **Delivery.** A game raises its events on its engine's update thread, from inside its update, in the order they happen. A call that causes an event, such as `RequestWorld`, raises no event itself.
-- **Calls from a handler.** A handler may call any method of its engine's live objects, such as `RequestWorld` or a method of one of its game's worlds, except `XEngine::Update`. A world requested from inside a handler is carried out by the game's later updates.
+- **Delivery.** A game session raises its events on its engine's update thread, from inside its update, in the order they happen. A call that causes an event, such as `RequestWorld`, raises no event itself.
+- **Calls from a handler.** A handler may call any method of its engine's live objects, such as `RequestWorld` or a method of one of its game session's worlds, except `XEngine::Update`. A world requested from inside a handler is carried out by the game session's later updates.
 
-Handling these events is optional: polling an `XWorldRequest` and calling `GetActiveWorld` observe the same changes, since both change only inside the game's update.
+Handling these events is optional: polling an `XWorldRequest` and calling `GetActiveWorld` observe the same changes, since both change only inside the game session's update.
 
 
 ## Path Resolution
 
-The engine resolves each [path reference](../CanvasPkg/README.md#paths) in a package through the game's built project: the path's package name resolves by CanvasProject's [package-name rules](../CanvasProject/README.md#package-names), its bundle and asset names resolve through that package's name directories, and the asset it names has the `AssetType` the path's field declares. [Export names](../CanvasPkg/README.md#exports-and-imports) resolve within the placed bundle's `ExportList`.
+The engine resolves each [path reference](../CanvasPkg/README.md#paths) in a package through the game session's built project: the path's package name resolves by CanvasProject's [package-name rules](../CanvasProject/README.md#package-names), its bundle and asset names resolve through that package's name directories, and the asset it names has the `AssetType` the path's field declares. [Export names](../CanvasPkg/README.md#exports-and-imports) resolve within the placed bundle's `ExportList`.
 
 A path that does not resolve, or resolves to an asset of another type, fails the load of the content that holds it: a world whose content holds one fails its request. A project build validates every path, so such a path means the project's package files differ from the ones the build validated together.
 
 **Bone names** resolve when the engine loads the asset that holds them, within the skeleton that asset references (see CanvasPkg's [Package Data Types](../CanvasPkg/README.md#package-data-types)): a skin's bones and a socket's parent bone become bone indices of that skeleton, as does each bone track's bone. A skin or socket whose bone name does not resolve fails the load of the content that holds it, as a path does. A bone track whose bone name does not resolve is left out of its animation, and the load logs it, so the animation plays on the bones it does resolve. As with paths, a project build validates every bone name.
 
-**Shared assets are loaded once per game.** A shared asset that several instances or worlds use, such as a texture, is loaded once and kept while any loaded content uses it.
+**Shared assets are loaded once per game session.** A shared asset that several instances or worlds use, such as a texture, is loaded once and kept while any loaded content uses it.
 
 ## Instantiation
 
@@ -348,16 +350,16 @@ An instance root's local transform is the instance's instance transform, and the
 
 ## Streaming
 
-A game's content moves through these states:
+A game session's content moves through these states:
 
 | State | Holds |
 |---|---|
 | **Built project open** | Every package's header and name directories |
 | **World loaded** | A world bundle's always-present content, and the shared assets it uses |
-| **World active** | The loaded world that is the game's active world |
+| **World active** | The loaded world that is the game session's active world |
 | **Region resident** | A world region's content, loaded while the region's `StreamingBounds` is near a streaming source, as a top-level world object |
 
-Loading runs on worker threads, and its results are applied inside the game's update. Which worlds stay loaded when they are not active, what a streaming source is, the distances at which regions load and unload, and how content requested at runtime is loaded, are open; they are the next part of this spec to define.
+Loading runs on worker threads, and its results are applied inside the game session's update. Which worlds stay loaded when they are not active, what a streaming source is, the distances at which regions load and unload, and how content requested at runtime is loaded, are open; they are the next part of this spec to define.
 
 ## API Reference
 
@@ -375,7 +377,7 @@ The [API reference](../../docs/CanvasCore/CanvasCore.md) describes each public i
 
 Directions the current design leaves room for. None are committed plans:
 
-- **Input**: one input pipeline per game. The app connects its window to its `XGame` once, and the game takes in the window's input messages and passes each through a chain of stages, in order:
+- **Input**: one input pipeline per game session. The app connects its window to its `XGameSession` once, and the game session takes in the window's input messages and passes each through a chain of stages, in order:
   1. The active world's UI graphs, topmost first, through the same processing as `XUIGraph::SendInput`.
   2. The active input context, which maps devices to named actions, such as `Jump`, with each world able to select its context.
   3. Picking: the world object under the pointer.
@@ -383,7 +385,7 @@ Directions the current design leaves room for. None are committed plans:
   A stage that handles an input stops it from reaching the stages after it, so a click on a button does not also reach gameplay. Every stage raises [events](../../docs/Events.md): actions as events that game code and behaviors handle, and pointer events on a picked world object as on a UI graph node. `XUIGraph::SendInput` stays the way to pass input to a UI graph the pipeline does not reach, such as one drawn into a texture on an object in a world, and `XRawInput` stays the way to poll device state.
 - **Overlay content**: UI content types in packages, so a world declares its overlays, and an interface for pushing an overlay over the active world.
 - **Content-driven requests**: content that requests worlds and instances, such as a menu button bound to a world or a script on a portal, through the same operations the app uses.
-- **Game frames**: a game holds the composition of its frames, its [frame sequence](../../docs/Rendering.md#frame-sequence), the views it draws and the graphs rendered into each, built through public `XGame` methods as its worlds are. `XEngine::Update` renders each game's frames with the engine's renderer after updating it, and the app keeps its loop, the message pump, and the wall clock.
-- **Worlds without a device**: worlds and their content free of any graphics device, which the renderer makes resident on its device when it draws them, so that a server or a tool runs a game with no renderer.
+- **Game session frames**: a game session holds the composition of its frames, its [frame sequence](../../docs/Rendering.md#frame-sequence), the views it draws and the graphs rendered into each, built through public `XGameSession` methods as its worlds are. `XEngine::Update` renders each game session's frames with the engine's renderer after updating it, and the app keeps its loop, the message pump, and the wall clock.
+- **Worlds without a device**: worlds and their content free of any graphics device, which the renderer makes resident on its device when it draws them, so that a server or a tool runs a game session with no renderer.
 - **Counted pauses**: a clock's pause counted per request, as a streaming unit's pins are, so that two owners of a pause, such as a pause menu and a cutscene, do not end each other's.
-- **Deferred calls**: a call, made from any thread, that queues work to run on an engine's update thread at its next `XEngine::Update`, so that a loading thread hands its results to a game through Canvas instead of through a queue of the app's own. It relates to deferred event delivery ([Events Open Issue 2](../../docs/Events.md#open-issues)).
+- **Deferred calls**: a call, made from any thread, that queues work to run on an engine's update thread at its next `XEngine::Update`, so that a loading thread hands its results to a game session through Canvas instead of through a queue of the app's own. It relates to deferred event delivery ([Events Open Issue 2](../../docs/Events.md#open-issues)).
