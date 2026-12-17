@@ -234,7 +234,7 @@ struct XBehavior : public Gem::XGeneric
 
 ### Lifecycle
 
-Canvas calls a behavior's lifecycle callbacks on its game's [update thread](../src/CanvasCore/README.md#the-update-thread), from inside `XWorld::Update`, and its event handlers from inside `RaiseEvent` (see Handlers below). OnCreate, OnActivate, OnDeactivate, and OnDestroy are delivered after the world's events and before it updates its world objects, including for the world objects the events' handlers destroy; OnUpdate is delivered during the update of its world object (see Open Issue 2):
+Canvas calls a behavior's lifecycle callbacks on its engine's [update thread](../src/CanvasCore/README.md#the-update-thread), from inside `XWorld::Update`, and its event handlers from inside `RaiseEvent` (see Handlers below). OnCreate, OnActivate, OnDeactivate, and OnDestroy are delivered after the world's events and before it updates its world objects, including for the world objects the events' handlers destroy; OnUpdate is delivered during the update of its world object (see Open Issue 2):
 
 1. **OnCreate**, with the behavior's binding, once the binding's world object is in a world and the instantiation that created the world object, including the world objects of its nested instances, is complete. For a binding whose behavior comes from its type's factory, Canvas calls `CreateBehavior` immediately before OnCreate. A factory whose `CreateBehavior` fails, or a behavior whose `OnCreate` fails, has its failure logged, and the binding has no behavior and receives no further callback.
 2. **OnActivate**, after OnCreate when its world object is active, and when its world object becomes active; **OnDeactivate** when its world object becomes inactive.
@@ -247,9 +247,9 @@ A disabled binding's behavior receives OnActivate and OnDeactivate like any othe
 
 **Teardown.** Destroying a world or a game, and releasing the engine, delivers no callback to the behaviors of the hosts they hold, including those pending destruction: a behavior frees its resources in its destructor. Releasing a reference to a world object or a binding delivers no callback, since a reference keeps only the object's memory.
 
-**Calls from a callback.** A behavior's callback may call any method of its game's [live objects](../src/CanvasCore/README.md#live-objects), such as its world, its world objects, their hosts, and their bindings, except `XGame::Update`. A binding it creates or destroys, including its own, and a world object it destroys, including its own, receive their callbacks at the next `XWorld::Update`. A behavior whose binding is destroyed during the current `XWorld::Update` receives no further OnUpdate in it, and a behavior whose binding is destroyed, or whose world object is destroyed, receives no further call from the handlers `BehaviorBase::Listen` added.
+**Calls from a callback.** A behavior's callback may call any method of its engine's [live objects](../src/CanvasCore/README.md#live-objects), such as its world, its world objects, their hosts, and their bindings, except `XEngine::Update`. A binding it creates or destroys, including its own, and a world object it destroys, including its own, receive their callbacks at the next `XWorld::Update`. A behavior whose binding is destroyed during the current `XWorld::Update` receives no further OnUpdate in it, and a behavior whose binding is destroyed, or whose world object is destroyed, receives no further call from the handlers `BehaviorBase::Listen` added.
 
-**Handlers.** A behavior's event handlers run on its game's update thread, inside the `RaiseEvent` that delivers each event: inside `XWorld::Update` for the events of a behavior's callback or of the world, and outside it for an event the game raises between updates. A handler runs nested inside the callback or handler that raised its event, which may be a callback of the same behavior. A handler may call what a behavior's callback may call.
+**Handlers.** A behavior's event handlers run on its engine's update thread, inside the `RaiseEvent` that delivers each event: inside `XWorld::Update` for the events of a behavior's callback or of the world, and outside it for an event the game raises between updates. A handler runs nested inside the callback or handler that raised its event, which may be a callback of the same behavior. A handler may call what a behavior's callback may call.
 
 ### UI Graph Nodes
 
@@ -270,11 +270,11 @@ A binding on a UI graph node follows the rules this spec gives for a binding on 
 
 ### Threads
 
-- **One thread per game.** Every call Canvas makes to game or script code for a world, `XBehaviorFactory::CreateBehavior` and each `XBehavior` callback, is made on its game's update thread, from inside `XWorld::Update`, and each event handler from inside `RaiseEvent` on that thread. Canvas worker threads, such as those that load content, make no such calls.
-- **No concurrency within a game.** Every call for a game is made on one thread, so calls for a game never overlap except by nesting: a handler runs inside the callback or handler that raised its event.
+- **One thread per engine.** Every call Canvas makes to game or script code for a world, `XBehaviorFactory::CreateBehavior` and each `XBehavior` callback, is made on its engine's update thread, from inside `XWorld::Update`, and each event handler from inside `RaiseEvent` on that thread. Canvas worker threads, such as those that load content, make no such calls.
+- **No concurrency within an engine.** Every call for an engine's games is made on one thread, so those calls never overlap except by nesting: a handler runs inside the callback or handler that raised its event.
 - **Destructors.** A behavior's destructor runs on the thread that releases its last reference, which may be any thread. A destructor frees the behavior's own resources, and calls neither Canvas nor other behaviors.
 - **Registration.** `XEngine::RegisterBehaviorType` may be called from any thread, and the engine carries out registrations one at a time. A world uses a registration from its next `XWorld::Update` on.
-- **Several games.** Games with different update threads make their calls on their own threads, so a factory that serves bindings in several such games may be called on more than one thread at once.
+- **Several engines.** Each engine makes its calls on its own update thread, so a factory that serves bindings in the games of several engines may be called on more than one thread at once.
 
 ## Communication
 
@@ -399,7 +399,7 @@ Behaviors are independent of the language that implements them:
 - A behavior type is a name and a schema, and any code that registers a behavior factory for it, or passes behaviors to `CreateBinding`, carries it out.
 - Schemas are data, so a language that declares parameters in its source generates schema files with a tool, and content builds and editors read them the same way.
 - `XBehavior` and `XBehaviorFactory` are GEM interfaces, which a binding layer wraps for another language.
-- Every callback for one game is on its update thread.
+- Every callback for one engine's games is on its update thread.
 
 ## Open Issues
 
@@ -412,7 +412,7 @@ Behaviors are independent of the language that implements them:
 7. **Script code in packages.** May a package carry script source or bytecode as assets, which a script runtime loads to register factories for the types its scripts carry out?
 8. **Services.** How a behavior reaches what lies outside its world, such as the game runtime to request a world, or app systems such as input.
 9. **Actions.** Actions a behavior type declares, such as a door's `Open`, that input and the connections content declares run (see [Events](Events.md#future-directions)).
-10. **Factories across threads.** A factory serving bindings in games with different update threads may be called on more than one thread at once: whether a factory serves the games of one thread, or every factory is thread-safe.
+10. **Factories across threads.** A factory serving bindings in the games of several engines may be called on more than one thread at once: whether a factory serves one engine, or every factory is thread-safe.
 11. **Reloading code.** Replacing a type's factory, and recreating the behaviors of its bindings from their parameter values.
 12. **World objects that change worlds.** Moving a world object from one world to another, which no operation does today: whether its bindings receive new behaviors from their factories, and what becomes of behaviors the app passed.
 13. **Bindings in model templates.** How a model template carries the bindings of the world objects created from it, and the binding row of CanvasCore's instantiation table.
