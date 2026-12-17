@@ -7,7 +7,7 @@ Rendering is split by responsibility:
 | Part | Responsibility |
 |---|---|
 | **World** | Content: its scene graph, its world objects, its background, and its UI graphs, kept up to date by `XWorld::Update` |
-| **Frame sequence** | Composition: the views of a frame, in order, and the graphs rendered into each. Written by an app, or by a game from its content. |
+| **Frame sequence** | Composition: the views of a frame, in order, and the graphs rendered into each. Written by an app, or by a game session from its content. |
 | **Renderer** | What to draw: CanvasCore's `XRenderer` checks the frame sequence, culls each scene graph for its camera, and turns the graphs into plain data describing the frame |
 | **Culler** | Visibility: for each world, the bounds of the renderable elements and lights of its scene graph, and the ones a camera or light can reach. Internal to CanvasCore. |
 | **Render queue** | How to draw: the graphics backend's `XGfxRenderQueue` records a frame from its description, with the backend's passes, resources, and barriers, and presents swap chains |
@@ -78,11 +78,11 @@ pRenderer->EndFrame();
 pRenderer->Present(pSwapChain);                       // each swap chain drawn into
 ```
 
-Graphs are updated before they are rendered, by `XWorld::Update` for a world's scene graph and UI graphs and by `XUIGraph::Update` for a game's own UI graph, both inside `XEngine::Update`, and are rendered as they stand.
+Graphs are updated before they are rendered, by `XWorld::Update` for a world's scene graph and UI graphs and by `XUIGraph::Update` for a game session's own UI graph, both inside `XEngine::Update`, and are rendered as they stand.
 
 The frame's views draw in the order they began. A view that samples a surface sees what the views before it in the frame drew into that surface, so a minimap's view comes before the view that shows the minimap, in the same frame. After the frame, each texture it drew into is ready to sample. `Present` presents a swap chain, showing what the frame drew into its back buffer.
 
-The same frame sequence describes a frame whether an app makes its calls or a game makes them from its content (see CanvasCore's [Future Directions](../src/CanvasCore/README.md#future-directions)).
+The same frame sequence describes a frame whether an app makes its calls or a game session makes them from its content (see CanvasCore's [Future Directions](../src/CanvasCore/README.md#future-directions)).
 
 ## Renderer
 
