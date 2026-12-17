@@ -9,7 +9,7 @@ CanvasUI is part of the Canvas engine core. [CanvasCore](../src/CanvasCore/READM
 | Concept | Interface | What it is |
 |---|---|---|
 | **UI graph** | `XUIGraph` | A tree of nodes rendered into a view, such as a world's HUD, a console, or a tool window |
-| **Node** | `XUINode` | A rectangle in the graph: it has a layout, a box it draws (background, border, corners), the elements bound to it, and its children |
+| **Node** | `XUINode` | A rectangle in the graph: it has a layout, a box it draws (background, border, corners), the elements it holds, and its children |
 | **Element** | `XUIElement` | Content drawn in a node's box, text (`XUITextElement`) or an image (`XUIImageElement`), or a [control](#controls) |
 | **Font** | `XFont` | A font face, read from font data |
 | **Style sheet** | `XUIStyleSheet` | Rules that set node properties by class and state |
@@ -22,7 +22,7 @@ A node is an [event source](Events.md#event-sources), which raises the [input an
 
 ## Hosting
 
-A UI graph is created by `XWorld::CreateUIGraph`, which makes it one of the world's UI graphs, or by `XGame::CreateUIGraph`, which makes it one of the game's own UI graphs, shown independently of every world.
+A UI graph is created by `XWorld::CreateUIGraph`, which makes it one of the world's UI graphs, or by `XGame::CreateUIGraph`, which makes it one of the game's own UI graphs, shown independently of every world. The same container destroys it, with `DestroyUIGraph`.
 
 - **World UI graphs** are updated by `XWorld::Update`, after the world's world objects, and drawn over the rendered world, each over the UI graphs created before it. A world's HUD and menus are its UI graphs.
 - **Game UI graphs** are updated by `XGame::Update`, after the active world, and drawn by the app, such as a console drawn over every world, or the panels of a tool window.
@@ -39,7 +39,7 @@ A node's **border box** is the rectangle layout gives it. Its **padding box** li
 
 A node has:
 
-- **Children**, in order. `XUINode::AddChild` and `InsertChild` move a node, with its subtree, from any parent. `RemoveChild` takes a node, with its subtree, out of the graph, so that the app may add it back, and `XUIGraph::ReleaseNode` takes it out and releases the graph's reference to it. Adding a node to its own subtree, or removing a node that is not a child, fails with `Gem::Result::InvalidArg` and changes nothing.
+- **Children**, in order. `XUINode::AddChild` and `InsertChild` move a node, with its subtree, from any parent. `RemoveChild` takes a node, with its subtree, out of the graph, so that the app may add it back. `XUIGraph::CreateNode` creates a node under a parent, and `XUIGraph::DestroyNode` destroys a node with its subtree. Adding a node to its own subtree, or removing a node that is not a child, fails with `Gem::Result::InvalidArg` and changes nothing.
 - **Layout properties**, which [layout](#layout) uses to size and place it and its children.
 - **Box properties**: background color, border width and color per edge, corner radius per corner, and opacity, which multiplies the opacity of the node's subtree.
 - **Text properties**, which its text elements use and which its descendants inherit (see [Text](#text)).
@@ -54,7 +54,7 @@ A property set on a node with `XUINode::Set...` is the node's **own value**, whi
 
 ## Elements
 
-An element is bound to one node, with `XUINode::BindElement`, and draws in that node's box.
+A UI graph creates each element on one of its nodes, with `XUIGraph::CreateUITextElement`, `CreateUIImageElement`, and the other element kinds, each given the node, and destroys it with `XUIGraph::DestroyElement`. The node holds the element for its life, and destroying the node destroys its elements. An element draws in its node's box.
 
 - **Text element** (`XUITextElement`): UTF-8 text, laid out in the node's content box with the node's text properties. An auto-sized node is sized to its text.
 - **Image element** (`XUIImageElement`): a surface, or a rectangle of one, drawn in the node's content box with a tint color. Its fit is one of **stretch**, **contain** (the whole image, keeping its aspect ratio), **cover** (fills the box, keeping its aspect ratio, cropped), or **nine-slice**, which keeps the image's four corners at their size, stretches its edges along one axis, and stretches its center, by the slice insets the element gives. An auto-sized node is sized to its image.
@@ -182,13 +182,13 @@ Canvas registers CanvasUI's event types when the engine is created, and nodes ra
 | `Caret` | `Int` | The caret's byte offset in the composed text |
 | Modifiers: `Shift`, `Ctrl`, `Alt` | `Bool` | Whether either key of the modifier is held |
 
-**Control events.** A control raises its events from the node it is bound to, and they bubble. The [Controls](#controls) table lists each control's events.
+**Control events.** A control raises its events from its node, and they bubble. The [Controls](#controls) table lists each control's events.
 
 ## Controls
 
-A **control** is an element that gives its node interaction. Canvas carries out the interaction: as the [default actions](#input) of the input events that reach its node, a control sets its node's states and raises **control events**. A control is bound to a node with `XUINode::BindElement`, like any element, and a style sheet selects the node by the control's type name, such as `Button`.
+A **control** is an element that gives its node interaction. Canvas carries out the interaction: as the [default actions](#input) of the input events that reach its node, a control sets its node's states and raises **control events**. A UI graph creates a control on its node with the control's `XUIGraph::CreateUI<Kind>Element`, like any element, and a style sheet selects the node by the control's type name, such as `Button`.
 
-A control's content is its node's other elements and box. A button's label is a text element or an image element bound to the button's node, a button with an icon beside its label has a child node for each, and its background is the node's box, which a style sheet changes with the node's hovered and pressed states:
+A control's content is its node's other elements and box. A button's label is a text element or an image element of the button's node, a button with an icon beside its label has a child node for each, and its background is the node's box, which a style sheet changes with the node's hovered and pressed states:
 
 ```
 Button { background-color: #2D2D30; padding: 4 8; }
@@ -203,7 +203,7 @@ A control that draws more than its node's box and elements draws its **parts** i
 | `CheckBox` | `XUICheckBoxElement` | Toggles its node's checked state when clicked, and draws its box before its node's other elements | `box`, `check` | `Toggled` (`Checked`: `Bool`) |
 | `Slider` | `XUISliderElement` | Holds a value between a minimum and a maximum, set by dragging its thumb along its track, by clicking the track, or by arrow keys | `track`, `fill`, `thumb` | `ValueChanged` (`Value`: `Float`) |
 | `ScrollView` | `XUIScrollViewElement` | Scrolls its node's children within its node's padding box, which clips them, by the wheel, by dragging its scroll bars, and by keyboard navigation | `scrollbar`, `scrollthumb` | `Scrolled` (`Offset`: `Vector2`, in UI units) |
-| `TextBox` | `XUITextBoxElement` | Edits the text of the text element bound to its node, on one line or many, with a caret, selection, clipboard copy, cut, and paste, and undo of its edits | `caret`, `selection` | `TextChanged`, `Submitted` |
+| `TextBox` | `XUITextBoxElement` | Edits the text of its node's text element, on one line or many, with a caret, selection, clipboard copy, cut, and paste, and undo of its edits | `caret`, `selection` | `TextChanged`, `Submitted` |
 | `List` | `XUIListElement` | Shows the items of an [item source](#item-sources) as a scrolled column of row nodes, its node's children, with single or multiple selection | | `SelectionChanged`, `ItemInvoked` (`Item`: `Int64`) |
 | `Tree` | `XUITreeElement` | A list whose items have children, shown when their item is expanded | `expander` | `SelectionChanged`, `ItemInvoked`, `Expanded`, `Collapsed` (each `Item`: `Int64`) |
 
@@ -250,7 +250,7 @@ Glyph atlas pages are surfaces of the graph's graphics device. A glyph is added 
 
 ## Threads
 
-A UI graph follows CanvasCore's [thread rules](../src/CanvasCore/README.md#threads). A UI graph, its nodes, and their elements are live objects of its game, called on the game's [update thread](../src/CanvasCore/README.md#the-update-thread). A UI graph calls app code, its nodes' event handlers and its lists' and trees' `XUIItemSource` methods, on that thread, from inside its `XUIGraph::Update`, which `XGame::Update` runs: inside the world's `XWorld::Update` for a world's UI graph, and after the active world's update for a game's own UI graph. A handler may change any node of the graph. `XUIGraph::Update` processes the queued input messages in order, hit testing each against the layout of the previous update, then resolves styles, lays out, and builds the draw list, so the changes made during an update, by input or by handlers, show in its draw list.
+A UI graph follows CanvasCore's [thread rules](../src/CanvasCore/README.md#threads). A UI graph, its nodes, and their elements are [live objects](../src/CanvasCore/README.md#live-objects) of its game, called on the game's [update thread](../src/CanvasCore/README.md#the-update-thread). A UI graph calls app code, its nodes' event handlers and its lists' and trees' `XUIItemSource` methods, on that thread, from inside its `XUIGraph::Update`, which `XGame::Update` runs: inside the world's `XWorld::Update` for a world's UI graph, and after the active world's update for a game's own UI graph. A handler may change any node of the graph. `XUIGraph::Update` processes the queued input messages in order, hit testing each against the layout of the previous update, then resolves styles, lays out, and builds the draw list, so the changes made during an update, by input or by handlers, show in its draw list.
 
 ## Future Directions
 
