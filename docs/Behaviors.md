@@ -238,7 +238,7 @@ Canvas calls a behavior's lifecycle callbacks on its engine's [update thread](..
 
 1. **OnCreate**, with the behavior's binding, once the binding's world object is in a world and the instantiation that created the world object, including the world objects of its nested instances, is complete. For a binding whose behavior comes from its type's factory, Canvas calls `CreateBehavior` immediately before OnCreate. A factory whose `CreateBehavior` fails, or a behavior whose `OnCreate` fails, has its failure logged, and the binding has no behavior and receives no further callback.
 2. **OnActivate**, after OnCreate when its world object is active, and when its world object becomes active; **OnDeactivate** when its world object becomes inactive.
-3. **OnUpdate**, with the elapsed time, while its world object is active and its binding is enabled.
+3. **OnUpdate**, with the step of its world's [clock](../src/CanvasCore/README.md#clocks), while its world object is active and its binding is enabled.
 4. **OnDestroy**, when its binding is destroyed, or its world object is destroyed, with `XWorld::DestroyWorldObject` or as a world object due for destruction. A behavior whose world object is active receives OnDeactivate first. The binding then releases the behavior.
 
 A disabled binding's behavior receives OnActivate and OnDeactivate like any other, and no OnUpdate.
@@ -259,7 +259,7 @@ A binding on a UI graph node follows the rules this spec gives for a binding on 
 |---|---|
 | Its world object | Its UI graph node |
 | Its world, and `XWorld::Update` | The world that holds its UI graph, and `XWorld::Update`; for one of the game's own UI graphs, the UI graph, and `XUIGraph::Update` |
-| The elapsed time | The `dtime` of `XWorld::Update`; for one of the game's own UI graphs, the `dtime` of its `XUIGraph::Update` |
+| The step of its world's clock | The step of its world's clock; for one of the game's own UI graphs, the step of the clock it runs on |
 | Active | In its UI graph's tree, under the root node, while the UI graph is in a world or is one of the game's own |
 | In a world, once its instantiation is complete | In the tree of a UI graph that is in a world or is one of the game's own, once the instantiation that created the node, if any, is complete |
 | Destroyed | Destroyed with `XUIGraph::DestroyNode`, with its subtree, or with its UI graph, by `XWorld::DestroyUIGraph` or `XGame::DestroyUIGraph` |
