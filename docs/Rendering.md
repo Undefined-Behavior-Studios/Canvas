@@ -86,11 +86,10 @@ The same frame sequence describes a frame whether an app makes its calls or a ga
 
 ## Renderer
 
-A renderer belongs to a game and draws frames with the render queue of the game's graphics device:
+An engine has one renderer, which `CreateEngine` creates with the engine's graphics device, and which draws frames with that device's render queue (see CanvasCore's [Graphics Device and Renderer](../src/CanvasCore/README.md#graphics-device-and-renderer)):
 
 ```cpp
-Gem::Result XGame::CreateRenderer(XRenderer **ppRenderer);
-Gem::Result XGame::DestroyRenderer(XRenderer *pRenderer);
+XRenderer *XEngine::GetRenderer();
 ```
 
 Between `BeginFrame` and `EndFrame`, the renderer builds the frame's description:
@@ -152,13 +151,13 @@ Drawing a view is the same for every view, whatever is drawn into it: the target
 | `XRenderer::EndView`, `RenderSceneGraph`, `RenderUIGraph` | `Unavailable` | Called between views |
 | `XRenderer::RenderSceneGraph`, `RenderUIGraph` | `BadPointer` | The camera or UI graph is `nullptr` |
 | `XRenderer::RenderSceneGraph` | `Unavailable` | The camera's node is outside its world's scene graph; the view is unchanged |
-| `XRenderer::RenderSceneGraph`, `RenderUIGraph` | `InvalidArg` | The camera's world or the UI graph was created with another device; the view is unchanged |
+| `XRenderer::RenderSceneGraph`, `RenderUIGraph` | `InvalidArg` | The camera's world or the UI graph belongs to another engine, and so another device; the view is unchanged |
 | `XRenderer::EndFrame` | `Unavailable` | Called outside a frame, or a view has begun and has yet to end |
 | `XRenderer::EndFrame`, `XRenderer::Present` | Other | The render queue's failure |
 
 ## Threads
 
-Rendering follows CanvasCore's [thread rules](../src/CanvasCore/README.md#threads). A renderer is a [live object](../src/CanvasCore/README.md#live-objects) of its game, called on its engine's [update thread](../src/CanvasCore/README.md#the-update-thread), so rendering never overlaps the updates of what it renders. The render queue is called by its renderer.
+Rendering follows CanvasCore's [thread rules](../src/CanvasCore/README.md#threads). An engine's renderer is called on the engine's [update thread](../src/CanvasCore/README.md#the-update-thread), so rendering never overlaps the updates of what it renders. The render queue is called by its renderer.
 
 ## Where Each Part Is Specified
 
