@@ -246,7 +246,7 @@ A draw list holds:
 
 Each primitive has a **clip rectangle**, the intersection of the padding boxes of its node's clipping ancestors, and of its node's own padding box when the primitive draws one of the node's elements and the node clips its contents, and an opacity, the product of its node's and its ancestors' opacities. A graphics backend draws a draw list in order, blending each primitive over the ones before it in premultiplied alpha, and needs no knowledge of nodes, layout, or text.
 
-Glyph atlas pages are surfaces of the graph's graphics device. A glyph is added to an atlas page the first time it is drawn, and the next frame that draws the graph's draw list carries the glyph's pixels as a write to the page, which the graphics backend makes before it draws the draw list.
+Glyph atlas pages are surfaces of the engine's graphics device. A glyph is added to an atlas page the first time it is drawn, and the next frame that draws the graph's draw list carries the glyph's pixels as a write to the page, which the graphics backend makes before it draws the draw list.
 
 ## Threads
 

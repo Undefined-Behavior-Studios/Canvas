@@ -1,8 +1,8 @@
 # CanvasCore
 
-CanvasCore is the Canvas engine core: the [engine](#the-engine), which runs the games an app holds, [worlds and world objects](#worlds-and-world-objects), the scene graph, models, cameras, lights, UI graphs, and the **game runtime** that opens a game from its built [project](../CanvasProject/README.md) and runs its [worlds](#game-worlds). It takes no dependency on a graphics API; a graphics backend is loaded at runtime as a [plugin](#plugin-architecture). Its public interface is `src/Inc/CanvasCore.h`.
+CanvasCore is the Canvas engine core: the [engine](#the-engine), which runs the games an app holds, [worlds and world objects](#worlds-and-world-objects), the scene graph, models, cameras, lights, UI graphs, and the **game runtime**, which runs the [worlds](#game-worlds) of a game, including those of a built [project](../CanvasProject/README.md). It takes no dependency on a graphics API; a graphics backend is loaded at runtime as a [plugin](#plugin-architecture). Its public interface is `src/Inc/CanvasCore.h`.
 
-This spec is the **Canvas engine spec** that the [CanvasPkg](../CanvasPkg/README.md) and [CanvasProject](../CanvasProject/README.md) specs refer to: it defines how the engine opens a built project, activates its worlds, resolves path references, and instantiates package content.
+This spec is the **Canvas engine spec** that the [CanvasPkg](../CanvasPkg/README.md) and [CanvasProject](../CanvasProject/README.md) specs refer to: it defines how a game activates a built project's worlds, resolves path references, and instantiates package content.
 
 ## Layers
 
@@ -10,11 +10,11 @@ CanvasCore's API has three layers:
 
 | Layer | Holds | Used by |
 |---|---|---|
-| **Engine** | `XEngine`: plugins, type registrations, its games, their [update](#the-engine), and their [clocks](#clocks) | Every app |
-| **Game runtime** | `XGame`, `XWorldRequest`, and the [streaming](#streaming) of package content | Every app, to hold its worlds; an app that runs a game's content opens the game from its built project |
+| **Engine** | `XEngine`: plugins, type registrations, its [graphics device and renderer](#graphics-device-and-renderer), its games, their [update](#the-engine), and their [clocks](#clocks) | Every app |
+| **Game runtime** | `XGame`, `XWorldRequest`, and the [streaming](#streaming) of package content | Every app, to hold and run its worlds |
 | **World API** | `XWorld`, `XWorldObject`, scene nodes and their elements (`XMeshInstance`, `XMeshField`, `XCamera`, `XLight`, ...), `XModel`, `XUIGraph` | An app that builds and renders its own worlds, such as a model viewer, and the game runtime |
 
-Every world belongs to a game, so an app that builds its own worlds creates a game with no packages to hold them, and a game opened from a built project holds the worlds its packages define. Each world the game runtime runs is an `XWorld`, and each instance of package content is a world object.
+Every world belongs to a game, so an app that builds its own worlds creates a game to hold them, and a game that runs a built project's content holds the worlds its packages define. Each world the game runtime runs is an `XWorld`, and each instance of package content is a world object.
 
 ## GEM Interface Model
 
@@ -22,7 +22,7 @@ Canvas objects expose functionality through **GEM interfaces**, a COM-inspired s
 
 Interfaces are declared with `GEM_INTERFACE_DECLARE` and mapped in concrete classes via `BEGIN_GEM_INTERFACE_MAP` / `GEM_INTERFACE_ENTRY` macros. This gives Canvas a binary-stable ABI boundary and makes the plugin architecture possible. Every call that can fail returns a `Gem::Result`.
 
-Canvas implements its own interfaces, and an app passes to Canvas only objects that Canvas or its graphics backend created. The interfaces an app implements are named as such, such as the `XLogger` it passes to `CreateEngine`, and the `XBehavior` and `XBehaviorFactory` it passes for [behaviors](../../docs/Behaviors.md), which Canvas holds by reference count. The app receives what a Canvas object reports as [events](../../docs/Events.md), through the `XEventHandler` objects it adds to the object, which the object holds by reference count.
+Canvas implements its own interfaces, and an app passes to Canvas only objects that Canvas or its graphics backend created. The interfaces an app implements are named as such, such as the `XLogger` it passes to `CreateEngine`, the `XGfxBackend` it may pass there in place of a loaded backend (see [Plugin Architecture](#plugin-architecture)), and the `XBehavior` and `XBehaviorFactory` it passes for [behaviors](../../docs/Behaviors.md), which Canvas holds by reference count. The app receives what a Canvas object reports as [events](../../docs/Events.md), through the `XEventHandler` objects it adds to the object, which the object holds by reference count.
 
 ### Method Names
 
@@ -42,16 +42,24 @@ A typed creator and a generic destroyer share their verbs, such as `XWorld::Crea
 
 ## Plugin Architecture
 
-Plugins, such as graphics backends, are shared libraries loaded at runtime. The host calls `XEngine::LoadPlugin(path)`, which loads the library, calls its exported `CreateCanvasPlugin` factory, and returns the module's `XPlugin`. Each family of plugins declares a typed interface that inherits `XPlugin`, and the host gets it with `QueryInterface`. A graphics backend's interface is `XGfxBackend`. A family interface's creation methods take typed descriptions of what they create, such as the validation a graphics device runs with. This keeps CanvasCore free of any graphics-API dependency and leaves room for alternative backends.
+Plugins, such as graphics backends, are shared libraries loaded at runtime, independently of any engine:
+
+```cpp
+Gem::Result LoadPlugin(const char *path, XPlugin **ppPlugin);
+```
+
+`LoadPlugin` loads the library, calls its exported `CreateCanvasPlugin` factory, and returns the module's `XPlugin`. A loaded library stays loaded until the process exits, so every object a plugin creates may outlive the references to its plugin. Each family of plugins declares a typed interface that inherits `XPlugin`, and the host gets it with `QueryInterface`. A graphics backend's interface is `XGfxBackend`, which the app passes to `CreateEngine` (see [The Engine](#the-engine)). A family interface's creation methods take typed descriptions of what they create, such as the validation a graphics device runs with. This keeps CanvasCore free of any graphics-API dependency and leaves room for alternative backends.
+
+A graphics backend holds no engine: the devices it creates belong to the engine that creates them, and several engines share one backend. An app may implement `XGfxBackend` itself, such as a backend linked into the app or one that wraps a loaded backend.
 
 ## Live Objects
 
-A **live object** is an object that changes as its game runs: a game, its worlds and everything in them, its own UI graphs and everything in them, and its renderers. Every live object has a **container**, which creates it and destroys it:
+A **live object** is an object that changes as its game runs: a game, its worlds and everything in them, and its own UI graphs and everything in them. Every live object has a **container**, which creates it and destroys it:
 
 | Container | Creates | Destroys |
 |---|---|---|
 | `XEngine` | Its games, with `CreateGame` | `DestroyGame` |
-| `XGame` | Its worlds, its own UI graphs, and its renderers, with `CreateWorld`, `CreateUIGraph`, and `CreateRenderer` | `DestroyWorld`, `DestroyUIGraph`, `DestroyRenderer` |
+| `XGame` | Its worlds and its own UI graphs, with `CreateWorld` and `CreateUIGraph` | `DestroyWorld`, `DestroyUIGraph` |
 | `XWorld` | Its world objects, scene nodes, the nodes' elements, and UI graphs, with `CreateWorldObject`, `CreateSceneNode`, `CreateCamera`, `CreateLight`, `CreateMeshInstance` and the other element kinds, and `CreateUIGraph` | `DestroyWorldObject`, `DestroySceneNode`, `DestroyElement`, `DestroyUIGraph` |
 | `XUIGraph` | Its nodes and their elements, with `CreateNode`, and `CreateUITextElement` and the other UI element kinds | `DestroyNode`, `DestroyElement` |
 | A [behavior host](../../docs/Behaviors.md#behavior-hosts) | Its bindings, with `CreateBinding` | `DestroyBinding` |
@@ -60,9 +68,9 @@ A **live object** is an object that changes as its game runs: a game, its worlds
 - **Elements are created on a node.** A world or a UI graph creates each element on one of its nodes, such as `XWorld::CreateCamera(pNode, ...)`, and the node holds the element for its life. Destroying a node destroys its elements. Everything in a world or a UI graph is created and destroyed by that world or graph, and a node parameter says where it goes.
 - **Destroyed by its container.** `Destroy` ends an object's life, with the lives of the objects it contains. It releases the object's device resources at once, and the [render queue](../../docs/Rendering.md#render-queue) holds those that frames in flight use until the GPU has finished with them, so the app never synchronizes with the GPU to destroy an object. Destroying a world object or a UI graph node that has behavior bindings completes at the next update, which delivers its behaviors' callbacks (see [Worlds and World Objects](#worlds-and-world-objects)).
 - **A reference keeps an object's memory, not its life.** `Create` gives the caller a reference, which it keeps, copies, and releases as any GEM reference. A container holds each live object it contains, so the app's reference to a living object is never its last. After its object is destroyed, a reference reaches a **destroyed object**: each of its methods that returns a `Gem::Result` changes nothing and returns `Gem::Result::Unavailable`, each other method returns null, zero, or empty, and Debug builds log the call. `XObject::IsAlive` returns whether an object lives. A reference kept across frames, such as a behavior's reference to another world object, reaches a destroyed object once its object is destroyed.
-- **The engine is the root.** The app owns its `XEngine`, created with `CreateEngine`. Releasing the last reference to the engine destroys its games, with everything they contain.
+- **The engine is the root.** The app owns its `XEngine`, created with `CreateEngine`. Releasing the last reference to the engine destroys its games, with everything they contain, then releases its renderer and graphics device.
 
-Objects that do not change as a game runs, such as models, fonts, plugins, and the graphics backend's devices and resources, are not live objects. The app owns its references to them, and each lives while any reference to it does.
+Objects that do not change as a game runs, such as models, fonts, plugins, the engine's graphics device and renderer, and the graphics backend's resources, are not live objects. The app owns its references to them, and each lives while any reference to it does.
 
 ## Threads
 
@@ -79,7 +87,7 @@ The app runs the engine with `XEngine::Update`, once per frame on the update thr
 These calls may be made from any thread, concurrently:
 
 - `AddRef`, `Release`, and `QueryInterface`, on every object.
-- The `XEngine` methods that load plugins, register types, and create objects other than live objects, such as `LoadPlugin`, `RegisterEventType`, `RegisterBehaviorType`, `CreateFont`, and `CreateModelBuilder`.
+- `LoadPlugin`, and the `XEngine` methods that register types and create objects other than live objects, such as `RegisterEventType`, `RegisterBehaviorType`, `CreateFont`, and `CreateModelBuilder`.
 - The methods of an `XModel` that read it. A model is immutable once built, and every game's world objects may instantiate it.
 
 An `XModelBuilder` is called by one thread at a time, which may be any thread, so a worker thread builds a model, and the graphics backend's creation calls build GPU resources on worker threads under the backend's own rules.
@@ -95,7 +103,7 @@ Canvas calls app code, such as behaviors, behavior factories, event handlers, an
 - **Worker threads call no app code, and report later.** Worker threads, Canvas's own and the app's, build immutable content, such as models and their GPU resources, and the update thread puts it to use. Canvas reports the results of its own work as events raised from a later `XEngine::Update`.
 - **The update thread waits only for work within a frame.** Canvas may split the work of an update across worker threads and wait for it within that update, such as for culling or animation. Long-running work, such as loading, reports its results at a later update, and the update thread waits for none of it.
 - **Teardown delivers no callbacks.** Destroying a world or a game, and releasing the last reference to an object, cancels pending work and delivers no callback to the behaviors and handlers it holds. Worker threads the object uses stop first.
-- **Log sinks are called from any thread.** The `XLogger` an app passes to `CreateEngine` may be called from any thread, concurrently. It is the one app-supplied interface Canvas calls from its own threads.
+- **Log sinks are called from any thread.** The `XLogger` an app passes to `CreateEngine` may be called from any thread, concurrently. It and an `XGfxBackend` the app implements, with the devices and resources the backend creates, are the app-supplied interfaces Canvas calls from its own threads; a backend's calls follow the thread rules of the graphics device interfaces.
 
 ### Loading on Several Threads
 
@@ -103,12 +111,21 @@ Content is loaded in two steps: worker threads build immutable content, such as 
 
 ## The Engine
 
-The engine holds the games an app runs, and updates them:
+The engine holds an app's graphics device and renderer, and the games the app runs, and updates the games:
 
 ```cpp
-Gem::Result CreateEngine(XLogger *pLogger, XEngine **ppEngine);
+struct EngineDesc
+{
+    XLogger        *pLogger = nullptr;
+    XGfxBackend    *pGraphicsBackend = nullptr;                 // nullptr for an engine with no graphics
+    GfxValidation   GraphicsValidation = GfxValidation::Off;    // the validation of the engine's graphics device
+};
+
+Gem::Result CreateEngine(const EngineDesc &desc, XEngine **ppEngine);
 Gem::Result XEngine::Update(float dtime);
 ```
+
+`CreateEngine` creates the engine with everything it renders with: it holds `pGraphicsBackend`, creates the engine's graphics device with it, with `GraphicsValidation`, and creates the engine's renderer on that device. When any of them fails, `CreateEngine` fails with its result, and `*ppEngine` is `nullptr`. The engine logs to `pLogger`, which may be `nullptr`.
 
 The app calls `Update` once per frame on the update thread, with the real time elapsed since its previous call, in seconds. The app's loop keeps its windows' message pump and the wall clock, and paces its frames:
 
@@ -122,6 +139,19 @@ while (running)
 ```
 
 `Update` advances the engine's clock by `dtime`, then updates each game, in the order the games were created (see [Game Update](#game-update)). Every change the app can observe in a game happens inside `Update`, and between two calls everything the app reads from the engine's games is stable.
+
+### Graphics Device and Renderer
+
+An engine has one **graphics device** and one [renderer](../../docs/Rendering.md#renderer), which `CreateEngine` creates and the engine holds for its whole life:
+
+```cpp
+XGfxDevice *XEngine::GetDevice();
+XRenderer *XEngine::GetRenderer();
+```
+
+The worlds and UI graphs of every game the engine holds, and the content they show, use the engine's graphics device, and its renderer draws them with the device's render queue. The app creates its swap chains and other device resources, such as models, with the engine's device. The renderer is called on the engine's [update thread](#the-update-thread).
+
+An engine created with no `pGraphicsBackend` has no graphics device or renderer, and `GetDevice` and `GetRenderer` return `nullptr`. Its games hold no worlds or UI graphs: creating one fails with `Gem::Result::Unavailable`.
 
 ### Clocks
 
@@ -204,29 +234,16 @@ A world is an [event source](../../docs/Events.md#event-sources), and raises the
 
 ## Games
 
-A **game** (`XGame`) holds the worlds of one game, its own UI graphs, and its renderers, and runs its active world. The engine creates and destroys its games:
+A **game** (`XGame`) holds the worlds of one game and its own UI graphs, and runs its active world. The engine creates and destroys its games:
 
 ```cpp
-struct GameDesc
-{
-    XGfxDevice     *pDevice;
-    const char     *ProjectPath;    // a built project's manifest; nullptr for a game with no packages
-    const char     *Name;
-};
-
-Gem::Result XEngine::CreateGame(const GameDesc &desc, XGame **ppGame);
+Gem::Result XEngine::CreateGame(const char *name, XGame **ppGame);
 Gem::Result XEngine::DestroyGame(XGame *pGame);
 ```
 
-The game renders with `pDevice`. A game created with a `ProjectPath` is opened from a **built project**, the form of a project manifest that a project build writes (see CanvasProject's [Building a Project](../CanvasProject/README.md#building-a-project)). A game created without one has no packages, and the app builds its worlds in code.
+`CreateGame` creates a game with no worlds, and the engine holds it until `DestroyGame` or the engine's release. `DestroyGame` destroys a game, with its worlds and its own UI graphs.
 
-**Opening a built project.** `CreateGame` reads and validates the manifest, and opens every package it lists with `CCpkgReader`, reading each package's header and name directories and no payload. The packages and their [package names](../CanvasProject/README.md#package-names) are then fixed for the game's lifetime.
-
-**Failure.** Opening succeeds only when the manifest is a valid built project and every package it lists opens. A missing package file, a file that is not a package, or a manifest entry that is not a `package` fails the open. On failure, `CreateGame` returns the failing `Gem::Result`, writes `*ppGame` as null, and logs each problem it found, naming the manifest entry and file.
-
-**Startup.** When the built project declares a `defaultWorld`, `CreateGame` requests it, as [`RequestWorld`](#requesting-a-world) would, and `XGame::GetWorldRequest` returns that request, so the app can show its progress. A built project without a `defaultWorld` opens a game with no world requested, and its first world is the one the app requests.
-
-**Worlds built in code.**
+**Worlds.**
 
 ```cpp
 Gem::Result XGame::CreateWorld(XWorld **ppWorld, const char *name = nullptr);
@@ -234,7 +251,7 @@ Gem::Result XGame::DestroyWorld(XWorld *pWorld);
 Gem::Result XGame::ActivateWorld(XWorld *pWorld);
 ```
 
-`CreateWorld` creates a world in the game, with a root node and no world objects, which renders with the game's device. `DestroyWorld` destroys a world that is not the game's active world, with everything in it. `ActivateWorld` makes one of the game's worlds the active world at the game's next update, and supersedes an outstanding [request](#requesting-a-world).
+`CreateWorld` creates a world in the game, with a root node and no world objects, which renders with the engine's graphics device. `DestroyWorld` destroys a world that is not the game's active world, with everything in it. `ActivateWorld` makes one of the game's worlds the active world at the game's next update, and supersedes an outstanding [request](#requesting-a-world).
 
 ### Game Update
 
@@ -242,7 +259,7 @@ Gem::Result XGame::ActivateWorld(XWorld *pWorld);
 
 ## Game Worlds
 
-A game offers the worlds its built project lists in `worlds`. Each entry is a **world definition**: one [world bundle](../CanvasPkg/README.md#worlds), its always-present content, and its [world regions](../CanvasPkg/README.md#world-regions). Loading a world definition creates an `XWorld`, and the game keeps it supplied while it is loaded, adding and removing the world objects of its regions as they stream.
+A game that runs a built project's content offers the worlds the built project lists in `worlds`. Each entry is a **world definition**: one [world bundle](../CanvasPkg/README.md#worlds), its always-present content, and its [world regions](../CanvasPkg/README.md#world-regions). Loading a world definition creates an `XWorld`, and the game keeps it supplied while it is loaded, adding and removing the world objects of its regions as they stream.
 
 - **One world is active.** From the first activation on, a game has exactly one **active world**: the world its latest successful request activated. Other worlds may be loaded at the same time, such as the next level loading while a loading screen is active.
 - **Menus and HUDs are UI graphs.** A world's menus and HUD are its [UI graphs](#worlds-and-world-objects), drawn over the rendered world. A startup screen is a world whose content is mostly UI, and an in-game options screen can be a UI graph of the current world.
@@ -335,7 +352,7 @@ A game's content moves through these states:
 
 | State | Holds |
 |---|---|
-| **Game open** | Every package's header and name directories |
+| **Built project open** | Every package's header and name directories |
 | **World loaded** | A world bundle's always-present content, and the shared assets it uses |
 | **World active** | The loaded world that is the game's active world |
 | **Region resident** | A world region's content, loaded while the region's `StreamingBounds` is near a streaming source, as a top-level world object |
@@ -366,6 +383,7 @@ Directions the current design leaves room for. None are committed plans:
   A stage that handles an input stops it from reaching the stages after it, so a click on a button does not also reach gameplay. Every stage raises [events](../../docs/Events.md): actions as events that game code and behaviors handle, and pointer events on a picked world object as on a UI graph node. `XUIGraph::SendInput` stays the way to pass input to a UI graph the pipeline does not reach, such as one drawn into a texture on an object in a world, and `XRawInput` stays the way to poll device state.
 - **Overlay content**: UI content types in packages, so a world declares its overlays, and an interface for pushing an overlay over the active world.
 - **Content-driven requests**: content that requests worlds and instances, such as a menu button bound to a world or a script on a portal, through the same operations the app uses.
-- **Game frames**: a game holds the composition of its frames, its [frame sequence](../../docs/Rendering.md#frame-sequence), the views it draws and the graphs rendered into each, built through public `XGame` methods as its worlds are. `XEngine::Update` renders each game's frames after updating it, and the app keeps its loop, the message pump, and the wall clock.
+- **Game frames**: a game holds the composition of its frames, its [frame sequence](../../docs/Rendering.md#frame-sequence), the views it draws and the graphs rendered into each, built through public `XGame` methods as its worlds are. `XEngine::Update` renders each game's frames with the engine's renderer after updating it, and the app keeps its loop, the message pump, and the wall clock.
+- **Worlds without a device**: worlds and their content free of any graphics device, which the renderer makes resident on its device when it draws them, so that a server or a tool runs a game with no renderer.
 - **Counted pauses**: a clock's pause counted per request, as a streaming unit's pins are, so that two owners of a pause, such as a pause menu and a cutscene, do not end each other's.
 - **Deferred calls**: a call, made from any thread, that queues work to run on an engine's update thread at its next `XEngine::Update`, so that a loading thread hands its results to a game through Canvas instead of through a queue of the app's own. It relates to deferred event delivery ([Events Open Issue 2](../../docs/Events.md#open-issues)).

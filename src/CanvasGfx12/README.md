@@ -1,6 +1,6 @@
 # CanvasGfx12
 
-The Direct3D 12 graphics backend for Canvas. CanvasGfx12 is loaded at runtime as a DLL plugin via `XEngine::LoadPlugin` and exposes `XGfxDevice`, from which all GPU objects are created.
+The Direct3D 12 graphics backend for Canvas. CanvasGfx12 is a DLL plugin, loaded at runtime, and exposes `XGfxDevice`, from which all GPU objects are created.
 
 This document describes the current state of the design. CanvasGfx12 is still being developed; subsystems described here may be extended, restructured, or replaced as the project evolves.
 
@@ -28,7 +28,7 @@ All public types are [GEM](../../deps/GEM) interfaces. GEM is a lightweight COM-
 
 ## Plugin Entry Point
 
-The DLL exports a `CreateCanvasPlugin` factory. CanvasCore calls this in `LoadPlugin` to obtain the plugin, whose `XGfxBackend` interface creates `CDevice12` objects on demand. The plugin has no static registration; all wiring happens through GEM interface discovery.
+The DLL exports a `CreateCanvasPlugin` factory. CanvasCore's `LoadPlugin` calls it to obtain the plugin, whose `XGfxBackend` interface creates `CDevice12` objects on demand. The plugin has no static registration; all wiring happens through GEM interface discovery.
 
 ## Life of a Frame
 
