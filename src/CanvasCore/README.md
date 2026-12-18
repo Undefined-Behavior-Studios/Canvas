@@ -11,10 +11,10 @@ CanvasCore's API has three layers:
 | Layer | Holds | Used by |
 |---|---|---|
 | **Engine** | `XEngine`: plugins, type registrations, its [graphics device and renderer](#graphics-device-and-renderer), its game sessions, their [update](#the-engine), and their [clocks](#clocks) | Every app |
-| **Game runtime** | `XGameSession`, `XWorldRequest`, and the [streaming](#streaming) of package content | Every app, to hold and run its worlds |
+| **Game runtime** | `XGameSession`, `XWorldRequest`, and the [streaming](#streaming) of package content | Every app, to run its worlds |
 | **World API** | `XWorld`, `XWorldObject`, scene nodes and their elements (`XMeshInstance`, `XMeshField`, `XCamera`, `XLight`, ...), `XModel`, `XUIGraph` | An app that builds and renders its own worlds, such as a model viewer, and the game runtime |
 
-Every world belongs to a game session, so an app that builds its own worlds creates a game session to hold them, and a game session that runs a built project's content holds the worlds its packages define. Each world the game runtime runs is an `XWorld`, and each instance of package content is a world object.
+Every world belongs to a game session, so an app that builds its own worlds creates a game session to run them, and a game session that runs a built project's content holds the worlds its packages define. Each world the game runtime runs is an `XWorld`, and each instance of package content is a world object.
 
 ## GEM Interface Model
 
@@ -30,15 +30,15 @@ Every method that begins something has one opposite, and an interface uses the p
 
 | Pair | Means |
 |---|---|
-| `Create` / `Destroy` | A container makes a [live object](#live-objects) and ends its life |
-| `Create`, `Load` / `Release` | The app receives an object it owns, such as its `XEngine`, a model, or a font, and drops its reference |
+| `Create`, `Load` / `Release` | The caller receives a reference to a new GEM object, such as its `XEngine`, a model, or a font, and releases it (see [Live Objects](#live-objects)) |
+| `Create` / `Destroy` | The caller makes something that is not reference counted, and ends it |
 | `AddRef` / `Release` | A reference, as GEM counts them |
-| `Add`, `Insert` / `Remove` | An existing object joins or leaves a relationship, such as a node's children, an event source's handlers, or a world's streaming sources; nothing is created or destroyed |
+| `Add`, `Insert` / `Remove` | An object joins or leaves a collection, which keeps a strong reference to it while it is in the collection, such as the engine's game sessions, a world's world objects, a node's children and elements, an event source's handlers, or a world's streaming sources |
 | `Attach` / `Detach` | A world object joins or leaves its world's scene graph, at a node |
 | `Open` / `Close` | A session over an external resource, such as a file |
 | `Activate` / `Deactivate`, `Begin` / `End`, `Register` / `Unregister`, `Pin` / `Unpin` | As named |
 
-A typed creator and a generic destroyer share their verbs, such as `XWorld::CreateCamera` and `XWorld::DestroyElement`.
+An `Add` method given a description, rather than an object, makes the object it describes, such as `XEngine::AddGameSession` and `XSceneNode::AddCamera`. A `Create` or `Add` method that makes an object fills the caller's `XFoo **` with a strong reference to it, which the caller releases. An `Add` method's `XFoo **` is optional.
 
 ## Plugin Architecture
 
@@ -54,23 +54,29 @@ A graphics backend holds no engine: the devices it creates belong to the engine 
 
 ## Live Objects
 
-A **live object** is an object that changes as its game session runs: a game session, its worlds and everything in them, and its own UI graphs and everything in them. Every live object has a **container**, which creates it and destroys it:
+A **live object** is an object that changes as its game session runs: a game session, its worlds and everything in them, and its own UI graphs and everything in them.
 
-| Container | Creates | Destroys |
-|---|---|---|
-| `XEngine` | Its game sessions, with `CreateGameSession` | `DestroyGameSession` |
-| `XGameSession` | Its worlds and its own UI graphs, with `CreateWorld` and `CreateUIGraph` | `DestroyWorld`, `DestroyUIGraph` |
-| `XWorld` | Its world objects, scene nodes, the nodes' elements, and UI graphs, with `CreateWorldObject`, `CreateSceneNode`, `CreateCamera`, `CreateLight`, `CreateMeshInstance` and the other element kinds, and `CreateUIGraph` | `DestroyWorldObject`, `DestroySceneNode`, `DestroyElement`, `DestroyUIGraph` |
-| `XUIGraph` | Its nodes and their elements, with `CreateNode`, and `CreateUITextElement` and the other UI element kinds | `DestroyNode`, `DestroyElement` |
-| A [behavior host](../../docs/Behaviors.md#behavior-hosts) | Its bindings, with `CreateBinding` | `DestroyBinding` |
+- **An object lives while a strong reference to it does.** Releasing its last reference destroys it, which releases the references it keeps. A caller may keep any reference it receives, in a `Gem::TGemPtr` or counted itself, and releases it.
+- **`Create` keeps no reference.** A `Create` method keeps no reference to what it makes, so the reference it returns is the object's only one.
+- **A collection keeps a reference to each object in it.** An object's `Add` methods put an object into one of its collections, which keeps a strong reference to it until `Remove` takes it out or the collection's object is destroyed:
 
-- **Created in its container.** A live object exists in its container from its creation until its destruction. A world object that a world creates is in that world from the start, and not yet in its scene graph. A scene node is created under the parent node it is given, or with no parent.
-- **Elements are created on a node.** A world or a UI graph creates each element on one of its nodes, such as `XWorld::CreateCamera(pNode, ...)`, and the node holds the element for its life. Destroying a node destroys its elements. Everything in a world or a UI graph is created and destroyed by that world or graph, and a node parameter says where it goes.
-- **Destroyed by its container.** `Destroy` ends an object's life, with the lives of the objects it contains. It releases the object's device resources at once, and the [render queue](../../docs/Rendering.md#render-queue) holds those that frames in flight use until the GPU has finished with them, so the app never synchronizes with the GPU to destroy an object. Destroying a world object or a UI graph node that has behavior bindings completes at the next update, which delivers its behaviors' callbacks (see [Worlds and World Objects](#worlds-and-world-objects)).
-- **A reference keeps an object's memory, not its life.** `Create` gives the caller a reference, which it keeps, copies, and releases as any GEM reference. A container holds each live object it contains, so the app's reference to a living object is never its last. After its object is destroyed, a reference reaches a **destroyed object**: each of its methods that returns a `Gem::Result` changes nothing and returns `Gem::Result::Unavailable`, each other method returns null, zero, or empty, and Debug builds log the call. `XObject::IsAlive` returns whether an object lives. A reference kept across frames, such as a behavior's reference to another world object, reaches a destroyed object once its object is destroyed.
-- **The engine is the root.** The app owns its `XEngine`, created with `CreateEngine`. Releasing the last reference to the engine destroys its game sessions, with everything they contain, then releases its renderer and graphics device.
+  | Object | Collection | Add | Remove |
+  |---|---|---|---|
+  | `XEngine` | Its game sessions | `AddGameSession` | `RemoveGameSession` |
+  | `XGameSession` | Its worlds and its own UI graphs | `AddWorld`, `AddUIGraph` | `RemoveWorld`, `RemoveUIGraph` |
+  | `XWorld` | Its world objects and its UI graphs | `AddWorldObject`, `AddUIGraph` | `RemoveWorldObject`, `RemoveUIGraph` |
+  | `XWorldObject` | Its root node | `SetRootNode` | `SetRootNode` |
+  | `XSceneNode` | Its children and its elements | `AddChildNode`, `Move` given the node as the new parent, `InsertChildBefore`, `InsertChildAfter`, and the scene element kinds' `Add` methods, such as `AddCamera` and `AddLight` | `RemoveChildNode`, `Move` given another parent, `RemoveSceneElement` |
+  | `XUIGraph` | Its nodes | `AddNode` | `RemoveNode` |
+  | `XUINode` | Its children and its elements | `AddChild`, `InsertChild`, and the UI element kinds' `Add` methods, such as `AddUITextElement` | `RemoveChild`, `RemoveUIElement` |
+  | A [behavior host](../../docs/Behaviors.md#behavior-hosts) | Its bindings | `AddBinding` | `RemoveBinding` |
 
-Objects that do not change as a game session runs, such as models, fonts, plugins, the engine's graphics device and renderer, and the graphics backend's resources, are not live objects. The app owns its references to them, and each lives while any reference to it does.
+- **The engine updates its game sessions,** and a game session its active world and its own UI graphs (see [Game Session Update](#game-session-update)).
+- **Device resources go at once.** Destroying an object releases its device resources at once, and the [render queue](../../docs/Rendering.md#render-queue) holds those that frames in flight use until the GPU has finished with them, so the app never synchronizes with the GPU to release an object.
+- **Behaviors finish at the next update.** A world object or a UI graph node with behavior bindings that leaves its world or UI graph stays whole, held by it, until the next update delivers its behaviors' callbacks (see [Worlds and World Objects](#worlds-and-world-objects)).
+- **The engine is the root.** The app creates its `XEngine` with `CreateEngine`, and releases its references to live objects before the engine's last reference. Releasing the engine's last reference releases its game sessions, its renderer, and its graphics device, and Debug builds log each of the engine's objects still alive then.
+
+Objects that do not change as a game session runs, such as models, fonts, plugins, the engine's graphics device and renderer, and the graphics backend's resources, are not live objects, and each lives while any reference to it does.
 
 ## Threads
 
@@ -78,7 +84,7 @@ These rules cover every public CanvasCore interface. A graphics backend states i
 
 ### The Update Thread
 
-Each engine has one **update thread**, the thread that calls `CreateEngine`. Canvas objects are not thread-safe, and the [live objects](#live-objects) of an engine's game sessions, with the `XEngine` methods that create, destroy, or update them, are called only on the engine's update thread. A method that returns a `Gem::Result`, called on one of them from another thread, changes nothing and returns `Gem::Result::WrongThread`, and Debug builds log every call on a live object from another thread.
+Each engine has one **update thread**, the thread that calls `CreateEngine`. Canvas objects are not thread-safe, and the [live objects](#live-objects) of an engine's game sessions, with the `XEngine` methods that add, remove, or update them, are called only on the engine's update thread. A method that returns a `Gem::Result`, called on one of them from another thread, changes nothing and returns `Gem::Result::WrongThread`, and Debug builds log every call on a live object from another thread.
 
 The app runs the engine with `XEngine::Update`, once per frame on the update thread (see [The Engine](#the-engine)). It is the one call that advances the engine's game sessions: each game session's update, with the updates of its worlds and UI graphs, `XWorld::Update` and `XUIGraph::Update`, runs inside it. An app that runs game sessions on separate threads creates an engine for each, and a process holds any number of engines.
 
@@ -92,7 +98,7 @@ These calls may be made from any thread, concurrently:
 
 An `XModelBuilder` is called by one thread at a time, which may be any thread, so a worker thread builds a model, and the graphics backend's creation calls build GPU resources on worker threads under the backend's own rules.
 
-**Final release.** Releasing the last reference to an object frees it on the thread that releases it. A live object's life ends on the update thread, when its container destroys it, so the last reference to a destroyed object is released on any thread. The engine's last reference is released on its update thread, since releasing it destroys its games.
+**Final release.** Releasing the last reference to an object destroys it on the thread that releases it. A live object destroyed on another thread than its engine's update thread races with the engine, so an app releases the last reference to a live object on the update thread, and takes care that a reference it releases on another thread is not the last. Debug builds log a live object destroyed on another thread than its engine's update thread. The engine's last reference is released on its update thread, since releasing it releases its renderer.
 
 ### App Code
 
@@ -102,7 +108,7 @@ Canvas calls app code, such as behaviors, behavior factories, event handlers, an
 
 - **Worker threads call no app code, and report later.** Worker threads, Canvas's own and the app's, build immutable content, such as models and their GPU resources, and the update thread puts it to use. Canvas reports the results of its own work as events raised from a later `XEngine::Update`.
 - **The update thread waits only for work within a frame.** Canvas may split the work of an update across worker threads and wait for it within that update, such as for culling or animation. Long-running work, such as loading, reports its results at a later update, and the update thread waits for none of it.
-- **Teardown delivers no callbacks.** Destroying a world or a game session, and releasing the last reference to an object, cancels pending work and delivers no callback to the behaviors and handlers it holds. Worker threads the object uses stop first.
+- **Teardown delivers no callbacks.** Releasing the last reference to an object cancels its pending work and delivers no callback to the behaviors and handlers it holds. Worker threads the object uses stop before it is destroyed.
 - **Log sinks are called from any thread.** The `XLogger` an app passes to `CreateEngine` may be called from any thread, concurrently. It and an `XGfxBackend` the app implements, with the devices and resources the backend creates, are the app-supplied interfaces Canvas calls from its own threads; a backend's calls follow the thread rules of the graphics device interfaces.
 
 ### Loading on Several Threads
@@ -111,7 +117,7 @@ Content is loaded in two steps: worker threads build immutable content, such as 
 
 ## The Engine
 
-The engine holds an app's graphics device and renderer, and the app's game session, and updates the game session:
+The engine holds an app's graphics device and renderer, and updates the app's game session:
 
 ```cpp
 struct EngineDesc
@@ -138,7 +144,7 @@ while (running)
 }
 ```
 
-`Update` advances the engine's clock by `dtime`, then updates the engine's game session (see [Game Session Update](#game-session-update)); an engine that holds several game sessions updates them in the order they were created. Every change the app can observe in a game session happens inside `Update`, and between two calls everything the app reads from the engine's game sessions is stable.
+`Update` advances the engine's clock by `dtime`, then updates the engine's game session (see [Game Session Update](#game-session-update)); an engine with several game sessions updates them in the order they were added. Every change the app can observe in a game session happens inside `Update`, and between two calls everything the app reads from the engine's game sessions is stable.
 
 ### Graphics Device and Renderer
 
@@ -149,9 +155,9 @@ XGfxDevice *XEngine::GetGfxDevice();
 XRenderer *XEngine::GetRenderer();
 ```
 
-The worlds and UI graphs of every game session the engine holds, and the content they show, use the engine's graphics device, and its renderer draws them with the device's render queue. The app creates its swap chains and other device resources, such as models, with the engine's device. The renderer is called on the engine's [update thread](#the-update-thread).
+The worlds and UI graphs of every game session of the engine, and the content they show, use the engine's graphics device, and its renderer draws them with the device's render queue. The app creates its swap chains and other device resources, such as models, with the engine's device. The renderer is called on the engine's [update thread](#the-update-thread).
 
-An engine created with no `pGraphicsBackend` has no graphics device or renderer, and `GetGfxDevice` and `GetRenderer` return `nullptr`. Its game sessions hold no worlds or UI graphs: creating one fails with `Gem::Result::Unavailable`.
+An engine created with no `pGraphicsBackend` has no graphics device or renderer, and `GetGfxDevice` and `GetRenderer` return `nullptr`. Its game sessions have no worlds or UI graphs: adding one fails with `Gem::Result::Unavailable`.
 
 ### Clocks
 
@@ -179,9 +185,9 @@ A **world** (`XWorld`) is everything that exists in one place, such as a game le
 
 A world holds a scene graph, a set of **world objects** (`XWorldObject`), and the **UI graphs** of its screen-space UI, such as its HUD and menus, drawn over the rendered world. A UI graph shown independently of every world, such as a console, is one of the game session's own UI graphs.
 
-A world object holds the state of something in a world: an instance of a model, with its nodes, skeleton instances, and animation controller, nodes the app builds itself, or state with no nodes at all, such as a computer opponent in a strategy game. A world object has a scene node as its **root node**, the top of the nodes it is made of, or has no root node and no nodes. `XWorld::CreateWorldObject` creates a world object in the world, not yet placed: an [instance](#instantiation) of a model, whose root node is the instance root, or an empty world object, which the app gives a root node with `XWorldObject::SetRootNode`. `XWorld::DestroyWorldObject` destroys it (see Destruction below). A world object is in its world for its whole life.
+A world object holds the state of something in a world: an instance of a model, with its nodes, skeleton instances, and animation controller, nodes the app builds itself, or state with no nodes at all, such as a computer opponent in a strategy game. A world object has a scene node as its **root node**, the top of the nodes it is made of, or has no root node and no nodes. `XWorld::AddWorldObject` makes a world object in the world, not yet placed: an [instance](#instantiation) of a model, whose root node is the instance root, or an empty world object, which the app gives a root node with `XWorldObject::SetRootNode`. `XWorld::RemoveWorldObject` takes it out of its world (see Removal below). A world object is in the world that made it until it is removed, and joins no other world.
 
-**References.** A world holds a strong reference to each of its world objects and scene nodes, as their container, and a world object holds a strong reference to its root node, if it has one. Each node holds its children. A world object holds a weak reference to the world it is in, and a root node holds a weak reference back to its world object.
+**References.** A world holds a strong reference to each of its world objects, and a world object holds a strong reference to its root node, if it has one. The graph holds every other node, through each node's references to its children. A world object holds a weak reference to the world it is in, and a root node holds a weak reference back to its world object.
 
 In this world, a windmill has an arrow stuck in one of its blades, and an elevator carries a car and its driver:
 
@@ -208,17 +214,17 @@ In this world, a windmill has an arrow stuck in one of its blades, and an elevat
 
 **World object nodes.** A world object's nodes, its root node included, are ordinary scene nodes. A world object's root node **belongs to** it, and every other node inherits the world object of its parent. The world's root node belongs to no world object, so a node the app adds under it inherits none. In the example, `(Windmill)` through `(Blade 2)` belong to the windmill, and `(Scene root)` and `(Ground)` belong to no world object.
 
-**Placement.** A world object in a world is **placed** when its root node is in its world's scene graph. It is placed by **attaching** it to a node, with `XWorld::AttachObject`: its root node, with the root node's subtree, becomes the last child of that node, keeping either its local transform or its world transform, as the caller chooses. The world object is then **attached to** that node. In the example, the arrow is attached to `(Blade 2)`, the car to `(Platform)`, and the driver to `(Seat)`. A world object attached to a node that belongs to no world object, such as the windmill or the elevator, is a **top-level** world object. A world object is attached only to a node outside its root node's subtree, and the world objects attached to its nodes, directly or in turn, move with it. Detaching a world object, with `XWorld::DetachObject`, takes its root node's subtree off the node it is attached to and out of the graph, with the world objects attached to its nodes, so that it can be placed again later, as when a pooled projectile waits for its next shot. A world object is not placed when it has no root node, such as a computer opponent in a strategy game, or when its root node is not in its world's scene graph, such as an instance the app has not yet placed, or one that is detached. Every world object in a world, placed or not, is held by the world, updated while it is active, and keeps its unique name, and the world draws no nodes of a world object that is not placed. Attachment also says how long a world object lives: destroying a world object destroys the world objects attached to its nodes, unless the app moves them first (see Destruction below).
+**Placement.** A world object in a world is **placed** when its root node is in its world's scene graph. It is placed by **attaching** it to a node, with `XWorld::AttachObject`: its root node, with the root node's subtree, becomes the last child of that node, keeping either its local transform or its world transform, as the caller chooses. The world object is then **attached to** that node. In the example, the arrow is attached to `(Blade 2)`, the car to `(Platform)`, and the driver to `(Seat)`. A world object attached to a node that belongs to no world object, such as the windmill or the elevator, is a **top-level** world object. A world object is attached only to a node outside its root node's subtree, and the world objects attached to its nodes, directly or in turn, move with it. Detaching a world object, with `XWorld::DetachObject`, takes its root node's subtree off the node it is attached to and out of the graph, with the world objects attached to its nodes, so that it can be placed again later, as when a pooled projectile waits for its next shot. A world object is not placed when it has no root node, such as a computer opponent in a strategy game, or when its root node is not in its world's scene graph, such as an instance the app has not yet placed, or one that is detached. Every world object in a world, placed or not, is held by the world, updated while it is active, and keeps its unique name, and the world draws no nodes of a world object that is not placed. Attachment also says how long a world object stays in its world: removing a world object removes the world objects attached to its nodes, unless the app moves them first (see Removal below).
 
 **Root nodes.** `XWorldObject::SetRootNode` gives a world object a root node, replaces its root node, or clears it. `SetRootNode` accepts only a node of the world object's own world that has no parent and is no other world object's root node. When the world object is placed, the new root node takes the old one's place among its siblings, and the old root node leaves the scene graph with its subtree, so an app that keeps several trees for one world object, such as a standing and a fallen statue, can swap them. An animation controller is held by the root node of the tree it was created for, so a tree keeps its animation when it is swapped out, and its animation pauses until it is swapped back in.
 
 **Active world objects.** Each world object is **active** or **inactive**, and starts active. `XWorld::Update` updates the world's active world objects, placed or not, and leaves its inactive ones as they are. Updating a world object updates each of its nodes: the node's animation controller, if it holds one, then the node's elements, such as its skeleton instances, which move their sockets. A world object attached to a node of an inactive world object is updated when it is active itself. The elements of nodes that belong to no world object are not updated. `XWorld::DeactivateObject` and `XWorld::ActivateObject` change which world objects are active, such as a pool deactivating the projectiles it holds until their next shot. A change made from a handler of a [world event](#world-events) applies to the `XWorld::Update` that raises the event, which updates the world objects after it raises its events.
 
-**Destruction.** Destroying a world object, with `XWorld::DestroyWorldObject`, takes its root node's subtree out of the graph and destroys the world object with its nodes. Each world object attached to a node of a destroyed world object is **due for destruction**: it is attached to the node the destruction detached from, the former parent of the node taken out of the graph, keeping its world transform, and it lives until the next `XWorld::Update`. The world raises `ParentDestroyed` for each world object due for destruction (see [World Events](#world-events)), and after its handlers return destroys it, which makes the world objects attached to its nodes due for destruction in turn, so a whole tree of attached world objects is destroyed by one `XWorld::Update`. A world object that is moved or detached before then, with `XWorld::AttachObject`, `XWorld::DetachObject`, or a node operation that moves its root node, lives on. Destroying an elevator destroys the car on its platform and the driver in the car. An app that moves the car out first, such as onto the floor the elevator stopped at, keeps the car, with the driver in it. Destroying the world object of a world region destroys the content attached to its nodes the same way. A destroyed world object with [behavior bindings](../../docs/Behaviors.md#lifecycle) stays whole, held by its world, until the next `XWorld::Update` delivers its behaviors' callbacks, and is a [destroyed object](#live-objects) from then on.
+**Removal.** Removing a world object, with `XWorld::RemoveWorldObject`, takes its root node's subtree out of the graph and takes the world object out of its world, which releases the world's reference to it. Each world object attached to a node of a removed world object is **due for removal**: it is attached to the node the removal detached from, the former parent of the node taken out of the graph, keeping its world transform, and it stays in the world until the next `XWorld::Update`. The world raises `ParentRemoved` for each world object due for removal (see [World Events](#world-events)), and after its handlers return removes it, which makes the world objects attached to its nodes due for removal in turn, so a whole tree of attached world objects is removed by one `XWorld::Update`. A world object that is moved or detached before then, with `XWorld::AttachObject`, `XWorld::DetachObject`, or a node operation that moves its root node, stays in the world. Removing an elevator removes the car on its platform and the driver in the car. An app that moves the car out first, such as onto the floor the elevator stopped at, keeps the car, with the driver in it. Removing the world object of a world region removes the content attached to its nodes the same way. A removed world object with [behavior bindings](../../docs/Behaviors.md#lifecycle) stays whole, held by its world, until the next `XWorld::Update` delivers its behaviors' callbacks, and the world then releases it. A removed world object that nothing else holds is destroyed when its world releases it.
 
-**Node operations.** `XWorld::CreateSceneNode` creates a node in the world, as the last child of the parent it is given, a node of the same world, or with no parent when it is given none, and `XWorld::DestroySceneNode` destroys a node with its subtree: a world object whose root node is in the subtree is destroyed as `DestroyWorldObject` destroys it, and the world objects attached to the destroyed nodes are due for destruction. The scene graph's node operations move nodes with their subtrees, and the world objects whose root nodes are in a subtree move with it. Adding or inserting a node that has a parent moves it in one step, whether to a new parent or among its siblings, and a root node moved to a new parent attaches its world object to that parent, as placing the world object does. A node is added only under a node of its own world, and never to its own subtree, and a world's root node has no parent. Removing a node from its parent takes its subtree out of the graph, and the world objects whose root nodes are in the subtree are detached, as when a world object is detached, so a node removed and then added elsewhere moves with them. A node with no parent has its local transform as its world transform. A world draws the nodes in its scene graph and updates the world objects it holds, wherever their nodes are.
+**Node operations.** `XSceneNode::AddChildNode` makes a node as the node's last child. `XWorld::CreateSceneNode` creates a node of the world with no parent, such as a root node for `XWorldObject::SetRootNode`. The scene graph's node operations move nodes with their subtrees, and the world objects whose root nodes are in a subtree move with it. `XSceneNode::Move` moves a node to the last child of a new parent, and `InsertChildBefore` and `InsertChildAfter` move a node to a place among a parent's children, each in one step, whether from another parent, from among its siblings, or from no parent; a root node moved to a new parent attaches its world object to that parent, as placing the world object does. A node moves only under a node of its own world, and never into its own subtree, and a world's root node has no parent and does not move. `XSceneNode::RemoveChildNode` takes a child, with its subtree, out of the graph and releases the parent's reference to it, and the world objects whose root nodes are in the subtree are detached, as when a world object is detached, so a node removed and then moved elsewhere takes them with it. A node with no parent has its local transform as its world transform. A world draws the nodes in its scene graph and updates its world objects, wherever their nodes are.
 
-**Names.** A world object's name, like that of any engine object, is for logs and debugging, and any number of world objects may share one. Nodes have names too, usually unique within a world object: `XWorldObject::FindNode` finds the first of a world object's nodes with a name, and `XSceneNode::FindChild` finds a node's first child with a name. A world object that needs to be found by name has a **unique name**, which no other world object in its world has. `XWorld::SetUniqueName` gives a world object in the world a unique name, or clears it, and `XWorld::FindObject` finds the world object that has a unique name. Giving a world object a unique name that another world object has fails. A world object keeps its unique name whether or not it is placed, and destroying the world object, or the world, frees the name.
+**Names.** A world object's name, like that of any engine object, is for logs and debugging, and any number of world objects may share one. Nodes have names too, usually unique within a world object: `XWorldObject::FindNode` finds the first of a world object's nodes with a name, and `XSceneNode::FindChild` finds a node's first child with a name. A world object that needs to be found by name has a **unique name**, which no other world object in its world has. `XWorld::SetUniqueName` gives a world object in the world a unique name, or clears it, and `XWorld::FindObject` finds the world object that has a unique name. Giving a world object a unique name that another world object has fails. A world object keeps its unique name whether or not it is placed, and removing the world object, or destroying the world, frees the name.
 
 ### World Events
 
@@ -226,34 +232,34 @@ A world is an [event source](../../docs/Events.md#event-sources), and raises the
 
 | Event type | Arguments | Raised when |
 |---|---|---|
-| `ParentDestroyed` | `Object`: the world object | A world object is due for destruction |
+| `ParentRemoved` | `Object`: the world object | A world object is due for removal |
 
 - **Update thread.** A world raises its events on its engine's [update thread](#the-update-thread).
-- **Delivery.** A world raises its events from inside `XWorld::Update`, before it updates the world's world objects, in the order they happen. A call that causes an event, such as `XWorld::DestroyWorldObject`, raises no event itself. A world object due for destruction that has been moved or detached when its event is due has none.
+- **Delivery.** A world raises its events from inside `XWorld::Update`, before it updates the world's world objects, in the order they happen. A call that causes an event, such as `XWorld::RemoveWorldObject`, raises no event itself. A world object due for removal that has been moved or detached when its event is due has none.
 - **Calls from a handler.** A handler may call any method of its engine's live objects except `XEngine::Update`, as [app code that Canvas calls](#app-code) may. The events its calls cause are raised by the same `XWorld::Update`, before it updates the world's world objects.
 
 ## Game Sessions
 
-A **game session** (`XGameSession`) is one run of a game: it holds the run's worlds and its own UI graphs, and runs its active world. The engine creates and destroys its game sessions:
+A **game session** (`XGameSession`) is one run of a game: it has worlds and its own UI graphs, and runs its active world. The engine holds its game sessions:
 
 ```cpp
-Gem::Result XEngine::CreateGameSession(const char *name, XGameSession **ppSession);
-Gem::Result XEngine::DestroyGameSession(XGameSession *pSession);
+Gem::Result XEngine::AddGameSession(const char *name, _Out_opt_ XGameSession **ppSession);
+Gem::Result XEngine::RemoveGameSession(XGameSession *pSession);
 ```
 
-`CreateGameSession` creates a game session with no worlds, and the engine holds it until `DestroyGameSession` or the engine's release. `DestroyGameSession` destroys a game session, with its worlds and its own UI graphs.
+`AddGameSession` makes a game session with no worlds, which the engine updates until `RemoveGameSession` takes it out. `ppSession`, which may be `nullptr`, receives a reference to it, which the caller releases (see [Live Objects](#live-objects)). A removed game session is no longer updated, and is destroyed when its last reference is released.
 
-An app usually runs one game session. An engine holds several when separate runs share its graphics device, renderer, and loaded content, each with its own worlds, clock, and active world: an editor's edit session beside a play session that tests the game in the editor, or the server session and client sessions of a networked game run in one process.
+An app usually runs one game session. An engine has several when separate runs share its graphics device, renderer, and loaded content, each with its own worlds, clock, and active world: an editor's edit session beside a play session that tests the game in the editor, or the server session and client sessions of a networked game run in one process.
 
 **Worlds.**
 
 ```cpp
-Gem::Result XGameSession::CreateWorld(XWorld **ppWorld, const char *name = nullptr);
-Gem::Result XGameSession::DestroyWorld(XWorld *pWorld);
+Gem::Result XGameSession::AddWorld(const char *name, _Out_opt_ XWorld **ppWorld);
+Gem::Result XGameSession::RemoveWorld(XWorld *pWorld);
 Gem::Result XGameSession::ActivateWorld(XWorld *pWorld);
 ```
 
-`CreateWorld` creates a world in the game session, with a root node and no world objects, which renders with the engine's graphics device. `DestroyWorld` destroys a world that is not the game session's active world, with everything in it. `ActivateWorld` makes one of the game session's worlds the active world at the game session's next update, and supersedes an outstanding [request](#requesting-a-world).
+`AddWorld` makes a world of the game session, with a root node and no world objects, which renders with the engine's graphics device, until `RemoveWorld` takes it out. Removing the active world leaves the game session with no active world. `ActivateWorld` makes one of the game session's worlds the active world at the game session's next update, and supersedes an outstanding [request](#requesting-a-world).
 
 ### Game Session Update
 
@@ -261,9 +267,9 @@ Gem::Result XGameSession::ActivateWorld(XWorld *pWorld);
 
 ## Game Worlds
 
-A game session that runs a built project's content offers the worlds the built project lists in `worlds`. Each entry is a **world definition**: one [world bundle](../CanvasPkg/README.md#worlds), its always-present content, and its [world regions](../CanvasPkg/README.md#world-regions). Loading a world definition creates an `XWorld`, and the game session keeps it supplied while it is loaded, adding and removing the world objects of its regions as they stream.
+A game session that runs a built project's content offers the worlds the built project lists in `worlds`. Each entry is a **world definition**: one [world bundle](../CanvasPkg/README.md#worlds), its always-present content, and its [world regions](../CanvasPkg/README.md#world-regions). Loading a world definition makes an `XWorld`, one of the game session's worlds, which the game session keeps supplied while it is loaded, adding and removing the world objects of its regions as they stream.
 
-- **One world is active.** From the first activation on, a game session has exactly one **active world**: the world its latest successful request activated. Other worlds may be loaded at the same time, such as the next level loading while a loading screen is active.
+- **One world is active.** From the first activation on, a game session has one **active world**: the world its latest successful request activated, until that world is removed. Other worlds may be loaded at the same time, such as the next level loading while a loading screen is active.
 - **Menus and HUDs are UI graphs.** A world's menus and HUD are its [UI graphs](#worlds-and-world-objects), drawn over the rendered world. A startup screen is a world whose content is mostly UI, and an in-game options screen can be a UI graph of the current world.
 - `XGameSession::GetActiveWorld` returns the active world, or null before the first activation.
 
@@ -334,7 +340,7 @@ Package content becomes engine objects through `XModel`. A bundle that the engin
 | `AnimationClip`, with the `SkeletalAnimation` assets it binds | An animation clip, played through each instance's `XAnimationController` |
 | `WorldSettings` | The world's settings: its background and skyboxes, and the camera that first shows it |
 
-`XWorld::CreateWorldObject` instantiates the model it is given, creating the instance's world object in the world, whose root node is a new **instance root** node with no parent. The instance root holds the instance's animation controller when the model has animation clips. The app places the world object.
+`XWorld::AddWorldObject` instantiates the model it is given, making the instance's world object in the world, whose root node is a new **instance root** node with no parent. The instance root holds the instance's animation controller when the model has animation clips. The app places the world object.
 
 An instance root's local transform is the instance's instance transform, and the bundle's nodes and attachments that are relative to the instance transform are on the instance root. A nested instance's world object is attached to its placement's node, with the placement's `Transform`. A world bundle's or world region's root node is a child of the world's root node, with the identity transform, so its world object is top-level.
 

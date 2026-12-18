@@ -199,21 +199,21 @@ A panel therefore handles the clicks of every button beneath it with one handler
 
 ## Lifetime and References
 
-| Holder | Holds | Reference |
+| Object | Keeps | Reference |
 |---|---|---|
-| Source | Each handler added to it | Strong, until it is removed, the source releases it once it expires, or the source is destroyed or freed |
+| Source | Each handler added to it | Strong, until it is removed, the source releases it once it expires, or the source is destroyed |
 | Event and event state | The event's source and reference arguments, and the state's current source | Weak, valid for the duration of the `Invoke` that receives them |
 | Engine | Each registered event type | Until the engine is released |
 
-A source releases its handlers when it is destroyed, so a handler may hold a reference to its own source, or to an ancestor of it: the reference keeps only the destroyed source's memory, until the handler itself is released. A handler that keeps a node, world object, or binding across events holds a reference to it, which reaches a [destroyed object](../src/CanvasCore/README.md#live-objects) once that object is destroyed.
+A handler that holds a strong pointer to its own source, or to an ancestor of it, keeps the source alive, since the source holds the handler. A handler holds weak pointers to the nodes, world objects, and bindings it uses, and finds them again when it runs.
 
 ## Threads
 
-Every source is a [live object](../src/CanvasCore/README.md#live-objects) of a game session, and is called on its engine's [update thread](../src/CanvasCore/README.md#the-update-thread): `RaiseEvent`, `AddHandler`, and `RemoveHandler` are called on it, and every handler is called on it. `RaiseEvent` called from another thread changes nothing and returns `Gem::Result::WrongThread`. A world object raises events only while it is active in a world: `RaiseEvent` on an inactive world object or one of its bindings, changes nothing and returns `Gem::Result::Unavailable`, and on a destroyed object, as every method of one does.
+Every source is a [live object](../src/CanvasCore/README.md#live-objects) of a game session, and is called on its engine's [update thread](../src/CanvasCore/README.md#the-update-thread): `RaiseEvent`, `AddHandler`, and `RemoveHandler` are called on it, and every handler is called on it. `RaiseEvent` called from another thread changes nothing and returns `Gem::Result::WrongThread`. A world object raises events only while it is active in a world: `RaiseEvent` on an inactive world object or one of its bindings, or on a world object in no world, such as one removed from its world, changes nothing and returns `Gem::Result::Unavailable`.
 
 ## Events and Behaviors
 
-A [behavior binding](Behaviors.md#behavior-bindings) is an event source: a behavior raises its events through its binding, such as a lever's `Toggled`, and handles events by adding handlers, such as a door adding a handler for its lever's `Toggled`. A behavior class adds a handler with `BehaviorBase::Listen`, which calls a member function only while the behavior's binding is enabled and neither destroyed nor pending destruction, and which [expires](#handlers) at OnDestroy (see [Writing Behaviors](Behaviors.md#writing-behaviors)).
+A [behavior binding](Behaviors.md#behavior-bindings) is an event source: a behavior raises its events through its binding, such as a lever's `Toggled`, and handles events by adding handlers, such as a door adding a handler for its lever's `Toggled`. A behavior class adds a handler with `BehaviorBase::Listen`, which calls a member function only while the behavior's binding is enabled and neither removed nor pending removal, and which [expires](#handlers) at OnDestroy (see [Writing Behaviors](Behaviors.md#writing-behaviors)).
 
 ## Where Each Part Is Specified
 
