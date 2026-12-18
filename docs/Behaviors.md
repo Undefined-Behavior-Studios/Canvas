@@ -85,12 +85,12 @@ Gem::Result XEngine::RegisterBehaviorType(const BehaviorTypeDesc &desc, XBehavio
 
 `BehaviorTypeDesc` and `BehaviorParamDesc` hold the schema as plain data, which `RegisterBehaviorType` copies. A parameter's default and its values are each a [`Value`](Events.md#values).
 
-A `NodeReference` value the app passes names a node of the binding's world object, and a `BindingReference` value names a binding of the same world object; `AddBinding` fails with `Gem::Result::InvalidArg` for one that names anything else.
+A `NodeReference` value the app passes names a node of the binding's world object, and a `BindingReference` value names a binding of the same world object; `EmplaceBinding` fails with `Gem::Result::InvalidArg` for one that names anything else.
 
 `RegisterBehaviorType` registers the behavior type that `desc` names, with the schema `desc` gives:
 
 - **With `pFactory`**, it also registers the factory, which creates the behavior for each binding of the type.
-- **With no `pFactory`**, it registers the type alone. A binding of the type takes a behavior the app passes to `AddBinding`, or has none.
+- **With no `pFactory`**, it registers the type alone. A binding of the type takes a behavior the app passes to `EmplaceBinding`, or has none.
 
 A **behavior factory** is a GEM interface that the game or a script runtime implements, and that the engine holds:
 
@@ -183,7 +183,7 @@ struct BehaviorBindingDesc
 
 struct XBehaviorHost : public Gem::XGeneric
 {
-    GEMMETHOD(AddBinding)(const BehaviorBindingDesc &desc, _In_opt_ XBehavior *pBehavior,
+    GEMMETHOD(EmplaceBinding)(const BehaviorBindingDesc &desc, _In_opt_ XBehavior *pBehavior,
                           _Out_opt_ XBehaviorBinding **ppBinding) = 0;
     GEMMETHOD(RemoveBinding)(XBehaviorBinding *pBinding) = 0;
 
@@ -211,7 +211,7 @@ Bindings that instantiating a bundle creates take their behaviors from the type'
 | The type's factory creates it | Every `Door` binding, whose `DoorBehavior` the factory creates, such as for each door a bundle places |
 | No behavior | A `Faction` binding with `Team = "Red"`, which other behaviors read |
 
-**Adding a binding.** `AddBinding` checks the desc's parameter values against the type's schema and makes the binding, which holds the behavior the app passes; a behavior from the type's factory is created at the binding's world's next `XWorld::Update`. `GetBehavior` returns a binding's behavior only once the behavior's OnCreate succeeds, so no other behavior reaches it before then. Instantiating a bundle creates its bindings the same way. `AddBinding` fails with `Gem::Result::NotFound` for a type that is not registered, and `Gem::Result::InvalidArg` for a parameter the schema does not have, a value of another parameter type, or a behavior that another binding holds. The behavior's callbacks begin at its world's next `XWorld::Update` (see [Lifecycle](#lifecycle)).
+**Adding a binding.** `EmplaceBinding` checks the desc's parameter values against the type's schema and makes the binding, which holds the behavior the app passes; a behavior from the type's factory is created at the binding's world's next `XWorld::Update`. `GetBehavior` returns a binding's behavior only once the behavior's OnCreate succeeds, so no other behavior reaches it before then. Instantiating a bundle creates its bindings the same way. `EmplaceBinding` fails with `Gem::Result::NotFound` for a type that is not registered, and `Gem::Result::InvalidArg` for a parameter the schema does not have, a value of another parameter type, or a behavior that another binding holds. The behavior's callbacks begin at its world's next `XWorld::Update` (see [Lifecycle](#lifecycle)).
 
 **Removing a binding.** `RemoveBinding` takes the binding off its host. Its world holds the binding, with its behavior, until its next `XWorld::Update`, which delivers the behavior's OnDestroy; the binding then releases the behavior, and the world releases the binding.
 
@@ -266,7 +266,7 @@ A binding on a UI graph node follows the rules this spec gives for a binding on 
 | Held by its world until the next `XWorld::Update` | Held by its world, or by its UI graph when the graph is one of the game session's own, until the next update |
 | Another binding of a world object its instantiation created | Another binding of a UI graph node its instantiation created |
 
-`XUINode::Move(nullptr)` takes a node out of the tree, as `XWorldObject::Detach` takes a world object out of the graph, so that the app may move it back: the node's behaviors receive OnDeactivate at the next update, and the graph keeps a node taken out whose subtree has behaviors until then. Moving the node back before then cancels the OnDeactivate. A game session holds one of its own UI graphs that `XGameSession::RemoveUIGraph` removes until its next update, which delivers its nodes' behaviors' OnDestroy. A binding on a UI graph node has no `NodeReference` parameter: `AddBinding`, and instantiating a bundle, fail with `Gem::Result::InvalidArg` for a binding on a UI graph node whose type has one. A UI graph node becomes inactive when it or an ancestor is taken out of the tree, and active again when it is moved back. A world delivers the OnUpdate of its UI graphs' bindings during its UI graphs' update, after its world objects' update.
+`XUINode::Move(nullptr)` takes a node out of the tree, as `XWorldObject::Detach` takes a world object out of the graph, so that the app may move it back: the node's behaviors receive OnDeactivate at the next update, and the graph keeps a node taken out whose subtree has behaviors until then. Moving the node back before then cancels the OnDeactivate. A game session holds one of its own UI graphs that `XGameSession::RemoveUIGraph` removes until its next update, which delivers its nodes' behaviors' OnDestroy. A binding on a UI graph node has no `NodeReference` parameter: `EmplaceBinding`, and instantiating a bundle, fail with `Gem::Result::InvalidArg` for a binding on a UI graph node whose type has one. A UI graph node becomes inactive when it or an ancestor is taken out of the tree, and active again when it is moved back. A world delivers the OnUpdate of its UI graphs' bindings during its UI graphs' update, after its world objects' update.
 
 ### Threads
 
@@ -302,7 +302,7 @@ A behavior keeps no pointer to another binding, node, or behavior beyond the cal
 1. **The class** derives from `Canvas::BehaviorBase<T>`, where `T` is the class itself. `BehaviorBase` implements `XBehavior`, with reference counting, an interface map, and an empty default for each lifecycle callback, and the class overrides the callbacks it needs. `BehaviorBase` implements `XBehavior::OnCreate` itself, as `final`: it copies the binding's parameter values into the class's members, then calls `OnStart`, which the class overrides to do its own creation, and returns the `Gem::Result` that `OnStart` returns, so a failing `OnStart` fails OnCreate. `BehaviorBase` lists further interfaces the class offers after `T`, such as `BehaviorBase<DoorBehavior, XDoor>`. A static `Describe` function names the type and declares each parameter with the member that holds its value and the parameter's default. A `std::vector` member, such as a `std::vector<float>`, declares an array parameter of its element's type, with no default, and receives each of the binding's values in order.
 2. **The registration** registers the type `Describe` declares:
    - `Canvas::RegisterBehavior<T>(pEngine)` registers it with a factory that creates a `T` for each binding of the type. `T` has a default constructor.
-   - `Canvas::RegisterBehaviorType<T>(pEngine)` registers it with no factory, for a type whose behaviors the app creates and passes to `AddBinding`.
+   - `Canvas::RegisterBehaviorType<T>(pEngine)` registers it with no factory, for a type whose behaviors the app creates and passes to `EmplaceBinding`.
 
 ```cpp
 class DoorBehavior : public Canvas::BehaviorBase<DoorBehavior, XDoor>
@@ -360,17 +360,17 @@ Each binding of type `Door` then has its own `DoorBehavior` object: one for each
 
 ```cpp
 const Canvas::BehaviorBindingDesc door = { "Door" };     // every parameter takes its default
-pDoorHost->AddBinding(door, nullptr, nullptr);
+pDoorHost->EmplaceBinding(door, nullptr, nullptr);
 ```
 
-A behavior the app passes to `AddBinding` derives from `BehaviorBase` the same way, and its class may take constructor arguments. `Canvas::CreateBehavior` creates one:
+A behavior the app passes to `EmplaceBinding` derives from `BehaviorBase` the same way, and its class may take constructor arguments. `Canvas::CreateBehavior` creates one:
 
 ```cpp
 Canvas::RegisterBehaviorType<PlayerControllerBehavior>(pEngine);     // at startup
 
 Gem::TGemPtr<PlayerControllerBehavior> pController;
 Canvas::CreateBehavior(&pController, input, saveData);
-pPlayerHost->AddBinding({ "PlayerController" }, pController, nullptr);
+pPlayerHost->EmplaceBinding({ "PlayerController" }, pController, nullptr);
 ```
 
 **In a script runtime.** A script runtime implements `XBehaviorFactory` and passes it to `RegisterBehaviorType` for each type its scripts carry out. The factory holds what it needs to create a behavior, such as the script runtime and the script class.
@@ -396,7 +396,7 @@ Packages carry behavior bindings for the world objects and UI graph nodes they d
 
 Behaviors are independent of the language that implements them:
 
-- A behavior type is a name and a schema, and any code that registers a behavior factory for it, or passes behaviors to `AddBinding`, carries it out.
+- A behavior type is a name and a schema, and any code that registers a behavior factory for it, or passes behaviors to `EmplaceBinding`, carries it out.
 - Schemas are data, so a language that declares parameters in its source generates schema files with a tool, and content builds and editors read them the same way.
 - `XBehavior` and `XBehaviorFactory` are GEM interfaces, which a binding layer wraps for another language.
 - Every callback for one engine's game sessions is on its update thread.
