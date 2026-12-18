@@ -22,9 +22,9 @@ A node is an [event source](Events.md#event-sources), which raises the [input an
 
 ## Hosting
 
-A UI graph is created by `XWorld::CreateUIGraph`, which makes it one of the world's UI graphs, or by `XGameSession::CreateUIGraph`, which makes it one of the game session's own UI graphs, shown independently of every world. The same container destroys it, with `DestroyUIGraph`.
+A UI graph is made by `XWorld::AddUIGraph`, which makes it one of the world's UI graphs, or by `XGameSession::AddUIGraph`, which makes it one of the game session's own UI graphs, shown independently of every world. It stays one until `XWorld::RemoveUIGraph` or `XGameSession::RemoveUIGraph` takes it out.
 
-- **World UI graphs** are updated by `XWorld::Update`, after the world's world objects, and drawn over the rendered world, each over the UI graphs created before it. A world's HUD and menus are its UI graphs.
+- **World UI graphs** are updated by `XWorld::Update`, after the world's world objects, and drawn over the rendered world, each over the UI graphs added before it. A world's HUD and menus are its UI graphs.
 - **Game session UI graphs** are updated by their game session's update, inside `XEngine::Update`, after the active world, and drawn by the app, such as a console drawn over every world, or the panels of a tool window.
 
 A UI graph is rendered into a view, a rectangle of a target surface (see [Rendering](Rendering.md#views)), with `XRenderer::RenderUIGraph`. Its **bounds**, set with `XUIGraph::SetBounds`, are a rectangle in whole pixels of that view, which the root node fills; what lies outside the view's rectangle is clipped. The target is a window's back buffer or a texture, so a UI drawn into a texture can be shown on an object in a world, such as a screen on a wall. A UI shows a world in a view drawn in a node's box, such as an editor's 3D panel, or through an image element whose image is a surface a world is drawn into, such as a minimap.
@@ -39,7 +39,7 @@ A node's **border box** is the rectangle layout gives it. Its **padding box** li
 
 A node has:
 
-- **Children**, in order. `XUINode::AddChild` and `InsertChild` move a node, with its subtree, from any parent. `RemoveChild` takes a node, with its subtree, out of the graph, so that the app may add it back. `XUIGraph::CreateNode` creates a node under a parent, and `XUIGraph::DestroyNode` destroys a node with its subtree. Adding a node to its own subtree, or removing a node that is not a child, fails with `Gem::Result::InvalidArg` and changes nothing.
+- **Children**, in order. `XUINode::AddChild` and `InsertChild` move a node, with its subtree, from any parent. `RemoveChild` takes a node, with its subtree, out of the tree, so that the app may add it back. `XUIGraph::AddNode` makes a node in the graph under a parent, and `XUIGraph::RemoveNode` takes a node, with its subtree, out of the graph and releases the graph's references to them. Adding a node to its own subtree, or removing a node that is not a child, fails with `Gem::Result::InvalidArg` and changes nothing.
 - **Layout properties**, which [layout](#layout) uses to size and place it and its children.
 - **Box properties**: background color, border width and color per edge, corner radius per corner, and opacity, which multiplies the opacity of the node's subtree.
 - **Text properties**, which its text elements use and which its descendants inherit (see [Text](#text)).
@@ -54,7 +54,7 @@ A property set on a node with `XUINode::Set...` is the node's **own value**, whi
 
 ## Elements
 
-A UI graph creates each element on one of its nodes, with `XUIGraph::CreateUITextElement`, `CreateUIImageElement`, and the other element kinds, each given the node, and destroys it with `XUIGraph::DestroyElement`. The node holds the element for its life, and destroying the node destroys its elements. An element draws in its node's box.
+`XUINode::AddUITextElement`, `AddUIImageElement`, and the other element kinds' `Add` methods make an element on the node, until `XUINode::RemoveUIElement` takes it off. An element draws in its node's box.
 
 - **Text element** (`XUITextElement`): UTF-8 text, laid out in the node's content box with the node's text properties. An auto-sized node is sized to its text.
 - **Image element** (`XUIImageElement`): a surface, or a rectangle of one, drawn in the node's content box with a tint color. Its fit is one of **stretch**, **contain** (the whole image, keeping its aspect ratio), **cover** (fills the box, keeping its aspect ratio, cropped), or **nine-slice**, which keeps the image's four corners at their size, stretches its edges along one axis, and stretches its center, by the slice insets the element gives. An auto-sized node is sized to its image.
@@ -186,7 +186,7 @@ Canvas registers CanvasUI's event types when the engine is created, and nodes ra
 
 ## Controls
 
-A **control** is an element that gives its node interaction. Canvas carries out the interaction: as the [default actions](#input) of the input events that reach its node, a control sets its node's states and raises **control events**. A UI graph creates a control on its node with the control's `XUIGraph::CreateUI<Kind>Element`, like any element, and a style sheet selects the node by the control's type name, such as `Button`.
+A **control** is an element that gives its node interaction. Canvas carries out the interaction: as the [default actions](#input) of the input events that reach its node, a control sets its node's states and raises **control events**. A node makes a control with the control's `XUINode::AddUI<Kind>Element`, like any element, and a style sheet selects the node by the control's type name, such as `Button`.
 
 A control's content is its node's other elements and box. A button's label is a text element or an image element of the button's node, a button with an icon beside its label has a child node for each, and its background is the node's box, which a style sheet changes with the node's hovered and pressed states:
 
