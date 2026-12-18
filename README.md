@@ -44,7 +44,7 @@ All interfaces use the **GEM** object model, a lightweight COM-style system with
 
 ### CanvasGfx12 graphics backend
 
-The only backend that currently exists. It is loaded as a DLL plugin via `XEngine::LoadPlugin` and exposes `XGfxDevice`, from which all GPU objects are created. Notable subsystems:
+The only backend that currently exists. It is loaded as a DLL plugin with `LoadPluginLibrary`, passed to `CreateEngine`, and exposes `XGfxDevice`, from which all GPU objects are created. Notable subsystems:
 
 | Subsystem             | Purpose                                                                                                                                                 |
 |-----------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------|
@@ -86,23 +86,28 @@ The snippet below shows the minimal sequence to bootstrap a Canvas scene with a 
 #include "CanvasCore.h"
 #include "CanvasGfx.h"
 
-// 1. Create the Canvas root object
-Gem::TGemPtr<Canvas::XEngine> pEngine;
-Canvas::CreateEngine(pLogger, &pEngine);
-
-// 2. Load a graphics backend plugin
+// 1. Load a graphics backend plugin
 Gem::TGemPtr<Canvas::XPlugin> pPlugin;
-pEngine->LoadPlugin("CanvasGfx12.dll", &pPlugin);
+Canvas::LoadPluginLibrary("CanvasGfx12.dll", &pPlugin);
 Gem::TGemPtr<Canvas::XGfxBackend> pBackend;
 pPlugin->QueryInterface(&pBackend);
 
-// 3. Create a graphics device, with the debug layer on
-Canvas::GfxDeviceDesc deviceDesc;
-deviceDesc.Validation = Canvas::GfxValidation::DebugLayer;
-Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
-pBackend->CreateDevice(pEngine, deviceDesc, "MyDevice", &pDevice);
+// 2. Create the engine, with its graphics device, debug layer on, and its renderer
+Canvas::EngineDesc engineDesc;
+engineDesc.pLogger = pLogger;
+engineDesc.pGraphicsBackend = pBackend;
+engineDesc.GraphicsValidation = Canvas::GfxValidation::DebugLayer;
+Gem::TGemPtr<Canvas::XEngine> pEngine;
+Canvas::CreateEngine(engineDesc, &pEngine);
+Canvas::XGfxDevice *pDevice = pEngine->GetGfxDevice();
+Canvas::XRenderer *pRenderer = pEngine->GetRenderer();
 
-// 4. Create a swap chain and a renderer
+// 3. Emplace a game session
+Gem::TGemPtr<Canvas::XGameSession> pSession;
+pEngine->EmplaceGameSession("MyGame", &pSession);
+
+// 4. Create a swap chain
+
 Canvas::NativeWindow window{};
 window.Kind = Canvas::NativeWindowKind::Win32;
 window.Win32.hWnd = hWnd;
@@ -112,12 +117,10 @@ pDevice->CreateSwapChain(
     window, true, &pSwapChain,
     Canvas::GfxFormat::R16G16B16A16_Float, 4);
 
-Gem::TGemPtr<Canvas::XRenderer> pRenderer;
-pEngine->CreateRenderer(pDevice, &pRenderer);
-
 // 5. Build a scene graph
 Gem::TGemPtr<Canvas::XWorld> pWorld;
-pEngine->CreateWorld(pDevice, &pWorld, "MyWorld");
+pSession->EmplaceWorld("MyWorld", &pWorld);
+pSession->ActivateWorld(pWorld);
 
 // 6. Add a camera
 Gem::TGemPtr<Canvas::XCamera> pCamera;
@@ -150,7 +153,7 @@ Gem::TGemPtr<Canvas::XGfxSurface> pBackBuffer;
 pSwapChain->GetSurface(&pBackBuffer);
 while (running)
 {
-    pWorld->Update(deltaTime);
+    pEngine->Update(deltaTime);
     pRenderer->BeginFrame();
     pRenderer->BeginView({ pBackBuffer, {} });
     pRenderer->RenderSceneGraph(pCamera);

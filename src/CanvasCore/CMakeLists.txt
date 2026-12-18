@@ -11,6 +11,7 @@ add_library(CanvasCore SHARED
     dllmain.cpp
     Model.cpp
     World.cpp
+    GameSession.cpp
     WorldObject.cpp
     Timer.cpp
     SceneGraph.cpp
@@ -47,6 +48,7 @@ add_library(CanvasCore SHARED
     Mesh.h
     Model.h
     World.h
+    GameSession.h
     WorldObject.h
     SceneGraph.h
     SceneChangeTracker.h

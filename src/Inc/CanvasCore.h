@@ -206,6 +206,8 @@ inline void LogCritical(XLogger* logger, const char * format, ...)
 //================================================================================================
 
 struct XEngine;
+struct XGameSession;
+struct XGfxBackend;
 struct XObject;
 struct XBehaviorBinding;
 struct XEventSource;
@@ -299,11 +301,32 @@ struct EventState
 struct
 XEngine : public Gem::XGeneric
 {
-    GEM_INTERFACE_DECLARE(XEngine, 0x4F7BDC9EAD92A61F);
+    GEM_INTERFACE_DECLARE(XEngine, 0xD4C8A1752E599E60);
 
-    GEMMETHOD(LoadPlugin)(const char * path, struct XPlugin **ppPlugin) = 0;
+    // The engine's graphics device, which CreateEngine created with the engine's graphics backend,
+    // and which the worlds and UI graphs of the engine's game session use; nullptr for an engine created
+    // with no graphics backend.
+    GEMMETHOD_(XGfxDevice *, GetGfxDevice)() = 0;
+    // The engine's renderer, which CreateEngine created on the engine's graphics device; nullptr
+    // for an engine created with no graphics backend.  See XRenderer.
+    GEMMETHOD_(XRenderer *, GetRenderer)() = 0;
 
-    GEMMETHOD(CreateWorld)(XGfxDevice *pDevice, XWorld **ppWorld, const char * name = nullptr) = 0;
+    // Makes a game session with no worlds in the engine, which retains it and updates it until
+    // RemoveGameSession.  ppSession, which may be nullptr, receives a strong reference to it.
+    GEMMETHOD(EmplaceGameSession)(const char *name, _Out_opt_ XGameSession **ppSession) = 0;
+    // Takes a game session out of the engine, which no longer updates it and releases its
+    // strong reference.  Returns Gem::Result::BadPointer when pSession is nullptr, and NotFound
+    // when pSession is a game session that doesn't belong to the engine.
+    GEMMETHOD(RemoveGameSession)(XGameSession *pSession) = 0;
+
+    // Updates the engine's game session: its pending world activation, its active world, as
+    // XWorld::Update does, and then its own UI graphs, as XUIGraph::Update does.  An engine with
+    // several game sessions updates them in the order they were emplaced.  dtime is the real
+    // time since the previous call, in seconds.  Returns Gem::Result::Unavailable when called
+    // from inside Update, such as from an event handler, and the first failure of a game
+    // session's update otherwise.
+    GEMMETHOD(Update)(float dtime) = 0;
+
     GEMMETHOD(CreateSceneNode)(XSceneNode **ppNode, const char * name = nullptr) = 0;
     GEMMETHOD(CreateWorldObject)(_In_opt_ XModel *pModel, XWorldObject **ppObject, const char * name = nullptr) = 0;
     GEMMETHOD(CreateCamera)(XCamera **ppCamera, const char * name = nullptr) = 0;
@@ -316,11 +339,7 @@ XEngine : public Gem::XGeneric
 
     // Text/UI factory methods
     GEMMETHOD(CreateFont)(const uint8_t* pTTFData, size_t dataSize, const char * name, XFont** ppFont) = 0;
-    GEMMETHOD(CreateUIGraph)(XGfxDevice* pDevice, XUIGraph** ppGraph) = 0;
     GEMMETHOD(CreateUITextElement)(XUITextElement **ppElement, const char * name = nullptr) = 0;
-
-    // Creates a renderer that draws frames with pDevice's render queue.  See XRenderer.
-    GEMMETHOD(CreateRenderer)(XGfxDevice *pDevice, XRenderer **ppRenderer) = 0;
 
     // Registers an event type and returns its id in pId, which may be nullptr.  Registering a
     // name again with the same desc returns the same id, and a desc that differs fails with
@@ -742,8 +761,35 @@ XSceneElement : public XObject
 };
 
 //------------------------------------------------------------------------------------------------
+// How thoroughly a graphics device checks the work it is given. Each level includes the checks of
+// the levels before it.
+enum class GfxValidation : uint32_t
+{
+    Off,         // no validation
+    DebugLayer,  // the graphics API's validation layer checks every call (D3D12: the debug layer)
+    GpuBased,    // also checks shader work on the GPU (D3D12: GPU-based validation); much slower
+};
+
+//------------------------------------------------------------------------------------------------
+// What an engine is created with.
+struct EngineDesc
+{
+    XLogger        *pLogger = nullptr;                          // may be nullptr
+    XGfxBackend    *pGraphicsBackend = nullptr;                 // nullptr for an engine with no graphics
+    GfxValidation   GraphicsValidation = GfxValidation::Off;    // the validation of the engine's graphics device
+};
+
+//------------------------------------------------------------------------------------------------
 // Exports
-extern Gem::Result CANVAS_API CreateEngine(XLogger* pLogger, XEngine **ppEngine);
+
+// Creates an engine.  With desc.pGraphicsBackend, the engine holds the backend, creates its
+// graphics device with it, with desc.GraphicsValidation, and creates its renderer on that
+// device; the failure of either fails CreateEngine.  On failure, *ppEngine is nullptr.
+extern Gem::Result CANVAS_API CreateEngine(const EngineDesc &desc, XEngine **ppEngine);
+
+// Loads the plugin library at path, such as CanvasGfx12.dll, and returns its plugin.  A loaded
+// library stays loaded until the process exits.  On failure, *ppPlugin is nullptr.
+extern Gem::Result CANVAS_API LoadPluginLibrary(const char *path, struct XPlugin **ppPlugin);
 
 //------------------------------------------------------------------------------------------------
 struct
@@ -892,8 +938,8 @@ XWorld : public XObject
     // The world holds each UI graph it creates until RemoveUIGraph or the
     // world's release.  Update updates them after the scene graph, in the
     // order they were created; XRenderer::RenderUIGraph renders each into
-    // a view.  A UI graph shown independently of every world is created
-    // with XEngine::CreateUIGraph.
+    // a view.  A UI graph shown independently of every world is added
+    // with XGameSession::EmplaceUIGraph.
     GEMMETHOD(CreateUIGraph)(XUIGraph **ppGraph) = 0;
     // Returns Gem::Result::NotFound when pGraph is not one of this world's
     // UI graphs.
@@ -905,6 +951,45 @@ XWorld : public XObject
     // the world's events, and
     // Gem::Result::WrongThread when called from a thread other than the world's callback thread.
     GEMMETHOD(Update)(float dtime) = 0;
+};
+
+//------------------------------------------------------------------------------------------------
+// XGameSession - one run of a game: its worlds and its own UI graphs.  Made by
+// XEngine::EmplaceGameSession; XEngine::Update updates it.  An app usually runs one game session;
+// an engine has several for separate runs that share its device and content, such as an
+// editor's edit session beside a play-in-editor session.
+struct
+XGameSession : public XObject
+{
+    GEM_INTERFACE_DECLARE(XGameSession, 0x4A818CED834CD63F);
+
+    // Makes a world in the game session, with a root node and no world objects, which uses the
+    // engine's graphics device.  The session retains it until RemoveWorld.  ppWorld, which may
+    // be nullptr, receives a strong reference to it.
+    // Returns Gem::Result::Unavailable for an engine with no graphics device.
+    GEMMETHOD(EmplaceWorld)(const char *name, _Out_opt_ XWorld **ppWorld) = 0;
+    // Takes a world out of the game session, which releases its strong reference.  Removing the
+    // active world leaves the session with no active world, and a pending activation of pWorld
+    // is canceled.  Returns Gem::Result::BadPointer when pWorld is nullptr, and NotFound when
+    // pWorld is not one of the session's worlds.
+    GEMMETHOD(RemoveWorld)(XWorld *pWorld) = 0;
+    // Makes one of the session's worlds the active world at the session's next update.  Returns
+    // Gem::Result::BadPointer when pWorld is nullptr, and NotFound when pWorld is not one of the
+    // session's worlds.
+    GEMMETHOD(ActivateWorld)(XWorld *pWorld) = 0;
+    // Returns the active world, or nullptr before the first activation.
+    GEMMETHOD_(XWorld *, GetActiveWorld)() = 0;
+
+    // Makes one of the session's own UI graphs, shown independently of every world, such as a
+    // console.  The session updates its own UI graphs after its active world, in the order they
+    // were added, and retains each until RemoveUIGraph.  ppGraph, which may be nullptr,
+    // receives a strong reference to it.  Returns Gem::Result::Unavailable for an engine with no
+    // graphics device.
+    GEMMETHOD(EmplaceUIGraph)(_Out_opt_ XUIGraph **ppGraph) = 0;
+    // Takes one of the session's own UI graphs out of the session, which releases its strong
+    // reference.  Returns Gem::Result::BadPointer when pGraph is nullptr, and NotFound when
+    // pGraph is not one of the session's own UI graphs.
+    GEMMETHOD(RemoveUIGraph)(XUIGraph *pGraph) = 0;
 };
 
 //------------------------------------------------------------------------------------------------

@@ -516,6 +516,7 @@ class CApp
     Gem::TGemPtr<Canvas::Platform::XWindow> m_pWindow;
     Gem::TGemPtr<Canvas::Platform::XRawInput>  m_pInput;
     Gem::TGemPtr<Canvas::XEngine>           m_pEngine;
+    Gem::TGemPtr<Canvas::XGameSession>             m_pSession;
     Gem::TGemPtr<Canvas::XGfxBackend>       m_pGfxBackend;
     Gem::TGemPtr<Canvas::XGfxDevice>        m_pDevice;
     Gem::TGemPtr<Canvas::XRenderer>         m_pRenderer;
@@ -573,28 +574,30 @@ public:
             if (m_startFullscreen)
                 m_pWindow->SetFullscreen(true);
 
-            step = "create_canvas";
-            Gem::ThrowGemError(Canvas::CreateEngine(m_pLogger.Get(), &m_pEngine));
-
             step = "load_gfx_plugin";
             Gem::TGemPtr<Canvas::XPlugin> pGfxPlugin;
-            Gem::ThrowGemError(m_pEngine->LoadPlugin("CanvasGfx12.dll", &pGfxPlugin));
+            Gem::ThrowGemError(Canvas::LoadPluginLibrary("CanvasGfx12.dll", &pGfxPlugin));
             Gem::ThrowGemError(pGfxPlugin->QueryInterface(&m_pGfxBackend));
 
-            step = "create_device";
-            Canvas::GfxDeviceDesc deviceDesc;
-            deviceDesc.Validation = m_gfxValidation;
-            Gem::ThrowGemError(m_pGfxBackend->CreateDevice(m_pEngine, deviceDesc, "MainDevice", &m_pDevice));
+            step = "create_canvas";
+            Canvas::EngineDesc engineDesc;
+            engineDesc.pLogger = m_pLogger;
+            engineDesc.pGraphicsBackend = m_pGfxBackend;
+            engineDesc.GraphicsValidation = m_gfxValidation;
+            Gem::ThrowGemError(Canvas::CreateEngine(engineDesc, &m_pEngine));
+            m_pDevice = m_pEngine->GetGfxDevice();
+            m_pRenderer = m_pEngine->GetRenderer();
 
             // Cap graphics debug-layer verbosity per the --gfx-max-sev option
             // (no-op when the device runs without validation).
             m_pDevice->SetDebugMessageSeverity(m_gfxDebugSeverity);
 
-            step = "create_world";
-            Gem::ThrowGemError(m_pEngine->CreateWorld(m_pDevice, &m_pWorld, "LightGarden"));
+            step = "create_game";
+            Gem::ThrowGemError(m_pEngine->EmplaceGameSession("LightGarden", &m_pSession));
 
-            step = "create_renderer";
-            Gem::ThrowGemError(m_pEngine->CreateRenderer(m_pDevice, &m_pRenderer));
+            step = "create_world";
+            Gem::ThrowGemError(m_pSession->EmplaceWorld("LightGarden", &m_pWorld));
+            Gem::ThrowGemError(m_pSession->ActivateWorld(m_pWorld));
 
             step = "create_swap_chain";
             Gem::ThrowGemError(m_pDevice->CreateSwapChain(
@@ -666,7 +669,7 @@ public:
 
             UpdateHud();
 
-            m_pWorld->Update(dt);
+            m_pEngine->Update(dt);
             if (!RenderFrame())
                 running = false;
 

@@ -2,7 +2,7 @@
 
 A tree of [UI nodes](XUINode.md) and the [UI elements](XUIElement.md) bound to them, drawn in screen space over a [world](XWorld.md), such as a HUD or a menu, or on its own, such as a console. The graph holds its root node, and each node holds its children. [CanvasUI](../CanvasUI.md) describes how UI graphs, nodes, and elements fit together.
 
-Inherits [`XObject`](XObject.md). A world's UI graphs are created by [`XWorld::CreateUIGraph`](XWorld.md#createuigraph-removeuigraph), which the world updates; a UI graph shown on its own is created by [`XEngine::CreateUIGraph`](XEngine.md#createuigraph), which the app updates. Either is drawn into a view with [`XRenderer::RenderUIGraph`](XRenderer.md#renderuigraph).
+Inherits [`XObject`](XObject.md). A world's UI graphs are created by [`XWorld::CreateUIGraph`](XWorld.md#createuigraph-removeuigraph), which the world updates; a UI graph shown on its own is made by [`XGameSession::EmplaceUIGraph`](XGameSession.md#emplaceuigraph-removeuigraph), which the game session updates. Either is drawn into a view with [`XRenderer::RenderUIGraph`](XRenderer.md#renderuigraph).
 
 ## Nodes
 

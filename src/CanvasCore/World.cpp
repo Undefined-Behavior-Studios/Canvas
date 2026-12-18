@@ -435,7 +435,7 @@ GEMMETHODIMP CWorld::CreateUIGraph(XUIGraph **ppGraph)
     try
     {
         Gem::TGemPtr<XUIGraph> pGraph;
-        Gem::ThrowGemError(m_pEngine->CreateUIGraph(m_pDevice, &pGraph));
+        Gem::ThrowGemError(static_cast<CEngine *>(m_pEngine)->CreateObject<CUIGraph>(&pGraph, "UIGraph", m_pDevice.Get()));
         static_cast<CUIGraph *>(pGraph.Get())->SetCallbackThread(m_CallbackThread);
         m_UIGraphs.push_back(pGraph);
         *ppGraph = pGraph.Detach();

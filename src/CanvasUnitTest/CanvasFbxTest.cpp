@@ -123,7 +123,8 @@ struct ImportedFixture
         EXPECT_TRUE(Succeeded(Fbx::ImportScene(path.wstring().c_str(), Fbx::ImportOptions{}, &Scene)));
         pRef = LoadReference(path);
         EXPECT_NE(nullptr, pRef);
-        EXPECT_TRUE(Succeeded(CreateEngine(nullptr, &pEngine)));
+        Gem::TGemPtr<XGfxDevice> pDevice;
+        CreateTestEngineAndDevice(pEngine, pDevice);
         if (!pRef || !pEngine)
             return false;
 
@@ -372,14 +373,13 @@ struct ImportedFixture
     // a prior clip too, the controller first plays the prior clip and then switches to clip.
     void ExpectBuiltModelMatches(std::string_view clipName = {}, std::string_view priorClipName = {})
     {
-        Gem::TGemPtr<XGfxDevice> pDevice;
-        CreateTestDevice(pEngine, "TestDevice", pDevice);
-        ASSERT_NE(nullptr, pDevice.Get());
+        XGfxDevice *pDevice = pEngine->GetGfxDevice();
+        ASSERT_NE(nullptr, pDevice);
 
         Gem::TGemPtr<XModel> pModel;
         ASSERT_TRUE(Succeeded(Fbx::BuildModel(pEngine, pDevice, Scene, Fbx::BuildModelOptions{}, &pModel)));
         Gem::TGemPtr<XWorld> pWorld;
-        ASSERT_TRUE(Succeeded(pEngine->CreateWorld(pDevice, &pWorld, "BuiltModelWorld")));
+        ASSERT_TRUE(Succeeded(CreateTestWorld(pEngine, &pWorld, "BuiltModelWorld")));
         Gem::TGemPtr<XWorldObject> pInstance;
         ASSERT_TRUE(Succeeded(pEngine->CreateWorldObject(pModel, &pInstance)));
         ASSERT_TRUE(Succeeded(pWorld->AddWorldObject(pInstance)));

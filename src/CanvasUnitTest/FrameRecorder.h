@@ -4,7 +4,8 @@
 //
 // RecordingDevice forwards everything else to a CanvasGfx12 device, so renderers, worlds, and UI
 // graphs created with it build real GPU resources while no GPU work is dispatched.
-// RendererFixture holds an engine, both devices, and a renderer of the recording device.
+// RecordingBackend is a graphics backend the test implements, whose devices are recording devices,
+// and RendererFixture holds an engine created with it, so the engine's renderer records its frames.
 //================================================================================================
 
 #pragma once
@@ -151,8 +152,45 @@ public:
     GEMMETHOD_(uint64_t, GetMeshBoundsGeneration)() const final { return pInner->GetMeshBoundsGeneration(); }
 };
 
-// An engine, a CanvasGfx12 device, a recording device over it, and a renderer of the recording
-// device
+// A graphics backend whose devices are recording devices over the devices of an inner backend.
+// LastDevice is the recording device it created last.
+class RecordingBackend : public Gem::TGeneric<Canvas::XGfxBackend>
+{
+public:
+    Gem::TGemPtr<Canvas::XGfxBackend> pInner;
+    Gem::TGemPtr<RecordingDevice> pLastDevice;
+
+    BEGIN_GEM_INTERFACE_MAP()
+        GEM_INTERFACE_ENTRY(Canvas::XGfxBackend)
+        GEM_INTERFACE_ENTRY(Canvas::XPlugin)
+    END_GEM_INTERFACE_MAP()
+
+    explicit RecordingBackend(Canvas::XGfxBackend *pBackend) : pInner(pBackend) {}
+    void Initialize() {}
+
+    GEMMETHOD(CreateDevice)(Canvas::XEngine *pEngine, const Canvas::GfxDeviceDesc &desc, const char *name, Canvas::XGfxDevice **ppDevice) final
+    {
+        if (!ppDevice)
+            return Gem::Result::BadPointer;
+        *ppDevice = nullptr;
+        Gem::TGemPtr<Canvas::XGfxDevice> pInnerDevice;
+        Gem::Result result = pInner->CreateDevice(pEngine, desc, name, &pInnerDevice);
+        if (Gem::Failed(result))
+            return result;
+        Gem::TGemPtr<RecordingDevice> pDevice;
+        result = Gem::TGenericImpl<RecordingDevice>::Create(&pDevice, pInnerDevice.Get());
+        if (Gem::Failed(result))
+            return result;
+        pLastDevice = pDevice;
+        *ppDevice = pDevice.Detach();
+        return Gem::Result::Success;
+    }
+};
+
+// An engine created with a recording backend over CanvasGfx12, whose graphics device is a
+// recording device, and its renderer.  pGfxDevice is the CanvasGfx12 device the recording device
+// forwards to.  An engine that does not record frames is created with CanvasGfx12 itself, and has
+// no recording device.
 struct RendererFixture
 {
     Gem::TGemPtr<Canvas::XEngine> pEngine;
@@ -162,17 +200,34 @@ struct RendererFixture
 
     FrameRecorder &Recorder() { return *pDevice->pRecorder; }
 
-    void Create()
+    void Create(bool recordFrames = true)
     {
-        CreateTestEngineAndDevice(pEngine, pGfxDevice);
-        ASSERT_TRUE(Succeeded(Gem::TGenericImpl<RecordingDevice>::Create(&pDevice, pGfxDevice.Get())));
-        ASSERT_TRUE(Succeeded(pEngine->CreateRenderer(pDevice, &pRenderer)));
+        Gem::TGemPtr<Canvas::XGfxBackend> pGfxBackend;
+        GetTestGfxBackend(pGfxBackend);
+        ASSERT_NE(nullptr, pGfxBackend.Get());
+        Gem::TGemPtr<RecordingBackend> pRecordingBackend;
+        ASSERT_TRUE(Succeeded(Gem::TGenericImpl<RecordingBackend>::Create(&pRecordingBackend, pGfxBackend.Get())));
+
+        Canvas::EngineDesc desc;
+        desc.pGraphicsBackend = recordFrames ? static_cast<Canvas::XGfxBackend *>(pRecordingBackend.Get()) : pGfxBackend.Get();
+        ASSERT_TRUE(Succeeded(Canvas::CreateEngine(desc, &pEngine)));
+        pRenderer = pEngine->GetRenderer();
+        if (recordFrames)
+        {
+            pDevice = pRecordingBackend->pLastDevice;
+            pGfxDevice = pDevice->pInner;
+            pRecordingBackend->pLastDevice = nullptr;
+        }
+        else
+        {
+            pGfxDevice = pEngine->GetGfxDevice();
+        }
     }
 
     Gem::TGemPtr<Canvas::XGfxSurface> MakeTarget(uint32_t width, uint32_t height, Canvas::GfxSurfaceFlags flags = Canvas::GfxSurfaceFlags::RenderTarget)
     {
         Gem::TGemPtr<Canvas::XGfxSurface> pSurface;
-        EXPECT_TRUE(Succeeded(pDevice->CreateSurface(
+        EXPECT_TRUE(Succeeded(pGfxDevice->CreateSurface(
             Canvas::GfxSurfaceDesc::SurfaceDesc2D(Canvas::GfxFormat::R8G8B8A8_UNorm, width, height, flags), &pSurface)));
         return pSurface;
     }
