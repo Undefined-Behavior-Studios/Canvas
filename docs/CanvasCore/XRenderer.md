@@ -2,7 +2,7 @@
 
 Draws frames with a graphics device's render queue. Between `BeginFrame` and `EndFrame`, each view of the frame begins, has scene graphs and UI graphs rendered into it in draw order, and ends; `EndFrame` hands the frame's description to the render queue. [Rendering](../Rendering.md) describes views, frame sequences, and what the renderer does with them.
 
-Inherits [`XObject`](XObject.md). Created by [`XEngine::CreateRenderer`](XEngine.md#createrenderer). A renderer is called from one thread at a time.
+Inherits [`XObject`](XObject.md). Created by [`CreateEngine`](CanvasCore.md#createengine), one for each engine with a graphics backend, which [`XEngine::GetRenderer`](XEngine.md#getgfxdevice-getrenderer) returns, and draws with the engine's graphics device. A renderer is called from one thread at a time.
 
 ```cpp
 pRenderer->BeginFrame();
@@ -93,7 +93,7 @@ The first call for a world builds the bounding volume hierarchies that find what
 |---------------|----------------------------------------------------------------------------|
 | `Unavailable` | Called between views, or the camera's node is outside its world's scene graph; the view is unchanged |
 | `BadPointer`  | `pCamera` is `nullptr`                                                     |
-| `InvalidArg`  | The world was created with another device; the view is unchanged          |
+| `InvalidArg`  | The world belongs to another engine, and so another device; the view is unchanged |
 
 ### RenderUIGraph
 
@@ -107,7 +107,7 @@ Renders the draw list of the UI graph's last update into the view, over what the
 |---------------|-------------------------------------------------------------------|
 | `Unavailable` | Called between views; the view is unchanged                       |
 | `BadPointer`  | `pGraph` is `nullptr`                                             |
-| `InvalidArg`  | The graph was created with another device; the view is unchanged |
+| `InvalidArg`  | The graph belongs to another engine, and so another device; the view is unchanged |
 
 ## Options
 

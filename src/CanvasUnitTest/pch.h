@@ -30,26 +30,63 @@ using namespace Gem;
 #include <string>
 #include <thread>
 
-// Shared helper: create a real GFX device, with default settings, for tests that need to
-// construct scene-graphs or other objects whose APIs require an XGfxDevice.  Tests run from the
-// runtime image directory so CanvasGfx12.dll is loadable.
+// Shared helper: load CanvasGfx12.dll and get its graphics backend.  Tests run from the runtime
+// image directory so CanvasGfx12.dll is loadable.
+inline void GetTestGfxBackend(Gem::TGemPtr<Canvas::XGfxBackend>& pBackend)
+{
+    Gem::TGemPtr<Canvas::XPlugin> pPlugin;
+    ASSERT_TRUE(Succeeded(Canvas::LoadPluginLibrary("CanvasGfx12.dll", &pPlugin)));
+    ASSERT_TRUE(Succeeded(pPlugin->QueryInterface(&pBackend)));
+}
+
+// Shared helper: create a CanvasGfx12 device registered with pEngine, with default settings,
+// beside the engine's own graphics device, for tests of objects of another device.
 inline void CreateTestDevice(
     Canvas::XEngine *pEngine,
     const char *name,
     Gem::TGemPtr<Canvas::XGfxDevice>& pDevice)
 {
-    Gem::TGemPtr<Canvas::XPlugin> pPlugin;
-    ASSERT_TRUE(Succeeded(pEngine->LoadPlugin("CanvasGfx12.dll", &pPlugin)));
     Gem::TGemPtr<Canvas::XGfxBackend> pBackend;
-    ASSERT_TRUE(Succeeded(pPlugin->QueryInterface(&pBackend)));
+    GetTestGfxBackend(pBackend);
+    ASSERT_NE(nullptr, pBackend.Get());
     ASSERT_TRUE(Succeeded(pBackend->CreateDevice(pEngine, Canvas::GfxDeviceDesc{}, name, &pDevice)));
 }
 
-// Shared helper: create an engine and a device of it (see CreateTestDevice).
+// Shared helper: create an engine with the CanvasGfx12 backend, which creates the engine's
+// graphics device and renderer; pDevice receives the engine's graphics device.
 inline void CreateTestEngineAndDevice(
     Gem::TGemPtr<Canvas::XEngine>& pEngine,
     Gem::TGemPtr<Canvas::XGfxDevice>& pDevice)
 {
-    ASSERT_TRUE(Succeeded(Canvas::CreateEngine(nullptr, &pEngine)));
-    CreateTestDevice(pEngine, "TestDevice", pDevice);
+    Gem::TGemPtr<Canvas::XGfxBackend> pBackend;
+    GetTestGfxBackend(pBackend);
+    ASSERT_NE(nullptr, pBackend.Get());
+    Canvas::EngineDesc desc;
+    desc.pGraphicsBackend = pBackend;
+    ASSERT_TRUE(Succeeded(Canvas::CreateEngine(desc, &pEngine)));
+    pDevice = pEngine->GetGfxDevice();
+}
+
+// Shared helpers: emplace a game session in pEngine, which retains it, and a world or UI graph
+// in it.  Tests of a world or UI graph that need no other part of its session use these.
+// ppSessionOut, when given, receives the world's session, which a test that removes the world
+// uses.
+inline Gem::Result CreateTestWorld(Canvas::XEngine *pEngine, Canvas::XWorld **ppWorld,
+    const char *name = nullptr, Canvas::XGameSession **ppSessionOut = nullptr)
+{
+    Gem::TGemPtr<Canvas::XGameSession> pSession;
+    Gem::Result result = pEngine->EmplaceGameSession("TestGame", &pSession);
+    if (Gem::Failed(result))
+        return result;
+    result = pSession->EmplaceWorld(name, ppWorld);
+    if (Gem::Succeeded(result) && ppSessionOut)
+        *ppSessionOut = pSession.Detach();
+    return result;
+}
+
+inline Gem::Result CreateTestUIGraph(Canvas::XEngine *pEngine, Canvas::XUIGraph **ppGraph)
+{
+    Gem::TGemPtr<Canvas::XGameSession> pSession;
+    Gem::Result result = pEngine->EmplaceGameSession("TestGame", &pSession);
+    return Gem::Succeeded(result) ? pSession->EmplaceUIGraph(ppGraph) : result;
 }

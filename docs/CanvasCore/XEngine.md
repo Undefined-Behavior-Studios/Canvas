@@ -1,30 +1,57 @@
 # XEngine
 
-The object that creates every other CanvasCore object, loads graphics plugins, and logs. Each object it creates is registered with it, and holds a weak pointer to it, which `XObject::GetEngine` returns.
+The object that holds an app's graphics device, [renderer](XRenderer.md), and [game session](XGameSession.md), updates the game session, and logs. It makes its game session, and creates the objects its game session does not make. Each object it or its game session makes is registered with it, and holds a weak pointer to it, which `XObject::GetEngine` returns.
 
 Inherits `Gem::XGeneric`. Created by [`CreateEngine`](CanvasCore.md#createengine).
 
-## Plugins
+## Graphics
 
-### LoadPlugin
+### GetGfxDevice, GetRenderer
 
 ```cpp
-Gem::Result LoadPlugin(const char *path, XPlugin **ppPlugin);
+XGfxDevice *GetGfxDevice();
+XRenderer *GetRenderer();
 ```
 
-Loads the plugin module at `path`, such as `CanvasGfx12.dll`, and keeps it loaded while the engine exists. `*ppPlugin` receives the module's [plugin](XPlugin.md), whose family interface, such as `XGfxBackend`, creates the objects the module implements. Returns the failure from loading the module or getting its plugin, or `OutOfMemory`.
+`GetGfxDevice` returns a weak pointer to the engine's graphics device, which [`CreateEngine`](CanvasCore.md#createengine) created with the engine's graphics backend, and which the worlds and UI graphs of the engine's game session use. `GetRenderer` returns a weak pointer to the engine's [renderer](XRenderer.md), named `Renderer`, which `CreateEngine` created on that device. Both return `nullptr` for an engine created with no graphics backend. The engine holds both until its release.
+
+## Game Sessions
+
+### EmplaceGameSession, RemoveGameSession
+
+```cpp
+Gem::Result EmplaceGameSession(const char *name, _Out_opt_ XGameSession **ppSession);
+Gem::Result RemoveGameSession(XGameSession *pSession);
+```
+
+`EmplaceGameSession` makes a [game session](XGameSession.md) in the engine, one run of a game, with no worlds, named `name`, or `GameSession` when it is `nullptr`. The engine retains the session, and updates it, until `RemoveGameSession`. `ppSession`, which may be `nullptr`, receives a strong reference to it. `RemoveGameSession` takes the session out of the engine, which no longer updates it and releases its strong reference; the session keeps its worlds and UI graphs, and is destroyed when its last strong reference is released. Releasing the engine's last reference releases the worlds and UI graphs of its sessions, and then the sessions, so a session the app retains beyond its engine exists without them.
+
+An app usually runs one game session. An engine has several when separate runs share its graphics device, renderer, and loaded content, such as an editor's edit session beside a play-in-editor session; the [Game Sessions](../../src/CanvasCore/README.md#game-sessions) section of the spec describes them.
+
+| Result           | When                                                                  |
+|------------------|-----------------------------------------------------------------------|
+| `BadPointer`     | `RemoveGameSession`: `pSession` is `nullptr` |
+| `NotFound`       | `RemoveGameSession`: `pSession` is a game session that doesn't belong to the engine |
+
+On failure, `*ppSession` is `nullptr` when `ppSession` is not `nullptr`.
+
+### Update
+
+```cpp
+Gem::Result Update(float dtime);
+```
+
+Updates the engine's game session, as [Game Session Update](../../src/CanvasCore/README.md#game-session-update) describes: the session's pending world activation, its active world, as [`XWorld::Update`](XWorld.md#update) does, and then its own UI graphs, as [`XUIGraph::Update`](XUIGraph.md#update) does. An engine with several game sessions updates them in the order they were emplaced. `dtime` is the real time since the previous call, in seconds. The app calls it once per frame.
+
+| Result        | When                                                              |
+|---------------|-------------------------------------------------------------------|
+| `Unavailable` | `Update` is called from inside `Update`, such as from an event handler; it changes nothing |
+
+`Update` returns the first failure of a game session's update, and updates no game session after it.
 
 ## Creating Objects
 
 Each method below creates an object, registers it with the engine, and gives it the name `name`, for logs and debugging. `*ppObject`, or the method's other `X**` parameter, receives the object. Each returns `BadPointer` when that parameter is `nullptr`, and `OutOfMemory` when the object cannot be created.
-
-### CreateWorld
-
-```cpp
-Gem::Result CreateWorld(XGfxDevice *pDevice, XWorld **ppWorld, const char *name = nullptr);
-```
-
-Creates a [world](XWorld.md) that renders with `pDevice`, with a root node and no world objects. The calling thread is the world's [callback thread](../../src/CanvasCore/README.md#callback-threads).
 
 ### CreateSceneNode
 
@@ -71,22 +98,6 @@ Gem::Result CreateFont(const uint8_t *pTTFData, size_t dataSize, const char *nam
 ```
 
 Creates a [font](XFont.md) from the `dataSize` bytes of TrueType data at `pTTFData`, named `name`. Returns `BadPointer` when `pTTFData` or `ppFont` is `nullptr`, and the failure from creating the font or reading its data. On failure, `*ppFont` is `nullptr`.
-
-### CreateUIGraph
-
-```cpp
-Gem::Result CreateUIGraph(XGfxDevice *pDevice, XUIGraph **ppGraph);
-```
-
-Creates a UI graph shown independently of every world, such as a console, that renders with `pDevice`. A world's own UI graphs are created with [`XWorld::CreateUIGraph`](XWorld.md#createuigraph-removeuigraph). The calling thread is the UI graph's [callback thread](../../src/CanvasCore/README.md#callback-threads). Returns `BadPointer` when `pDevice` is `nullptr`.
-
-### CreateRenderer
-
-```cpp
-Gem::Result CreateRenderer(XGfxDevice *pDevice, XRenderer **ppRenderer);
-```
-
-Creates a [renderer](XRenderer.md) named `Renderer` that draws frames with `pDevice`'s render queue. Returns `BadPointer` when `pDevice` or `ppRenderer` is `nullptr`. On failure `*ppRenderer` is `nullptr`.
 
 ### CreateUITextElement
 

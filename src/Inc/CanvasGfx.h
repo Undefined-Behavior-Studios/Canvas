@@ -873,16 +873,6 @@ namespace Canvas
     };
 
     //------------------------------------------------------------------------------------------------
-    // How thoroughly a device checks the work it is given. Each level includes the checks of the
-    // levels before it.
-    enum class GfxValidation : uint32_t
-    {
-        Off,         // no validation
-        DebugLayer,  // the graphics API's validation layer checks every call (D3D12: the debug layer)
-        GpuBased,    // also checks shader work on the GPU (D3D12: GPU-based validation); much slower
-    };
-
-    //------------------------------------------------------------------------------------------------
     // The settings a device is created with.
     struct GfxDeviceDesc
     {
@@ -891,7 +881,8 @@ namespace Canvas
 
     //------------------------------------------------------------------------------------------------
     // The plugin interface of a graphics backend, such as CanvasGfx12.dll. The app gets it from the
-    // XPlugin that XEngine::LoadPlugin returns.
+    // XPlugin that LoadPluginLibrary returns, or implements it itself, and passes it to CreateEngine. A
+    // backend holds no engine, and several engines may share one.
     struct XGfxBackend : public XPlugin
     {
         GEM_INTERFACE_DECLARE(XGfxBackend, 0x93CD603989442FCE);

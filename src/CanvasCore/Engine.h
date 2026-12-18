@@ -15,85 +15,6 @@ namespace Canvas
 {
 
 //------------------------------------------------------------------------------------------------
-class CCanvasPluginModule
-{
-public:
-    CCanvasPluginModule(const char* path)
-        : m_path(path)
-    {
-#if defined(_WIN32)
-        m_handle = LoadLibraryA(path);
-        if (!m_handle)
-        {
-            throw Gem::GemError(Gem::Result::PluginLoadFailed);
-        }
-#else
-        m_handle = dlopen(path, RTLD_LAZY | RTLD_LOCAL);
-        if (!m_handle)
-        {
-            throw Gem::GemError(Gem::Result::PluginLoadFailed);
-        }
-#endif
-    }
-
-    ~CCanvasPluginModule()
-    {
-#if defined(_WIN32)
-        if (m_handle) FreeLibrary(m_handle);
-#else
-        if (m_handle) dlclose(m_handle);
-#endif
-    }
-
-    template<typename T>
-    T GetProc(const char* name) const
-    {
-#if defined(_WIN32)
-        auto* proc = GetProcAddress(m_handle, name);
-#else
-        auto* proc = dlsym(m_handle, name);
-#endif
-        return reinterpret_cast<T>(proc);
-    }
-
-public:
-    Gem::Result LoadPlugin(XPlugin **ppPlugin)
-    {
-        if (!ppPlugin)
-        {
-            return Gem::Result::BadPointer;
-        }
-
-        auto pfnCreatePlugin = GetProc<FnCreateCanvasPlugin>("CreateCanvasPlugin");
-        if (!pfnCreatePlugin)
-        {
-            return Gem::Result::PluginProcNotFound;
-        }
-
-        try
-        {
-            Gem::TGemPtr<XPlugin> pPlugin;
-            Gem::ThrowGemError(pfnCreatePlugin(&pPlugin));
-            *ppPlugin = pPlugin.Detach();
-        }
-        catch (const Gem::GemError& e)
-        {
-            return e.Result();
-        }
-
-        return Gem::Result::Success;
-    }
-
-protected:
-#if defined(_WIN32)
-    HMODULE m_handle = nullptr;
-#else
-    void* m_handle = nullptr;
-#endif
-    std::string m_path;
-};
-
-//------------------------------------------------------------------------------------------------
 class CEngine :
     public Gem::TGeneric<XEngine>
 {
@@ -106,9 +27,21 @@ class CEngine :
     // Database of active XObject objects
     std::unordered_set<XObject *> m_ActiveEngineObjects;
 
-    std::vector<std::unique_ptr<CCanvasPluginModule>> m_PluginModules;
-
     CEventTypeRegistry m_EventTypes;
+
+    // The engine's graphics backend, its graphics device, created with the backend, and its
+    // renderer, created on the device; set once, by CreateEngine, and nullptr for an engine with
+    // no graphics backend.
+    Gem::TGemPtr<XGfxBackend> m_pBackend;
+    Gem::TGemPtr<XGfxDevice> m_pDevice;
+    Gem::TGemPtr<XRenderer> m_pRenderer;
+
+    // The engine's game session, or sessions in the order they were emplaced, which it retains
+    // until RemoveGameSession or its release.
+    std::vector<Gem::TGemPtr<XGameSession>> m_Sessions;
+
+    // Whether Update is running, which code Update calls may not call again.
+    bool m_Updating = false;
 
 public:
     // The ids of the event types Canvas registers when the engine is created.
@@ -136,8 +69,11 @@ public:
     GEMMETHOD(RegisterObject)(XObject *) final;
     GEMMETHOD(UnregisterObject)(XObject *) final;
 
-    GEMMETHOD(LoadPlugin)(const char * path, XPlugin **ppPlugin) final;
-    GEMMETHOD(CreateWorld)(XGfxDevice *pDevice, XWorld **ppWorld, const char * name = nullptr) final;
+    GEMMETHOD_(XGfxDevice *, GetGfxDevice)() final { return m_pDevice.Get(); }
+    GEMMETHOD_(XRenderer *, GetRenderer)() final { return m_pRenderer.Get(); }
+    GEMMETHOD(EmplaceGameSession)(const char *name, XGameSession **ppSession) final;
+    GEMMETHOD(RemoveGameSession)(XGameSession *pSession) final;
+    GEMMETHOD(Update)(float dtime) final;
     GEMMETHOD(CreateSceneNode)(XSceneNode **ppNode, const char * name = nullptr) final;
     GEMMETHOD(CreateWorldObject)(_In_opt_ XModel *pModel, XWorldObject **ppObject, const char * name = nullptr) final;
     GEMMETHOD(CreateCamera)(XCamera **ppCamera, const char * name = nullptr) final;
@@ -147,8 +83,6 @@ public:
 
     // Text/UI factory methods
     GEMMETHOD(CreateFont)(const uint8_t* pTTFData, size_t dataSize, const char * name, XFont** ppFont) final;
-    GEMMETHOD(CreateUIGraph)(XGfxDevice* pDevice, XUIGraph** ppGraph) final;
-    GEMMETHOD(CreateRenderer)(XGfxDevice *pDevice, XRenderer **ppRenderer) final;
     GEMMETHOD(CreateUITextElement)(XUITextElement **ppElement, const char * name) final;
 
     GEMMETHOD(RegisterEventType)(const EventTypeDesc &desc, EventTypeId *pId) final;
@@ -161,6 +95,9 @@ public:
 
 public:
     // CEngine methods
+    // Holds pBackend, creates the engine's graphics device with it, and creates the engine's
+    // renderer on the device; called once, by CreateEngine.
+    Gem::Result CreateGraphics(XGfxBackend *pBackend, GfxValidation validation);
     CEventTypeRegistry &GetEventTypes() { return m_EventTypes; }
     const EventTypeIds &GetEventTypeIds() const { return m_EventTypeIds; }
 

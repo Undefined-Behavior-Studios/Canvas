@@ -10,10 +10,11 @@ Every interface follows the CanvasCore [thread rules](../../src/CanvasCore/READM
 |---------------------------------------------------|--------------------------------------------|
 | [`XAnimationController`](XAnimationController.md) | The playback of a model instance's clips   |
 | [`XCamera`](XCamera.md)                           | A perspective camera                       |
-| [`XEngine`](XEngine.md)                           | The object that creates every other object |
+| [`XEngine`](XEngine.md)                           | Holds an app's device, renderer, session   |
 | [`XEventHandler`](XEventHandler.md)               | Code that runs when an event is raised     |
 | [`XEventSource`](XEventSource.md)                 | An object that raises events               |
 | [`XFont`](XFont.md)                               | A TrueType font                            |
+| [`XGameSession`](XGameSession.md)                 | One run of a game: its worlds and UI graphs |
 | [`XLight`](XLight.md)                             | A light                                    |
 | [`XLogger`](XLogger.md)                           | The log sink the app implements            |
 | [`XMeshInstance`](XMeshInstance.md)               | A mesh placed in a world                   |
@@ -37,10 +38,41 @@ Every interface follows the CanvasCore [thread rules](../../src/CanvasCore/READM
 ### CreateEngine
 
 ```cpp
-Gem::Result CreateEngine(XLogger *pLogger, XEngine **ppEngine);
+Gem::Result CreateEngine(const EngineDesc &desc, XEngine **ppEngine);
+
+struct EngineDesc
+{
+    XLogger        *pLogger = nullptr;
+    XGfxBackend    *pGraphicsBackend = nullptr;                 // nullptr for an engine with no graphics
+    GfxValidation   GraphicsValidation = GfxValidation::Off;    // the validation of the engine's graphics device
+};
 ```
 
-Creates an [engine](XEngine.md), the object that creates every other CanvasCore object and loads graphics plugins. The engine holds `pLogger`, which may be `nullptr`, and logs to it from any thread, as the [thread rules](../../src/CanvasCore/README.md#threads) describe. `*ppEngine` receives the engine.
+Creates an [engine](XEngine.md), the object that holds an app's graphics device, renderer, and game session. The engine holds `desc.pLogger`, which may be `nullptr`, and logs to it from any thread, as the [thread rules](../../src/CanvasCore/README.md#threads) describe. With `desc.pGraphicsBackend`, the engine holds the backend, creates its graphics device with it, with `desc.GraphicsValidation`, and creates its renderer on that device; [`XEngine::GetGfxDevice`](XEngine.md#getgfxdevice-getrenderer) and `GetRenderer` return them. `*ppEngine` receives the engine.
+
+| Result       | When                                                              |
+|--------------|-------------------------------------------------------------------|
+| `BadPointer` | `ppEngine` is `nullptr`                                           |
+| Other        | The backend's failure to create the device, such as `InvalidArg` for a `GraphicsValidation` that is not a `GfxValidation` value, or `Unavailable` for one the backend cannot provide; or the renderer's failure |
+
+On failure, `*ppEngine` is `nullptr`.
+
+### LoadPluginLibrary
+
+```cpp
+Gem::Result LoadPluginLibrary(const char *path, XPlugin **ppPlugin);
+```
+
+Loads the plugin library at `path`, such as `CanvasGfx12.dll`, and calls its `CreateCanvasPlugin` factory. `*ppPlugin` receives the library's [plugin](XPlugin.md), whose family interface, such as `XGfxBackend`, creates the objects the library implements. A loaded library stays loaded until the process exits. `LoadPluginLibrary` may be called from any thread.
+
+| Result               | When                                                  |
+|----------------------|-------------------------------------------------------|
+| `BadPointer`         | `path` or `ppPlugin` is `nullptr`                     |
+| `PluginLoadFailed`   | The library does not load                            |
+| `PluginProcNotFound` | The library has no `CreateCanvasPlugin` export        |
+| Other                | The factory's failure, or `OutOfMemory`               |
+
+On failure, `*ppPlugin` is `nullptr`.
 
 ### Log Functions
 

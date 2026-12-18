@@ -2,7 +2,7 @@
 
 A world: a scene graph, the [world objects](../../src/CanvasCore/README.md#worlds-and-world-objects) in it, and the world-wide state they share: the background and the world's UI graphs. A world holds its root node, its world objects, its UI graphs, and the handlers added to it.
 
-Inherits `XObject`. Created by `XEngine::CreateWorld`, which binds the world to a graphics device. A world is an [event source](XEventSource.md), which `QueryInterface` returns.
+Inherits `XObject`. Made in a game session by [`XGameSession::EmplaceWorld`](XGameSession.md#emplaceworld-removeworld), and renders with its engine's graphics device. A world is an [event source](XEventSource.md), which `QueryInterface` returns.
 
 ## Scene Graph
 
@@ -20,7 +20,7 @@ Returns a weak pointer to the world's root node. The world's scene graph is the 
 XGfxDevice *GetDevice();
 ```
 
-Returns a weak pointer to the graphics device the world was created with.
+Returns a weak pointer to the graphics device the world was created with, its engine's graphics device.
 
 ## World Objects
 

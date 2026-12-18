@@ -122,7 +122,7 @@ Canvas::Value IntValue(int32_t value)
 TEST(CanvasEventsTest, EventTypeRegistration)
 {
     Gem::TGemPtr<Canvas::XEngine> pEngine;
-    ASSERT_TRUE(Succeeded(Canvas::CreateEngine(nullptr, &pEngine)));
+    ASSERT_TRUE(Succeeded(Canvas::CreateEngine(Canvas::EngineDesc{}, &pEngine)));
 
     // Canvas registers the world event
     Canvas::EventTypeId id = 0;
@@ -172,8 +172,9 @@ TEST(CanvasEventsTest, HandlerRules)
     Gem::TGemPtr<Canvas::XEngine> pEngine;
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
     CreateTestEngineAndDevice(pEngine, pDevice);
+    Gem::TGemPtr<Canvas::XGameSession> pSession;
     Gem::TGemPtr<Canvas::XWorld> pWorld;
-    ASSERT_TRUE(Succeeded(pEngine->CreateWorld(pDevice, &pWorld, "World")));
+    ASSERT_TRUE(Succeeded(CreateTestWorld(pEngine, &pWorld, "World", &pSession)));
     Gem::TGemPtr<Canvas::XWorldObject> pDoor;
     ASSERT_TRUE(Succeeded(pEngine->CreateWorldObject(nullptr, &pDoor, "Door")));
     ASSERT_TRUE(Succeeded(pWorld->AddWorldObject(pDoor)));
@@ -224,7 +225,7 @@ TEST(CanvasEventsTest, HandlerRules)
     EXPECT_EQ(1, builtCalls);
     EXPECT_EQ(5, pHandler->Calls);
 
-    // Releasing the source releases its handlers, calling none
+    // Freeing the source releases its handlers, calling none
     bool destroyed = false;
     {
         Gem::TGemPtr<TestHandler> pHeld = MakeTestHandler(&destroyed);
@@ -233,6 +234,7 @@ TEST(CanvasEventsTest, HandlerRules)
     EXPECT_FALSE(destroyed);
     pSource = nullptr;
     pDoor = nullptr;
+    ASSERT_TRUE(Succeeded(pSession->RemoveWorld(pWorld)));
     pWorld = nullptr;
     EXPECT_TRUE(destroyed);
 }
@@ -243,7 +245,7 @@ TEST(CanvasEventsTest, Arguments)
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
     CreateTestEngineAndDevice(pEngine, pDevice);
     Gem::TGemPtr<Canvas::XWorld> pWorld;
-    ASSERT_TRUE(Succeeded(pEngine->CreateWorld(pDevice, &pWorld, "World")));
+    ASSERT_TRUE(Succeeded(CreateTestWorld(pEngine, &pWorld, "World")));
     Canvas::EventTypeId opened = 0;
     ASSERT_TRUE(Succeeded(Canvas::RegisterEventType<DoorOpenedEvent>(pEngine, &opened)));
     Gem::TGemPtr<Canvas::XWorldObject> pDoor;
@@ -325,7 +327,7 @@ TEST(CanvasEventsTest, Delivery)
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
     CreateTestEngineAndDevice(pEngine, pDevice);
     Gem::TGemPtr<Canvas::XWorld> pWorld;
-    ASSERT_TRUE(Succeeded(pEngine->CreateWorld(pDevice, &pWorld, "World")));
+    ASSERT_TRUE(Succeeded(CreateTestWorld(pEngine, &pWorld, "World")));
     Canvas::EventTypeId ping = 0;
     ASSERT_TRUE(Succeeded(Canvas::RegisterEventType<PingEvent>(pEngine, &ping)));
     Gem::TGemPtr<Canvas::XWorldObject> pLever;
@@ -389,7 +391,7 @@ TEST(CanvasEventsTest, ExpiredHandlers)
     Canvas::EventTypeId ping = 0;
     ASSERT_TRUE(Succeeded(Canvas::RegisterEventType<PingEvent>(pEngine, &ping)));
     Gem::TGemPtr<Canvas::XWorld> pWorld;
-    ASSERT_TRUE(Succeeded(pEngine->CreateWorld(pDevice, &pWorld, "World")));
+    ASSERT_TRUE(Succeeded(CreateTestWorld(pEngine, &pWorld, "World")));
     Gem::TGemPtr<Canvas::XEventSource> pSource = GetSource(pWorld);
     Canvas::Value arg = IntValue(1);
 
@@ -434,7 +436,7 @@ TEST(CanvasEventsTest, ExpiredHandlers)
 
     // An IsExpired that removes a handler added before it, while the Update releases expired handlers
     Gem::TGemPtr<Canvas::XWorld> pOtherWorld;
-    ASSERT_TRUE(Succeeded(pEngine->CreateWorld(pDevice, &pOtherWorld, "Other")));
+    ASSERT_TRUE(Succeeded(CreateTestWorld(pEngine, &pOtherWorld, "Other")));
     Gem::TGemPtr<Canvas::XEventSource> pOther = GetSource(pOtherWorld);
     bool removedDestroyed = false, expiringDestroyed = false, keptDestroyed = false;
     Gem::TGemPtr<TestHandler> pRemoved = MakeTestHandler(&removedDestroyed);
@@ -464,7 +466,7 @@ TEST(CanvasEventsTest, ReleasingExpiredHandlersMayChangeWhatUpdateWalks)
     Canvas::EventTypeId ping = 0;
     ASSERT_TRUE(Succeeded(Canvas::RegisterEventType<PingEvent>(pEngine, &ping)));
     Gem::TGemPtr<Canvas::XWorld> pWorld;
-    ASSERT_TRUE(Succeeded(pEngine->CreateWorld(pDevice, &pWorld, "World")));
+    ASSERT_TRUE(Succeeded(CreateTestWorld(pEngine, &pWorld, "World")));
 
     // Adds an expired handler to pObject whose IsExpired runs onIsExpired, and reports when the
     // handler is destroyed
@@ -479,7 +481,7 @@ TEST(CanvasEventsTest, ReleasingExpiredHandlersMayChangeWhatUpdateWalks)
     // A node of a UI graph that an expired handler of the node removes from the graph
     {
         Gem::TGemPtr<Canvas::XUIGraph> pGraph;
-        ASSERT_TRUE(Succeeded(pEngine->CreateUIGraph(pDevice, &pGraph)));
+        ASSERT_TRUE(Succeeded(CreateTestUIGraph(pEngine, &pGraph)));
         Gem::TGemPtr<Canvas::XUINode> pNode, pChild;
         ASSERT_TRUE(Succeeded(pGraph->CreateNode(nullptr, &pNode)));
         ASSERT_TRUE(Succeeded(pGraph->CreateNode(pNode, &pChild)));
@@ -531,7 +533,7 @@ TEST(CanvasEventsTest, ReleasingHandlersMayChangeTheList)
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
     CreateTestEngineAndDevice(pEngine, pDevice);
     Gem::TGemPtr<Canvas::XWorld> pWorld;
-    ASSERT_TRUE(Succeeded(pEngine->CreateWorld(pDevice, &pWorld, "World")));
+    ASSERT_TRUE(Succeeded(CreateTestWorld(pEngine, &pWorld, "World")));
     Canvas::EventTypeId ping = 0;
     ASSERT_TRUE(Succeeded(Canvas::RegisterEventType<PingEvent>(pEngine, &ping)));
     Gem::TGemPtr<Canvas::XWorldObject> pLever;
@@ -587,7 +589,7 @@ TEST(CanvasEventsTest, Threads)
     Canvas::EventTypeId ping = 0;
     ASSERT_TRUE(Succeeded(Canvas::RegisterEventType<PingEvent>(pEngine, &ping)));
     Gem::TGemPtr<Canvas::XWorld> pWorld;
-    ASSERT_TRUE(Succeeded(pEngine->CreateWorld(pDevice, &pWorld, "World")));
+    ASSERT_TRUE(Succeeded(CreateTestWorld(pEngine, &pWorld, "World")));
     Gem::TGemPtr<Canvas::XWorldObject> pLever;
     ASSERT_TRUE(Succeeded(pEngine->CreateWorldObject(nullptr, &pLever, "Lever")));
     Gem::TGemPtr<Canvas::XUIGraph> pHud;
@@ -642,7 +644,7 @@ TEST(CanvasEventsTest, Threads)
     Gem::TGemPtr<Canvas::XUINode> pLine;
     std::thread([&]
     {
-        ASSERT_TRUE(Succeeded(pEngine->CreateUIGraph(pDevice, &pConsole)));
+        ASSERT_TRUE(Succeeded(CreateTestUIGraph(pEngine, &pConsole)));
         ASSERT_TRUE(Succeeded(pConsole->CreateNode(nullptr, &pLine)));
         ASSERT_TRUE(Succeeded(GetSource(pLine)->AddHandler(ping, pHandler)));
         EXPECT_TRUE(Succeeded(Canvas::RaiseEvent(pLine.Get(), PingEvent{})));
@@ -660,7 +662,7 @@ TEST(CanvasEventsTest, Routing)
     ASSERT_TRUE(Succeeded(Canvas::RegisterEventType<PressedEvent>(pEngine)));
     ASSERT_TRUE(Succeeded(Canvas::RegisterEventType<PingEvent>(pEngine)));
     Gem::TGemPtr<Canvas::XUIGraph> pGraph;
-    ASSERT_TRUE(Succeeded(pEngine->CreateUIGraph(pDevice, &pGraph)));
+    ASSERT_TRUE(Succeeded(CreateTestUIGraph(pEngine, &pGraph)));
     Canvas::XUINode *pRoot = pGraph->GetRootNode();
     Gem::TGemPtr<Canvas::XUINode> pPanel, pButton;
     ASSERT_TRUE(Succeeded(pGraph->CreateNode(nullptr, &pPanel)));

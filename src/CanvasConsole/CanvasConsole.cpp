@@ -35,20 +35,22 @@ void DumpNode(Canvas::XSceneNode *pNode, const std::string &indent)
 
 int main()
 {
-    Gem::TGemPtr<Canvas::XEngine> pEngine;
-    Gem::Result result = Canvas::CreateEngine(nullptr, &pEngine);
-
     Gem::TGemPtr<Canvas::XPlugin> pPlugin;
-    result = pEngine->LoadPlugin("CanvasGfx12.dll", &pPlugin);
+    Gem::Result result = Canvas::LoadPluginLibrary("CanvasGfx12.dll", &pPlugin);
 
     Gem::TGemPtr<Canvas::XGfxBackend> pBackend;
     result = pPlugin->QueryInterface(&pBackend);
 
-    Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
-    result = pBackend->CreateDevice(pEngine, Canvas::GfxDeviceDesc{}, "ConsoleDevice", &pDevice);
+    Canvas::EngineDesc engineDesc;
+    engineDesc.pGraphicsBackend = pBackend;
+    Gem::TGemPtr<Canvas::XEngine> pEngine;
+    result = Canvas::CreateEngine(engineDesc, &pEngine);
+
+    Gem::TGemPtr<Canvas::XGameSession> pSession;
+    result = pEngine->EmplaceGameSession("Console", &pSession);
 
     Gem::TGemPtr<Canvas::XWorld> pWorld;
-    result = pEngine->CreateWorld(pDevice, &pWorld);
+    result = pSession->EmplaceWorld(nullptr, &pWorld);
 
     DumpNode(pWorld->GetRootNode(), "");
 }

@@ -29,7 +29,7 @@ Gem::TGemPtr<XMeshInstance> AddTriangle(RendererFixture &f, XSceneNode *pParent,
     const FloatVector4 normals[] = {
         FloatVector4(-1.0f, 0.0f, 0.0f, 0.0f), FloatVector4(-1.0f, 0.0f, 0.0f, 0.0f), FloatVector4(-1.0f, 0.0f, 0.0f, 0.0f) };
     Gem::TGemPtr<XGfxMeshData> pMeshData;
-    EXPECT_TRUE(Succeeded(f.pDevice->CreateDebugMeshData(3, positions, normals, &pMeshData, "Triangle")));
+    EXPECT_TRUE(Succeeded(f.pGfxDevice->CreateDebugMeshData(3, positions, normals, &pMeshData, "Triangle")));
     Gem::TGemPtr<XMeshInstance> pMesh;
     EXPECT_TRUE(Succeeded(f.pEngine->CreateMeshInstance(&pMesh)));
     pMesh->SetMeshData(pMeshData);
@@ -74,18 +74,28 @@ std::vector<uint8_t> LoadInter()
 } // namespace
 
 //------------------------------------------------------------------------------------------------
-TEST(RendererTest, CreateRenderer)
+TEST(RendererTest, EngineRenderer)
 {
     RendererFixture f;
     f.Create();
     EXPECT_EQ(static_cast<XGfxDevice *>(f.pDevice.Get()), f.pRenderer->GetDevice());
     EXPECT_FALSE(f.pRenderer->GetGeometryWireframe());
 
-    Gem::TGemPtr<XRenderer> pRenderer;
-    EXPECT_EQ(Gem::Result::BadPointer, f.pEngine->CreateRenderer(f.pDevice, nullptr));
-    XRenderer *pOut = reinterpret_cast<XRenderer *>(uintptr_t(1));
-    EXPECT_EQ(Gem::Result::BadPointer, f.pEngine->CreateRenderer(nullptr, &pOut));
+    // The engine creates its renderer on its graphics device, which its backend creates
+    EXPECT_EQ(static_cast<XRenderer *>(f.pRenderer.Get()), f.pEngine->GetRenderer());
+    EXPECT_EQ(static_cast<XGfxDevice *>(f.pDevice.Get()), f.pEngine->GetGfxDevice());
+
+    // CreateEngine fails when its backend fails to create its device
+    Gem::TGemPtr<XGfxBackend> pBackend;
+    GetTestGfxBackend(pBackend);
+    ASSERT_NE(nullptr, pBackend.Get());
+    EngineDesc desc;
+    desc.pGraphicsBackend = pBackend;
+    desc.GraphicsValidation = static_cast<GfxValidation>(99);
+    XEngine *pOut = reinterpret_cast<XEngine *>(uintptr_t(1));
+    EXPECT_EQ(Gem::Result::InvalidArg, CreateEngine(desc, &pOut));
     EXPECT_EQ(nullptr, pOut);
+    EXPECT_EQ(Gem::Result::BadPointer, CreateEngine(EngineDesc{}, nullptr));
 }
 
 //------------------------------------------------------------------------------------------------
@@ -97,10 +107,10 @@ TEST(RendererTest, FrameSequenceErrors)
     auto pTarget = f.MakeTarget(64, 32);
 
     Gem::TGemPtr<XWorld> pWorld;
-    ASSERT_TRUE(Succeeded(f.pEngine->CreateWorld(f.pDevice, &pWorld, "World")));
+    ASSERT_TRUE(Succeeded(CreateTestWorld(f.pEngine, &pWorld, "World")));
     auto pCamera = AddCamera(f, pWorld->GetRootNode());
     Gem::TGemPtr<XUIGraph> pGraph;
-    ASSERT_TRUE(Succeeded(f.pEngine->CreateUIGraph(f.pDevice, &pGraph)));
+    ASSERT_TRUE(Succeeded(CreateTestUIGraph(f.pEngine, &pGraph)));
 
     // Outside a frame
     EXPECT_EQ(Gem::Result::Unavailable, r->BeginView({ pTarget, {} }));
@@ -156,7 +166,7 @@ TEST(RendererTest, SceneGraphFollowsTheView)
     auto pTarget = f.MakeTarget(400, 100);
 
     Gem::TGemPtr<XWorld> pWorld;
-    ASSERT_TRUE(Succeeded(f.pEngine->CreateWorld(f.pDevice, &pWorld, "World")));
+    ASSERT_TRUE(Succeeded(CreateTestWorld(f.pEngine, &pWorld, "World")));
     XSceneNode *pRoot = pWorld->GetRootNode();
     Gem::TGemPtr<XSceneNode> pCameraNode;
     auto pCamera = AddCamera(f, pRoot, pCameraNode);
@@ -226,9 +236,12 @@ TEST(RendererTest, SceneGraphFollowsTheView)
     ASSERT_TRUE(Succeeded(f.pEngine->CreateCamera(&pLoose, "Loose")));
     EXPECT_EQ(Gem::Result::Unavailable, r->RenderSceneGraph(pLoose));
 
-    // A world of another device
+    // A world of another engine, and so another device
+    Gem::TGemPtr<XEngine> pOtherEngine;
+    Gem::TGemPtr<XGfxDevice> pOtherDevice;
+    CreateTestEngineAndDevice(pOtherEngine, pOtherDevice);
     Gem::TGemPtr<XWorld> pOther;
-    ASSERT_TRUE(Succeeded(f.pEngine->CreateWorld(f.pGfxDevice, &pOther, "Other")));
+    ASSERT_TRUE(Succeeded(CreateTestWorld(pOtherEngine, &pOther, "Other")));
     auto pOtherCamera = AddCamera(f, pOther->GetRootNode());
     EXPECT_EQ(Gem::Result::InvalidArg, r->RenderSceneGraph(pOtherCamera));
     ASSERT_TRUE(Succeeded(r->EndView()));
@@ -246,7 +259,7 @@ TEST(RendererTest, ShadowCastersOutsideTheView)
     auto pTarget = f.MakeTarget(100, 100);
 
     Gem::TGemPtr<XWorld> pWorld;
-    ASSERT_TRUE(Succeeded(f.pEngine->CreateWorld(f.pDevice, &pWorld, "World")));
+    ASSERT_TRUE(Succeeded(CreateTestWorld(f.pEngine, &pWorld, "World")));
     XSceneNode *pRoot = pWorld->GetRootNode();
     auto pCamera = AddCamera(f, pRoot);
     auto pAhead = AddTriangle(f, pRoot, FloatVector4(10.0f, 0.0f, 0.0f, 1.0f));
@@ -299,7 +312,7 @@ TEST(RendererTest, UIGraphDrawsAtItsBoundsInTheView)
     auto pTarget = f.MakeTarget(640, 480);
 
     Gem::TGemPtr<XUIGraph> pGraph;
-    ASSERT_TRUE(Succeeded(f.pEngine->CreateUIGraph(f.pDevice, &pGraph)));
+    ASSERT_TRUE(Succeeded(CreateTestUIGraph(f.pEngine, &pGraph)));
     ASSERT_TRUE(Succeeded(pGraph->SetBounds({ 100, 50, 300, 150 })));
     Gem::TGemPtr<XUINode> pNode;
     ASSERT_TRUE(Succeeded(pGraph->CreateNode(nullptr, &pNode)));
@@ -326,9 +339,12 @@ TEST(RendererTest, UIGraphDrawsAtItsBoundsInTheView)
     EXPECT_EQ(125.0f, drawList.Boxes[0].Rect.Right);
     EXPECT_EQ(75.0f, drawList.Boxes[0].Rect.Bottom);
 
-    // A graph of another device
+    // A graph of another engine, and so another device
+    Gem::TGemPtr<XEngine> pOtherEngine;
+    Gem::TGemPtr<XGfxDevice> pOtherDevice;
+    CreateTestEngineAndDevice(pOtherEngine, pOtherDevice);
     Gem::TGemPtr<XUIGraph> pOther;
-    ASSERT_TRUE(Succeeded(f.pEngine->CreateUIGraph(f.pGfxDevice, &pOther)));
+    ASSERT_TRUE(Succeeded(CreateTestUIGraph(pOtherEngine, &pOther)));
     ASSERT_TRUE(Succeeded(r->BeginFrame()));
     ASSERT_TRUE(Succeeded(r->BeginView({ pTarget, {} })));
     EXPECT_EQ(Gem::Result::InvalidArg, r->RenderUIGraph(pOther));
@@ -343,15 +359,14 @@ TEST(RendererTest, DrawsThroughTheDeviceQueue)
     // The CanvasGfx12 device's render queue accepts what the renderer describes: a world with a
     // mesh that only casts a shadow, and text over it
     RendererFixture f;
-    f.Create();
-    Gem::TGemPtr<XRenderer> pRenderer;
-    ASSERT_TRUE(Succeeded(f.pEngine->CreateRenderer(f.pGfxDevice, &pRenderer)));
+    f.Create(false);
+    Gem::TGemPtr<XRenderer> pRenderer = f.pRenderer;
     Gem::TGemPtr<XGfxSurface> pTarget;
     ASSERT_TRUE(Succeeded(f.pGfxDevice->CreateSurface(GfxSurfaceDesc::SurfaceDesc2D(
         GfxFormat::R8G8B8A8_UNorm, 128, 64, GfxSurfaceFlags::RenderTarget | GfxSurfaceFlags::ShaderResource), &pTarget)));
 
     Gem::TGemPtr<XWorld> pWorld;
-    ASSERT_TRUE(Succeeded(f.pEngine->CreateWorld(f.pGfxDevice, &pWorld, "World")));
+    ASSERT_TRUE(Succeeded(CreateTestWorld(f.pEngine, &pWorld, "World")));
     XSceneNode *pRoot = pWorld->GetRootNode();
     auto pCamera = AddCamera(f, pRoot);
     AddTriangle(f, pRoot, FloatVector4(10.0f, 0.0f, 0.0f, 1.0f));
@@ -419,7 +434,7 @@ TEST(RendererTest, GlyphWritesSurviveAFailedFrame)
     Gem::TGemPtr<XFont> pFont;
     ASSERT_TRUE(Succeeded(f.pEngine->CreateFont(fontData.data(), fontData.size(), "Inter", &pFont)));
     Gem::TGemPtr<XUIGraph> pGraph;
-    ASSERT_TRUE(Succeeded(f.pEngine->CreateUIGraph(f.pDevice, &pGraph)));
+    ASSERT_TRUE(Succeeded(CreateTestUIGraph(f.pEngine, &pGraph)));
     ASSERT_TRUE(Succeeded(pGraph->SetBounds({ 0, 0, 320, 240 })));
     Gem::TGemPtr<XUITextElement> pText;
     ASSERT_TRUE(Succeeded(f.pEngine->CreateUITextElement(&pText)));

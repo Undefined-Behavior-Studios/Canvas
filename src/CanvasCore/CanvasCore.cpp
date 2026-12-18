@@ -16,6 +16,7 @@
 #include "UIGraph.h"
 #include "Renderer.h"
 #include "UITextElement.h"
+#include "GameSession.h"
 
 namespace Canvas
 {
@@ -29,6 +30,15 @@ void CEngine::Initialize()
 //------------------------------------------------------------------------------------------------
 void CEngine::Uninitialize()
 {
+    // Releasing the game sessions' contents and the sessions, then the renderer and its device, releases everything the
+    // engine holds before the leak report
+    for (const Gem::TGemPtr<XGameSession> &pSession : m_Sessions)
+        static_cast<CGameSession *>(pSession.Get())->ReleaseContents();
+    m_Sessions.clear();
+    m_pRenderer = nullptr;
+    m_pDevice = nullptr;
+    m_pBackend = nullptr;
+
     // Iterate still active XObject objects and report them as leaks
     for(XObject *pObject : m_ActiveEngineObjects)
     {
@@ -154,11 +164,95 @@ GEMMETHODIMP CEngine::UnregisterObject(XObject *pObject)
 }
 
 //------------------------------------------------------------------------------------------------
-GEMMETHODIMP CEngine::CreateWorld(XGfxDevice *pDevice, XWorld **ppWorld, const char * name)
+Gem::Result CEngine::CreateGraphics(XGfxBackend *pBackend, GfxValidation validation)
 {
-    CFunctionSentinel sentinel("XEngine::CreateWorld", m_pLogger);
+    GfxDeviceDesc deviceDesc;
+    deviceDesc.Validation = validation;
+    Gem::TGemPtr<XGfxDevice> pDevice;
+    Gem::Result result = pBackend->CreateDevice(this, deviceDesc, "GraphicsDevice", &pDevice);
+    if (Gem::Failed(result))
+    {
+        Canvas::LogError(m_pLogger, "CreateEngine: the graphics backend failed to create the engine's graphics device");
+        return result;
+    }
 
-    return CreateObject<CWorld>(ppWorld, name, pDevice);
+    Gem::TGemPtr<XRenderer> pRenderer;
+    result = CreateObject<CRenderer>(&pRenderer, "Renderer", pDevice.Get());
+    if (Gem::Failed(result))
+    {
+        Canvas::LogError(m_pLogger, "CreateEngine: failed to create the engine's renderer");
+        return result;
+    }
+
+    m_pBackend = pBackend;
+    m_pDevice = pDevice;
+    m_pRenderer = pRenderer;
+    return Gem::Result::Success;
+}
+
+//------------------------------------------------------------------------------------------------
+GEMMETHODIMP CEngine::EmplaceGameSession(const char *name, XGameSession **ppSession)
+{
+    CFunctionSentinel sentinel("XEngine::EmplaceGameSession", m_pLogger);
+
+    if (ppSession)
+        *ppSession = nullptr;
+
+    try
+    {
+        Gem::TGemPtr<XGameSession> pSession;
+        Gem::ThrowGemError(CreateObject<CGameSession>(&pSession, name ? name : "GameSession"));
+        m_Sessions.push_back(pSession);
+        if (ppSession)
+            *ppSession = pSession.Detach();
+    }
+    catch (const Gem::GemError &e)
+    {
+        return e.Result();
+    }
+    catch (const std::bad_alloc &)
+    {
+        return Gem::Result::OutOfMemory;
+    }
+    return Gem::Result::Success;
+}
+
+//------------------------------------------------------------------------------------------------
+GEMMETHODIMP CEngine::RemoveGameSession(XGameSession *pSession)
+{
+    if (!pSession)
+        return Gem::Result::BadPointer;
+    auto it = std::find_if(m_Sessions.begin(), m_Sessions.end(),
+        [pSession](const Gem::TGemPtr<XGameSession> &p) { return p.Get() == pSession; });
+    if (it == m_Sessions.end())
+        return Gem::Result::NotFound;
+
+    m_Sessions.erase(it);
+    return Gem::Result::Success;
+}
+
+//------------------------------------------------------------------------------------------------
+GEMMETHODIMP CEngine::Update(float dtime)
+{
+    if (m_Updating)
+    {
+        Canvas::LogError(m_pLogger, "XEngine::Update: called from inside XEngine::Update");
+        return Gem::Result::Unavailable;
+    }
+
+    m_Updating = true;
+    Gem::Result result = Gem::Result::Success;
+    // A game session emplaced or removed during the update changes the list, so it is walked by index,
+    // and each session is referenced while it updates
+    for (size_t i = 0; i < m_Sessions.size(); ++i)
+    {
+        Gem::TGemPtr<XGameSession> pSession = m_Sessions[i];
+        result = static_cast<CGameSession *>(pSession.Get())->Update(dtime);
+        if (Gem::Failed(result))
+            break;
+    }
+    m_Updating = false;
+    return result;
 }
 
 //------------------------------------------------------------------------------------------------
@@ -269,31 +363,6 @@ GEMMETHODIMP CEngine::CreateFont(const uint8_t* pTTFData, size_t dataSize, const
 }
 
 //------------------------------------------------------------------------------------------------
-GEMMETHODIMP CEngine::CreateUIGraph(XGfxDevice* pDevice, XUIGraph** ppGraph)
-{
-    CFunctionSentinel sentinel("XEngine::CreateUIGraph", m_pLogger);
-
-    if (!pDevice || !ppGraph)
-        return Gem::Result::BadPointer;
-
-    return CreateObject<CUIGraph>(ppGraph, "UIGraph", pDevice);
-}
-
-//------------------------------------------------------------------------------------------------
-GEMMETHODIMP CEngine::CreateRenderer(XGfxDevice *pDevice, XRenderer **ppRenderer)
-{
-    CFunctionSentinel sentinel("XEngine::CreateRenderer", m_pLogger);
-
-    if (!ppRenderer)
-        return Gem::Result::BadPointer;
-    *ppRenderer = nullptr;
-    if (!pDevice)
-        return Gem::Result::BadPointer;
-
-    return CreateObject<CRenderer>(ppRenderer, "Renderer", pDevice);
-}
-
-//------------------------------------------------------------------------------------------------
 GEMMETHODIMP CEngine::CreateUITextElement(XUITextElement **ppElement, const char * name)
 {
     CFunctionSentinel sentinel("XEngine::CreateUITextElement", m_pLogger);
@@ -318,53 +387,62 @@ GEMMETHODIMP CEngine::FindEventType(const char *name, EventTypeId *pId)
 }
 
 //------------------------------------------------------------------------------------------------
-Gem::Result CANVAS_API CreateEngine(XLogger *pLogger, XEngine **ppEngine)
+Gem::Result CANVAS_API CreateEngine(const EngineDesc &desc, XEngine **ppEngine)
 {
-    CFunctionSentinel sentinel("CreateEngine", pLogger);
-    
+    CFunctionSentinel sentinel("CreateEngine", desc.pLogger);
+
+    if (!ppEngine)
+        return Gem::Result::BadPointer;
     *ppEngine = nullptr;
 
     try
     {
-        Canvas::LogInfo(pLogger, "CANVAS: CreateEngine: Creating engine object...");
-        
+        Canvas::LogInfo(desc.pLogger, "CANVAS: CreateEngine: Creating engine object...");
+
         Gem::TGemPtr<CEngine> pEngine;
-        Gem::ThrowGemError(Gem::TGenericImpl<CEngine>::Create(&pEngine, pLogger)); // throw(Gem::GemError)
+        Gem::ThrowGemError(Gem::TGenericImpl<CEngine>::Create(&pEngine, desc.pLogger)); // throw(Gem::GemError)
+        if (desc.pGraphicsBackend)
+            Gem::ThrowGemError(pEngine->CreateGraphics(desc.pGraphicsBackend, desc.GraphicsValidation)); // throw(Gem::GemError)
         *ppEngine = pEngine.Detach();
 
         return Gem::Result::Success;
     }
     catch (const Gem::GemError &e)
     {
-        Canvas::LogError(pLogger, "CANVAS: FAILURE in CreateEngine");
+        Canvas::LogError(desc.pLogger, "CANVAS: FAILURE in CreateEngine");
         return e.Result();
     }
 }
 
-GEMMETHODIMP CEngine::LoadPlugin(const char * path, XPlugin **ppPlugin)
+//------------------------------------------------------------------------------------------------
+// The library's handle is never freed, so the library stays loaded until the process exits.
+Gem::Result CANVAS_API LoadPluginLibrary(const char *path, XPlugin **ppPlugin)
 {
-    CFunctionSentinel sentinel("XEngine::LoadPlugin", m_pLogger);
+    if (!ppPlugin)
+        return Gem::Result::BadPointer;
+    *ppPlugin = nullptr;
+    if (!path)
+        return Gem::Result::BadPointer;
 
-    try
-    {
-        // The library loads outside the lock; the lock guards only the list of modules.
-        auto pModule = std::make_unique<CCanvasPluginModule>(path);
-        CCanvasPluginModule *pLoaded = pModule.get();
-        {
-            std::lock_guard<std::mutex> lock(m_Mutex);
-            m_PluginModules.push_back(std::move(pModule));
-        }
-        Gem::ThrowGemError(pLoaded->LoadPlugin(ppPlugin));
-    }
-    catch (const std::bad_alloc &)
-    {
-        return Gem::Result::OutOfMemory;
-    }
-    catch (const Gem::GemError &e)
-    {
-        return e.Result();
-    }
+#if defined(_WIN32)
+    HMODULE hModule = LoadLibraryA(path);
+    if (!hModule)
+        return Gem::Result::PluginLoadFailed;
+    auto pfnCreatePlugin = reinterpret_cast<FnCreateCanvasPlugin>(GetProcAddress(hModule, "CreateCanvasPlugin"));
+#else
+    void *hModule = dlopen(path, RTLD_LAZY | RTLD_LOCAL);
+    if (!hModule)
+        return Gem::Result::PluginLoadFailed;
+    auto pfnCreatePlugin = reinterpret_cast<FnCreateCanvasPlugin>(dlsym(hModule, "CreateCanvasPlugin"));
+#endif
+    if (!pfnCreatePlugin)
+        return Gem::Result::PluginProcNotFound;
 
+    Gem::TGemPtr<XPlugin> pPlugin;
+    Gem::Result result = pfnCreatePlugin(&pPlugin);
+    if (Gem::Failed(result))
+        return result;
+    *ppPlugin = pPlugin.Detach();
     return Gem::Result::Success;
 }
 

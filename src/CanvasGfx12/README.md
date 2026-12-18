@@ -28,7 +28,7 @@ All public types are [GEM](../../deps/GEM) interfaces. GEM is a lightweight COM-
 
 ## Plugin Entry Point
 
-The DLL exports a `CreateCanvasPlugin` factory. CanvasCore's `LoadPlugin` calls it to obtain the plugin, whose `XGfxBackend` interface creates `CDevice12` objects on demand. The plugin has no static registration; all wiring happens through GEM interface discovery.
+The DLL exports a `CreateCanvasPlugin` factory. CanvasCore's `LoadPluginLibrary` calls it to obtain the plugin, whose `XGfxBackend` interface creates `CDevice12` objects on demand. The plugin has no static registration; all wiring happens through GEM interface discovery.
 
 ## Life of a Frame
 

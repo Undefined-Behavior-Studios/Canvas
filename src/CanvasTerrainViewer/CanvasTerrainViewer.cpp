@@ -359,6 +359,7 @@ class CTerrainApp
     Gem::TGemPtr<Canvas::Platform::XWindow> m_pWindow;
     Gem::TGemPtr<Canvas::Platform::XRawInput>  m_pInput;
     Gem::TGemPtr<Canvas::XEngine>           m_pEngine;
+    Gem::TGemPtr<Canvas::XGameSession>             m_pSession;
     Gem::TGemPtr<Canvas::XWorld>       m_pWorld;
     Gem::TGemPtr<Canvas::XCamera>           m_pCamera;
     Gem::TGemPtr<Canvas::XPlugin>     m_pGfxPlugin;
@@ -928,34 +929,36 @@ public:
             if (m_startFullscreen)
                 m_pWindow->SetFullscreen(true);
 
-            initStep = "create_canvas";
-            Gem::TGemPtr<Canvas::XEngine> pEngine;
-            Gem::ThrowGemError(Canvas::CreateEngine(m_pLogger.Get(), &pEngine));
-
             initStep = "load_graphics_plugin";
             Gem::TGemPtr<Canvas::XPlugin> pGfxPlugin;
-            Gem::ThrowGemError(pEngine->LoadPlugin("CanvasGfx12.dll", &pGfxPlugin));
+            Gem::ThrowGemError(Canvas::LoadPluginLibrary("CanvasGfx12.dll", &pGfxPlugin));
             Gem::TGemPtr<Canvas::XGfxBackend> pGfxBackend;
             Gem::ThrowGemError(pGfxPlugin->QueryInterface(&pGfxBackend));
 
-            initStep = "create_device";
-            Canvas::GfxDeviceDesc deviceDesc;
-            deviceDesc.Validation = m_gfxValidation;
-            Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
-            Gem::ThrowGemError(pGfxBackend->CreateDevice(pEngine, deviceDesc, "TerrainDevice", &pDevice));
+            initStep = "create_canvas";
+            Canvas::EngineDesc engineDesc;
+            engineDesc.pLogger = m_pLogger;
+            engineDesc.pGraphicsBackend = pGfxBackend;
+            engineDesc.GraphicsValidation = m_gfxValidation;
+            Gem::TGemPtr<Canvas::XEngine> pEngine;
+            Gem::ThrowGemError(Canvas::CreateEngine(engineDesc, &pEngine));
+            Gem::TGemPtr<Canvas::XGfxDevice> pDevice = pEngine->GetGfxDevice();
+            m_pRenderer = pEngine->GetRenderer();
 
             // Cap graphics debug-layer verbosity per the --gfx-max-sev option
             // (no-op when the device runs without validation).
             pDevice->SetDebugMessageSeverity(m_gfxDebugSeverity);
 
+            initStep = "create_game";
+            Gem::TGemPtr<Canvas::XGameSession> pSession;
+            Gem::ThrowGemError(pEngine->EmplaceGameSession("TerrainViewer", &pSession));
+
             initStep = "create_world";
             Gem::TGemPtr<Canvas::XWorld> pWorld;
-            Gem::ThrowGemError(pEngine->CreateWorld(pDevice, &pWorld, "TerrainWorld"));
+            Gem::ThrowGemError(pSession->EmplaceWorld("TerrainWorld", &pWorld));
+            Gem::ThrowGemError(pSession->ActivateWorld(pWorld));
 
             Canvas::XGfxRenderQueue *pRq = pDevice->GetRenderQueue();
-
-            initStep = "create_renderer";
-            Gem::ThrowGemError(pEngine->CreateRenderer(pDevice, &m_pRenderer));
 
             initStep = "create_swap_chain";
             Gem::TGemPtr<Canvas::XGfxSwapChain> pSwap;
@@ -977,6 +980,7 @@ public:
 
             // Stash early so LoadTerrain can use them.
             m_pEngine = pEngine;
+            m_pSession   = pSession;
             m_pWorld  = pWorld;
             m_pGfxPlugin = pGfxPlugin;
             m_pGfxDevice = pDevice;
@@ -1264,7 +1268,7 @@ public:
                 }
             }
 
-            m_pWorld->Update(dtime);
+            m_pEngine->Update(dtime);
             if (!RenderFrame())
             {
                 running = false;
