@@ -30,16 +30,18 @@ Every method that begins something has one opposite, and an interface uses the p
 
 | Pair | Means |
 |---|---|
-| `Create`, `Load` / `Release` | The caller receives a reference to a new GEM object, such as its `XEngine`, a model, or a font, and releases it (see [Live Objects](#live-objects)) |
+| `Create`, `Load` / `Release` | The caller receives a strong reference to a new GEM object, such as its `XEngine`, a model, or a font, and retains or releases it (see [Live Objects](#live-objects)) |
 | `Create` / `Destroy` | The caller makes something that is not reference counted, and ends it |
 | `AddRef` / `Release` | A reference, as GEM counts them |
-| `Add` / `Remove` | An object joins or leaves a collection, which keeps a strong reference to it while it is in the collection, such as the engine's game sessions, a world's world objects, a node's children and elements, an event source's handlers, or a world's streaming sources |
-| `Move` | A node moves, with its subtree, to a new place in its tree, or out of its tree when given `nullptr` |
+| `Add` / `Remove` | `Add` puts an object in a collection, which retains it, such as the engine's game sessions, a world's world objects, a node's children and elements, an event source's handlers, or a world's streaming sources. `Remove` takes it out and releases the collection's strong reference to it |
+| `Set` | A container retains the object set, and releases its strong reference to the object it replaces |
+| `Swap` | A container exchanges the object it retains for another, and the caller receives the container's strong reference to the previous object |
+| `Move` | An object's retention moves from one container to another, and its other strong references stay as they are, such as a node moving with its subtree to a new place in its tree, or out of its tree when given `nullptr` |
 | `Attach` / `Detach` | A world object joins or leaves its world's scene graph, at a node |
 | `Open` / `Close` | A session over an external resource, such as a file |
 | `Activate` / `Deactivate`, `Begin` / `End`, `Register` / `Unregister`, `Pin` / `Unpin` | As named |
 
-An `Add` method given a description, rather than an object, makes the object it describes, such as `XEngine::AddGameSession` and `XSceneNode::AddCamera`. A `Create` or `Add` method that makes an object fills the caller's `XFoo **` with a strong reference to it, which the caller releases. An `Add` method's `XFoo **` is optional.
+An `Add` method given a description, rather than an object, makes the object it describes and puts it in the collection, such as `XEngine::AddGameSession` and `XSceneNode::AddCamera`. A `Create` or `Add` method that makes an object fills the caller's `XFoo **` with a strong reference to it, which the caller retains or releases. An `Add` method's `XFoo **` is optional. A `Set` or `Add` method that does not retain its object says so on its reference page.
 
 ## Plugin Architecture
 
@@ -57,9 +59,9 @@ A graphics backend holds no engine: the devices it creates belong to the engine 
 
 A **live object** is an object that changes as its game session runs: a game session, its worlds and everything in them, and its own UI graphs and everything in them.
 
-- **An object lives while a strong reference to it does.** Releasing its last reference destroys it, which releases the references it keeps. A caller may keep any reference it receives, in a `Gem::TGemPtr` or counted itself, and releases it.
-- **`Create` keeps no reference.** A `Create` method keeps no reference to what it makes, so the reference it returns is the object's only one.
-- **A collection keeps a reference to each object in it.** An object's `Add` methods put an object into one of its collections, which keeps a strong reference to it until `Remove` takes it out or the collection's object is destroyed:
+- **An object exists while a strong reference to it does.** An object exists from its construction until its destruction. Each context that holds a strong reference to it, such as a collection, an app's `Gem::TGemPtr`, or a reference the app counts itself, is a **retainer** of it, and releasing its last strong reference destroys it, which releases the references it holds.
+- **`Create` returns a strong reference.** The caller of a `Create` method retains or releases the reference it receives.
+- **A collection retains each object in it.** An object's `Add` methods put an object into one of its collections, which retains it until `Remove` or a `Move` takes it out, or the collection's object is destroyed:
 
   | Object | Collection | Add | Remove |
   |---|---|---|---|
@@ -70,12 +72,14 @@ A **live object** is an object that changes as its game session runs: a game ses
   | `XUINode` | Its children and its elements | `AddChildNode`, a node's `Move`, `MoveBefore`, or `MoveAfter` that moves it into the children, and the UI element kinds' `Add` methods, such as `AddUITextElement` | A child's `Move`, `MoveBefore`, or `MoveAfter` elsewhere, or its `Move(nullptr)`, and `RemoveUIElement` |
   | A [behavior host](../../docs/Behaviors.md#behavior-hosts) | Its bindings | `AddBinding` | `RemoveBinding` |
 
+- **`Move` transfers retention.** A node's `Move`, `MoveBefore`, and `MoveAfter` move its retention from its parent's children to its new parent's, and its other strong references stay as they are. `Move(nullptr)` takes a node out of its tree, which destroys it unless another strong reference retains it.
+- **Validity can depend on other objects.** An object's validity may depend on other objects, so an object retained beyond them exists without being valid: a world removed from its game session exists, and no game session updates it, and a world object whose world is destroyed is in no world. What a method does on an invalid object is part of its interface's contract.
 - **The engine updates its game sessions,** and a game session its active world and its own UI graphs (see [Game Session Update](#game-session-update)).
 - **Device resources go at once.** Destroying an object releases its device resources at once, and the [render queue](../../docs/Rendering.md#render-queue) holds those that frames in flight use until the GPU has finished with them, so the app never synchronizes with the GPU to release an object.
-- **Behaviors finish at the next update.** A world object or a UI graph node with behavior bindings that leaves its world or UI graph stays whole, held by it, until the next update delivers its behaviors' callbacks (see [Worlds and World Objects](#worlds-and-world-objects)).
-- **The engine is the root.** The app creates its `XEngine` with `CreateEngine`, and releases its references to live objects before the engine's last reference. Releasing the engine's last reference releases its game sessions, its renderer, and its graphics device, and Debug builds log each of the engine's objects still alive then.
+- **Behaviors finish at the next update.** A world object or a UI graph node with behavior bindings that leaves its world or UI graph stays whole, retained by it, until the next update delivers its behaviors' callbacks (see [Worlds and World Objects](#worlds-and-world-objects)).
+- **The engine is the root.** The app creates its `XEngine` with `CreateEngine`, and releases its references to live objects before the engine's last reference. Releasing the engine's last reference releases the contents of its game sessions, and then the game sessions, its renderer, and its graphics device, and Debug builds log each of the engine's objects still alive then. A live object the app retains beyond its engine exists without being valid.
 
-Objects that do not change as a game session runs, such as models, fonts, plugins, the engine's graphics device and renderer, and the graphics backend's resources, are not live objects, and each lives while any reference to it does.
+Objects that do not change as a game session runs, such as models, fonts, plugins, the engine's graphics device and renderer, and the graphics backend's resources, are not live objects, and each exists while any strong reference to it does.
 
 ## Threads
 
@@ -237,14 +241,14 @@ A world is an [event source](../../docs/Events.md#event-sources), and raises the
 
 ## Game Sessions
 
-A **game session** (`XGameSession`) is one run of a game: it has worlds and its own UI graphs, and runs its active world. The engine holds its game sessions:
+A **game session** (`XGameSession`) is one run of a game: it has worlds and its own UI graphs, and runs its active world. The engine retains its game sessions:
 
 ```cpp
 Gem::Result XEngine::AddGameSession(const char *name, _Out_opt_ XGameSession **ppSession);
 Gem::Result XEngine::RemoveGameSession(XGameSession *pSession);
 ```
 
-`AddGameSession` makes a game session with no worlds, which the engine updates until `RemoveGameSession` takes it out. `ppSession`, which may be `nullptr`, receives a reference to it, which the caller releases (see [Live Objects](#live-objects)). A removed game session is no longer updated, and is destroyed when its last reference is released.
+`AddGameSession` makes a game session with no worlds, which the engine updates until `RemoveGameSession` takes it out. `ppSession`, which may be `nullptr`, receives a strong reference to it, which the caller retains or releases (see [Live Objects](#live-objects)). A removed game session is no longer updated, and is destroyed when its last strong reference is released.
 
 An app usually runs one game session. An engine has several when separate runs share its graphics device, renderer, and loaded content, each with its own worlds, clock, and active world: an editor's edit session beside a play session that tests the game in the editor, or the server session and client sessions of a networked game run in one process.
 
@@ -390,5 +394,5 @@ Directions the current design leaves room for. None are committed plans:
 - **Content-driven requests**: content that requests worlds and instances, such as a menu button bound to a world or a script on a portal, through the same operations the app uses.
 - **Game session frames**: a game session holds the composition of its frames, its [frame sequence](../../docs/Rendering.md#frame-sequence), the views it draws and the graphs rendered into each, built through public `XGameSession` methods as its worlds are. `XEngine::Update` renders each game session's frames with the engine's renderer after updating it, and the app keeps its loop, the message pump, and the wall clock.
 - **Worlds without a device**: worlds and their content free of any graphics device, which the renderer makes resident on its device when it draws them, so that a server or a tool runs a game session with no renderer.
-- **Counted pauses**: a clock's pause counted per request, as a streaming unit's pins are, so that two owners of a pause, such as a pause menu and a cutscene, do not end each other's.
+- **Counted pauses**: a clock's pause counted per request, as a streaming unit's pins are, so that two pauses, such as a pause menu's and a cutscene's, do not end each other's.
 - **Deferred calls**: a call, made from any thread, that queues work to run on an engine's update thread at its next `XEngine::Update`, so that a loading thread hands its results to a game session through Canvas instead of through a queue of the app's own. It relates to deferred event delivery ([Events Open Issue 2](../../docs/Events.md#open-issues)).
