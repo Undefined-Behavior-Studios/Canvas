@@ -262,11 +262,11 @@ A binding on a UI graph node follows the rules this spec gives for a binding on 
 | The step of its world's clock | The step of its world's clock; for one of the game session's own UI graphs, the step of the clock it runs on |
 | Active | In its UI graph's tree, under the root node, while the UI graph is in a world or is one of the game session's own |
 | In a world, once its instantiation is complete | In the tree of a UI graph that is in a world or is one of the game session's own, once the instantiation that created the node, if any, is complete |
-| Removed from its world | Removed from its UI graph with `XUIGraph::RemoveNode`, with its subtree, or its UI graph removed from its world with `XWorld::RemoveUIGraph`, or from its game session with `XGameSession::RemoveUIGraph` |
+| Removed from its world | Its UI graph removed from its world with `XWorld::RemoveUIGraph`, or from its game session with `XGameSession::RemoveUIGraph` |
 | Held by its world until the next `XWorld::Update` | Held by its world, or by its UI graph when the graph is one of the game session's own, until the next update |
 | Another binding of a world object its instantiation created | Another binding of a UI graph node its instantiation created |
 
-`XUIGraph::RemoveNode` removes a node and its subtree from its UI graph, as `XWorld::RemoveWorldObject` removes a world object from its world. `XUINode::RemoveChild` takes a node out of the tree, as `XWorld::DetachObject` takes a world object out of the graph, so that the app may add it back: the node's behaviors receive OnDeactivate at the next update, and the graph holds a removed node whose subtree has behaviors until then. Adding the node back before then cancels the OnDeactivate. A game session holds one of its own UI graphs that `XGameSession::RemoveUIGraph` removes until its next update, which delivers its nodes' behaviors' OnDestroy. A binding on a UI graph node has no `NodeReference` parameter: `AddBinding`, and instantiating a bundle, fail with `Gem::Result::InvalidArg` for a binding on a UI graph node whose type has one. A UI graph node becomes inactive when it or an ancestor is removed from the tree, and active again when it is added back. A world delivers the OnUpdate of its UI graphs' bindings during its UI graphs' update, after its world objects' update.
+`XUINode::Move(nullptr)` takes a node out of the tree, as `XWorldObject::Detach` takes a world object out of the graph, so that the app may move it back: the node's behaviors receive OnDeactivate at the next update, and the graph keeps a node taken out whose subtree has behaviors until then. Moving the node back before then cancels the OnDeactivate. A game session holds one of its own UI graphs that `XGameSession::RemoveUIGraph` removes until its next update, which delivers its nodes' behaviors' OnDestroy. A binding on a UI graph node has no `NodeReference` parameter: `AddBinding`, and instantiating a bundle, fail with `Gem::Result::InvalidArg` for a binding on a UI graph node whose type has one. A UI graph node becomes inactive when it or an ancestor is taken out of the tree, and active again when it is moved back. A world delivers the OnUpdate of its UI graphs' bindings during its UI graphs' update, after its world objects' update.
 
 ### Threads
 
@@ -283,7 +283,7 @@ A binding on a UI graph node follows the rules this spec gives for a binding on 
 - **References.** Node reference and binding reference parameters link the parts of a world object directly.
 - **Events.** A behavior raises [events](Events.md) through its binding, such as a lever raising `Toggled`, and handles the events of other sources, such as a door handling its lever's `Toggled`.
 
-## References and Ownership
+## References
 
 | Object | Keeps | Reference |
 |---|---|---|

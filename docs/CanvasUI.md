@@ -39,7 +39,7 @@ A node's **border box** is the rectangle layout gives it. Its **padding box** li
 
 A node has:
 
-- **Children**, in order. `XUINode::AddChild` and `InsertChild` move a node, with its subtree, from any parent. `RemoveChild` takes a node, with its subtree, out of the tree, so that the app may add it back. `XUIGraph::AddNode` makes a node in the graph under a parent, and `XUIGraph::RemoveNode` takes a node, with its subtree, out of the graph and releases the graph's references to them. Adding a node to its own subtree, or removing a node that is not a child, fails with `Gem::Result::InvalidArg` and changes nothing.
+- **Children**, in order. `XUINode::AddChildNode` makes a node as the node's last child. `XUINode::Move` moves a node, with its subtree, to the last child of a new parent, `MoveBefore` and `MoveAfter` move it before or after a sibling, and `Move(nullptr)` takes it out of the tree, which releases its parent's reference to it, so that the app may move it back. A node moves only within its own UI graph, and its graph's root node and popup root do not move. Moving a node into its own subtree fails with `Gem::Result::InvalidArg` and changes nothing.
 - **Layout properties**, which [layout](#layout) uses to size and place it and its children.
 - **Box properties**: background color, border width and color per edge, corner radius per corner, and opacity, which multiplies the opacity of the node's subtree.
 - **Text properties**, which its text elements use and which its descendants inherit (see [Text](#text)).
