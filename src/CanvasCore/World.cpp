@@ -5,6 +5,7 @@
 #include "pch.h"
 
 #include "World.h"
+#include "Model.h"
 #include "UIGraph.h"
 
 namespace Canvas
@@ -55,39 +56,53 @@ GEMMETHODIMP_(XSceneNode *) CWorld::GetRootNode()
 }
 
 //------------------------------------------------------------------------------------------------
-GEMMETHODIMP CWorld::AddWorldObject(XWorldObject *pObject)
+GEMMETHODIMP CWorld::EmplaceWorldObject(XModel *pModel, const char *name, XWorldObject **ppObject)
 {
-    if (!pObject)
-        return Gem::Result::BadPointer;
+    CFunctionSentinel sentinel("XWorld::EmplaceWorldObject", m_pEngine->GetLogger());
 
-    CWorldObject *pImpl = static_cast<CWorldObject *>(pObject);
+    if (ppObject)
+        *ppObject = nullptr;
+
     const char *problem = nullptr;
-    Gem::Result failure = Gem::Result::InvalidArg;
-    if (pImpl->GetEngine() != m_pEngine)
+    if (pModel && pModel->GetEngine() != m_pEngine)
         problem = "was created by another engine";
-    else if (pImpl->GetWorld())
-    {
-        problem = "is already in a world";
-        failure = Gem::Result::AlreadyExists;
-    }
-    else if (pImpl->GetDevice() && pImpl->GetDevice() != m_pDevice.Get())
-        problem = "instantiates a model whose GPU resources are on another device";
-
+    else if (pModel && pModel->GetDevice() != m_pDevice.Get())
+        problem = "has its GPU resources on another device than the world's";
     if (problem)
     {
-        Canvas::LogError(m_pEngine->GetLogger(), "XWorld::AddWorldObject: the world object %s", problem);
-        return failure;
+        Canvas::LogError(m_pEngine->GetLogger(), "XWorld::EmplaceWorldObject: the model %s", problem);
+        return Gem::Result::InvalidArg;
     }
+
+    // A world object is named after the model it instantiates unless a name is given
+    if (!name && pModel)
+        name = pModel->GetName();
 
     try
     {
-        // A world object starts active in the world it joins
+        Gem::TGemPtr<CWorldObject> pObject;
+        Gem::ThrowGemError(TObject<XWorldObject>::CreateAndRegister(&pObject, m_pEngine, name));
+        if (pModel)
+        {
+            Gem::TGemPtr<XSceneNode> pInstanceRoot;
+            Gem::ThrowGemError(static_cast<CModel *>(pModel)->CreateInstance(&pInstanceRoot));
+            pObject->SetInstance(static_cast<CSceneNode *>(pInstanceRoot.Get()), pModel->GetDevice());
+        }
+
+        // A world object starts active
         const size_t index = m_WorldObjects.size();
-        m_WorldObjects.push_back(pImpl);
-        pImpl->SetWorldIndex(index);
-        pImpl->SetWorld(this);
+        m_WorldObjects.push_back(pObject); // throw(std::bad_alloc)
+        pObject->SetWorldIndex(index);
+        pObject->SetWorld(this);
         SwapObjects(index, m_ActiveObjectCount);
         ++m_ActiveObjectCount;
+
+        if (ppObject)
+            *ppObject = pObject.Detach();
+    }
+    catch (const Gem::GemError &e)
+    {
+        return e.Result();
     }
     catch (const std::bad_alloc &)
     {
@@ -220,19 +235,15 @@ static Gem::Result ReparentKeepingWorld(XSceneNode *pNode, XSceneNode *pParent,
 }
 
 //------------------------------------------------------------------------------------------------
-GEMMETHODIMP CWorld::PlaceObject(XWorldObject *pObject, XSceneNode *pParent, bool keepWorldTransform)
+Gem::Result CWorld::AttachObject(CWorldObject *pObject, XSceneNode *pParent, bool keepWorldTransform)
 {
-    CWorldObject *pImpl = FindObject(pObject);
-    if (!pImpl)
-        return Gem::Result::NotFound;
-
-    CSceneNode *pObjectRoot = pImpl->GetRoot();
+    CSceneNode *pObjectRoot = pObject->GetRoot();
     if (!pObjectRoot || !pParent)
         return Gem::Result::InvalidArg;
 
     if (pParent->GetEngine() != m_pEngine)
     {
-        Canvas::LogError(m_pEngine->GetLogger(), "XWorld::PlaceObject: the parent node was created by another engine");
+        Canvas::LogError(m_pEngine->GetLogger(), "XWorldObject::Attach: the parent node was created by another engine");
         return Gem::Result::InvalidArg;
     }
 
@@ -242,7 +253,7 @@ GEMMETHODIMP CWorld::PlaceObject(XWorldObject *pObject, XSceneNode *pParent, boo
         if (pNode == pObjectRoot)
         {
             Canvas::LogError(m_pEngine->GetLogger(),
-                "XWorld::PlaceObject: the parent node is in the world object's root node's subtree");
+                "XWorldObject::Attach: the parent node is in the world object's root node's subtree");
             return Gem::Result::InvalidArg;
         }
     }
@@ -263,13 +274,9 @@ GEMMETHODIMP CWorld::PlaceObject(XWorldObject *pObject, XSceneNode *pParent, boo
 }
 
 //------------------------------------------------------------------------------------------------
-GEMMETHODIMP CWorld::DetachObject(XWorldObject *pObject)
+Gem::Result CWorld::DetachObject(CWorldObject *pObject)
 {
-    CWorldObject *pImpl = FindObject(pObject);
-    if (!pImpl)
-        return Gem::Result::NotFound;
-
-    CSceneNode *pObjectRoot = pImpl->GetRoot();
+    CSceneNode *pObjectRoot = pObject->GetRoot();
     if (pObjectRoot && pObjectRoot->GetParent())
     {
         Gem::Result result = pObjectRoot->GetParent()->RemoveChild(pObjectRoot);
@@ -277,14 +284,14 @@ GEMMETHODIMP CWorld::DetachObject(XWorldObject *pObject)
             return result;
     }
 
-    // A world object due for release stays in the world, as does one that is not placed
-    pImpl->SetReleasePending(false);
+    // A world object due for removal stays in the world, as does one that is not placed
+    pObject->SetRemovalPending(false);
 
     return Gem::Result::Success;
 }
 
 //------------------------------------------------------------------------------------------------
-GEMMETHODIMP CWorld::ReleaseWorldObject(XWorldObject *pObject)
+GEMMETHODIMP CWorld::RemoveWorldObject(XWorldObject *pObject)
 {
     CWorldObject *pImpl = FindObject(pObject);
     if (!pImpl)
@@ -292,7 +299,7 @@ GEMMETHODIMP CWorld::ReleaseWorldObject(XWorldObject *pObject)
 
     try
     {
-        // Find the world objects attached to the released world object's nodes, which are its root
+        // Find the world objects attached to the removed world object's nodes, which are its root
         // node and the nodes below it down to other root nodes.  Their world matrices are taken
         // before any node moves.
         struct Attached { Gem::TGemPtr<CWorldObject> pObject; Math::FloatMatrix4x4 world; bool wasPending; };
@@ -309,16 +316,16 @@ GEMMETHODIMP CWorld::ReleaseWorldObject(XWorldObject *pObject)
             {
                 CWorldObject *pAttached = static_cast<CSceneNode *>(pChild)->GetRootedObject();
                 if (pAttached && pAttached->GetWorld() == this)
-                    attached.push_back({ pAttached, pChild->GetGlobalMatrix(), pAttached->IsReleasePending() });
+                    attached.push_back({ pAttached, pChild->GetGlobalMatrix(), pAttached->IsRemovalPending() });
                 else
                     stack.push_back(pChild);
             }
         }
 
-        // Take the released world object's root node out of the graph, then attach each attached
-        // world object to the node the release detached from, due for release.  Moving its root
+        // Take the removed world object's root node out of the graph, then attach each attached
+        // world object to the node the removal detached from, due for removal.  Moving its root
         // node clears the flag, so it is set after the move.  A world object already due for
-        // release has its event queued already.
+        // removal has its event queued already.
         CSceneNode *pObjectRoot = pImpl->GetRoot();
         XSceneNode *pDetachedFrom = pObjectRoot ? pObjectRoot->GetParent() : nullptr;
         if (pDetachedFrom)
@@ -327,9 +334,9 @@ GEMMETHODIMP CWorld::ReleaseWorldObject(XWorldObject *pObject)
         for (Attached &entry : attached)
         {
             Gem::ThrowGemError(ReparentKeepingWorld(entry.pObject->GetRoot(), pDetachedFrom, entry.world));
-            entry.pObject->SetReleasePending(true);
+            entry.pObject->SetRemovalPending(true);
             if (!entry.wasPending)
-                m_PendingEvents.push_back({ PendingEventType::ParentReleased, entry.pObject });
+                m_PendingEvents.push_back({ PendingEventType::ParentRemoved, entry.pObject });
         }
 
         EraseObject(pImpl->GetWorldIndex());
@@ -466,8 +473,8 @@ GEMMETHODIMP CWorld::RemoveUIGraph(XUIGraph *pGraph)
 
 //------------------------------------------------------------------------------------------------
 // Raises each pending event, in order.  Events that handlers cause are queued behind the rest
-// and raised in the same pass.  A world object due for release that is no longer in this world
-// has no event, and one still due for release after its handlers return is released.
+// and raised in the same pass.  A world object due for removal that is no longer in this world
+// has no event, and one still due for removal after its handlers return is removed.
 Gem::Result CWorld::RaiseEvents()
 {
     const CEngine::EventTypeIds &ids = static_cast<CEngine *>(m_pEngine)->GetEventTypeIds();
@@ -477,14 +484,14 @@ Gem::Result CWorld::RaiseEvents()
         PendingEvent event = m_PendingEvents[e];  // A copy, since handlers may queue events
         switch (event.type)
         {
-        case PendingEventType::ParentReleased:
+        case PendingEventType::ParentRemoved:
         {
             if (!FindObject(event.pObject.Get()))
                 continue;
             Value object = {};
             object.Type = ValueType::ObjectReference;
             object.pObject = event.pObject.Get();
-            result = m_EventSource.Raise(ids.ParentReleased, 1, &object);
+            result = m_EventSource.Raise(ids.ParentRemoved, 1, &object);
             break;
         }
         }
@@ -492,11 +499,11 @@ Gem::Result CWorld::RaiseEvents()
             break;
 
         // A world object the handlers did not move or detach, and that is still in this world,
-        // is released, and the world objects attached to it are due for release in turn
-        if (event.type == PendingEventType::ParentReleased && event.pObject->IsReleasePending() &&
+        // is removed, and the world objects attached to it are due for removal in turn
+        if (event.type == PendingEventType::ParentRemoved && event.pObject->IsRemovalPending() &&
             FindObject(event.pObject.Get()))
         {
-            result = ReleaseWorldObject(event.pObject.Get());
+            result = RemoveWorldObject(event.pObject.Get());
             if (Gem::Failed(result))
                 break;
         }

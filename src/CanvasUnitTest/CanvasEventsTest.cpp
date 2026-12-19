@@ -126,7 +126,7 @@ TEST(CanvasEventsTest, EventTypeRegistration)
 
     // Canvas registers the world event
     Canvas::EventTypeId id = 0;
-    EXPECT_TRUE(Succeeded(pEngine->FindEventType("ParentReleased", &id)));
+    EXPECT_TRUE(Succeeded(pEngine->FindEventType("ParentRemoved", &id)));
     EXPECT_NE(0u, id);
     EXPECT_EQ(Gem::Result::NotFound, pEngine->FindEventType("Opened", &id));
     EXPECT_EQ(0u, id);
@@ -176,8 +176,7 @@ TEST(CanvasEventsTest, HandlerRules)
     Gem::TGemPtr<Canvas::XWorld> pWorld;
     ASSERT_TRUE(Succeeded(CreateTestWorld(pEngine, &pWorld, "World", &pSession)));
     Gem::TGemPtr<Canvas::XWorldObject> pDoor;
-    ASSERT_TRUE(Succeeded(pEngine->CreateWorldObject(nullptr, &pDoor, "Door")));
-    ASSERT_TRUE(Succeeded(pWorld->AddWorldObject(pDoor)));
+    ASSERT_TRUE(Succeeded(pWorld->EmplaceWorldObject(nullptr, "Door", &pDoor)));
     Gem::TGemPtr<Canvas::XEventSource> pSource = GetSource(pDoor);
     EXPECT_EQ(pEngine.Get(), pSource->GetEngine());
 
@@ -249,8 +248,7 @@ TEST(CanvasEventsTest, Arguments)
     Canvas::EventTypeId opened = 0;
     ASSERT_TRUE(Succeeded(Canvas::RegisterEventType<DoorOpenedEvent>(pEngine, &opened)));
     Gem::TGemPtr<Canvas::XWorldObject> pDoor;
-    ASSERT_TRUE(Succeeded(pEngine->CreateWorldObject(nullptr, &pDoor, "Door")));
-    ASSERT_TRUE(Succeeded(pWorld->AddWorldObject(pDoor)));
+    ASSERT_TRUE(Succeeded(pWorld->EmplaceWorldObject(nullptr, "Door", &pDoor)));
     Gem::TGemPtr<Canvas::XSceneNode> pHinge;
     ASSERT_TRUE(Succeeded(pEngine->CreateSceneNode(&pHinge, "Hinge")));
     Gem::TGemPtr<Canvas::XEventSource> pSource = GetSource(pDoor);
@@ -331,8 +329,7 @@ TEST(CanvasEventsTest, Delivery)
     Canvas::EventTypeId ping = 0;
     ASSERT_TRUE(Succeeded(Canvas::RegisterEventType<PingEvent>(pEngine, &ping)));
     Gem::TGemPtr<Canvas::XWorldObject> pLever;
-    ASSERT_TRUE(Succeeded(pEngine->CreateWorldObject(nullptr, &pLever, "Lever")));
-    ASSERT_TRUE(Succeeded(pWorld->AddWorldObject(pLever)));
+    ASSERT_TRUE(Succeeded(pWorld->EmplaceWorldObject(nullptr, "Lever", &pLever)));
     Gem::TGemPtr<Canvas::XEventSource> pSource = GetSource(pLever);
 
     // Handlers are called in the order they were added.  A handler added during delivery
@@ -496,15 +493,14 @@ TEST(CanvasEventsTest, ReleasingExpiredHandlersMayChangeWhatUpdateWalks)
         EXPECT_EQ(nullptr, pGraph->GetRootNode()->GetFirstChild());
     }
 
-    // A world object that an expired handler of the object releases from its world
+    // A world object that an expired handler of the object removes from its world
     {
         Gem::TGemPtr<Canvas::XWorldObject> pDoor;
-        ASSERT_TRUE(Succeeded(pEngine->CreateWorldObject(nullptr, &pDoor, "Door")));
-        ASSERT_TRUE(Succeeded(pWorld->AddWorldObject(pDoor)));
+        ASSERT_TRUE(Succeeded(pWorld->EmplaceWorldObject(nullptr, "Door", &pDoor)));
         bool destroyed = false;
-        Canvas::XWorldObject *pReleased = pDoor;
+        Canvas::XWorldObject *pRemoved = pDoor;
         addExpiring(pDoor, &destroyed,
-            [&]() { EXPECT_TRUE(Succeeded(pWorld->ReleaseWorldObject(pReleased))); });
+            [&]() { EXPECT_TRUE(Succeeded(pWorld->RemoveWorldObject(pRemoved))); });
         pDoor = nullptr;
         ASSERT_TRUE(Succeeded(pWorld->Update(0.0f)));
         EXPECT_TRUE(destroyed);
@@ -537,8 +533,7 @@ TEST(CanvasEventsTest, ReleasingHandlersMayChangeTheList)
     Canvas::EventTypeId ping = 0;
     ASSERT_TRUE(Succeeded(Canvas::RegisterEventType<PingEvent>(pEngine, &ping)));
     Gem::TGemPtr<Canvas::XWorldObject> pLever;
-    ASSERT_TRUE(Succeeded(pEngine->CreateWorldObject(nullptr, &pLever, "Lever")));
-    ASSERT_TRUE(Succeeded(pWorld->AddWorldObject(pLever)));
+    ASSERT_TRUE(Succeeded(pWorld->EmplaceWorldObject(nullptr, "Lever", &pLever)));
     Gem::TGemPtr<Canvas::XEventSource> pSource = GetSource(pLever);
 
     // A handler whose release adds handlers to the source that releases it
@@ -591,7 +586,7 @@ TEST(CanvasEventsTest, Threads)
     Gem::TGemPtr<Canvas::XWorld> pWorld;
     ASSERT_TRUE(Succeeded(CreateTestWorld(pEngine, &pWorld, "World")));
     Gem::TGemPtr<Canvas::XWorldObject> pLever;
-    ASSERT_TRUE(Succeeded(pEngine->CreateWorldObject(nullptr, &pLever, "Lever")));
+    ASSERT_TRUE(Succeeded(pWorld->EmplaceWorldObject(nullptr, "Lever", &pLever)));
     Gem::TGemPtr<Canvas::XUIGraph> pHud;
     ASSERT_TRUE(Succeeded(pWorld->CreateUIGraph(&pHud)));
     Gem::TGemPtr<Canvas::XUINode> pButton;
@@ -602,22 +597,11 @@ TEST(CanvasEventsTest, Threads)
                                     static_cast<Gem::XGeneric *>(pButton.Get()) })
         ASSERT_TRUE(Succeeded(GetSource(pObject)->AddHandler(ping, pHandler)));
 
-    // A world object in no world has no callback thread, so it raises no events; its handlers
-    // are added and removed on any thread
     Gem::Result result = Gem::Result::Fail;
-    EXPECT_EQ(Gem::Result::Unavailable, Canvas::RaiseEvent(pLever.Get(), PingEvent{}));
-    std::thread([&] { result = Canvas::RaiseEvent(pLever.Get(), PingEvent{}); }).join();
-    EXPECT_EQ(Gem::Result::Unavailable, result);
     Gem::TGemPtr<TestHandler> pOther = MakeTestHandler();
-    std::thread([&] { result = GetSource(pLever)->AddHandler(ping, pOther); }).join();
-    EXPECT_TRUE(Succeeded(result));
-    std::thread([&] { result = GetSource(pLever)->RemoveHandler(ping, pOther); }).join();
-    EXPECT_TRUE(Succeeded(result));
-    EXPECT_EQ(0, pHandler->Calls);
 
     // A world, its world objects, and its UI graphs' nodes raise their events on the world's
     // callback thread
-    ASSERT_TRUE(Succeeded(pWorld->AddWorldObject(pLever)));
     for (Gem::XGeneric *pObject : { static_cast<Gem::XGeneric *>(pWorld.Get()), static_cast<Gem::XGeneric *>(pLever.Get()),
                                     static_cast<Gem::XGeneric *>(pButton.Get()) })
     {
@@ -637,6 +621,18 @@ TEST(CanvasEventsTest, Threads)
     EXPECT_EQ(3, pHandler->Calls);
     ASSERT_TRUE(Succeeded(pWorld->ActivateObject(pLever)));
     EXPECT_TRUE(Succeeded(Canvas::RaiseEvent(pLever.Get(), PingEvent{})));
+    EXPECT_EQ(4, pHandler->Calls);
+
+    // A world object removed from its world has no callback thread, so it raises no events; its
+    // handlers are added and removed on any thread
+    ASSERT_TRUE(Succeeded(pWorld->RemoveWorldObject(pLever)));
+    EXPECT_EQ(Gem::Result::Unavailable, Canvas::RaiseEvent(pLever.Get(), PingEvent{}));
+    std::thread([&] { result = Canvas::RaiseEvent(pLever.Get(), PingEvent{}); }).join();
+    EXPECT_EQ(Gem::Result::Unavailable, result);
+    std::thread([&] { result = GetSource(pLever)->AddHandler(ping, pOther); }).join();
+    EXPECT_TRUE(Succeeded(result));
+    std::thread([&] { result = GetSource(pLever)->RemoveHandler(ping, pOther); }).join();
+    EXPECT_TRUE(Succeeded(result));
     EXPECT_EQ(4, pHandler->Calls);
 
     // A node of a UI graph created on its own raises its events on the thread that created it

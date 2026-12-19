@@ -24,20 +24,20 @@ Returns a weak pointer to the graphics device the world was created with, its en
 
 ## World Objects
 
-### AddWorldObject
+### EmplaceWorldObject
 
 ```cpp
-Gem::Result AddWorldObject(XWorldObject *pObject);
+Gem::Result EmplaceWorldObject(XModel *pModel, const char *name, XWorldObject **ppObject);
 ```
 
-Adds `pObject`, which [`XEngine::CreateWorldObject`](XEngine.md#createworldobject) created or a world released, to this world, and holds it. The world object starts active. Its place in the scene graph is unchanged: a world object that has no root node, or whose root node is not in this world's scene graph, is not [placed](../../src/CanvasCore/README.md#worlds-and-world-objects).
+Makes a [world object](XWorldObject.md) in this world, which retains it until [`RemoveWorldObject`](#removeworldobject). When `pModel` is not `nullptr`, the world object is an [instance](../../src/CanvasCore/README.md#instantiation) of it: its root node is a new instance root with no parent, under which the instance has one scene node per model node with its elements, and the instance root holds the instance's [animation controller](XAnimationController.md) when the model has animation clips. When `pModel` is `nullptr`, the world object has no root node and no nodes. The world object is named `name`, or takes `pModel`'s name when `name` is `nullptr`. It starts active and not [placed](../../src/CanvasCore/README.md#worlds-and-world-objects), and is in this world until it is removed. `ppObject`, which may be `nullptr`, receives a strong reference to it.
 
-| Result          | When                                                                                                   |
-|-----------------|--------------------------------------------------------------------------------------------------------|
-| `BadPointer`    | `pObject` is `nullptr`                                                                                 |
-| `AlreadyExists` | `pObject` is in a world, this one or another                                                           |
-| `InvalidArg`    | `pObject` was created by another engine, is an instance of a model whose GPU resources are on another device than this world's, or has this world's root node as its root node |
-| `OutOfMemory`   | The world object cannot be added                                                                       |
+| Result        | When                                                                                       |
+|---------------|--------------------------------------------------------------------------------------------|
+| `InvalidArg`  | `pModel` was created by another engine, or its GPU resources are on another device than this world's |
+| `OutOfMemory` | The world object cannot be made                                                            |
+
+On failure, `*ppObject` is `nullptr` when `ppObject` is not `nullptr`.
 
 ### ActivateObject, DeactivateObject
 
@@ -52,38 +52,13 @@ Make `pObject` active or inactive. `Update` updates the active world objects and
 |------------|----------------------------------------------------|
 | `NotFound` | `pObject` is not one of this world's world objects |
 
-### PlaceObject
+### RemoveWorldObject
 
 ```cpp
-Gem::Result PlaceObject(XWorldObject *pObject, XSceneNode *pParent, bool keepWorldTransform);
+Gem::Result RemoveWorldObject(XWorldObject *pObject);
 ```
 
-Places `pObject` by [attaching](../../src/CanvasCore/README.md#worlds-and-world-objects) it to `pParent`: its root node, with the root node's subtree, becomes the last child of `pParent`, in one step. When `keepWorldTransform` is true, the root node's local transform changes so that its global matrix stays the same, except for any shear, which a `Transform` cannot hold; otherwise its local transform stays the same. The world objects attached to `pObject`'s nodes move with it. Activation is unchanged.
-
-| Result       | When                                                                                             |
-|--------------|--------------------------------------------------------------------------------------------------|
-| `NotFound`   | `pObject` is not one of this world's world objects                                               |
-| `InvalidArg` | `pObject` has no root node, `pParent` is `nullptr`, or `pParent` is in the root node's subtree   |
-
-### DetachObject
-
-```cpp
-Gem::Result DetachObject(XWorldObject *pObject);
-```
-
-Detaches `pObject` by taking its root node, with the root node's subtree, out of its parent, keeping its local transform. The world objects attached to `pObject`'s nodes are detached with it. `pObject` stays in this world, and its activation is unchanged. Detaching a world object that is not placed changes nothing, except that a world object due for release stays in this world.
-
-| Result     | When                                               |
-|------------|----------------------------------------------------|
-| `NotFound` | `pObject` is not one of this world's world objects |
-
-### ReleaseWorldObject
-
-```cpp
-Gem::Result ReleaseWorldObject(XWorldObject *pObject);
-```
-
-Takes `pObject` out of this world. Its root node's subtree leaves the graph, and each world object attached to one of `pObject`'s nodes is [due for release](../../src/CanvasCore/README.md#worlds-and-world-objects): it is attached to the node the release detached from, keeping its world transform, the next `Update` raises [`ParentReleased`](#events) for it, and then releases it unless it was moved or detached first. The world releases `pObject`'s unique name, then `pObject` itself, which ends it unless the app holds it. A world object the app still holds keeps its root node, its `GetWorld` returns `nullptr`, and it can be added to a world again.
+Takes `pObject` out of this world. Its root node's subtree leaves the graph, and each world object attached to one of `pObject`'s nodes is [due for removal](../../src/CanvasCore/README.md#worlds-and-world-objects): it is attached to the node the removal detached from, keeping its world transform, the next `Update` raises [`ParentRemoved`](#events) for it, and then removes it unless it was moved or detached first. The world frees `pObject`'s unique name, then releases its strong reference to `pObject`, which destroys it unless another strong reference retains it. A world object the app retains keeps its root node, its `GetWorld` returns `nullptr`, and it joins no other world.
 
 | Result     | When                                               |
 |------------|----------------------------------------------------|
@@ -114,11 +89,11 @@ Returns a weak pointer to the world object in this world whose unique name is `u
 
 ## Events
 
-A world raises one event, `ParentReleased`, from inside `Update`, on its callback thread. The [World Events](../../src/CanvasCore/README.md#world-events) section of the spec describes it. Canvas declares it as a struct for [`AddHandler`](CanvasCore.md#addhandler):
+A world raises one event, `ParentRemoved`, from inside `Update`, on its callback thread. The [World Events](../../src/CanvasCore/README.md#world-events) section of the spec describes it. Canvas declares it as a struct for [`AddHandler`](CanvasCore.md#addhandler):
 
 | Event type | Struct | Arguments | Raised when |
 |---|---|---|---|
-| `ParentReleased` | `ParentReleasedEvent` | `Object`: the world object | A world object is due for release. After the event's handlers return, the world releases the world object unless a handler moved or detached it, with [`PlaceObject`](#placeobject), [`DetachObject`](#detachobject), or a node operation that moves its root node. A world object released before its event is due has none. |
+| `ParentRemoved` | `ParentRemovedEvent` | `Object`: the world object | A world object is due for removal. After the event's handlers return, the world removes the world object unless a handler moved or detached it, with [`XWorldObject::Attach`](XWorldObject.md#attach-detach), [`XWorldObject::Detach`](XWorldObject.md#attach-detach), or a node operation that moves its root node. A world object removed before its event is due has none. |
 
 ## Background
 

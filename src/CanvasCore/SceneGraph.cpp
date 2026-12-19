@@ -144,9 +144,9 @@ Gem::Result CSceneNode::MoveChild(XSceneNode *pChild, ChildNode *pBefore)
         }
     }
 
-    // A world object whose root node moves is no longer due for release
+    // A world object whose root node moves is no longer due for removal
     if (pChildNode->m_pRootedObject)
-        pChildNode->m_pRootedObject->SetReleasePending(false);
+        pChildNode->m_pRootedObject->SetRemovalPending(false);
 
     // A child that moves between graphs leaves the one it was in and joins this one.  A move
     // within one graph is no structure change: the transform change reaches the change tracker.
@@ -223,7 +223,7 @@ void CSceneNode::ReleaseChild(CSceneNode *pChild, SceneStructureListener *pListe
     pChild->m_pParent = nullptr;
     pChild->InvalidateTransforms(TransformDirtyFlags::GlobalMatrix | TransformDirtyFlags::GlobalRotation);
     if (pChild->m_pRootedObject)
-        pChild->m_pRootedObject->SetReleasePending(false);
+        pChild->m_pRootedObject->SetRemovalPending(false);
     delete pWrapper;
 }
 

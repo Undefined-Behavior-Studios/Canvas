@@ -149,6 +149,28 @@ GEMMETHODIMP_(XSceneNode *) CWorldObject::FindNode(const char *name)
 }
 
 //------------------------------------------------------------------------------------------------
+GEMMETHODIMP CWorldObject::Attach(XSceneNode *pParent, bool keepWorldTransform)
+{
+    if (!m_pWorld)
+    {
+        Canvas::LogError(m_pEngine->GetLogger(), "XWorldObject::Attach: the world object is in no world");
+        return Gem::Result::Unavailable;
+    }
+    return m_pWorld->AttachObject(this, pParent, keepWorldTransform);
+}
+
+//------------------------------------------------------------------------------------------------
+GEMMETHODIMP CWorldObject::Detach()
+{
+    if (!m_pWorld)
+    {
+        Canvas::LogError(m_pEngine->GetLogger(), "XWorldObject::Detach: the world object is in no world");
+        return Gem::Result::Unavailable;
+    }
+    return m_pWorld->DetachObject(this);
+}
+
+//------------------------------------------------------------------------------------------------
 Gem::Result CWorldObject::Update(float dtime)
 {
     return m_pRootNode ? m_pRootNode->UpdateObjectNodes(dtime) : Gem::Result::Success;
