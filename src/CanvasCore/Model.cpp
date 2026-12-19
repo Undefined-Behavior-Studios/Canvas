@@ -190,7 +190,7 @@ Gem::Result CModel::CreateInstance(XSceneNode **ppInstanceRoot)
     catch (const Gem::GemError &e)
     {
         Canvas::LogError(m_pEngine->GetLogger(),
-            "XEngine::CreateWorldObject: instantiating the model failed: %s", GemResultString(e.Result()));
+            "XWorld::EmplaceWorldObject: instantiating the model failed: %s", GemResultString(e.Result()));
         return e.Result();
     }
     catch (const std::bad_alloc &)

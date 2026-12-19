@@ -301,7 +301,7 @@ struct EventState
 struct
 XEngine : public Gem::XGeneric
 {
-    GEM_INTERFACE_DECLARE(XEngine, 0xD4C8A1752E599E60);
+    GEM_INTERFACE_DECLARE(XEngine, 0x3062FE6B6B9A4464);
 
     // The engine's graphics device, which CreateEngine created with the engine's graphics backend,
     // and which the worlds and UI graphs of the engine's game session use; nullptr for an engine created
@@ -328,7 +328,6 @@ XEngine : public Gem::XGeneric
     GEMMETHOD(Update)(float dtime) = 0;
 
     GEMMETHOD(CreateSceneNode)(XSceneNode **ppNode, const char * name = nullptr) = 0;
-    GEMMETHOD(CreateWorldObject)(_In_opt_ XModel *pModel, XWorldObject **ppObject, const char * name = nullptr) = 0;
     GEMMETHOD(CreateCamera)(XCamera **ppCamera, const char * name = nullptr) = 0;
     GEMMETHOD(CreateLight)(LightType type, XLight **ppLight, const char * name = nullptr) = 0;
     GEMMETHOD(CreateMeshInstance)(XMeshInstance **ppMeshInstance, const char * name = nullptr) = 0;
@@ -490,7 +489,7 @@ constexpr uint32_t AnimationValueComponents(AnimationValueType type) noexcept
 }
 
 // What an animation target is, and the value type of every type but Value.  A scene node
-// target is the scene node that XEngine::CreateWorldObject creates for model node Index; a
+// target is the scene node that XWorld::EmplaceWorldObject makes for model node Index; a
 // bone target is bone Index of the skeleton instance for skeleton SkeletonIndex.
 enum class AnimationTargetType : uint32_t
 {
@@ -882,17 +881,23 @@ XLight : public XSceneElement
 
 //------------------------------------------------------------------------------------------------
 // XWorld - a scene graph, the world objects in it, and the state they share.  A world is an event
-// source, which QueryInterface reaches as XEventSource, and raises ParentReleasedEvent from inside
+// source, which QueryInterface reaches as XEventSource, and raises ParentRemovedEvent from inside
 // Update.
 struct
 XWorld : public XObject
 {
-    GEM_INTERFACE_DECLARE(XWorld, 0x196C33C8E80D2202);
+    GEM_INTERFACE_DECLARE(XWorld, 0xCEB77864C904B06C);
 
     GEMMETHOD_(XGfxDevice *, GetDevice)() = 0;
     GEMMETHOD_(XSceneNode *, GetRootNode)() = 0;
 
-    GEMMETHOD(AddWorldObject)(_In_ XWorldObject *pObject) = 0;
+    // Makes a world object in this world, which retains it until RemoveWorldObject: an instance of
+    // pModel, whose root node is a new instance root with no parent, or, when pModel is nullptr, a
+    // world object with no nodes.  The world object starts active and not placed, and is named
+    // name, or after pModel when name is nullptr.  ppObject, which may be nullptr, receives a
+    // strong reference to it.  Returns Gem::Result::InvalidArg when pModel was created by another
+    // engine or its GPU resources are on another device than the world's.
+    GEMMETHOD(EmplaceWorldObject)(_In_opt_ XModel *pModel, _In_opt_z_ const char *name, _Out_opt_ XWorldObject **ppObject) = 0;
 
     // A world object is active or inactive, and starts active.  Update updates the active world
     // objects and leaves the inactive ones as they are.  Activating an active world object, or
@@ -901,26 +906,13 @@ XWorld : public XObject
     GEMMETHOD(ActivateObject)(_In_ XWorldObject *pObject) = 0;
     GEMMETHOD(DeactivateObject)(_In_ XWorldObject *pObject) = 0;
 
-    // Places pObject by attaching it to pParent: its root node, with the root node's subtree,
-    // becomes the last child of pParent, keeping either its local transform or its world
-    // transform.  A world object in the scene graph moves in one step.  Returns
-    // Gem::Result::InvalidArg when pObject has no root node, pParent is nullptr, pParent was
-    // created by another engine, or pParent is in the root node's subtree, and Gem::Result::NotFound when pObject is not one of this world's
-    // world objects.
-    GEMMETHOD(PlaceObject)(_In_ XWorldObject *pObject, _In_ XSceneNode *pParent, bool keepWorldTransform) = 0;
-
-    // Detaches pObject from the node it is attached to by taking its root node, with the root
-    // node's subtree, out of its parent, keeping its local transform.  The world objects attached
-    // to its nodes are detached with it, and its activation is unchanged.  Returns
-    // Gem::Result::NotFound when pObject is not one of this world's world objects.
-    GEMMETHOD(DetachObject)(_In_ XWorldObject *pObject) = 0;
-
-    // Takes pObject out of this world: detaches it and releases it.  The world objects attached to
-    // its nodes are due for release, and the next Update releases each one that is not moved or
-    // detached first (see ParentReleasedEvent).  A world object the app still holds
-    // keeps its root node, returns nullptr from GetWorld, and can be added to a world again.
-    // Returns Gem::Result::NotFound when pObject is not one of this world's world objects.
-    GEMMETHOD(ReleaseWorldObject)(_In_ XWorldObject *pObject) = 0;
+    // Takes pObject out of this world: detaches it and releases the world's strong reference to
+    // it.  The world objects attached to its nodes are due for removal, and the next Update
+    // removes each one that is not moved or detached first (see ParentRemovedEvent).  A world
+    // object the app still retains keeps its root node and returns nullptr from GetWorld, and
+    // joins no other world.  Returns Gem::Result::NotFound when pObject is not one of this
+    // world's world objects.
+    GEMMETHOD(RemoveWorldObject)(_In_ XWorldObject *pObject) = 0;
 
     GEMMETHOD(SetUniqueName)(_In_ XWorldObject *pObject, _In_opt_z_ const char *uniqueName) = 0;
     GEMMETHOD_(XWorldObject *, FindObject)(_In_opt_z_ const char *uniqueName) = 0;
@@ -998,15 +990,14 @@ XGameSession : public XObject
 // XSceneNode::GetWorldObject), or has none.  A world object in a world is placed when its root
 // node is in the world's scene graph, and is not placed otherwise.  The world updates each of
 // its world objects while it is active, placed or not, and draws no nodes of one that is not
-// placed.  A world holds each of its world objects strongly, and a
-// world object holds its root node strongly; the root node refers back to its world object
-// weakly.  Created by XEngine::CreateWorldObject in no world, and added to one by
-// XWorld::AddWorldObject.  A world object is an event source, which QueryInterface reaches as
-// XEventSource.
+// placed.  A world retains each of its world objects, and a world object retains its root node;
+// the root node refers back to its world object weakly.  Made in a world by
+// XWorld::EmplaceWorldObject, and in that world until XWorld::RemoveWorldObject.  A world object
+// is an event source, which QueryInterface reaches as XEventSource.
 struct
 XWorldObject : public XObject
 {
-    GEM_INTERFACE_DECLARE(XWorldObject, 0xD0695B47395323A7);
+    GEM_INTERFACE_DECLARE(XWorldObject, 0x488C5F6F587B7171);
 
     // Returns a weak pointer to the world the world object is in, or nullptr when it is in none.
     GEMMETHOD_(XWorld *, GetWorld)() = 0;
@@ -1015,6 +1006,20 @@ XWorldObject : public XObject
     GEMMETHOD_(XSceneNode *, GetRootNode)() = 0;
     GEMMETHOD(SetRootNode)(_In_opt_ XSceneNode *pNode) = 0;
     GEMMETHOD_(XSceneNode *, FindNode)(_In_opt_z_ const char *name) = 0;
+
+    // Places the world object by attaching it to pParent: its root node, with the root node's
+    // subtree, becomes the last child of pParent, keeping either its local transform or its world
+    // transform.  A world object in the scene graph moves in one step.  Returns
+    // Gem::Result::InvalidArg when the world object has no root node, pParent is nullptr, pParent
+    // was created by another engine, or pParent is in the root node's subtree, and
+    // Gem::Result::Unavailable when the world object is in no world.
+    GEMMETHOD(Attach)(_In_ XSceneNode *pParent, bool keepWorldTransform) = 0;
+
+    // Detaches the world object from the node it is attached to by taking its root node, with
+    // the root node's subtree, out of its parent, keeping its local transform.  The world
+    // objects attached to its nodes are detached with it, and its activation is unchanged.
+    // Returns Gem::Result::Unavailable when the world object is in no world.
+    GEMMETHOD(Detach)() = 0;
 
     GEMMETHOD_(const char *, GetUniqueName)() = 0;
 };
@@ -1100,7 +1105,7 @@ XMeshInstance : public XSceneElement
 //
 // A model holds tables, indexed from 0: model nodes, the meshes, cameras, and lights
 // attached to them, skeletons, sockets, animation targets, and animation clips.  Model nodes
-// are listed parents first.  XEngine::CreateWorldObject instantiates a model: it creates one
+// are listed parents first.  XWorld::EmplaceWorldObject instantiates a model: it creates one
 // scene node per model node, under an instance root, with its elements; one skeleton instance
 // per skeleton; and, when the model has clips, one animation controller.  GPU resources (mesh
 // data, materials, textures) are shared by every instance.
@@ -1871,15 +1876,15 @@ Gem::Result RaiseEvent(Gem::XGeneric *pSource, const TEvent &args)
 //------------------------------------------------------------------------------------------------
 // World events (see the World Events section of the CanvasCore spec)
 
-// A world object is due for release.  Object is the world object.
-struct ParentReleasedEvent
+// A world object is due for removal.  Object is the world object.
+struct ParentRemovedEvent
 {
     XObject *Object = nullptr;
 
-    static void Describe(EventTypeBuilder<ParentReleasedEvent> &type)
+    static void Describe(EventTypeBuilder<ParentRemovedEvent> &type)
     {
-        type.Name("ParentReleased")
-            .Arg("Object", &ParentReleasedEvent::Object);
+        type.Name("ParentRemoved")
+            .Arg("Object", &ParentRemovedEvent::Object);
     }
 };
 

@@ -63,7 +63,7 @@ private:
     // The events for the next Update to raise, in the order they happened.
     enum class PendingEventType
     {
-        ParentReleased,     // pObject is the world object due for release
+        ParentRemoved,      // pObject is the world object due for removal
     };
     struct PendingEvent
     {
@@ -102,6 +102,10 @@ public:
     bool CanRaiseEvents() const { return true; }
     bool IsOnCallbackThread() const { return std::this_thread::get_id() == m_CallbackThread; }
 
+    // Attach and detach one of this world's world objects, for XWorldObject::Attach and Detach.
+    Gem::Result AttachObject(CWorldObject *pObject, XSceneNode *pParent, bool keepWorldTransform);
+    Gem::Result DetachObject(CWorldObject *pObject);
+
     // Whether pObject, one of this world's world objects, is active.
     bool IsObjectActive(const CWorldObject *pObject) const { return pObject->GetWorldIndex() < m_ActiveObjectCount; }
 
@@ -116,12 +120,10 @@ public: // XWorld methods
 
     GEMMETHOD_(XSceneNode *, GetRootNode)();
 
-    GEMMETHOD(AddWorldObject)(_In_ XWorldObject *pObject) final;
+    GEMMETHOD(EmplaceWorldObject)(_In_opt_ XModel *pModel, _In_opt_z_ const char *name, _Out_opt_ XWorldObject **ppObject) final;
     GEMMETHOD(ActivateObject)(_In_ XWorldObject *pObject) final;
     GEMMETHOD(DeactivateObject)(_In_ XWorldObject *pObject) final;
-    GEMMETHOD(PlaceObject)(_In_ XWorldObject *pObject, _In_ XSceneNode *pParent, bool keepWorldTransform) final;
-    GEMMETHOD(DetachObject)(_In_ XWorldObject *pObject) final;
-    GEMMETHOD(ReleaseWorldObject)(_In_ XWorldObject *pObject) final;
+    GEMMETHOD(RemoveWorldObject)(_In_ XWorldObject *pObject) final;
     GEMMETHOD(SetUniqueName)(_In_ XWorldObject *pObject, _In_opt_z_ const char *uniqueName) final;
     GEMMETHOD_(XWorldObject *, FindObject)(_In_opt_z_ const char *uniqueName) final;
 

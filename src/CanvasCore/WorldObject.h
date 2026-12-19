@@ -22,7 +22,7 @@ class CWorldObject :
     size_t m_WorldIndex = 0;
     const std::string *m_pUniqueName = nullptr;     // Points at its world's copy, in the world's unique-name map
     Gem::TGemPtr<XGfxDevice> m_pDevice;             // The device of the model it instantiates, if any
-    bool m_ReleasePending = false;
+    bool m_RemovalPending = false;
     Gem::TAggregate<TEventSource<CWorldObject>, CWorldObject> m_EventSource;
 
 public:
@@ -44,16 +44,16 @@ public:
     bool IsOnCallbackThread() const;
     bool CanRaiseEvents() const;
 
-    // Set by the world when the object joins it, and cleared when it leaves it, by
-    // ReleaseWorldObject or the world's release.
+    // Set by the world that makes the object, and cleared when it leaves that world, by
+    // RemoveWorldObject or the world's destruction.
     void SetWorld(CWorld *pWorld) { m_pWorld = pWorld; }
-    void ClearWorld() { m_pWorld = nullptr; m_pUniqueName = nullptr; m_ReleasePending = false; }
+    void ClearWorld() { m_pWorld = nullptr; m_pUniqueName = nullptr; m_RemovalPending = false; }
 
-    // Whether the object is due for release: the world object it was attached to was released,
-    // and its world releases it at its next Update unless the object is moved or detached first.
+    // Whether the object is due for removal: the world object it was attached to was removed,
+    // and its world removes it at its next Update unless the object is moved or detached first.
     // Set by the world, and cleared by any move of the object's root node.
-    bool IsReleasePending() const { return m_ReleasePending; }
-    void SetReleasePending(bool pending) { m_ReleasePending = pending; }
+    bool IsRemovalPending() const { return m_RemovalPending; }
+    void SetRemovalPending(bool pending) { m_RemovalPending = pending; }
 
     // The unique name, which its world stores and sets; nullptr when the object has none.
     const std::string *GetUniqueNamePtr() const { return m_pUniqueName; }
@@ -80,6 +80,8 @@ public: // XWorldObject methods
     GEMMETHOD_(XSceneNode *, GetRootNode)() final { return m_pRootNode.Get(); }
     GEMMETHOD(SetRootNode)(_In_opt_ XSceneNode *pNode) final;
     GEMMETHOD_(XSceneNode *, FindNode)(_In_opt_z_ const char *name) final;
+    GEMMETHOD(Attach)(_In_ XSceneNode *pParent, bool keepWorldTransform) final;
+    GEMMETHOD(Detach)() final;
     GEMMETHOD_(const char *, GetUniqueName)() final { return m_pUniqueName ? m_pUniqueName->c_str() : nullptr; }
 
     // The root node as its implementation type, or nullptr when there is none.

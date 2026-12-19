@@ -593,9 +593,8 @@ class CApp
         // Instantiate model into the world
         // -----------------------------------------------------------------
         Gem::TGemPtr<Canvas::XWorldObject> pInstance;
-        Gem::ThrowGemError(pEngine->CreateWorldObject(pModel, &pInstance));
-        Gem::ThrowGemError(pWorld->AddWorldObject(pInstance));
-        Gem::ThrowGemError(pWorld->PlaceObject(pInstance, pWorld->GetRootNode(), false));
+        Gem::ThrowGemError(pWorld->EmplaceWorldObject(pModel, nullptr, &pInstance));
+        Gem::ThrowGemError(pInstance->Attach(pWorld->GetRootNode(), false));
 
         m_pModel = pModel;
         m_pInstance = pInstance;

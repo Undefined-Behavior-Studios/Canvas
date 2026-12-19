@@ -48,25 +48,23 @@ static bool AlmostEqual(const Canvas::Math::FloatMatrix4x4 &m0, const Canvas::Ma
     return true;
 }
 
-// Creates an instance of pModel, adds it to pWorld, and places it under pParent, or leaves it
-// not placed when pParent is nullptr.
+// Emplaces an instance of pModel in pWorld and places it under pParent, or leaves it not placed
+// when pParent is nullptr.
 Gem::Result InstantiateModel(Canvas::XWorld *pWorld, Canvas::XModel *pModel, Canvas::XSceneNode *pParent,
                              Canvas::XWorldObject **ppObject)
 {
     if (!ppObject)
         return Gem::Result::BadPointer;
     Gem::TGemPtr<Canvas::XWorldObject> pObject;
-    Gem::Result result = pWorld->GetEngine()->CreateWorldObject(pModel, &pObject);
-    if (Gem::Succeeded(result))
-        result = pWorld->AddWorldObject(pObject);
+    Gem::Result result = pWorld->EmplaceWorldObject(pModel, nullptr, &pObject);
     if (Gem::Succeeded(result) && pParent)
-        result = pWorld->PlaceObject(pObject, pParent, false);
+        result = pObject->Attach(pParent, false);
     if (Gem::Succeeded(result))
         *ppObject = pObject.Detach();
     return result;
 }
 
-// Creates a world object in pWorld whose root node is pRootNode, or that has no root node when
+// Emplaces a world object in pWorld whose root node is pRootNode, or that has no root node when
 // pRootNode is nullptr.  A root node that has a parent keeps its place among its siblings.
 Gem::Result MakeWorldObject(Canvas::XWorld *pWorld, Canvas::XSceneNode *pRootNode,
                             Canvas::XWorldObject **ppObject, const char *name = nullptr)
@@ -74,7 +72,7 @@ Gem::Result MakeWorldObject(Canvas::XWorld *pWorld, Canvas::XSceneNode *pRootNod
     if (!ppObject)
         return Gem::Result::BadPointer;
     Gem::TGemPtr<Canvas::XWorldObject> pObject;
-    Gem::Result result = pWorld->GetEngine()->CreateWorldObject(nullptr, &pObject, name);
+    Gem::Result result = pWorld->EmplaceWorldObject(nullptr, name, &pObject);
     if (Gem::Succeeded(result) && pRootNode)
     {
         Gem::TGemPtr<Canvas::XSceneNode> pHold = pRootNode;
@@ -91,8 +89,6 @@ Gem::Result MakeWorldObject(Canvas::XWorld *pWorld, Canvas::XSceneNode *pRootNod
                 result = restored;
         }
     }
-    if (Gem::Succeeded(result))
-        result = pWorld->AddWorldObject(pObject);
     if (Gem::Succeeded(result))
         *ppObject = pObject.Detach();
     return result;
@@ -266,22 +262,20 @@ TEST(CanvasInterfacesTest, WrongThreadUpdateChangesNothing)
     Gem::TGemPtr<Canvas::XWorld> pWorld;
     ASSERT_TRUE(Succeeded(CreateTestWorld(pEngine, &pWorld, "ElevatorWorld")));
 
-    // Releasing the elevator makes the car attached to it due for release at the next Update
+    // Removing the elevator makes the car attached to it due for removal at the next Update
     Gem::TGemPtr<Canvas::XWorldObject> pElevator;
     Gem::TGemPtr<Canvas::XWorldObject> pCar;
     Gem::TGemPtr<Canvas::XSceneNode> pPlatform;
     Gem::TGemPtr<Canvas::XSceneNode> pCarRoot;
-    ASSERT_TRUE(Succeeded(pEngine->CreateWorldObject(nullptr, &pElevator, "Elevator")));
-    ASSERT_TRUE(Succeeded(pEngine->CreateWorldObject(nullptr, &pCar, "Car")));
+    ASSERT_TRUE(Succeeded(pWorld->EmplaceWorldObject(nullptr, "Elevator", &pElevator)));
+    ASSERT_TRUE(Succeeded(pWorld->EmplaceWorldObject(nullptr, "Car", &pCar)));
     ASSERT_TRUE(Succeeded(pEngine->CreateSceneNode(&pPlatform, "Platform")));
     ASSERT_TRUE(Succeeded(pEngine->CreateSceneNode(&pCarRoot, "CarRoot")));
     ASSERT_TRUE(Succeeded(pElevator->SetRootNode(pPlatform)));
     ASSERT_TRUE(Succeeded(pCar->SetRootNode(pCarRoot)));
-    ASSERT_TRUE(Succeeded(pWorld->AddWorldObject(pElevator)));
-    ASSERT_TRUE(Succeeded(pWorld->AddWorldObject(pCar)));
-    ASSERT_TRUE(Succeeded(pWorld->PlaceObject(pElevator, pWorld->GetRootNode(), false)));
-    ASSERT_TRUE(Succeeded(pWorld->PlaceObject(pCar, pPlatform, false)));
-    ASSERT_TRUE(Succeeded(pWorld->ReleaseWorldObject(pElevator)));
+    ASSERT_TRUE(Succeeded(pElevator->Attach(pWorld->GetRootNode(), false)));
+    ASSERT_TRUE(Succeeded(pCar->Attach(pPlatform, false)));
+    ASSERT_TRUE(Succeeded(pWorld->RemoveWorldObject(pElevator)));
     ASSERT_EQ(pWorld.Get(), pCar->GetWorld());
 
     Gem::Result result = Gem::Result::Success;
@@ -398,8 +392,8 @@ TEST(CanvasInterfacesTest, WorldObjectFindNode)
     Gem::TGemPtr<Canvas::XWorldObject> pWindmill, pArrow;
     ASSERT_TRUE(Succeeded(MakeWorldObject(pWorld, pWindmillNode, &pWindmill, "Windmill")));
     ASSERT_TRUE(Succeeded(MakeWorldObject(pWorld, pArrowNode, &pArrow, "Arrow")));
-    ASSERT_TRUE(Succeeded(pWorld->PlaceObject(pWindmill, pWorld->GetRootNode(), false)));
-    ASSERT_TRUE(Succeeded(pWorld->PlaceObject(pArrow, pBlade2, false)));
+    ASSERT_TRUE(Succeeded(pWindmill->Attach(pWorld->GetRootNode(), false)));
+    ASSERT_TRUE(Succeeded(pArrow->Attach(pBlade2, false)));
 
     // Direct children only, first by name
     EXPECT_EQ(pShaft.Get(), pFrame->FindChild("Shaft"));
@@ -455,7 +449,7 @@ TEST(CanvasInterfacesTest, WorldObjectPlacementStates)
     EXPECT_TRUE(Succeeded(pWorld->Update(0.016f)));
 }
 
-TEST(CanvasInterfacesTest, WorldObjectCreationErrors)
+TEST(CanvasInterfacesTest, WorldObjectEmplaceErrors)
 {
     Gem::TGemPtr<XEngine> pEngine;
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
@@ -465,16 +459,17 @@ TEST(CanvasInterfacesTest, WorldObjectCreationErrors)
     ASSERT_TRUE(Succeeded(CreateTestWorld(pEngine, &pWorld, "World")));
     ASSERT_TRUE(Succeeded(CreateTestWorld(pEngine, &pOtherWorld, "OtherWorld")));
 
-    EXPECT_EQ(Gem::Result::BadPointer, pEngine->CreateWorldObject(nullptr, nullptr));
+    // An Emplace method's output pointer is optional
+    EXPECT_TRUE(Succeeded(pWorld->EmplaceWorldObject(nullptr, "Unreferenced", nullptr)));
 
-    // A new world object is empty and in no world
+    // A world object with no model has no nodes, is in the world that made it, and is not placed
     Gem::TGemPtr<Canvas::XWorldObject> pObject, pSecond;
-    ASSERT_TRUE(Succeeded(pEngine->CreateWorldObject(nullptr, &pObject, "Object")));
-    ASSERT_TRUE(Succeeded(pEngine->CreateWorldObject(nullptr, &pSecond, "Second")));
-    EXPECT_EQ(nullptr, pObject->GetWorld());
+    ASSERT_TRUE(Succeeded(pWorld->EmplaceWorldObject(nullptr, "Object", &pObject)));
+    ASSERT_TRUE(Succeeded(pWorld->EmplaceWorldObject(nullptr, "Second", &pSecond)));
+    EXPECT_EQ(pWorld.Get(), pObject->GetWorld());
     EXPECT_EQ(nullptr, pObject->GetRootNode());
-    EXPECT_EQ(Gem::Result::NotFound, pWorld->PlaceObject(pObject, pWorld->GetRootNode(), false));
-    EXPECT_EQ(Gem::Result::NotFound, pWorld->SetUniqueName(pObject, "Object"));
+    EXPECT_EQ(Gem::Result::InvalidArg, pObject->Attach(pWorld->GetRootNode(), false));
+    EXPECT_TRUE(Succeeded(pObject->Detach()));
 
     // A root node has no parent and is the root node of one world object at most
     Gem::TGemPtr<Canvas::XSceneNode> pNode, pPlaced;
@@ -487,12 +482,10 @@ TEST(CanvasInterfacesTest, WorldObjectCreationErrors)
     EXPECT_EQ(nullptr, pSecond->GetRootNode());
     EXPECT_EQ(pObject.Get(), pNode->GetWorldObject());
 
-    // A world object is in one world at most
-    EXPECT_EQ(Gem::Result::BadPointer, pWorld->AddWorldObject(nullptr));
-    ASSERT_TRUE(Succeeded(pWorld->AddWorldObject(pObject)));
+    // Another world takes nothing of a world object it did not make
+    EXPECT_EQ(Gem::Result::NotFound, pOtherWorld->RemoveWorldObject(pObject));
+    EXPECT_EQ(Gem::Result::NotFound, pOtherWorld->SetUniqueName(pObject, "Object"));
     EXPECT_EQ(pWorld.Get(), pObject->GetWorld());
-    EXPECT_EQ(Gem::Result::AlreadyExists, pWorld->AddWorldObject(pObject));
-    EXPECT_EQ(Gem::Result::AlreadyExists, pOtherWorld->AddWorldObject(pObject));
 
     // A world's root node is not the root node of a world object, in that world or in none
     EXPECT_EQ(Gem::Result::InvalidArg, pObject->SetRootNode(pWorld->GetRootNode()));
@@ -506,7 +499,7 @@ TEST(CanvasInterfacesTest, WorldObjectCreationErrors)
     ASSERT_TRUE(Succeeded(Canvas::CreateEngine(Canvas::EngineDesc{}, &pForeignEngine)));
     Gem::TGemPtr<Canvas::XSceneNode> pForeignNode;
     ASSERT_TRUE(Succeeded(pForeignEngine->CreateSceneNode(&pForeignNode, "Foreign")));
-    EXPECT_EQ(Gem::Result::InvalidArg, pWorld->PlaceObject(pObject, pForeignNode, false));
+    EXPECT_EQ(Gem::Result::InvalidArg, pObject->Attach(pForeignNode, false));
     EXPECT_EQ(nullptr, pNode->GetParent());
 }
 
@@ -567,10 +560,9 @@ TEST(CanvasInterfacesTest, WorldObjectSetRootNode)
     ASSERT_TRUE(Succeeded(pRoot->AddChild(pBefore)));
 
     Gem::TGemPtr<Canvas::XWorldObject> pStatue;
-    ASSERT_TRUE(Succeeded(pEngine->CreateWorldObject(nullptr, &pStatue, "Statue")));
+    ASSERT_TRUE(Succeeded(pWorld->EmplaceWorldObject(nullptr, "Statue", &pStatue)));
     ASSERT_TRUE(Succeeded(pStatue->SetRootNode(pStanding)));
-    ASSERT_TRUE(Succeeded(pWorld->AddWorldObject(pStatue)));
-    ASSERT_TRUE(Succeeded(pWorld->PlaceObject(pStatue, pRoot, false)));
+    ASSERT_TRUE(Succeeded(pStatue->Attach(pRoot, false)));
     ASSERT_TRUE(Succeeded(pRoot->AddChild(pAfter)));
 
     // The fallen tree takes the standing tree's place between its siblings
@@ -596,9 +588,9 @@ TEST(CanvasInterfacesTest, WorldObjectSetRootNode)
     EXPECT_TRUE(Succeeded(pWorld->Update(0.0f)));
 }
 
-// Releasing a world object takes it out of its world, which releases its unique name, and it can
-// then be added to another world.
-TEST(CanvasInterfacesTest, WorldObjectMovesBetweenWorlds)
+// Removing a world object takes it out of its world, which frees its unique name.  A removed world
+// object the app retains keeps its root node, and joins no other world.
+TEST(CanvasInterfacesTest, WorldObjectRemoval)
 {
     Gem::TGemPtr<XEngine> pEngine;
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
@@ -612,22 +604,26 @@ TEST(CanvasInterfacesTest, WorldObjectMovesBetweenWorlds)
     ASSERT_TRUE(Succeeded(pEngine->CreateSceneNode(&pNode, "Hero")));
     Gem::TGemPtr<Canvas::XWorldObject> pHero;
     ASSERT_TRUE(Succeeded(MakeWorldObject(pLevel, pNode, &pHero, "Hero")));
-    ASSERT_TRUE(Succeeded(pLevel->PlaceObject(pHero, pLevel->GetRootNode(), false)));
+    ASSERT_TRUE(Succeeded(pHero->Attach(pLevel->GetRootNode(), false)));
     ASSERT_TRUE(Succeeded(pLevel->SetUniqueName(pHero, "Hero")));
 
-    ASSERT_TRUE(Succeeded(pLevel->ReleaseWorldObject(pHero)));
+    ASSERT_TRUE(Succeeded(pLevel->RemoveWorldObject(pHero)));
     EXPECT_EQ(nullptr, pHero->GetWorld());
     EXPECT_EQ(nullptr, pHero->GetUniqueName());
     EXPECT_EQ(nullptr, pLevel->FindObject("Hero"));
     EXPECT_EQ(nullptr, pNode->GetParent());
     EXPECT_EQ(pNode.Get(), pHero->GetRootNode());
-    EXPECT_EQ(Gem::Result::NotFound, pLevel->ReleaseWorldObject(pHero));
+    EXPECT_EQ(Gem::Result::NotFound, pLevel->RemoveWorldObject(pHero));
+    EXPECT_EQ(Gem::Result::Unavailable, pHero->Attach(pNextLevel->GetRootNode(), false));
+    EXPECT_EQ(Gem::Result::Unavailable, pHero->Detach());
+    EXPECT_EQ(Gem::Result::NotFound, pNextLevel->SetUniqueName(pHero, "Hero"));
 
-    ASSERT_TRUE(Succeeded(pNextLevel->AddWorldObject(pHero)));
-    EXPECT_EQ(pNextLevel.Get(), pHero->GetWorld());
-    ASSERT_TRUE(Succeeded(pNextLevel->PlaceObject(pHero, pNextLevel->GetRootNode(), false)));
-    ASSERT_TRUE(Succeeded(pNextLevel->SetUniqueName(pHero, "Hero")));
-    EXPECT_EQ(pHero.Get(), pNextLevel->FindObject("Hero"));
+    // The freed unique name goes to another world object
+    Gem::TGemPtr<Canvas::XWorldObject> pSuccessor;
+    ASSERT_TRUE(Succeeded(pLevel->EmplaceWorldObject(nullptr, "Successor", &pSuccessor)));
+    ASSERT_TRUE(Succeeded(pLevel->SetUniqueName(pSuccessor, "Hero")));
+    EXPECT_EQ(pSuccessor.Get(), pLevel->FindObject("Hero"));
+    EXPECT_TRUE(Succeeded(pLevel->Update(0.0f)));
     EXPECT_TRUE(Succeeded(pNextLevel->Update(0.0f)));
 }
 
@@ -2086,8 +2082,8 @@ TEST(CanvasInterfacesTest, ModelLightInstantiation)
     EXPECT_TRUE(pLight->GetFlags() == Canvas::LightFlags::Enabled);
 }
 
-// Creating a world object from a model instantiates it, in no world and with no parent; adding it
-// to a world leaves it not placed until it is placed.
+// Emplacing a world object from a model instantiates it in the world, with an instance root that
+// has no parent, not placed until it is attached.
 TEST(CanvasInterfacesTest, ModelInstantiateNotPlaced)
 {
     Gem::TGemPtr<XEngine> pEngine;
@@ -2104,23 +2100,20 @@ TEST(CanvasInterfacesTest, ModelInstantiateNotPlaced)
     ASSERT_TRUE(Succeeded(CreateTestWorld(pEngine, &pWorld, "TestWorld")));
 
     Gem::TGemPtr<Canvas::XWorldObject> pInstance, pNamed;
-    EXPECT_EQ(Gem::Result::BadPointer, pEngine->CreateWorldObject(pModel, nullptr));
-    ASSERT_TRUE(Succeeded(pEngine->CreateWorldObject(pModel, &pInstance)));
-    ASSERT_TRUE(Succeeded(pEngine->CreateWorldObject(pModel, &pNamed, "Named")));
+    ASSERT_TRUE(Succeeded(pWorld->EmplaceWorldObject(pModel, nullptr, &pInstance)));
+    ASSERT_TRUE(Succeeded(pWorld->EmplaceWorldObject(pModel, "Named", &pNamed)));
     EXPECT_STREQ("TestModel", pInstance->GetName());
     EXPECT_STREQ("Named", pNamed->GetName());
-    EXPECT_EQ(nullptr, pInstance->GetWorld());
     ASSERT_NE(pInstance->GetRootNode(), nullptr);
     EXPECT_EQ(pInstance->GetRootNode()->GetParent(), nullptr);
     EXPECT_NE(pInstance->GetRootNode()->GetFirstChild(), nullptr);
     EXPECT_TRUE(pInstance->GetRootNode()->GetFirstChild()->GetWorldObject() == pInstance.Get());
 
-    ASSERT_TRUE(Succeeded(pWorld->AddWorldObject(pInstance)));
     EXPECT_TRUE(pInstance->GetWorld() == pWorld.Get());
     EXPECT_EQ(pWorld->GetRootNode()->GetFirstChild(), nullptr);
 
     // Placing the instance puts it in the scene graph
-    EXPECT_TRUE(Succeeded(pWorld->PlaceObject(pInstance, pWorld->GetRootNode(), false)));
+    EXPECT_TRUE(Succeeded(pInstance->Attach(pWorld->GetRootNode(), false)));
     EXPECT_TRUE(pWorld->GetRootNode()->GetFirstChild() == pInstance->GetRootNode());
 }
 
@@ -2633,7 +2626,7 @@ TEST(CanvasInterfacesTest, WorldObjectPlace)
     // The driver at (11, 6, 0.5) gets out onto the ground, keeping its world transform
     auto pGround = MakeNode(pEngine, pRoot, "Ground", 0.0f, -1.0f, 0.0f);
     EXPECT_TRUE(AlmostEqual(w.pDriverNode->GetGlobalTranslation(), FloatVector4(11.0f, 6.0f, 0.5f, 1.0f)));
-    ASSERT_TRUE(Succeeded(w.pWorld->PlaceObject(w.pDriver, pGround, true)));
+    ASSERT_TRUE(Succeeded(w.pDriver->Attach(pGround, true)));
     EXPECT_EQ(pGround.Get(), w.pDriverNode->GetParent());
     EXPECT_EQ(w.pDriver.Get(), w.pDriverNode->GetWorldObject());
     EXPECT_TRUE(AlmostEqual(w.pDriverNode->GetGlobalTranslation(), FloatVector4(11.0f, 6.0f, 0.5f, 1.0f)));
@@ -2657,35 +2650,32 @@ TEST(CanvasInterfacesTest, WorldObjectPlace)
     pTurntable->SetLocalTransform(turn);
     w.pDriverNode->SetLocalRotation(QuaternionFromAngleAxis(FloatVector4(1.0f, 0.0f, 0.0f, 0.4f)));
     const FloatMatrix4x4 before = w.pDriverNode->GetGlobalMatrix();
-    ASSERT_TRUE(Succeeded(w.pWorld->PlaceObject(w.pDriver, pTurntable, true)));
+    ASSERT_TRUE(Succeeded(w.pDriver->Attach(pTurntable, true)));
     const FloatMatrix4x4 after = w.pDriverNode->GetGlobalMatrix();
     for (int r = 0; r < 4; ++r)
         EXPECT_TRUE(AlmostEqual(after[r], before[r])) << "row " << r;
 
     // Back in the seat, keeping its local transform
     w.pDriverNode->SetLocalTransform(Translation(11.0f, 7.0f, 0.5f));
-    ASSERT_TRUE(Succeeded(w.pWorld->PlaceObject(w.pDriver, w.pSeat, false)));
+    ASSERT_TRUE(Succeeded(w.pDriver->Attach(w.pSeat, false)));
     EXPECT_TRUE(AlmostEqual(w.pDriverNode->GetLocalTranslation(), FloatVector4(11.0f, 7.0f, 0.5f, 1.0f)));
     EXPECT_EQ(w.pDriver.Get(), w.pDriverNode->GetWorldObject());
 
     // Moving the car moves the driver attached to its seat
-    ASSERT_TRUE(Succeeded(w.pWorld->PlaceObject(w.pCar, pGround, false)));
+    ASSERT_TRUE(Succeeded(w.pCar->Attach(pGround, false)));
     EXPECT_EQ(pGround.Get(), w.pCarNode->GetParent());
     EXPECT_EQ(w.pSeat.Get(), w.pDriverNode->GetParent());
     EXPECT_EQ(w.pCar.Get(), w.pSeat->GetWorldObject());
 
     // A world object is placed only outside its root node's subtree
-    EXPECT_EQ(Gem::Result::InvalidArg, w.pWorld->PlaceObject(w.pCar, w.pCarNode, false));
-    EXPECT_EQ(Gem::Result::InvalidArg, w.pWorld->PlaceObject(w.pCar, w.pDriverNode, false));
-    EXPECT_EQ(Gem::Result::InvalidArg, w.pWorld->PlaceObject(w.pCar, nullptr, false));
+    EXPECT_EQ(Gem::Result::InvalidArg, w.pCar->Attach(w.pCarNode, false));
+    EXPECT_EQ(Gem::Result::InvalidArg, w.pCar->Attach(w.pDriverNode, false));
+    EXPECT_EQ(Gem::Result::InvalidArg, w.pCar->Attach(nullptr, false));
 
     // A world object with no root node has nothing to place
     Gem::TGemPtr<Canvas::XWorldObject> pRules;
     ASSERT_TRUE(Succeeded(MakeWorldObject(w.pWorld, nullptr, &pRules)));
-    EXPECT_EQ(Gem::Result::InvalidArg, w.pWorld->PlaceObject(pRules, pGround, false));
-
-    // Only the world's own world objects
-    EXPECT_EQ(Gem::Result::NotFound, pOtherWorld->PlaceObject(w.pCar, pGround, false));
+    EXPECT_EQ(Gem::Result::InvalidArg, pRules->Attach(pGround, false));
 }
 
 TEST(CanvasInterfacesTest, WorldObjectDetach)
@@ -2699,7 +2689,7 @@ TEST(CanvasInterfacesTest, WorldObjectDetach)
 
     // Detaching the car takes it and its driver out of the scene graph, keeping the car's local
     // transform; the car stays in the world
-    ASSERT_TRUE(Succeeded(w.pWorld->DetachObject(w.pCar)));
+    ASSERT_TRUE(Succeeded(w.pCar->Detach()));
     EXPECT_EQ(nullptr, w.pCarNode->GetParent());
     EXPECT_EQ(w.pWorld.Get(), w.pCar->GetWorld());
     EXPECT_TRUE(AlmostEqual(w.pCarNode->GetLocalTranslation(), FloatVector4(1.0f, 0.0f, 0.0f, 1.0f)));
@@ -2708,43 +2698,38 @@ TEST(CanvasInterfacesTest, WorldObjectDetach)
     EXPECT_EQ(w.pSeat.Get(), w.pDriverNode->GetParent());
 
     // Detaching a world object that is not placed changes nothing; placing puts it back
-    EXPECT_TRUE(Succeeded(w.pWorld->DetachObject(w.pCar)));
-    ASSERT_TRUE(Succeeded(w.pWorld->PlaceObject(w.pCar, w.pPlatform, false)));
+    EXPECT_TRUE(Succeeded(w.pCar->Detach()));
+    ASSERT_TRUE(Succeeded(w.pCar->Attach(w.pPlatform, false)));
     EXPECT_EQ(w.pPlatform.Get(), w.pCarNode->GetParent());
     EXPECT_TRUE(AlmostEqual(w.pDriverNode->GetGlobalTranslation(), FloatVector4(11.0f, 6.0f, 0.5f, 1.0f)));
-
-    // Only the world's own world objects
-    Gem::TGemPtr<Canvas::XWorld> pOtherWorld;
-    ASSERT_TRUE(Succeeded(CreateTestWorld(pEngine, &pOtherWorld, "OtherWorld")));
-    EXPECT_EQ(Gem::Result::NotFound, pOtherWorld->DetachObject(w.pCar));
 }
 
 namespace
 {
-// A handler of a world's events that records each event as "parent released <name>", and runs
+// A handler of a world's events that records each event as "parent removed <name>", and runs
 // onEvent after recording it.
 struct WorldEventRecorder
 {
     std::vector<std::string> events;
     std::function<void()> onEvent;
-    Gem::TGemPtr<Canvas::XEventHandler> pParentReleased;
+    Gem::TGemPtr<Canvas::XEventHandler> pParentRemoved;
 
     Gem::Result Listen(Canvas::XWorld *pWorld)
     {
-        return Canvas::AddHandler<Canvas::ParentReleasedEvent>(pWorld,
-            [this](const Canvas::Event &, Canvas::EventState &, const Canvas::ParentReleasedEvent &args)
+        return Canvas::AddHandler<Canvas::ParentRemovedEvent>(pWorld,
+            [this](const Canvas::Event &, Canvas::EventState &, const Canvas::ParentRemovedEvent &args)
             {
                 Gem::TGemPtr<Canvas::XWorldObject> pObject;
                 EXPECT_TRUE(Succeeded(args.Object->QueryInterface(&pObject)));
-                events.push_back(std::string("parent released ") + (pObject ? pObject->GetName() : ""));
+                events.push_back(std::string("parent removed ") + (pObject ? pObject->GetName() : ""));
                 if (onEvent)
                     onEvent();
-            }, &pParentReleased);
+            }, &pParentRemoved);
     }
 };
 } // anonymous namespace
 
-TEST(CanvasInterfacesTest, WorldObjectReleaseReleasesAttached)
+TEST(CanvasInterfacesTest, WorldObjectRemovalRemovesAttached)
 {
     using namespace Canvas::Math;
 
@@ -2755,8 +2740,8 @@ TEST(CanvasInterfacesTest, WorldObjectReleaseReleasesAttached)
     WorldEventRecorder listener;
     ASSERT_TRUE(Succeeded(listener.Listen(w.pWorld)));
 
-    // Releasing the car leaves its driver on the platform, where it was, due for release
-    ASSERT_TRUE(Succeeded(w.pWorld->ReleaseWorldObject(w.pCar)));
+    // Removing the car leaves its driver on the platform, where it was, due for removal
+    ASSERT_TRUE(Succeeded(w.pWorld->RemoveWorldObject(w.pCar)));
     EXPECT_EQ(nullptr, w.pCar->GetWorld());
     EXPECT_EQ(nullptr, w.pCarNode->GetParent());
     EXPECT_EQ(w.pPlatform.Get(), w.pDriverNode->GetParent());
@@ -2764,13 +2749,13 @@ TEST(CanvasInterfacesTest, WorldObjectReleaseReleasesAttached)
     EXPECT_EQ(w.pWorld.Get(), w.pDriver->GetWorld());
     EXPECT_TRUE(AlmostEqual(w.pDriverNode->GetGlobalTranslation(), FloatVector4(11.0f, 6.0f, 0.5f, 1.0f)));
 
-    // The released world object is no longer one of the world's
-    EXPECT_EQ(Gem::Result::NotFound, w.pWorld->ReleaseWorldObject(w.pCar));
+    // The removed world object is no longer one of the world's
+    EXPECT_EQ(Gem::Result::NotFound, w.pWorld->RemoveWorldObject(w.pCar));
 
-    // The release raises no event.  The next Update reports the driver once, then releases it.
+    // The removal raises no event.  The next Update reports the driver once, then removes it.
     EXPECT_TRUE(listener.events.empty());
     ASSERT_TRUE(Succeeded(w.pWorld->Update(0.0f)));
-    EXPECT_EQ(std::vector<std::string>({ "parent released Driver" }), listener.events);
+    EXPECT_EQ(std::vector<std::string>({ "parent removed Driver" }), listener.events);
     EXPECT_EQ(nullptr, w.pDriver->GetWorld());
     EXPECT_EQ(nullptr, w.pDriverNode->GetParent());
     EXPECT_EQ(w.pDriver.Get(), w.pDriverNode->GetWorldObject());
@@ -2778,7 +2763,7 @@ TEST(CanvasInterfacesTest, WorldObjectReleaseReleasesAttached)
     EXPECT_EQ(1u, listener.events.size());
 }
 
-TEST(CanvasInterfacesTest, WorldObjectReleaseTopLevel)
+TEST(CanvasInterfacesTest, WorldObjectRemovalTopLevel)
 {
     using namespace Canvas::Math;
 
@@ -2789,24 +2774,24 @@ TEST(CanvasInterfacesTest, WorldObjectReleaseTopLevel)
     WorldEventRecorder listener;
     ASSERT_TRUE(Succeeded(listener.Listen(w.pWorld)));
 
-    // Releasing the elevator leaves the car where the elevator was attached: the root node,
-    // keeping its world transform.  The driver stays in the car, which is due for release.
-    ASSERT_TRUE(Succeeded(w.pWorld->ReleaseWorldObject(w.pElevator)));
+    // Removing the elevator leaves the car where the elevator was attached: the root node,
+    // keeping its world transform.  The driver stays in the car, which is due for removal.
+    ASSERT_TRUE(Succeeded(w.pWorld->RemoveWorldObject(w.pElevator)));
     EXPECT_EQ(nullptr, w.pElevator->GetWorld());
     EXPECT_EQ(w.pWorld.Get(), w.pCar->GetWorld());
     EXPECT_EQ(w.pWorld->GetRootNode(), w.pCarNode->GetParent());
     EXPECT_EQ(w.pSeat.Get(), w.pDriverNode->GetParent());
     EXPECT_TRUE(AlmostEqual(w.pDriverNode->GetGlobalTranslation(), FloatVector4(11.0f, 6.0f, 0.5f, 1.0f)));
 
-    // A world object released before the next Update has no event, and the driver is due for
-    // release with it.  The next Update releases the driver.
-    ASSERT_TRUE(Succeeded(w.pWorld->ReleaseWorldObject(w.pCar)));
+    // A world object removed before the next Update has no event, and the driver is due for
+    // removal with it.  The next Update removes the driver.
+    ASSERT_TRUE(Succeeded(w.pWorld->RemoveWorldObject(w.pCar)));
     ASSERT_TRUE(Succeeded(w.pWorld->Update(0.0f)));
     EXPECT_EQ(nullptr, w.pDriver->GetWorld());
-    EXPECT_EQ(std::vector<std::string>({ "parent released Driver" }), listener.events);
+    EXPECT_EQ(std::vector<std::string>({ "parent removed Driver" }), listener.events);
 }
 
-TEST(CanvasInterfacesTest, WorldObjectReleaseCascades)
+TEST(CanvasInterfacesTest, WorldObjectRemovalCascades)
 {
     Gem::TGemPtr<XEngine> pEngine;
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
@@ -2815,25 +2800,24 @@ TEST(CanvasInterfacesTest, WorldObjectReleaseCascades)
     WorldEventRecorder listener;
     ASSERT_TRUE(Succeeded(listener.Listen(w.pWorld)));
 
-    // Releasing the elevator releases the car at the next Update, and the car's release
-    // releases its driver in the same Update.  The driver rides in the car until then.
-    ASSERT_TRUE(Succeeded(w.pWorld->ReleaseWorldObject(w.pElevator)));
+    // Removing the elevator removes the car at the next Update, and the car's removal
+    // removes its driver in the same Update.  The driver rides in the car until then.
+    ASSERT_TRUE(Succeeded(w.pWorld->RemoveWorldObject(w.pElevator)));
     ASSERT_TRUE(Succeeded(w.pWorld->Update(0.0f)));
-    EXPECT_EQ(std::vector<std::string>({ "parent released Car", "parent released Driver" }), listener.events);
+    EXPECT_EQ(std::vector<std::string>({ "parent removed Car", "parent removed Driver" }), listener.events);
     EXPECT_EQ(nullptr, w.pCar->GetWorld());
     EXPECT_EQ(nullptr, w.pDriver->GetWorld());
     EXPECT_EQ(nullptr, w.pCarNode->GetParent());
     EXPECT_EQ(nullptr, w.pDriverNode->GetParent());
 
-    // The released world objects keep their nodes and can join a world again
+    // The removed world objects the app retains keep their nodes
     EXPECT_EQ(w.pCarNode.Get(), w.pCar->GetRootNode());
-    ASSERT_TRUE(Succeeded(w.pWorld->AddWorldObject(w.pCar)));
+    EXPECT_EQ(w.pDriverNode.Get(), w.pDriver->GetRootNode());
     ASSERT_TRUE(Succeeded(w.pWorld->Update(0.0f)));
-    EXPECT_EQ(w.pWorld.Get(), w.pCar->GetWorld());
     EXPECT_EQ(2u, listener.events.size());
 }
 
-TEST(CanvasInterfacesTest, WorldObjectReleaseKeepsMovedObjects)
+TEST(CanvasInterfacesTest, WorldObjectRemovalKeepsMovedObjects)
 {
     using namespace Canvas::Math;
 
@@ -2848,12 +2832,12 @@ TEST(CanvasInterfacesTest, WorldObjectReleaseKeepsMovedObjects)
     // A handler that places the car keeps it, and the driver in it has no event
     listener.onEvent = [&]
     {
-        if (listener.events.back() == "parent released Car")
-            EXPECT_TRUE(Succeeded(w.pWorld->PlaceObject(w.pCar, pGround, true)));
+        if (listener.events.back() == "parent removed Car")
+            EXPECT_TRUE(Succeeded(w.pCar->Attach(pGround, true)));
     };
-    ASSERT_TRUE(Succeeded(w.pWorld->ReleaseWorldObject(w.pElevator)));
+    ASSERT_TRUE(Succeeded(w.pWorld->RemoveWorldObject(w.pElevator)));
     ASSERT_TRUE(Succeeded(w.pWorld->Update(0.0f)));
-    EXPECT_EQ(std::vector<std::string>({ "parent released Car" }), listener.events);
+    EXPECT_EQ(std::vector<std::string>({ "parent removed Car" }), listener.events);
     EXPECT_EQ(w.pWorld.Get(), w.pCar->GetWorld());
     EXPECT_EQ(pGround.Get(), w.pCarNode->GetParent());
     EXPECT_EQ(w.pWorld.Get(), w.pDriver->GetWorld());
@@ -2862,11 +2846,11 @@ TEST(CanvasInterfacesTest, WorldObjectReleaseKeepsMovedObjects)
 
     // Detaching the driver before the next Update keeps it, not placed
     listener.onEvent = nullptr;
-    ASSERT_TRUE(Succeeded(w.pWorld->ReleaseWorldObject(w.pCar)));
+    ASSERT_TRUE(Succeeded(w.pWorld->RemoveWorldObject(w.pCar)));
     EXPECT_EQ(pGround.Get(), w.pDriverNode->GetParent());
-    ASSERT_TRUE(Succeeded(w.pWorld->DetachObject(w.pDriver)));
+    ASSERT_TRUE(Succeeded(w.pDriver->Detach()));
     ASSERT_TRUE(Succeeded(w.pWorld->Update(0.0f)));
-    EXPECT_EQ(std::vector<std::string>({ "parent released Car", "parent released Driver" }), listener.events);
+    EXPECT_EQ(std::vector<std::string>({ "parent removed Car", "parent removed Driver" }), listener.events);
     EXPECT_EQ(w.pWorld.Get(), w.pDriver->GetWorld());
     EXPECT_EQ(nullptr, w.pDriverNode->GetParent());
 
@@ -2874,8 +2858,8 @@ TEST(CanvasInterfacesTest, WorldObjectReleaseKeepsMovedObjects)
     Gem::TGemPtr<Canvas::XWorldObject> pBus;
     auto pBusNode = MakeNode(pEngine, w.pWorld->GetRootNode(), "Bus", 0.0f, 0.0f, 0.0f);
     ASSERT_TRUE(Succeeded(MakeWorldObject(w.pWorld, pBusNode, &pBus, "Bus")));
-    ASSERT_TRUE(Succeeded(w.pWorld->PlaceObject(w.pDriver, pBusNode, false)));
-    ASSERT_TRUE(Succeeded(w.pWorld->ReleaseWorldObject(pBus)));
+    ASSERT_TRUE(Succeeded(w.pDriver->Attach(pBusNode, false)));
+    ASSERT_TRUE(Succeeded(w.pWorld->RemoveWorldObject(pBus)));
     ASSERT_TRUE(Succeeded(pGround->AddChild(w.pDriverNode)));
     ASSERT_TRUE(Succeeded(w.pWorld->Update(0.0f)));
     EXPECT_EQ(3u, listener.events.size());
@@ -2896,32 +2880,32 @@ TEST(CanvasInterfacesTest, WorldEventHandlers)
     Gem::TGemPtr<Canvas::XEventSource> pSource;
     ASSERT_TRUE(Succeeded(w.pWorld->QueryInterface(&pSource)));
     EXPECT_EQ(pEngine.Get(), pSource->GetEngine());
-    Canvas::EventTypeId parentReleased = 0;
-    ASSERT_TRUE(Succeeded(pEngine->FindEventType("ParentReleased", &parentReleased)));
+    Canvas::EventTypeId parentRemoved = 0;
+    ASSERT_TRUE(Succeeded(pEngine->FindEventType("ParentRemoved", &parentRemoved)));
 
     // A handler is added once for each type and phase
-    EXPECT_EQ(Gem::Result::AlreadyExists, pSource->AddHandler(parentReleased, first.pParentReleased));
+    EXPECT_EQ(Gem::Result::AlreadyExists, pSource->AddHandler(parentRemoved, first.pParentRemoved));
     EXPECT_EQ(Gem::Result::NotFound,
-              pSource->RemoveHandler(parentReleased, first.pParentReleased, Canvas::EventPhase::Preview));
+              pSource->RemoveHandler(parentRemoved, first.pParentRemoved, Canvas::EventPhase::Preview));
 
-    // A handler may release a world object, and the events that causes are raised by the same
+    // A handler may remove a world object, and the events that causes are raised by the same
     // Update.  The first handler removes the second's, which is not called after it.
     first.onEvent = [&]
     {
         if (first.events.size() == 1)
         {
             EXPECT_EQ(Gem::Result::Unavailable, w.pWorld->Update(0.0f));
-            EXPECT_TRUE(Succeeded(w.pWorld->ReleaseWorldObject(w.pCar)));
-            EXPECT_TRUE(Succeeded(pSource->RemoveHandler(parentReleased, second.pParentReleased)));
+            EXPECT_TRUE(Succeeded(w.pWorld->RemoveWorldObject(w.pCar)));
+            EXPECT_TRUE(Succeeded(pSource->RemoveHandler(parentRemoved, second.pParentRemoved)));
         }
     };
-    ASSERT_TRUE(Succeeded(w.pWorld->ReleaseWorldObject(w.pElevator)));
+    ASSERT_TRUE(Succeeded(w.pWorld->RemoveWorldObject(w.pElevator)));
     ASSERT_TRUE(Succeeded(w.pWorld->Update(0.0f)));
-    EXPECT_EQ(std::vector<std::string>({ "parent released Car", "parent released Driver" }), first.events);
+    EXPECT_EQ(std::vector<std::string>({ "parent removed Car", "parent removed Driver" }), first.events);
     EXPECT_TRUE(second.events.empty());
     EXPECT_EQ(nullptr, w.pCar->GetWorld());
     EXPECT_EQ(nullptr, w.pDriver->GetWorld());
-    EXPECT_EQ(Gem::Result::NotFound, pSource->RemoveHandler(parentReleased, second.pParentReleased));
+    EXPECT_EQ(Gem::Result::NotFound, pSource->RemoveHandler(parentRemoved, second.pParentRemoved));
 
     // Destroying a world raises no event
     first.onEvent = nullptr;
@@ -2930,7 +2914,7 @@ TEST(CanvasInterfacesTest, WorldEventHandlers)
     auto pRiderNode = MakeNode(pEngine, pBusNode, "Rider", 0.0f, 0.0f, 0.0f);
     ASSERT_TRUE(Succeeded(MakeWorldObject(w.pWorld, pBusNode, &pBus, "Bus")));
     ASSERT_TRUE(Succeeded(MakeWorldObject(w.pWorld, pRiderNode, &pRider, "Rider")));
-    ASSERT_TRUE(Succeeded(w.pWorld->ReleaseWorldObject(pBus)));
+    ASSERT_TRUE(Succeeded(w.pWorld->RemoveWorldObject(pBus)));
     pSource = nullptr;
     ASSERT_TRUE(Succeeded(w.pSession->RemoveWorld(w.pWorld)));
     w.pWorld = nullptr;
@@ -4305,15 +4289,15 @@ TEST(CanvasInterfacesTest, SceneNodeOperationsOnWorldObjects)
     ASSERT_TRUE(Succeeded(w.pElevatorNode->RemoveChild(w.pCarNode)));
     EXPECT_EQ(w.pWorld.Get(), w.pCar->GetWorld());
     EXPECT_EQ(w.pSeat.Get(), w.pDriverNode->GetParent());
-    ASSERT_TRUE(Succeeded(w.pWorld->PlaceObject(w.pCar, w.pPlatform, false)));
+    ASSERT_TRUE(Succeeded(w.pCar->Attach(w.pPlatform, false)));
     EXPECT_EQ(w.pPlatform.Get(), w.pCarNode->GetParent());
 
-    // No world object was due for release
+    // No world object was due for removal
     ASSERT_TRUE(Succeeded(w.pWorld->Update(0.0f)));
     EXPECT_TRUE(listener.events.empty());
 }
 
-TEST(CanvasInterfacesTest, WorldObjectReleaseNotPlaced)
+TEST(CanvasInterfacesTest, WorldObjectRemovalNotPlaced)
 {
     using namespace Canvas::Math;
 
@@ -4322,24 +4306,24 @@ TEST(CanvasInterfacesTest, WorldObjectReleaseNotPlaced)
     CreateTestEngineAndDevice(pEngine, pDevice);
     ElevatorWorld w(pEngine);
 
-    // Releasing a car that is not placed leaves its driver not placed, with no parent, due
-    // for release; detaching it keeps it
-    ASSERT_TRUE(Succeeded(w.pWorld->DetachObject(w.pCar)));
-    ASSERT_TRUE(Succeeded(w.pWorld->ReleaseWorldObject(w.pCar)));
+    // Removing a car that is not placed leaves its driver not placed, with no parent, due
+    // for removal; detaching it keeps it
+    ASSERT_TRUE(Succeeded(w.pCar->Detach()));
+    ASSERT_TRUE(Succeeded(w.pWorld->RemoveWorldObject(w.pCar)));
     EXPECT_EQ(nullptr, w.pDriverNode->GetParent());
     EXPECT_EQ(w.pWorld.Get(), w.pDriver->GetWorld());
     EXPECT_EQ(w.pDriver.Get(), w.pDriverNode->GetWorldObject());
-    ASSERT_TRUE(Succeeded(w.pWorld->DetachObject(w.pDriver)));
+    ASSERT_TRUE(Succeeded(w.pDriver->Detach()));
 
-    // A world object with no root node is released like any other
+    // A world object with no root node is removed like any other
     Gem::TGemPtr<Canvas::XWorldObject> pRules;
     ASSERT_TRUE(Succeeded(MakeWorldObject(w.pWorld, nullptr, &pRules)));
-    ASSERT_TRUE(Succeeded(w.pWorld->ReleaseWorldObject(pRules)));
+    ASSERT_TRUE(Succeeded(w.pWorld->RemoveWorldObject(pRules)));
     EXPECT_EQ(nullptr, pRules->GetWorld());
 
-    // Released and remaining world objects keep the active collection consistent
+    // Removed and remaining world objects keep the active collection consistent
     ASSERT_TRUE(Succeeded(w.pWorld->DeactivateObject(w.pElevator)));
-    ASSERT_TRUE(Succeeded(w.pWorld->ReleaseWorldObject(w.pElevator)));
+    ASSERT_TRUE(Succeeded(w.pWorld->RemoveWorldObject(w.pElevator)));
     EXPECT_TRUE(Succeeded(w.pWorld->DeactivateObject(w.pDriver)));
     EXPECT_TRUE(Succeeded(w.pWorld->ActivateObject(w.pDriver)));
     EXPECT_TRUE(Succeeded(w.pWorld->Update(0.0f)));
@@ -4391,10 +4375,10 @@ TEST(CanvasInterfacesTest, WorldObjectUniqueNames)
     ASSERT_TRUE(Succeeded(MakeWorldObject(w.pWorld, nullptr, &pSecondCar, "Car")));
     EXPECT_STREQ(w.pCar->GetName(), pSecondCar->GetName());
 
-    // A world object that is not placed keeps its unique name; releasing one releases it
-    ASSERT_TRUE(Succeeded(w.pWorld->DetachObject(w.pCar)));
+    // A world object that is not placed keeps its unique name; removing one frees it
+    ASSERT_TRUE(Succeeded(w.pCar->Detach()));
     EXPECT_EQ(w.pCar.Get(), w.pWorld->FindObject("Sedan"));
-    ASSERT_TRUE(Succeeded(w.pWorld->ReleaseWorldObject(w.pCar)));
+    ASSERT_TRUE(Succeeded(w.pWorld->RemoveWorldObject(w.pCar)));
     EXPECT_EQ(nullptr, w.pWorld->FindObject("Sedan"));
     EXPECT_EQ(nullptr, w.pCar->GetUniqueName());
     EXPECT_TRUE(Succeeded(w.pWorld->SetUniqueName(pSecondCar, "Sedan")));
@@ -5164,8 +5148,8 @@ TEST(CanvasInterfacesTest, EngineUpdate)
     Gem::TGemPtr<Canvas::XGameSession> pSession;
     ASSERT_TRUE(Succeeded(pEngine->EmplaceGameSession("Game", &pSession)));
 
-    // Two worlds, each with a car due for release once its elevator is released; only the
-    // active world's update releases its car
+    // Two worlds, each with a car due for removal once its elevator is removed; only the
+    // active world's update removes its car
     auto makeElevatorWorld = [&](const char *name, Gem::TGemPtr<Canvas::XWorld> &pWorld,
         Gem::TGemPtr<Canvas::XWorldObject> &pCar)
     {
@@ -5175,7 +5159,7 @@ TEST(CanvasInterfacesTest, EngineUpdate)
         Gem::TGemPtr<Canvas::XWorldObject> pElevator;
         ASSERT_TRUE(Succeeded(MakeWorldObject(pWorld, pPlatform, &pElevator, "Elevator")));
         ASSERT_TRUE(Succeeded(MakeWorldObject(pWorld, pCarNode, &pCar, "Car")));
-        ASSERT_TRUE(Succeeded(pWorld->ReleaseWorldObject(pElevator)));
+        ASSERT_TRUE(Succeeded(pWorld->RemoveWorldObject(pElevator)));
     };
     Gem::TGemPtr<Canvas::XWorld> pActive, pInactive;
     Gem::TGemPtr<Canvas::XWorldObject> pActiveCar, pInactiveCar;
@@ -5198,7 +5182,7 @@ TEST(CanvasInterfacesTest, EngineUpdate)
     EXPECT_EQ(nullptr, pActiveCar->GetWorld());
     EXPECT_EQ(pInactive.Get(), pInactiveCar->GetWorld());
     EXPECT_EQ(300.0f, pConsole->GetRootNode()->GetSize().X);
-    EXPECT_EQ(std::vector<std::string>({ "parent released Car" }), listener.events);
+    EXPECT_EQ(std::vector<std::string>({ "parent removed Car" }), listener.events);
     EXPECT_EQ(Gem::Result::Unavailable, nested);
 }
 

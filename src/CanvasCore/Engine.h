@@ -47,7 +47,7 @@ public:
     // The ids of the event types Canvas registers when the engine is created.
     struct EventTypeIds
     {
-        EventTypeId ParentReleased = 0;
+        EventTypeId ParentRemoved = 0;
     };
 
 private:
@@ -75,7 +75,6 @@ public:
     GEMMETHOD(RemoveGameSession)(XGameSession *pSession) final;
     GEMMETHOD(Update)(float dtime) final;
     GEMMETHOD(CreateSceneNode)(XSceneNode **ppNode, const char * name = nullptr) final;
-    GEMMETHOD(CreateWorldObject)(_In_opt_ XModel *pModel, XWorldObject **ppObject, const char * name = nullptr) final;
     GEMMETHOD(CreateCamera)(XCamera **ppCamera, const char * name = nullptr) final;
     GEMMETHOD(CreateLight)(LightType type, XLight **ppLight, const char * name = nullptr) final;
     GEMMETHOD(CreateMeshInstance)(XMeshInstance **ppMeshInstance, const char * name = nullptr) final;
