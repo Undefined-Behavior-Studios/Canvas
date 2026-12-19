@@ -105,6 +105,7 @@ struct ImportedFixture
     Fbx::ImportedScene                             Scene;
     ufbx_scene                                    *pRef = nullptr;
     Gem::TGemPtr<XEngine>                          pEngine;
+    Gem::TGemPtr<XWorld>                           pNodeWorld;
     std::vector<Gem::TGemPtr<XSceneNode>>     Nodes;
 
     ~ImportedFixture() { if (pRef) ufbx_free_scene(pRef); }
@@ -127,17 +128,22 @@ struct ImportedFixture
         CreateTestEngineAndDevice(pEngine, pDevice);
         if (!pRef || !pEngine)
             return false;
+        EXPECT_TRUE(Succeeded(CreateTestWorld(pEngine, &pNodeWorld)));
+        if (!pNodeWorld)
+            return false;
 
+        // Each node is made under the world's root node, whose transform is the identity, and
+        // then moved under its parent, which may come later in the list.
         Nodes.resize(Scene.Nodes.size());
         for (size_t i = 0; i < Scene.Nodes.size(); ++i)
         {
             const Fbx::ImportedNode &src = Scene.Nodes[i];
-            EXPECT_TRUE(Succeeded(pEngine->CreateSceneNode(&Nodes[i], src.Name.c_str())));
+            EXPECT_TRUE(Succeeded(pNodeWorld->GetRootNode()->EmplaceChildNode(src.Name.c_str(), &Nodes[i])));
             Nodes[i]->SetLocalTransform(src.LocalTransform);
         }
         for (size_t i = 0; i < Scene.Nodes.size(); ++i)
             if (Scene.Nodes[i].ParentIndex >= 0)
-                Nodes[static_cast<size_t>(Scene.Nodes[i].ParentIndex)]->AddChild(Nodes[i]);
+                EXPECT_TRUE(Succeeded(Nodes[i]->Move(Nodes[static_cast<size_t>(Scene.Nodes[i].ParentIndex)])));
         return true;
     }
 

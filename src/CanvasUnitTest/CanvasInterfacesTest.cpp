@@ -79,12 +79,12 @@ Gem::Result MakeWorldObject(Canvas::XWorld *pWorld, Canvas::XSceneNode *pRootNod
         Canvas::XSceneNode *pParent = pRootNode->GetParent();
         Canvas::XSceneNode *pNext = pParent ? pParent->GetNextChild(pRootNode) : nullptr;
         if (pParent)
-            result = pParent->RemoveChild(pRootNode);
+            result = pRootNode->Move(nullptr);
         if (Gem::Succeeded(result))
             result = pObject->SetRootNode(pRootNode);
         if (pParent)
         {
-            const Gem::Result restored = pNext ? pParent->InsertChildBefore(pRootNode, pNext) : pParent->AddChild(pRootNode);
+            const Gem::Result restored = pNext ? pRootNode->MoveBefore(pNext) : pRootNode->Move(pParent);
             if (Gem::Succeeded(result))
                 result = restored;
         }
@@ -132,7 +132,7 @@ TEST(CanvasInterfacesTest, SimpleInterfaces)
     // Create an empty XSceneNode
     Gem::TGemPtr<Canvas::XSceneNode> pSceneNode;
     const char szNodeName[] = "NullNode";
-    EXPECT_TRUE(Succeeded(pEngine->CreateSceneNode(&pSceneNode)));
+    EXPECT_TRUE(Succeeded(pWorld->GetRootNode()->EmplaceChildNode(nullptr, &pSceneNode)));
     pSceneNode->SetName(szNodeName);
 
     // Verify QI for XGeneric
@@ -269,8 +269,8 @@ TEST(CanvasInterfacesTest, WrongThreadUpdateChangesNothing)
     Gem::TGemPtr<Canvas::XSceneNode> pCarRoot;
     ASSERT_TRUE(Succeeded(pWorld->EmplaceWorldObject(nullptr, "Elevator", &pElevator)));
     ASSERT_TRUE(Succeeded(pWorld->EmplaceWorldObject(nullptr, "Car", &pCar)));
-    ASSERT_TRUE(Succeeded(pEngine->CreateSceneNode(&pPlatform, "Platform")));
-    ASSERT_TRUE(Succeeded(pEngine->CreateSceneNode(&pCarRoot, "CarRoot")));
+    ASSERT_TRUE(Succeeded(MakeNodeOutOfGraph(pWorld, "Platform", &pPlatform)));
+    ASSERT_TRUE(Succeeded(MakeNodeOutOfGraph(pWorld, "CarRoot", &pCarRoot)));
     ASSERT_TRUE(Succeeded(pElevator->SetRootNode(pPlatform)));
     ASSERT_TRUE(Succeeded(pCar->SetRootNode(pCarRoot)));
     ASSERT_TRUE(Succeeded(pElevator->Attach(pWorld->GetRootNode(), false)));
@@ -317,20 +317,13 @@ TEST(CanvasInterfacesTest, WorldObjectNodes)
 
     // A windmill with an arrow in one of its blades, beside hand-built ground
     Gem::TGemPtr<Canvas::XSceneNode> pWindmillNode, pShaft, pBlade1, pBlade2, pGround, pArrowNode, pTip;
-    ASSERT_TRUE(Succeeded(pEngine->CreateSceneNode(&pWindmillNode, "Windmill")));
-    ASSERT_TRUE(Succeeded(pEngine->CreateSceneNode(&pShaft, "Shaft")));
-    ASSERT_TRUE(Succeeded(pEngine->CreateSceneNode(&pBlade1, "Blade1")));
-    ASSERT_TRUE(Succeeded(pEngine->CreateSceneNode(&pBlade2, "Blade2")));
-    ASSERT_TRUE(Succeeded(pEngine->CreateSceneNode(&pGround, "Ground")));
-    ASSERT_TRUE(Succeeded(pEngine->CreateSceneNode(&pArrowNode, "Arrow")));
-    ASSERT_TRUE(Succeeded(pEngine->CreateSceneNode(&pTip, "Tip")));
-    ASSERT_TRUE(Succeeded(pRoot->AddChild(pWindmillNode)));
-    ASSERT_TRUE(Succeeded(pWindmillNode->AddChild(pShaft)));
-    ASSERT_TRUE(Succeeded(pShaft->AddChild(pBlade1)));
-    ASSERT_TRUE(Succeeded(pShaft->AddChild(pBlade2)));
-    ASSERT_TRUE(Succeeded(pRoot->AddChild(pGround)));
-    ASSERT_TRUE(Succeeded(pBlade2->AddChild(pArrowNode)));
-    ASSERT_TRUE(Succeeded(pArrowNode->AddChild(pTip)));
+    ASSERT_TRUE(Succeeded(pRoot->EmplaceChildNode("Windmill", &pWindmillNode)));
+    ASSERT_TRUE(Succeeded(pWindmillNode->EmplaceChildNode("Shaft", &pShaft)));
+    ASSERT_TRUE(Succeeded(pShaft->EmplaceChildNode("Blade1", &pBlade1)));
+    ASSERT_TRUE(Succeeded(pShaft->EmplaceChildNode("Blade2", &pBlade2)));
+    ASSERT_TRUE(Succeeded(pRoot->EmplaceChildNode("Ground", &pGround)));
+    ASSERT_TRUE(Succeeded(pBlade2->EmplaceChildNode("Arrow", &pArrowNode)));
+    ASSERT_TRUE(Succeeded(pArrowNode->EmplaceChildNode("Tip", &pTip)));
 
     // Before any world object exists, no node belongs to one
     EXPECT_EQ(nullptr, pBlade2->GetWorldObject());
@@ -354,7 +347,7 @@ TEST(CanvasInterfacesTest, WorldObjectNodes)
 
     // Inheritance follows the graph: moving the shaft under the ground moves its nodes out
     // of the windmill, and the arrow's nodes stay with the arrow
-    ASSERT_TRUE(Succeeded(pGround->AddChild(pShaft)));
+    ASSERT_TRUE(Succeeded(pShaft->Move(pGround)));
     EXPECT_EQ(nullptr, pBlade2->GetWorldObject());
     EXPECT_EQ(pArrow.Get(), pTip->GetWorldObject());
 }
@@ -375,9 +368,10 @@ TEST(CanvasInterfacesTest, WorldObjectFindNode)
     auto make = [&](const char *name, Canvas::XSceneNode *pParent)
     {
         Gem::TGemPtr<Canvas::XSceneNode> pNode;
-        EXPECT_TRUE(Succeeded(pEngine->CreateSceneNode(&pNode, name)));
         if (pParent)
-            EXPECT_TRUE(Succeeded(pParent->AddChild(pNode)));
+            EXPECT_TRUE(Succeeded(pParent->EmplaceChildNode(name, &pNode)));
+        else
+            EXPECT_TRUE(Succeeded(MakeNodeOutOfGraph(pWorld, name, &pNode)));
         return pNode;
     };
     auto pWindmillNode = make("Windmill", nullptr);
@@ -435,16 +429,15 @@ TEST(CanvasInterfacesTest, WorldObjectPlacementStates)
     // A world object whose root node is in no scene graph is not placed; adding its root node
     // to the graph places it
     Gem::TGemPtr<Canvas::XSceneNode> pProjectileNode, pTrail;
-    ASSERT_TRUE(Succeeded(pEngine->CreateSceneNode(&pProjectileNode, "Projectile")));
-    ASSERT_TRUE(Succeeded(pEngine->CreateSceneNode(&pTrail, "Trail")));
-    ASSERT_TRUE(Succeeded(pProjectileNode->AddChild(pTrail)));
+    ASSERT_TRUE(Succeeded(MakeNodeOutOfGraph(pWorld, "Projectile", &pProjectileNode)));
+    ASSERT_TRUE(Succeeded(pProjectileNode->EmplaceChildNode("Trail", &pTrail)));
     Gem::TGemPtr<Canvas::XWorldObject> pProjectile;
     ASSERT_TRUE(Succeeded(MakeWorldObject(pWorld, pProjectileNode, &pProjectile, "Projectile")));
     EXPECT_EQ(nullptr, pProjectileNode->GetParent());
     EXPECT_EQ(pProjectile.Get(), pTrail->GetWorldObject());
     EXPECT_TRUE(Succeeded(pWorld->Update(0.016f)));
 
-    ASSERT_TRUE(Succeeded(pWorld->GetRootNode()->AddChild(pProjectileNode)));
+    ASSERT_TRUE(Succeeded(pProjectileNode->Move(pWorld->GetRootNode())));
     EXPECT_EQ(pProjectile.Get(), pTrail->GetWorldObject());
     EXPECT_TRUE(Succeeded(pWorld->Update(0.016f)));
 }
@@ -473,9 +466,8 @@ TEST(CanvasInterfacesTest, WorldObjectEmplaceErrors)
 
     // A root node has no parent and is the root node of one world object at most
     Gem::TGemPtr<Canvas::XSceneNode> pNode, pPlaced;
-    ASSERT_TRUE(Succeeded(pEngine->CreateSceneNode(&pNode, "Node")));
-    ASSERT_TRUE(Succeeded(pEngine->CreateSceneNode(&pPlaced, "Placed")));
-    ASSERT_TRUE(Succeeded(pWorld->GetRootNode()->AddChild(pPlaced)));
+    ASSERT_TRUE(Succeeded(MakeNodeOutOfGraph(pWorld, "Node", &pNode)));
+    ASSERT_TRUE(Succeeded(pWorld->GetRootNode()->EmplaceChildNode("Placed", &pPlaced)));
     EXPECT_EQ(Gem::Result::InvalidArg, pObject->SetRootNode(pPlaced));
     ASSERT_TRUE(Succeeded(pObject->SetRootNode(pNode)));
     EXPECT_EQ(Gem::Result::InvalidArg, pSecond->SetRootNode(pNode));
@@ -496,11 +488,20 @@ TEST(CanvasInterfacesTest, WorldObjectEmplaceErrors)
 
     // A world object is placed under a node of its own engine
     Gem::TGemPtr<Canvas::XEngine> pForeignEngine;
-    ASSERT_TRUE(Succeeded(Canvas::CreateEngine(Canvas::EngineDesc{}, &pForeignEngine)));
-    Gem::TGemPtr<Canvas::XSceneNode> pForeignNode;
-    ASSERT_TRUE(Succeeded(pForeignEngine->CreateSceneNode(&pForeignNode, "Foreign")));
-    EXPECT_EQ(Gem::Result::InvalidArg, pObject->Attach(pForeignNode, false));
+    Gem::TGemPtr<Canvas::XGfxDevice> pForeignDevice;
+    CreateTestEngineAndDevice(pForeignEngine, pForeignDevice);
+    Gem::TGemPtr<Canvas::XWorld> pForeignWorld;
+    ASSERT_TRUE(Succeeded(CreateTestWorld(pForeignEngine, &pForeignWorld)));
+    EXPECT_EQ(Gem::Result::InvalidArg, pObject->Attach(pForeignWorld->GetRootNode(), false));
+
+    // A world object is placed under a node of its own world, and its root node is one of its
+    // world's nodes
+    EXPECT_EQ(Gem::Result::InvalidArg, pObject->Attach(pOtherWorld->GetRootNode(), false));
     EXPECT_EQ(nullptr, pNode->GetParent());
+    Gem::TGemPtr<Canvas::XSceneNode> pOtherNode;
+    ASSERT_TRUE(Succeeded(MakeNodeOutOfGraph(pOtherWorld, "OtherNode", &pOtherNode)));
+    EXPECT_EQ(Gem::Result::InvalidArg, pSecond->SetRootNode(pOtherNode));
+    EXPECT_EQ(nullptr, pSecond->GetRootNode());
 }
 
 TEST(CanvasInterfacesTest, WorldObjectLifetime)
@@ -515,10 +516,8 @@ TEST(CanvasInterfacesTest, WorldObjectLifetime)
         Gem::TGemPtr<Canvas::XGameSession> pSession;
         Gem::TGemPtr<Canvas::XWorld> pWorld;
         ASSERT_TRUE(Succeeded(CreateTestWorld(pEngine, &pWorld, "ShortWorld", &pSession)));
-        ASSERT_TRUE(Succeeded(pEngine->CreateSceneNode(&pObjectRoot, "Survivor")));
-        ASSERT_TRUE(Succeeded(pEngine->CreateSceneNode(&pChild, "Child")));
-        ASSERT_TRUE(Succeeded(pObjectRoot->AddChild(pChild)));
-        ASSERT_TRUE(Succeeded(pWorld->GetRootNode()->AddChild(pObjectRoot)));
+        ASSERT_TRUE(Succeeded(pWorld->GetRootNode()->EmplaceChildNode("Survivor", &pObjectRoot)));
+        ASSERT_TRUE(Succeeded(pObjectRoot->EmplaceChildNode("Child", &pChild)));
         ASSERT_TRUE(Succeeded(MakeWorldObject(pWorld, pObjectRoot, &pObject, "Survivor")));
         ASSERT_TRUE(Succeeded(pSession->RemoveWorld(pWorld)));
     }
@@ -551,19 +550,16 @@ TEST(CanvasInterfacesTest, WorldObjectSetRootNode)
     Canvas::XSceneNode *pRoot = pWorld->GetRootNode();
 
     Gem::TGemPtr<Canvas::XSceneNode> pBefore, pStanding, pStandingArm, pFallen, pAfter;
-    ASSERT_TRUE(Succeeded(pEngine->CreateSceneNode(&pBefore, "Before")));
-    ASSERT_TRUE(Succeeded(pEngine->CreateSceneNode(&pStanding, "Standing")));
-    ASSERT_TRUE(Succeeded(pEngine->CreateSceneNode(&pStandingArm, "StandingArm")));
-    ASSERT_TRUE(Succeeded(pEngine->CreateSceneNode(&pFallen, "Fallen")));
-    ASSERT_TRUE(Succeeded(pEngine->CreateSceneNode(&pAfter, "After")));
-    ASSERT_TRUE(Succeeded(pStanding->AddChild(pStandingArm)));
-    ASSERT_TRUE(Succeeded(pRoot->AddChild(pBefore)));
+    ASSERT_TRUE(Succeeded(pRoot->EmplaceChildNode("Before", &pBefore)));
+    ASSERT_TRUE(Succeeded(MakeNodeOutOfGraph(pWorld, "Standing", &pStanding)));
+    ASSERT_TRUE(Succeeded(pStanding->EmplaceChildNode("StandingArm", &pStandingArm)));
+    ASSERT_TRUE(Succeeded(MakeNodeOutOfGraph(pWorld, "Fallen", &pFallen)));
 
     Gem::TGemPtr<Canvas::XWorldObject> pStatue;
     ASSERT_TRUE(Succeeded(pWorld->EmplaceWorldObject(nullptr, "Statue", &pStatue)));
     ASSERT_TRUE(Succeeded(pStatue->SetRootNode(pStanding)));
     ASSERT_TRUE(Succeeded(pStatue->Attach(pRoot, false)));
-    ASSERT_TRUE(Succeeded(pRoot->AddChild(pAfter)));
+    ASSERT_TRUE(Succeeded(pRoot->EmplaceChildNode("After", &pAfter)));
 
     // The fallen tree takes the standing tree's place between its siblings
     ASSERT_TRUE(Succeeded(pStatue->SetRootNode(pFallen)));
@@ -601,7 +597,7 @@ TEST(CanvasInterfacesTest, WorldObjectRemoval)
     ASSERT_TRUE(Succeeded(CreateTestWorld(pEngine, &pNextLevel, "NextLevel")));
 
     Gem::TGemPtr<Canvas::XSceneNode> pNode;
-    ASSERT_TRUE(Succeeded(pEngine->CreateSceneNode(&pNode, "Hero")));
+    ASSERT_TRUE(Succeeded(MakeNodeOutOfGraph(pLevel, "Hero", &pNode)));
     Gem::TGemPtr<Canvas::XWorldObject> pHero;
     ASSERT_TRUE(Succeeded(MakeWorldObject(pLevel, pNode, &pHero, "Hero")));
     ASSERT_TRUE(Succeeded(pHero->Attach(pLevel->GetRootNode(), false)));
@@ -637,20 +633,21 @@ TEST(CanvasInterfacesTest, SceneNodesTest)
     // Create XWorld object
     Gem::TGemPtr<XWorld> pWorld;
     EXPECT_TRUE(Succeeded(CreateTestWorld(pEngine, &pWorld)));
+    Gem::TGemPtr<XSceneNode> pRoot = pWorld->GetRootNode();
 
     // Create nodes
     Gem::TGemPtr<XSceneNode> pNodes[6];
-    EXPECT_TRUE(Succeeded(pEngine->CreateSceneNode(&pNodes[0])));
+    EXPECT_TRUE(Succeeded(pRoot->EmplaceChildNode(nullptr, &pNodes[0])));
     pNodes[0]->SetName("Node0");
-    EXPECT_TRUE(Succeeded(pEngine->CreateSceneNode(&pNodes[1])));
+    EXPECT_TRUE(Succeeded(pRoot->EmplaceChildNode(nullptr, &pNodes[1])));
     pNodes[1]->SetName("Node1");
-    EXPECT_TRUE(Succeeded(pEngine->CreateSceneNode(&pNodes[2])));
+    EXPECT_TRUE(Succeeded(pNodes[0]->EmplaceChildNode(nullptr, &pNodes[2])));
     pNodes[2]->SetName("Node2");
-    EXPECT_TRUE(Succeeded(pEngine->CreateSceneNode(&pNodes[3])));
+    EXPECT_TRUE(Succeeded(pNodes[0]->EmplaceChildNode(nullptr, &pNodes[3])));
     pNodes[3]->SetName("Node3");
-    EXPECT_TRUE(Succeeded(pEngine->CreateSceneNode(&pNodes[4])));
+    EXPECT_TRUE(Succeeded(pNodes[1]->EmplaceChildNode(nullptr, &pNodes[4])));
     pNodes[4]->SetName("Node4");
-    EXPECT_TRUE(Succeeded(pEngine->CreateSceneNode(&pNodes[5])));
+    EXPECT_TRUE(Succeeded(pNodes[4]->EmplaceChildNode(nullptr, &pNodes[5])));
     pNodes[5]->SetName("Node5");
 
     // Build the following tree
@@ -662,14 +659,7 @@ TEST(CanvasInterfacesTest, SceneNodesTest)
     //      - Node4
     //          - Node5
 
-    Gem::TGemPtr<XSceneNode> pRoot = pWorld->GetRootNode();
     EXPECT_NE(pRoot.Get(), nullptr);
-    EXPECT_TRUE(Succeeded(pRoot->AddChild(pNodes[0])));
-    EXPECT_TRUE(Succeeded(pRoot->AddChild(pNodes[1])));
-    EXPECT_TRUE(Succeeded(pNodes[0]->AddChild(pNodes[2])));
-    EXPECT_TRUE(Succeeded(pNodes[0]->AddChild(pNodes[3])));
-    EXPECT_TRUE(Succeeded(pNodes[1]->AddChild(pNodes[4])));
-    EXPECT_TRUE(Succeeded(pNodes[4]->AddChild(pNodes[5])));
 }
 
 TEST(CanvasInterfacesTest, SceneGraphTransforms)
@@ -682,16 +672,14 @@ TEST(CanvasInterfacesTest, SceneGraphTransforms)
     CreateTestEngineAndDevice(pEngine, pDevice);
     Gem::TGemPtr<XWorld> pWorld;
     EXPECT_TRUE(Succeeded(CreateTestWorld(pEngine, &pWorld)));
+    Gem::TGemPtr<XSceneNode> pRoot = pWorld->GetRootNode();
 
     // Create a small hierarchy: root -> A -> B
     Gem::TGemPtr<XSceneNode> pA, pB;
-    EXPECT_TRUE(Succeeded(pEngine->CreateSceneNode(&pA)));
-    EXPECT_TRUE(Succeeded(pEngine->CreateSceneNode(&pB)));
+    EXPECT_TRUE(Succeeded(pRoot->EmplaceChildNode(nullptr, &pA)));
+    EXPECT_TRUE(Succeeded(pA->EmplaceChildNode(nullptr, &pB)));
 
-    Gem::TGemPtr<XSceneNode> pRoot = pWorld->GetRootNode();
     EXPECT_NE(pRoot.Get(), nullptr);
-    EXPECT_TRUE(Succeeded(pRoot->AddChild(pA)));
-    EXPECT_TRUE(Succeeded(pA->AddChild(pB)));
 
     // Set locals
     // A: rotate 90 deg around Z, translate (1,2,0)
@@ -754,11 +742,10 @@ TEST(CanvasInterfacesTest, SceneGraphTransforms)
 
     // First, create a new node C under Root for verification
     Gem::TGemPtr<XSceneNode> pC;
-    EXPECT_TRUE(Succeeded(pEngine->CreateSceneNode(&pC)));
+    EXPECT_TRUE(Succeeded(pRoot->EmplaceChildNode(nullptr, &pC)));
     auto qC = FloatQuaternion::FromEulerXYZ(0.0f, ninety, 0.0f);  // 90° around Y
     pC->SetLocalRotation(qC);
     pC->SetLocalTranslation(FloatVector4(0.0f, 0.0f, 1.0f, 1.0f));
-    EXPECT_TRUE(Succeeded(pRoot->AddChild(pC)));
 
     // Verify C's initial global transforms
     auto qC_g_initial = pC->GetGlobalRotation();
@@ -772,7 +759,7 @@ TEST(CanvasInterfacesTest, SceneGraphTransforms)
     //   - B's global rotation should be: qC * qB
     //   - B's global translation should be: tC + rotate(qC, (1,0,0)) = (0,0,1) + (0,0,-1) = (0,0,0)
 
-    EXPECT_TRUE(Succeeded(pC->AddChild(pB)));
+    EXPECT_TRUE(Succeeded(pB->Move(pC)));
 
     // After moving, B's global transforms should reflect new parent C
     auto qB_g_moved = pB->GetGlobalRotation();
@@ -850,10 +837,8 @@ TEST(CanvasInterfacesTest, SceneGraphGlobalTranslationInheritsScale)
     EXPECT_TRUE(Succeeded(CreateTestWorld(pEngine, &pWorld)));
 
     Gem::TGemPtr<XSceneNode> pParent, pChild;
-    EXPECT_TRUE(Succeeded(pEngine->CreateSceneNode(&pParent)));
-    EXPECT_TRUE(Succeeded(pEngine->CreateSceneNode(&pChild)));
-    EXPECT_TRUE(Succeeded(pWorld->GetRootNode()->AddChild(pParent)));
-    EXPECT_TRUE(Succeeded(pParent->AddChild(pChild)));
+    EXPECT_TRUE(Succeeded(pWorld->GetRootNode()->EmplaceChildNode(nullptr, &pParent)));
+    EXPECT_TRUE(Succeeded(pParent->EmplaceChildNode(nullptr, &pChild)));
 
     // Parent: non-uniform scale (2,3,1), then +90 deg about Z, then translate (10,0,0).
     const float ninety = float(3.14159265358979323846 / 2.0);
@@ -884,10 +869,8 @@ TEST(CanvasInterfacesTest, SceneGraphLocalTransform)
     EXPECT_TRUE(Succeeded(CreateTestWorld(pEngine, &pWorld)));
 
     Gem::TGemPtr<XSceneNode> pParent, pChild;
-    EXPECT_TRUE(Succeeded(pEngine->CreateSceneNode(&pParent)));
-    EXPECT_TRUE(Succeeded(pEngine->CreateSceneNode(&pChild)));
-    EXPECT_TRUE(Succeeded(pWorld->GetRootNode()->AddChild(pParent)));
-    EXPECT_TRUE(Succeeded(pParent->AddChild(pChild)));
+    EXPECT_TRUE(Succeeded(pWorld->GetRootNode()->EmplaceChildNode(nullptr, &pParent)));
+    EXPECT_TRUE(Succeeded(pParent->EmplaceChildNode(nullptr, &pChild)));
     pChild->SetLocalTranslation(FloatVector4(1.0f, 1.0f, 0.0f, 1.0f));
 
     // A new node's local transform is identity.
@@ -934,18 +917,15 @@ TEST(CanvasInterfacesTest, CameraTest)
     CreateTestEngineAndDevice(pEngine, pDevice);
     Gem::TGemPtr<XWorld> pWorld;
     EXPECT_TRUE(Succeeded(CreateTestWorld(pEngine, &pWorld)));
+    Gem::TGemPtr<XSceneNode> pRoot = pWorld->GetRootNode();
 
     // Create a hierarchy: root -> A -> B -> cameraNode
     Gem::TGemPtr<XSceneNode> pA, pB, pCameraNode;
-    EXPECT_TRUE(Succeeded(pEngine->CreateSceneNode(&pA)));
-    EXPECT_TRUE(Succeeded(pEngine->CreateSceneNode(&pB)));
-    EXPECT_TRUE(Succeeded(pEngine->CreateSceneNode(&pCameraNode)));
+    EXPECT_TRUE(Succeeded(pRoot->EmplaceChildNode(nullptr, &pA)));
+    EXPECT_TRUE(Succeeded(pA->EmplaceChildNode(nullptr, &pB)));
+    EXPECT_TRUE(Succeeded(pB->EmplaceChildNode(nullptr, &pCameraNode)));
 
-    Gem::TGemPtr<XSceneNode> pRoot = pWorld->GetRootNode();
     EXPECT_NE(pRoot.Get(), nullptr);
-    EXPECT_TRUE(Succeeded(pRoot->AddChild(pA)));
-    EXPECT_TRUE(Succeeded(pA->AddChild(pB)));
-    EXPECT_TRUE(Succeeded(pB->AddChild(pCameraNode)));
 
     // Create camera and attach to cameraNode
     Gem::TGemPtr<XCamera> pCamera;
@@ -1090,20 +1070,17 @@ TEST(CanvasInterfacesTest, CameraNodeReparenting)
     CreateTestEngineAndDevice(pEngine, pDevice);
     Gem::TGemPtr<XWorld> pWorld;
     EXPECT_TRUE(Succeeded(CreateTestWorld(pEngine, &pWorld)));
+    Gem::TGemPtr<XSceneNode> pRoot = pWorld->GetRootNode();
 
     // Create two separate branches: root -> A and root -> B
     Gem::TGemPtr<XSceneNode> pA, pB, pCameraNode;
-    EXPECT_TRUE(Succeeded(pEngine->CreateSceneNode(&pA)));
-    EXPECT_TRUE(Succeeded(pEngine->CreateSceneNode(&pB)));
-    EXPECT_TRUE(Succeeded(pEngine->CreateSceneNode(&pCameraNode)));
+    EXPECT_TRUE(Succeeded(pRoot->EmplaceChildNode(nullptr, &pA)));
+    EXPECT_TRUE(Succeeded(pRoot->EmplaceChildNode(nullptr, &pB)));
+    EXPECT_TRUE(Succeeded(pA->EmplaceChildNode(nullptr, &pCameraNode)));
 
-    Gem::TGemPtr<XSceneNode> pRoot = pWorld->GetRootNode();
     EXPECT_NE(pRoot.Get(), nullptr);
 
     // Initial setup: cameraNode is under A
-    EXPECT_TRUE(Succeeded(pRoot->AddChild(pA)));
-    EXPECT_TRUE(Succeeded(pRoot->AddChild(pB)));
-    EXPECT_TRUE(Succeeded(pA->AddChild(pCameraNode)));
 
     // Create camera and attach
     Gem::TGemPtr<XCamera> pCamera;
@@ -1129,7 +1106,7 @@ TEST(CanvasInterfacesTest, CameraNodeReparenting)
 
     // Move camera node from A to B
     // This changes the camera's parent, so its world transform will change
-    EXPECT_TRUE(Succeeded(pB->AddChild(pCameraNode)));
+    EXPECT_TRUE(Succeeded(pCameraNode->Move(pB)));
 
     // Update scene to mark view matrix dirty
     EXPECT_TRUE(Succeeded(pWorld->Update(0.0f)));
@@ -1157,7 +1134,7 @@ TEST(CanvasInterfacesTest, CameraNodeReparenting)
     EXPECT_TRUE(std::abs(cameraViewPos.W - 1.0f) < 1e-4f);
 
     // Test moving to root (no parent transform)
-    EXPECT_TRUE(Succeeded(pRoot->AddChild(pCameraNode)));
+    EXPECT_TRUE(Succeeded(pCameraNode->Move(pRoot)));
     EXPECT_TRUE(Succeeded(pWorld->Update(0.0f)));
 
     auto viewMatrix3 = pCamera->GetViewMatrix();
@@ -1179,13 +1156,12 @@ TEST(CanvasInterfacesTest, CameraMatrixConsistency)
     CreateTestEngineAndDevice(pEngine, pDevice);
     Gem::TGemPtr<XWorld> pWorld;
     EXPECT_TRUE(Succeeded(CreateTestWorld(pEngine, &pWorld)));
+    Gem::TGemPtr<XSceneNode> pRoot = pWorld->GetRootNode();
 
     // Create camera node
     Gem::TGemPtr<XSceneNode> pCameraNode;
-    EXPECT_TRUE(Succeeded(pEngine->CreateSceneNode(&pCameraNode)));
+    EXPECT_TRUE(Succeeded(pRoot->EmplaceChildNode(nullptr, &pCameraNode)));
 
-    Gem::TGemPtr<XSceneNode> pRoot = pWorld->GetRootNode();
-    EXPECT_TRUE(Succeeded(pRoot->AddChild(pCameraNode)));
 
     // Create and attach camera
     Gem::TGemPtr<XCamera> pCamera;
@@ -1249,18 +1225,15 @@ TEST(CanvasInterfacesTest, LightTest)
     CreateTestEngineAndDevice(pEngine, pDevice);
     Gem::TGemPtr<XWorld> pWorld;
     EXPECT_TRUE(Succeeded(CreateTestWorld(pEngine, &pWorld)));
+    Gem::TGemPtr<XSceneNode> pRoot = pWorld->GetRootNode();
 
     // Create a hierarchy: root -> A -> B -> lightNode
     Gem::TGemPtr<XSceneNode> pA, pB, pLightNode;
-    EXPECT_TRUE(Succeeded(pEngine->CreateSceneNode(&pA)));
-    EXPECT_TRUE(Succeeded(pEngine->CreateSceneNode(&pB)));
-    EXPECT_TRUE(Succeeded(pEngine->CreateSceneNode(&pLightNode)));
+    EXPECT_TRUE(Succeeded(pRoot->EmplaceChildNode(nullptr, &pA)));
+    EXPECT_TRUE(Succeeded(pA->EmplaceChildNode(nullptr, &pB)));
+    EXPECT_TRUE(Succeeded(pB->EmplaceChildNode(nullptr, &pLightNode)));
 
-    Gem::TGemPtr<XSceneNode> pRoot = pWorld->GetRootNode();
     EXPECT_NE(pRoot.Get(), nullptr);
-    EXPECT_TRUE(Succeeded(pRoot->AddChild(pA)));
-    EXPECT_TRUE(Succeeded(pA->AddChild(pB)));
-    EXPECT_TRUE(Succeeded(pB->AddChild(pLightNode)));
 
     // Create light and attach to lightNode
     Gem::TGemPtr<XLight> pLight;
@@ -1316,19 +1289,16 @@ TEST(CanvasInterfacesTest, LightNodeReparenting)
     CreateTestEngineAndDevice(pEngine, pDevice);
     Gem::TGemPtr<XWorld> pWorld;
     EXPECT_TRUE(Succeeded(CreateTestWorld(pEngine, &pWorld)));
+    Gem::TGemPtr<XSceneNode> pRoot = pWorld->GetRootNode();
 
     // Create nodes: A, B, and lightNode
     Gem::TGemPtr<XSceneNode> pA, pB, pLightNode;
-    EXPECT_TRUE(Succeeded(pEngine->CreateSceneNode(&pA)));
-    EXPECT_TRUE(Succeeded(pEngine->CreateSceneNode(&pB)));
-    EXPECT_TRUE(Succeeded(pEngine->CreateSceneNode(&pLightNode)));
+    EXPECT_TRUE(Succeeded(pRoot->EmplaceChildNode(nullptr, &pA)));
+    EXPECT_TRUE(Succeeded(pRoot->EmplaceChildNode(nullptr, &pB)));
+    EXPECT_TRUE(Succeeded(pA->EmplaceChildNode(nullptr, &pLightNode)));
 
-    Gem::TGemPtr<XSceneNode> pRoot = pWorld->GetRootNode();
 
     // Initial hierarchy: root -> A -> lightNode
-    EXPECT_TRUE(Succeeded(pRoot->AddChild(pA)));
-    EXPECT_TRUE(Succeeded(pRoot->AddChild(pB)));
-    EXPECT_TRUE(Succeeded(pA->AddChild(pLightNode)));
 
     // Create and attach light
     Gem::TGemPtr<XLight> pLight;
@@ -1353,7 +1323,7 @@ TEST(CanvasInterfacesTest, LightNodeReparenting)
     auto lightRotation1 = pLightNode->GetGlobalRotation();
 
     // Move light node from A to B
-    EXPECT_TRUE(Succeeded(pB->AddChild(pLightNode)));
+    EXPECT_TRUE(Succeeded(pLightNode->Move(pB)));
     EXPECT_TRUE(Succeeded(pWorld->Update(0.0f)));
 
     // Light's world transform should be different (different parent)
@@ -1364,7 +1334,7 @@ TEST(CanvasInterfacesTest, LightNodeReparenting)
     EXPECT_FALSE(AlmostEqual(lightRotation1, lightRotation2));
 
     // Move light to root (no parent transform)
-    EXPECT_TRUE(Succeeded(pRoot->AddChild(pLightNode)));
+    EXPECT_TRUE(Succeeded(pLightNode->Move(pRoot)));
     EXPECT_TRUE(Succeeded(pWorld->Update(0.0f)));
 
     auto lightTranslation3 = pLightNode->GetGlobalTranslation();
@@ -1388,15 +1358,13 @@ TEST(CanvasInterfacesTest, LightTransformPropagation)
     CreateTestEngineAndDevice(pEngine, pDevice);
     Gem::TGemPtr<XWorld> pWorld;
     EXPECT_TRUE(Succeeded(CreateTestWorld(pEngine, &pWorld)));
+    Gem::TGemPtr<XSceneNode> pRoot = pWorld->GetRootNode();
 
     // Create hierarchy: root -> parent -> lightNode
     Gem::TGemPtr<XSceneNode> pParent, pLightNode;
-    EXPECT_TRUE(Succeeded(pEngine->CreateSceneNode(&pParent)));
-    EXPECT_TRUE(Succeeded(pEngine->CreateSceneNode(&pLightNode)));
+    EXPECT_TRUE(Succeeded(pRoot->EmplaceChildNode(nullptr, &pParent)));
+    EXPECT_TRUE(Succeeded(pParent->EmplaceChildNode(nullptr, &pLightNode)));
 
-    Gem::TGemPtr<XSceneNode> pRoot = pWorld->GetRootNode();
-    EXPECT_TRUE(Succeeded(pRoot->AddChild(pParent)));
-    EXPECT_TRUE(Succeeded(pParent->AddChild(pLightNode)));
 
     // Create and attach light
     Gem::TGemPtr<XLight> pLight;
@@ -2190,12 +2158,13 @@ TEST(CanvasInterfacesTest, SkeletonInstancePoseAndSockets)
     const auto MakeNode = [&](const Canvas::Transform &t, Canvas::XSceneNode *pParent)
     {
         Gem::TGemPtr<Canvas::XSceneNode> pNode;
-        EXPECT_TRUE(Succeeded(pEngine->CreateSceneNode(&pNode, "Reference")));
+        if (pParent)
+            EXPECT_TRUE(Succeeded(pParent->EmplaceChildNode("Reference", &pNode)));
+        else
+            EXPECT_TRUE(Succeeded(MakeNodeOutOfGraph(pWorld, "Reference", &pNode)));
         pNode->SetLocalTranslation(t.Translation);
         pNode->SetLocalRotation(t.Rotation);
         pNode->SetLocalScale(t.Scale);
-        if (pParent)
-            EXPECT_TRUE(Succeeded(pParent->AddChild(pNode)));
         return pNode;
     };
     auto pRefHip    = MakeNode(bones[0].RestTransform, nullptr);
@@ -2235,7 +2204,7 @@ TEST(CanvasInterfacesTest, SkeletonInstancePoseAndSockets)
     // A socket node removed from the skeleton's node keeps its last transform.
     Gem::TGemPtr<Canvas::XSceneNode> pRemoved = pSocket;
     const FloatVector4 lastTranslation = pRemoved->GetLocalTranslation();
-    EXPECT_TRUE(Succeeded(pArmature->RemoveChild(pRemoved)));
+    EXPECT_TRUE(Succeeded(pRemoved->Move(nullptr)));
     EXPECT_TRUE(Succeeded(pSkeleton->SetBoneLocalTransform(1, &bent)));
     EXPECT_TRUE(Succeeded(pWorld->Update(0.0f)));
     EXPECT_TRUE(AlmostEqual(pRemoved->GetLocalTranslation(), lastTranslation));
@@ -2576,16 +2545,12 @@ TEST(CanvasInterfacesTest, WorldUpdateSkipsInactiveWorldObjects)
 
 namespace
 {
-// A node named name, with the given local translation, added as the last child of pParent when
-// pParent is not nullptr.
-Gem::TGemPtr<Canvas::XSceneNode> MakeNode(XEngine *pEngine, Canvas::XSceneNode *pParent,
-                                               const char *name, float x, float y, float z)
+// A node named name, with the given local translation, made as the last child of pParent.
+Gem::TGemPtr<Canvas::XSceneNode> MakeNode(Canvas::XSceneNode *pParent, const char *name, float x, float y, float z)
 {
     Gem::TGemPtr<Canvas::XSceneNode> pNode;
-    EXPECT_TRUE(Succeeded(pEngine->CreateSceneNode(&pNode, name)));
+    EXPECT_TRUE(Succeeded(pParent->EmplaceChildNode(name, &pNode)));
     pNode->SetLocalTransform(Translation(x, y, z));
-    if (pParent)
-        EXPECT_TRUE(Succeeded(pParent->AddChild(pNode)));
     return pNode;
 }
 
@@ -2601,11 +2566,11 @@ struct ElevatorWorld
     {
         EXPECT_TRUE(Succeeded(CreateTestWorld(pEngine, &pWorld, "ElevatorWorld", &pSession)));
         Canvas::XSceneNode *pRoot = pWorld->GetRootNode();
-        pElevatorNode = MakeNode(pEngine, pRoot, "Elevator", 10.0f, 0.0f, 0.0f);
-        pPlatform     = MakeNode(pEngine, pElevatorNode, "Platform", 0.0f, 5.0f, 0.0f);
-        pCarNode      = MakeNode(pEngine, pPlatform, "Car", 1.0f, 0.0f, 0.0f);
-        pSeat         = MakeNode(pEngine, pCarNode, "Seat", 0.0f, 1.0f, 0.0f);
-        pDriverNode   = MakeNode(pEngine, pSeat, "Driver", 0.0f, 0.0f, 0.5f);
+        pElevatorNode = MakeNode(pRoot, "Elevator", 10.0f, 0.0f, 0.0f);
+        pPlatform     = MakeNode(pElevatorNode, "Platform", 0.0f, 5.0f, 0.0f);
+        pCarNode      = MakeNode(pPlatform, "Car", 1.0f, 0.0f, 0.0f);
+        pSeat         = MakeNode(pCarNode, "Seat", 0.0f, 1.0f, 0.0f);
+        pDriverNode   = MakeNode(pSeat, "Driver", 0.0f, 0.0f, 0.5f);
         EXPECT_TRUE(Succeeded(MakeWorldObject(pWorld, pElevatorNode, &pElevator, "Elevator")));
         EXPECT_TRUE(Succeeded(MakeWorldObject(pWorld, pCarNode, &pCar, "Car")));
         EXPECT_TRUE(Succeeded(MakeWorldObject(pWorld, pDriverNode, &pDriver, "Driver")));
@@ -2624,7 +2589,7 @@ TEST(CanvasInterfacesTest, WorldObjectPlace)
     Canvas::XSceneNode *pRoot = w.pWorld->GetRootNode();
 
     // The driver at (11, 6, 0.5) gets out onto the ground, keeping its world transform
-    auto pGround = MakeNode(pEngine, pRoot, "Ground", 0.0f, -1.0f, 0.0f);
+    auto pGround = MakeNode(pRoot, "Ground", 0.0f, -1.0f, 0.0f);
     EXPECT_TRUE(AlmostEqual(w.pDriverNode->GetGlobalTranslation(), FloatVector4(11.0f, 6.0f, 0.5f, 1.0f)));
     ASSERT_TRUE(Succeeded(w.pDriver->Attach(pGround, true)));
     EXPECT_EQ(pGround.Get(), w.pDriverNode->GetParent());
@@ -2635,15 +2600,15 @@ TEST(CanvasInterfacesTest, WorldObjectPlace)
     // A world's root node, this world's or another's, has no parent
     Gem::TGemPtr<Canvas::XWorld> pOtherWorld;
     ASSERT_TRUE(Succeeded(CreateTestWorld(pEngine, &pOtherWorld, "OtherWorld")));
-    EXPECT_EQ(Gem::Result::InvalidArg, pGround->AddChild(pOtherWorld->GetRootNode()));
-    EXPECT_EQ(Gem::Result::InvalidArg, pRoot->InsertChildBefore(pOtherWorld->GetRootNode(), pGround));
-    auto pOtherNode = MakeNode(pEngine, pOtherWorld->GetRootNode(), "OtherNode", 0.0f, 0.0f, 0.0f);
-    EXPECT_EQ(Gem::Result::InvalidArg, pOtherNode->AddChild(pRoot));
+    EXPECT_EQ(Gem::Result::InvalidArg, pOtherWorld->GetRootNode()->Move(pGround));
+    EXPECT_EQ(Gem::Result::InvalidArg, pOtherWorld->GetRootNode()->MoveBefore(pGround));
+    auto pOtherNode = MakeNode(pOtherWorld->GetRootNode(), "OtherNode", 0.0f, 0.0f, 0.0f);
+    EXPECT_EQ(Gem::Result::InvalidArg, pRoot->Move(pOtherNode));
     EXPECT_EQ(nullptr, pOtherWorld->GetRootNode()->GetParent());
     EXPECT_EQ(nullptr, pRoot->GetParent());
 
     // Keeping the world transform under a rotated, scaled, and mirrored parent
-    auto pTurntable = MakeNode(pEngine, pRoot, "Turntable", 3.0f, 2.0f, -4.0f);
+    auto pTurntable = MakeNode(pRoot, "Turntable", 3.0f, 2.0f, -4.0f);
     Canvas::Transform turn = pTurntable->GetLocalTransform();
     turn.Rotation = QuaternionFromAngleAxis(FloatVector4(0.0f, 1.0f, 0.0f, 1.2f));
     turn.Scale    = FloatVector4(-2.0f, 2.0f, 2.0f, 0.0f);
@@ -2827,7 +2792,7 @@ TEST(CanvasInterfacesTest, WorldObjectRemovalKeepsMovedObjects)
     ElevatorWorld w(pEngine);
     WorldEventRecorder listener;
     ASSERT_TRUE(Succeeded(listener.Listen(w.pWorld)));
-    auto pGround = MakeNode(pEngine, w.pWorld->GetRootNode(), "Ground", 0.0f, -1.0f, 0.0f);
+    auto pGround = MakeNode(w.pWorld->GetRootNode(), "Ground", 0.0f, -1.0f, 0.0f);
 
     // A handler that places the car keeps it, and the driver in it has no event
     listener.onEvent = [&]
@@ -2856,11 +2821,11 @@ TEST(CanvasInterfacesTest, WorldObjectRemovalKeepsMovedObjects)
 
     // Moving the driver's root node with the node methods keeps it too
     Gem::TGemPtr<Canvas::XWorldObject> pBus;
-    auto pBusNode = MakeNode(pEngine, w.pWorld->GetRootNode(), "Bus", 0.0f, 0.0f, 0.0f);
+    auto pBusNode = MakeNode(w.pWorld->GetRootNode(), "Bus", 0.0f, 0.0f, 0.0f);
     ASSERT_TRUE(Succeeded(MakeWorldObject(w.pWorld, pBusNode, &pBus, "Bus")));
     ASSERT_TRUE(Succeeded(w.pDriver->Attach(pBusNode, false)));
     ASSERT_TRUE(Succeeded(w.pWorld->RemoveWorldObject(pBus)));
-    ASSERT_TRUE(Succeeded(pGround->AddChild(w.pDriverNode)));
+    ASSERT_TRUE(Succeeded(w.pDriverNode->Move(pGround)));
     ASSERT_TRUE(Succeeded(w.pWorld->Update(0.0f)));
     EXPECT_EQ(3u, listener.events.size());
     EXPECT_EQ(w.pWorld.Get(), w.pDriver->GetWorld());
@@ -2910,8 +2875,8 @@ TEST(CanvasInterfacesTest, WorldEventHandlers)
     // Destroying a world raises no event
     first.onEvent = nullptr;
     Gem::TGemPtr<Canvas::XWorldObject> pBus, pRider;
-    auto pBusNode = MakeNode(pEngine, w.pWorld->GetRootNode(), "Bus", 0.0f, 0.0f, 0.0f);
-    auto pRiderNode = MakeNode(pEngine, pBusNode, "Rider", 0.0f, 0.0f, 0.0f);
+    auto pBusNode = MakeNode(w.pWorld->GetRootNode(), "Bus", 0.0f, 0.0f, 0.0f);
+    auto pRiderNode = MakeNode(pBusNode, "Rider", 0.0f, 0.0f, 0.0f);
     ASSERT_TRUE(Succeeded(MakeWorldObject(w.pWorld, pBusNode, &pBus, "Bus")));
     ASSERT_TRUE(Succeeded(MakeWorldObject(w.pWorld, pRiderNode, &pRider, "Rider")));
     ASSERT_TRUE(Succeeded(w.pWorld->RemoveWorldObject(pBus)));
@@ -2941,16 +2906,21 @@ TEST(CanvasInterfacesTest, SceneNodeMoves)
     Gem::TGemPtr<XEngine> pEngine;
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
     CreateTestEngineAndDevice(pEngine, pDevice);
+    Gem::TGemPtr<Canvas::XWorld> pWorld;
+    ASSERT_TRUE(Succeeded(CreateTestWorld(pEngine, &pWorld, "MoveWorld")));
+    Canvas::XSceneNode *pRoot = pWorld->GetRootNode();
 
-    auto pA = MakeNode(pEngine, nullptr, "A", 0.0f, 0.0f, 0.0f);
-    auto pB = MakeNode(pEngine, nullptr, "B", 0.0f, 0.0f, 0.0f);
+    auto pA = MakeNode(pRoot, "A", 0.0f, 0.0f, 0.0f);
+    auto pB = MakeNode(pRoot, "B", 0.0f, 0.0f, 0.0f);
 
-    // A node that only its parent holds moves to a new parent intact
-    {
-        auto pChild = MakeNode(pEngine, pA, "Child", 1.0f, 2.0f, 3.0f);
-        auto pGrandchild = MakeNode(pEngine, pChild, "Grandchild", 0.0f, 0.0f, 0.0f);
-    }
-    ASSERT_TRUE(Succeeded(pB->AddChild(pA->GetFirstChild())));
+    // A node emplaced with no output pointer is retained by its parent alone
+    ASSERT_TRUE(Succeeded(pA->EmplaceChildNode("Child", nullptr)));
+    ASSERT_NE(nullptr, pA->GetFirstChild());
+    pA->GetFirstChild()->SetLocalTransform(Translation(1.0f, 2.0f, 3.0f));
+    ASSERT_TRUE(Succeeded(pA->GetFirstChild()->EmplaceChildNode("Grandchild", nullptr)));
+
+    // A node that only its parent retains moves to a new parent intact
+    ASSERT_TRUE(Succeeded(pA->GetFirstChild()->Move(pB)));
     EXPECT_EQ(nullptr, pA->GetFirstChild());
     ASSERT_NE(nullptr, pB->GetFirstChild());
     EXPECT_STREQ("Child", pB->GetFirstChild()->GetName());
@@ -2958,46 +2928,73 @@ TEST(CanvasInterfacesTest, SceneNodeMoves)
     EXPECT_STREQ("Grandchild", pB->GetFirstChild()->GetFirstChild()->GetName());
 
     // Ordering among siblings, moving within a parent and from another
-    auto pX = MakeNode(pEngine, pB, "X", 0.0f, 0.0f, 0.0f);
-    auto pY = MakeNode(pEngine, pB, "Y", 0.0f, 0.0f, 0.0f);
+    auto pX = MakeNode(pB, "X", 0.0f, 0.0f, 0.0f);
+    auto pY = MakeNode(pB, "Y", 0.0f, 0.0f, 0.0f);
     EXPECT_EQ(std::vector<std::string>({ "Child", "X", "Y" }), ChildNames(pB));
-    ASSERT_TRUE(Succeeded(pB->InsertChildBefore(pY, pX)));
+    ASSERT_TRUE(Succeeded(pY->MoveBefore(pX)));
     EXPECT_EQ(std::vector<std::string>({ "Child", "Y", "X" }), ChildNames(pB));
-    ASSERT_TRUE(Succeeded(pB->InsertChildAfter(pX, pY)));
+    ASSERT_TRUE(Succeeded(pX->MoveAfter(pY)));
     EXPECT_EQ(std::vector<std::string>({ "Child", "Y", "X" }), ChildNames(pB));
-    ASSERT_TRUE(Succeeded(pB->InsertChildAfter(pB->GetFirstChild(), pX)));
+    ASSERT_TRUE(Succeeded(pB->GetFirstChild()->MoveAfter(pX)));
     EXPECT_EQ(std::vector<std::string>({ "Y", "X", "Child" }), ChildNames(pB));
-    ASSERT_TRUE(Succeeded(pB->AddChild(pY)));
+    ASSERT_TRUE(Succeeded(pY->Move(pB)));
     EXPECT_EQ(std::vector<std::string>({ "X", "Child", "Y" }), ChildNames(pB));
-    auto pZ = MakeNode(pEngine, pA, "Z", 0.0f, 0.0f, 0.0f);
-    ASSERT_TRUE(Succeeded(pB->InsertChildBefore(pZ, pX)));
+    auto pZ = MakeNode(pA, "Z", 0.0f, 0.0f, 0.0f);
+    ASSERT_TRUE(Succeeded(pZ->MoveBefore(pX)));
     EXPECT_EQ(std::vector<std::string>({ "Z", "X", "Child", "Y" }), ChildNames(pB));
     EXPECT_EQ(nullptr, pA->GetFirstChild());
 
-    // A failed insertion leaves the node where it was
-    ASSERT_TRUE(Succeeded(pA->AddChild(pZ)));
-    EXPECT_EQ(Gem::Result::InvalidArg, pA->InsertChildBefore(pX, pY));
-    EXPECT_EQ(Gem::Result::InvalidArg, pB->InsertChildAfter(pX, pX));
+    // A failed move leaves the node where it was
+    ASSERT_TRUE(Succeeded(pZ->Move(pA)));
+    EXPECT_EQ(Gem::Result::InvalidArg, pX->MoveAfter(pX));
+    EXPECT_EQ(Gem::Result::InvalidArg, pX->MoveBefore(nullptr));
+    EXPECT_EQ(Gem::Result::InvalidArg, pX->MoveBefore(pRoot));
     EXPECT_EQ(pB.Get(), pX->GetParent());
     EXPECT_EQ(std::vector<std::string>({ "X", "Child", "Y" }), ChildNames(pB));
 
-    // A node is never added to its own subtree
+    // A node never moves into its own subtree
     Canvas::XSceneNode *pChild = pB->GetNextChild(pX);
     ASSERT_NE(nullptr, pChild);
-    EXPECT_EQ(Gem::Result::InvalidArg, pChild->GetFirstChild()->AddChild(pB));
-    EXPECT_EQ(Gem::Result::InvalidArg, pChild->AddChild(pChild));
-    EXPECT_EQ(Gem::Result::InvalidArg, pB->InsertChildBefore(pB, pX));
-    EXPECT_EQ(nullptr, pB->GetParent());
+    EXPECT_EQ(Gem::Result::InvalidArg, pB->Move(pChild->GetFirstChild()));
+    EXPECT_EQ(Gem::Result::InvalidArg, pChild->Move(pChild));
+    EXPECT_EQ(Gem::Result::InvalidArg, pB->MoveBefore(pX));
+    EXPECT_EQ(pRoot, pB->GetParent());
 
-    // A removed node's world transform is its local transform
+    // A world's root node does not move, and a node moves only under a node of its own world
+    Gem::TGemPtr<Canvas::XWorld> pOtherWorld;
+    ASSERT_TRUE(Succeeded(CreateTestWorld(pEngine, &pOtherWorld, "OtherWorld")));
+    auto pOther = MakeNode(pOtherWorld->GetRootNode(), "Other", 0.0f, 0.0f, 0.0f);
+    EXPECT_EQ(Gem::Result::InvalidArg, pRoot->Move(nullptr));
+    EXPECT_EQ(Gem::Result::InvalidArg, pOther->Move(pB));
+    EXPECT_EQ(Gem::Result::InvalidArg, pOther->MoveBefore(pX));
+    EXPECT_EQ(Gem::Result::InvalidArg, pX->MoveAfter(pOther));
+    EXPECT_EQ(pOtherWorld->GetRootNode(), pOther->GetParent());
+    EXPECT_EQ(pB.Get(), pX->GetParent());
+
+    // A node out of the graph has its local transform as its world transform, and stays in its
+    // world
     pB->SetLocalTransform(Translation(10.0f, 0.0f, 0.0f));
     EXPECT_TRUE(AlmostEqual(pChild->GetFirstChild()->GetGlobalTranslation(), FloatVector4(11.0f, 2.0f, 3.0f, 1.0f)));
     Gem::TGemPtr<Canvas::XSceneNode> pHeld = pChild;
-    ASSERT_TRUE(Succeeded(pB->RemoveChild(pHeld)));
+    ASSERT_TRUE(Succeeded(pHeld->Move(nullptr)));
     EXPECT_EQ(nullptr, pHeld->GetParent());
     EXPECT_TRUE(AlmostEqual(pHeld->GetGlobalTranslation(), FloatVector4(1.0f, 2.0f, 3.0f, 1.0f)));
     EXPECT_TRUE(AlmostEqual(pHeld->GetFirstChild()->GetGlobalTranslation(), FloatVector4(1.0f, 2.0f, 3.0f, 1.0f)));
-    EXPECT_EQ(Gem::Result::InvalidArg, pB->RemoveChild(pHeld));
+    EXPECT_TRUE(Succeeded(pHeld->Move(nullptr)));
+    EXPECT_EQ(Gem::Result::InvalidArg, pHeld->Move(pOther));
+    ASSERT_TRUE(Succeeded(pHeld->Move(pA)));
+    EXPECT_EQ(pA.Get(), pHeld->GetParent());
+
+    // Taking a node that nothing else retains out of the graph destroys it
+    Gem::TGemPtr<Canvas::XLight> pLight;
+    ASSERT_TRUE(Succeeded(pEngine->CreateLight(Canvas::LightType::Point, &pLight)));
+    ASSERT_TRUE(Succeeded(pA->EmplaceChildNode("Doomed", nullptr)));
+    Canvas::XSceneNode *pDoomed = pA->FindChild("Doomed");
+    ASSERT_NE(nullptr, pDoomed);
+    ASSERT_TRUE(Succeeded(pDoomed->BindElement(pLight)));
+    ASSERT_TRUE(Succeeded(pDoomed->Move(nullptr)));
+    EXPECT_EQ(nullptr, pA->FindChild("Doomed"));
+    EXPECT_EQ(nullptr, pLight->GetAttachedNode());
 }
 
 TEST(CanvasInterfacesTest, SceneElementBindAndDetach)
@@ -3005,9 +3002,11 @@ TEST(CanvasInterfacesTest, SceneElementBindAndDetach)
     Gem::TGemPtr<XEngine> pEngine;
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
     CreateTestEngineAndDevice(pEngine, pDevice);
+    Gem::TGemPtr<Canvas::XWorld> pWorld;
+    ASSERT_TRUE(Succeeded(CreateTestWorld(pEngine, &pWorld)));
 
-    auto pA = MakeNode(pEngine, nullptr, "A", 0.0f, 0.0f, 0.0f);
-    auto pB = MakeNode(pEngine, nullptr, "B", 0.0f, 0.0f, 0.0f);
+    auto pA = MakeNode(pWorld->GetRootNode(), "A", 0.0f, 0.0f, 0.0f);
+    auto pB = MakeNode(pWorld->GetRootNode(), "B", 0.0f, 0.0f, 0.0f);
 
     Gem::TGemPtr<Canvas::XLight> pLight;
     ASSERT_TRUE(Succeeded(pEngine->CreateLight(Canvas::LightType::Point, &pLight)));
@@ -4267,26 +4266,26 @@ TEST(CanvasInterfacesTest, SceneNodeOperationsOnWorldObjects)
 
     // Removing a node detaches the world objects whose root nodes are in its subtree, which stay in the
     // world and attached to each other's nodes
-    ASSERT_TRUE(Succeeded(w.pElevatorNode->RemoveChild(w.pPlatform)));
+    ASSERT_TRUE(Succeeded(w.pPlatform->Move(nullptr)));
     EXPECT_EQ(w.pWorld.Get(), w.pCar->GetWorld());
     EXPECT_EQ(w.pPlatform.Get(), w.pCarNode->GetParent());
     EXPECT_EQ(w.pCar.Get(), w.pSeat->GetWorldObject());
     EXPECT_EQ(nullptr, w.pPlatform->GetWorldObject());
 
     // Adding it elsewhere moves them with it
-    auto pGround = MakeNode(pEngine, pRoot, "Ground", 0.0f, 0.0f, 0.0f);
-    ASSERT_TRUE(Succeeded(pGround->AddChild(w.pPlatform)));
+    auto pGround = MakeNode(pRoot, "Ground", 0.0f, 0.0f, 0.0f);
+    ASSERT_TRUE(Succeeded(w.pPlatform->Move(pGround)));
     EXPECT_EQ(w.pPlatform.Get(), w.pCarNode->GetParent());
     EXPECT_TRUE(AlmostEqual(w.pDriverNode->GetGlobalTranslation(), FloatVector4(1.0f, 6.0f, 0.5f, 1.0f)));
 
     // Moving a root node attaches its world object to its new parent
-    ASSERT_TRUE(Succeeded(w.pElevatorNode->AddChild(w.pCarNode)));
+    ASSERT_TRUE(Succeeded(w.pCarNode->Move(w.pElevatorNode)));
     EXPECT_EQ(w.pElevator.Get(), w.pCarNode->GetParent()->GetWorldObject());
-    ASSERT_TRUE(Succeeded(w.pElevatorNode->InsertChildBefore(w.pPlatform, w.pCarNode)));
+    ASSERT_TRUE(Succeeded(w.pPlatform->MoveBefore(w.pCarNode)));
     EXPECT_EQ(w.pElevator.Get(), w.pPlatform->GetWorldObject());
 
     // Removing a root node detaches its world object; the world objects attached to its nodes stay
-    ASSERT_TRUE(Succeeded(w.pElevatorNode->RemoveChild(w.pCarNode)));
+    ASSERT_TRUE(Succeeded(w.pCarNode->Move(nullptr)));
     EXPECT_EQ(w.pWorld.Get(), w.pCar->GetWorld());
     EXPECT_EQ(w.pSeat.Get(), w.pDriverNode->GetParent());
     ASSERT_TRUE(Succeeded(w.pCar->Attach(w.pPlatform, false)));
@@ -5014,7 +5013,7 @@ TEST(CanvasInterfacesTest, SceneNodeAnimationController)
     EXPECT_NE(pStillInstance->GetRootNode(), nullptr);
 
     Gem::TGemPtr<Canvas::XSceneNode> pBuiltNode;
-    ASSERT_TRUE(Succeeded(pEngine->CreateSceneNode(&pBuiltNode, "Built")));
+    ASSERT_TRUE(Succeeded(MakeNodeOutOfGraph(pWorld, "Built", &pBuiltNode)));
     ASSERT_TRUE(Succeeded(MakeWorldObject(pWorld, pBuiltNode, &pBuilt, "Built")));
     EXPECT_EQ(pBuiltNode->GetAnimationController(), nullptr);
 
@@ -5154,8 +5153,8 @@ TEST(CanvasInterfacesTest, EngineUpdate)
         Gem::TGemPtr<Canvas::XWorldObject> &pCar)
     {
         ASSERT_TRUE(Succeeded(pSession->EmplaceWorld(name, &pWorld)));
-        Gem::TGemPtr<Canvas::XSceneNode> pPlatform = MakeNode(pEngine, pWorld->GetRootNode(), "Platform", 0.0f, 0.0f, 0.0f);
-        Gem::TGemPtr<Canvas::XSceneNode> pCarNode = MakeNode(pEngine, pPlatform, "Car", 0.0f, 0.0f, 0.0f);
+        Gem::TGemPtr<Canvas::XSceneNode> pPlatform = MakeNode(pWorld->GetRootNode(), "Platform", 0.0f, 0.0f, 0.0f);
+        Gem::TGemPtr<Canvas::XSceneNode> pCarNode = MakeNode(pPlatform, "Car", 0.0f, 0.0f, 0.0f);
         Gem::TGemPtr<Canvas::XWorldObject> pElevator;
         ASSERT_TRUE(Succeeded(MakeWorldObject(pWorld, pPlatform, &pElevator, "Elevator")));
         ASSERT_TRUE(Succeeded(MakeWorldObject(pWorld, pCarNode, &pCar, "Car")));

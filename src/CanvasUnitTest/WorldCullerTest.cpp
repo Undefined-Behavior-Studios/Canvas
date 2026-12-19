@@ -4,7 +4,7 @@
 // and bounds changing.
 //
 // Uses the real CanvasCore factory and debug mesh data from the CanvasGfx12 device.  No GPU
-// work is dispatched.  Each culler culls a root node of its own, outside any world.
+// work is dispatched.  Each culler culls a root node of its own, outside its world's scene graph.
 //================================================================================================
 
 #include "pch.h"
@@ -49,19 +49,21 @@ Gem::TGemPtr<XMeshInstance> MakeMesh(XEngine* engine, XGfxMeshData* meshData)
     return pMesh;
 }
 
-// A node at `position` under `parent`, when not null, with `element`, when not null, bound to it.
-Gem::TGemPtr<XSceneNode> MakeNode(XEngine* engine,
+// A node at `position` with `element`, when not null, bound to it: the last child of `parent`,
+// or, when `parent` is null, a node of `world` that is out of its scene graph.
+Gem::TGemPtr<XSceneNode> MakeNode(XWorld* world,
                                   XSceneNode* parent,
                                   const FloatVector4& position,
                                   XSceneElement* element)
 {
     Gem::TGemPtr<XSceneNode> pNode;
-    EXPECT_TRUE(Succeeded(engine->CreateSceneNode(&pNode)));
+    if (parent)
+        EXPECT_TRUE(Succeeded(parent->EmplaceChildNode(nullptr, &pNode)));
+    else
+        EXPECT_TRUE(Succeeded(MakeNodeOutOfGraph(world, nullptr, &pNode)));
     pNode->SetLocalTranslation(position);
     if (element)
         EXPECT_TRUE(Succeeded(pNode->BindElement(element)));
-    if (parent)
-        EXPECT_TRUE(Succeeded(parent->AddChild(pNode)));
     return pNode;
 }
 
@@ -129,18 +131,21 @@ const FloatVector4 kInView(10.0f, 0.0f, 0.0f, 1.0f);
 const FloatVector4 kBehind(-10.0f, 0.0f, 0.0f, 1.0f);
 const FloatVector4 kOrigin(0.0f, 0.0f, 0.0f, 1.0f);
 
-// An engine and device, and a culler culling a root node of its own
+// An engine and device, and a culler culling a root node of its own: a node of a world that is
+// out of the world's scene graph
 struct CullerFixture
 {
     Gem::TGemPtr<XEngine> pEngine;
     Gem::TGemPtr<XGfxDevice> pDevice;
+    Gem::TGemPtr<XWorld> pWorld;
     Gem::TGemPtr<XSceneNode> pRoot;
     std::unique_ptr<CWorldCuller> pCuller;
 
     CullerFixture()
     {
         CreateTestEngineAndDevice(pEngine, pDevice);
-        EXPECT_TRUE(Succeeded(pEngine->CreateSceneNode(&pRoot)));
+        EXPECT_TRUE(Succeeded(CreateTestWorld(pEngine, &pWorld)));
+        EXPECT_TRUE(Succeeded(MakeNodeOutOfGraph(pWorld, "CulledRoot", &pRoot)));
         pCuller = std::make_unique<CWorldCuller>(pDevice);
         pCuller->Initialize(pRoot);
     }
@@ -156,9 +161,9 @@ TEST(WorldCullerTest, DirectionalCastersReachTheFrustumAlongTheLight)
     auto pReceiver = MakeMesh(f.pEngine, MakeTriangle(f.pDevice, kOrigin));
     auto pAbove = MakeMesh(f.pEngine, MakeTriangle(f.pDevice, kOrigin));
     auto pBehind = MakeMesh(f.pEngine, MakeTriangle(f.pDevice, kOrigin));
-    MakeNode(f.pEngine, f.pRoot, kInView, pReceiver);
-    MakeNode(f.pEngine, f.pRoot, FloatVector4(10.0f, 0.0f, 40.0f, 1.0f), pAbove);
-    MakeNode(f.pEngine, f.pRoot, kBehind, pBehind);
+    MakeNode(f.pWorld, f.pRoot, kInView, pReceiver);
+    MakeNode(f.pWorld, f.pRoot, FloatVector4(10.0f, 0.0f, 40.0f, 1.0f), pAbove);
+    MakeNode(f.pWorld, f.pRoot, kBehind, pBehind);
     EXPECT_FALSE(Contains(Query(*f.pCuller).Meshes, pAbove.Get())) << "Above the frustum";
 
     std::vector<XMeshInstance*> casters;
@@ -177,8 +182,8 @@ TEST(WorldCullerTest, MovedNodesAreCulledWhereTheyAre)
 {
     CullerFixture f;
     auto pMesh = MakeMesh(f.pEngine, MakeTriangle(f.pDevice, kOrigin));
-    auto pParent = MakeNode(f.pEngine, f.pRoot, kOrigin, nullptr);
-    auto pNode = MakeNode(f.pEngine, pParent, kBehind, pMesh);
+    auto pParent = MakeNode(f.pWorld, f.pRoot, kOrigin, nullptr);
+    auto pNode = MakeNode(f.pWorld, pParent, kBehind, pMesh);
     EXPECT_FALSE(Contains(Query(*f.pCuller).Meshes, pMesh.Get()));
     EXPECT_TRUE(f.pCuller->IsRenderableNode(pNode));
 
@@ -194,7 +199,7 @@ TEST(WorldCullerTest, MeshesGainingAndLosingBounds)
 {
     CullerFixture f;
     auto pMesh = MakeMesh(f.pEngine, nullptr);
-    auto pNode = MakeNode(f.pEngine, f.pRoot, kBehind, pMesh);
+    auto pNode = MakeNode(f.pWorld, f.pRoot, kBehind, pMesh);
     EXPECT_TRUE(Query(*f.pCuller).Meshes.empty());
     EXPECT_FALSE(f.pCuller->IsRenderableNode(pNode));
 
@@ -225,13 +230,13 @@ TEST(WorldCullerTest, SubtreesJoiningAndLeaving)
     auto pTriangle = MakeTriangle(f.pDevice, kOrigin);
 
     // Built away from the graph, then added
-    auto pParent = MakeNode(f.pEngine, nullptr, kInView, MakeMesh(f.pEngine, pTriangle));
+    auto pParent = MakeNode(f.pWorld, nullptr, kInView, MakeMesh(f.pEngine, pTriangle));
     auto pChildMesh = MakeMesh(f.pEngine, pTriangle);
-    MakeNode(f.pEngine, pParent, FloatVector4(5.0f, 0.0f, 0.0f, 1.0f), pChildMesh);
-    MakeNode(f.pEngine, pParent, kOrigin, MakeLight(f.pEngine, LightType::Point, 1.0f));
+    MakeNode(f.pWorld, pParent, FloatVector4(5.0f, 0.0f, 0.0f, 1.0f), pChildMesh);
+    MakeNode(f.pWorld, pParent, kOrigin, MakeLight(f.pEngine, LightType::Point, 1.0f));
     EXPECT_EQ(f.pCuller->GetMeshCount(), 0u);
 
-    EXPECT_TRUE(Succeeded(f.pRoot->AddChild(pParent)));
+    EXPECT_TRUE(Succeeded(pParent->Move(f.pRoot)));
     EXPECT_EQ(f.pCuller->GetMeshCount(), 2u);
     EXPECT_EQ(f.pCuller->GetLightCount(), 1u);
     Found found = Query(*f.pCuller);
@@ -239,7 +244,7 @@ TEST(WorldCullerTest, SubtreesJoiningAndLeaving)
     EXPECT_EQ(found.Lights.size(), 1u);
 
     // Removed, and released by everything else, before any query
-    EXPECT_TRUE(Succeeded(f.pRoot->RemoveChild(pParent)));
+    EXPECT_TRUE(Succeeded(pParent->Move(nullptr)));
     EXPECT_EQ(f.pCuller->GetMeshCount(), 0u);
     EXPECT_EQ(f.pCuller->GetLightCount(), 0u);
     pParent = nullptr;
@@ -254,12 +259,12 @@ TEST(WorldCullerTest, ReparentingWithinTheGraph)
 {
     CullerFixture f;
     auto pMesh = MakeMesh(f.pEngine, MakeTriangle(f.pDevice, kOrigin));
-    auto pFront = MakeNode(f.pEngine, f.pRoot, kInView, nullptr);
-    auto pBack = MakeNode(f.pEngine, f.pRoot, kBehind, nullptr);
-    auto pNode = MakeNode(f.pEngine, pFront, kOrigin, pMesh);
+    auto pFront = MakeNode(f.pWorld, f.pRoot, kInView, nullptr);
+    auto pBack = MakeNode(f.pWorld, f.pRoot, kBehind, nullptr);
+    auto pNode = MakeNode(f.pWorld, pFront, kOrigin, pMesh);
     EXPECT_TRUE(Contains(Query(*f.pCuller).Meshes, pMesh.Get()));
 
-    EXPECT_TRUE(Succeeded(pBack->AddChild(pNode)));
+    EXPECT_TRUE(Succeeded(pNode->Move(pBack)));
     EXPECT_EQ(f.pCuller->GetMeshCount(), 1u);
     EXPECT_FALSE(Contains(Query(*f.pCuller).Meshes, pMesh.Get()));
 }
@@ -270,8 +275,8 @@ TEST(WorldCullerTest, ElementsBoundAndUnbound)
 {
     CullerFixture f;
     auto pMesh = MakeMesh(f.pEngine, MakeTriangle(f.pDevice, kOrigin));
-    auto pFront = MakeNode(f.pEngine, f.pRoot, kInView, pMesh);
-    auto pBack = MakeNode(f.pEngine, f.pRoot, kBehind, nullptr);
+    auto pFront = MakeNode(f.pWorld, f.pRoot, kInView, pMesh);
+    auto pBack = MakeNode(f.pWorld, f.pRoot, kBehind, nullptr);
     EXPECT_TRUE(Contains(Query(*f.pCuller).Meshes, pMesh.Get()));
 
     EXPECT_TRUE(Succeeded(pMesh->Detach()));
@@ -286,7 +291,7 @@ TEST(WorldCullerTest, ElementsBoundAndUnbound)
     EXPECT_EQ(f.pCuller->GetMeshCount(), 1u);
     EXPECT_TRUE(Contains(Query(*f.pCuller).Meshes, pMesh.Get())) << "Rebound in front of it";
 
-    auto pElsewhere = MakeNode(f.pEngine, nullptr, kInView, nullptr);
+    auto pElsewhere = MakeNode(f.pWorld, nullptr, kInView, nullptr);
     EXPECT_TRUE(Succeeded(pElsewhere->BindElement(pMesh)));
     EXPECT_EQ(f.pCuller->GetMeshCount(), 0u);
     EXPECT_TRUE(Query(*f.pCuller).Meshes.empty());
@@ -303,7 +308,7 @@ TEST(WorldCullerTest, ChurnBetweenQueries)
     {
         meshes.push_back(MakeMesh(f.pEngine, pTriangle));
         const float x = (i % 2) ? 10.0f + float(i % 50) : -10.0f - float(i % 50);
-        nodes.push_back(MakeNode(f.pEngine, f.pRoot, FloatVector4(x, 0.0f, 0.0f, 1.0f), meshes.back()));
+        nodes.push_back(MakeNode(f.pWorld, f.pRoot, FloatVector4(x, 0.0f, 0.0f, 1.0f), meshes.back()));
     }
     EXPECT_EQ(Query(*f.pCuller).Meshes.size(), 100u) << "The odd ones are in view";
 
@@ -317,8 +322,8 @@ TEST(WorldCullerTest, ChurnBetweenQueries)
             nodes[i]->SetLocalTranslation(position);
             if (i % 4 == 0)
             {
-                EXPECT_TRUE(Succeeded(f.pRoot->RemoveChild(nodes[i])));
-                EXPECT_TRUE(Succeeded(f.pRoot->AddChild(nodes[i])));
+                EXPECT_TRUE(Succeeded(nodes[i]->Move(nullptr)));
+                EXPECT_TRUE(Succeeded(nodes[i]->Move(f.pRoot)));
             }
         }
         const Found found = Query(*f.pCuller);
@@ -366,7 +371,7 @@ TEST(WorldCullerTest, DisplacementInflatesBounds)
 
     // Just behind the camera: x spans [-2, -1] until displacement grows it past the near plane
     auto pMesh = MakeMesh(f.pEngine, pMeshData);
-    MakeNode(f.pEngine, f.pRoot, FloatVector4(-2.0f, 0.0f, 0.0f, 1.0f), pMesh);
+    MakeNode(f.pWorld, f.pRoot, FloatVector4(-2.0f, 0.0f, 0.0f, 1.0f), pMesh);
     EXPECT_FALSE(Contains(Query(*f.pCuller).Meshes, pMesh.Get()));
 
     GfxDisplacementDesc displacement = {};
@@ -382,9 +387,9 @@ TEST(WorldCullerTest, LightsThatReachEverywhere)
     auto pDirectional = MakeLight(f.pEngine, LightType::Directional);
     auto pAmbient = MakeLight(f.pEngine, LightType::Ambient);
     auto pNoRange = MakeLight(f.pEngine, LightType::Point, 0.0f);
-    MakeNode(f.pEngine, f.pRoot, kBehind, pDirectional);
-    MakeNode(f.pEngine, f.pRoot, kBehind, pAmbient);
-    MakeNode(f.pEngine, f.pRoot, kBehind, pNoRange);
+    MakeNode(f.pWorld, f.pRoot, kBehind, pDirectional);
+    MakeNode(f.pWorld, f.pRoot, kBehind, pAmbient);
+    MakeNode(f.pWorld, f.pRoot, kBehind, pNoRange);
 
     const Found found = Query(*f.pCuller, HalfSpaceAboveY(1000.0f));
     EXPECT_EQ(found.Lights.size(), 3u);
@@ -400,9 +405,9 @@ TEST(WorldCullerTest, PointLightsAreCulled)
     auto pInFront = MakeLight(f.pEngine, LightType::Point, 1.0f);
     auto pSide = MakeLight(f.pEngine, LightType::Point, 1.0f);
     auto pBehind = MakeLight(f.pEngine, LightType::Point, 1.0f);
-    MakeNode(f.pEngine, f.pRoot, kInView, pInFront);
-    MakeNode(f.pEngine, f.pRoot, FloatVector4(10.0f, 50.0f, 0.0f, 1.0f), pSide);
-    MakeNode(f.pEngine, f.pRoot, kBehind, pBehind);
+    MakeNode(f.pWorld, f.pRoot, kInView, pInFront);
+    MakeNode(f.pWorld, f.pRoot, FloatVector4(10.0f, 50.0f, 0.0f, 1.0f), pSide);
+    MakeNode(f.pWorld, f.pRoot, kBehind, pBehind);
 
     const Found found = Query(*f.pCuller);
     EXPECT_TRUE(Contains(found.Lights, pInFront.Get()));
@@ -417,7 +422,7 @@ TEST(WorldCullerTest, TiltedSpotBoundsCoverTheLitRegion)
 {
     CullerFixture f;
     auto pSpot = MakeSpot(f.pEngine, 10.0f, 80.0f);
-    auto pNode = MakeNode(f.pEngine, f.pRoot, kOrigin, pSpot);
+    auto pNode = MakeNode(f.pWorld, f.pRoot, kOrigin, pSpot);
 
     // Orthonormal basis with row 0 (the spot axis) = -(1,1,1)/sqrt(3)
     const float s3 = 1.0f / std::sqrt(3.0f);
@@ -443,7 +448,7 @@ TEST(WorldCullerTest, SwappedSpotAnglesBoundTheWiderCone)
 {
     CullerFixture f;
     auto pSpot = MakeSpot(f.pEngine, 10.0f, 20.0f);
-    MakeNode(f.pEngine, f.pRoot, kOrigin, pSpot);
+    MakeNode(f.pWorld, f.pRoot, kOrigin, pSpot);
     const float kDegToRad = PiF / 180.0f;
     pSpot->SetSpotAngles(170.0f * kDegToRad, 20.0f * kDegToRad);
 
@@ -457,8 +462,8 @@ TEST(WorldCullerTest, LightsFollowMovesAndRangeChanges)
     CullerFixture f;
     auto pPoint = MakeLight(f.pEngine, LightType::Point, 1.0f);
     auto pSpot = MakeSpot(f.pEngine, 5.0f, 30.0f);
-    auto pPointNode = MakeNode(f.pEngine, f.pRoot, kInView, pPoint);
-    auto pSpotNode = MakeNode(f.pEngine, f.pRoot, FloatVector4(-20.0f, 0.0f, 0.0f, 1.0f), pSpot);
+    auto pPointNode = MakeNode(f.pWorld, f.pRoot, kInView, pPoint);
+    auto pSpotNode = MakeNode(f.pWorld, f.pRoot, FloatVector4(-20.0f, 0.0f, 0.0f, 1.0f), pSpot);
 
     Found found = Query(*f.pCuller);
     EXPECT_TRUE(Contains(found.Lights, pPoint.Get()));

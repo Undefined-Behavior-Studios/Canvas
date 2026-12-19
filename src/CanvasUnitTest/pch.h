@@ -84,6 +84,16 @@ inline Gem::Result CreateTestWorld(Canvas::XEngine *pEngine, Canvas::XWorld **pp
     return result;
 }
 
+// Shared helper: makes a node of pWorld that is out of its scene graph, which *ppNode retains:
+// the node is made under the world's root node and moved out of the graph.  Tests use one as a
+// node to give a world object, or as the root of a graph of the world's nodes outside its scene
+// graph.
+inline Gem::Result MakeNodeOutOfGraph(Canvas::XWorld *pWorld, const char *name, Canvas::XSceneNode **ppNode)
+{
+    Gem::Result result = pWorld->GetRootNode()->EmplaceChildNode(name, ppNode);
+    return Gem::Succeeded(result) ? (*ppNode)->Move(nullptr) : result;
+}
+
 inline Gem::Result CreateTestUIGraph(Canvas::XEngine *pEngine, Canvas::XUIGraph **ppGraph)
 {
     Gem::TGemPtr<Canvas::XGameSession> pSession;

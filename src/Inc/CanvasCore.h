@@ -301,7 +301,7 @@ struct EventState
 struct
 XEngine : public Gem::XGeneric
 {
-    GEM_INTERFACE_DECLARE(XEngine, 0x3062FE6B6B9A4464);
+    GEM_INTERFACE_DECLARE(XEngine, 0x01D9C120CCDA0823);
 
     // The engine's graphics device, which CreateEngine created with the engine's graphics backend,
     // and which the worlds and UI graphs of the engine's game session use; nullptr for an engine created
@@ -327,7 +327,6 @@ XEngine : public Gem::XGeneric
     // session's update otherwise.
     GEMMETHOD(Update)(float dtime) = 0;
 
-    GEMMETHOD(CreateSceneNode)(XSceneNode **ppNode, const char * name = nullptr) = 0;
     GEMMETHOD(CreateCamera)(XCamera **ppCamera, const char * name = nullptr) = 0;
     GEMMETHOD(CreateLight)(LightType type, XLight **ppLight, const char * name = nullptr) = 0;
     GEMMETHOD(CreateMeshInstance)(XMeshInstance **ppMeshInstance, const char * name = nullptr) = 0;
@@ -662,12 +661,23 @@ XAnimation : public Gem::XGeneric
 struct
 XSceneNode : public XObject
 {
-    GEM_INTERFACE_DECLARE(XSceneNode, 0x86E8F764FE09E772);
+    GEM_INTERFACE_DECLARE(XSceneNode, 0x634623C90593424F);
 
-    GEMMETHOD(AddChild)(_In_ XSceneNode *pChild) = 0;
-    GEMMETHOD(RemoveChild)(_In_ XSceneNode *pChild) = 0;
-    GEMMETHOD(InsertChildBefore)(_In_ XSceneNode *pChild, _In_ XSceneNode *pSibling) = 0;
-    GEMMETHOD(InsertChildAfter)(_In_ XSceneNode *pChild, _In_ XSceneNode *pSibling) = 0;
+    // Makes a node in this node's world as this node's last child, which retains it.  Sets
+    // *ppNode, when ppNode is not nullptr, to a strong reference to the node, or to nullptr on
+    // failure.
+    GEMMETHOD(EmplaceChildNode)(_In_opt_z_ const char *name, _Out_opt_ XSceneNode **ppNode) = 0;
+
+    // Each moves this node, with its subtree, in one step, transferring its retention from its
+    // parent to its new parent.  Move makes it the last child of pNewParent, or, when pNewParent
+    // is nullptr, takes it out of its graph, which destroys it unless another strong reference
+    // retains it.  MoveBefore and MoveAfter place it just before or after pSibling, under
+    // pSibling's parent.  Returns Gem::Result::InvalidArg when this node is a world's root node,
+    // the new parent is in another world or in this node's subtree, or pSibling is nullptr,
+    // this node, or has no parent.
+    GEMMETHOD(Move)(_In_opt_ XSceneNode *pNewParent) = 0;
+    GEMMETHOD(MoveBefore)(_In_ XSceneNode *pSibling) = 0;
+    GEMMETHOD(MoveAfter)(_In_ XSceneNode *pSibling) = 0;
     GEMMETHOD(BindElement)(_In_ XSceneElement *pElement) = 0;
 
     GEMMETHOD_(XSceneNode *, GetParent)() = 0;

@@ -75,32 +75,30 @@ Math::AABB ComputeBounds(const ModelContent &content, const std::vector<Skeleton
 //================================================================================================
 
 //------------------------------------------------------------------------------------------------
-Gem::Result CModel::CreateInstance(XSceneNode **ppInstanceRoot)
+Gem::Result CModel::CreateInstance(const std::shared_ptr<SceneNodeScope> &pScope, XSceneNode **ppInstanceRoot)
 {
     *ppInstanceRoot = nullptr;
 
     try
     {
         // Instance root
-        Gem::TGemPtr<XSceneNode> pInstanceRoot;
+        Gem::TGemPtr<CSceneNode> pInstanceRoot;
         {
             std::string instanceName = std::string(GetName() ? GetName() : "Model") + "_Instance";
-            Gem::ThrowGemError(m_pEngine->CreateSceneNode(&pInstanceRoot, instanceName.c_str()));
+            Gem::ThrowGemError(CSceneNode::Create(m_pEngine, pScope, instanceName.c_str(), &pInstanceRoot));
         }
 
-        // One scene node per model node.  Nodes are listed parents first, and are added to
-        // their parents in index order, so siblings keep the model's order.  The scene graph
-        // owns each node through its parent; the vector holds weak pointers.
+        // One scene node per model node.  Nodes are listed parents first, and are made under
+        // their parents in index order, so siblings keep the model's order.  Each node's parent
+        // retains it; the vector holds weak pointers.
         std::vector<XSceneNode *> nodes(m_Content.Nodes.size(), nullptr);
         for (size_t i = 0; i < m_Content.Nodes.size(); ++i)
         {
             const ModelNodeData &src = m_Content.Nodes[i];
-            Gem::TGemPtr<XSceneNode> pNode;
-            Gem::ThrowGemError(m_pEngine->CreateSceneNode(&pNode, src.Name.c_str()));
-            pNode->SetLocalTransform(src.LocalTransform);
-
             XSceneNode *pParent = src.ParentIndex == InvalidIndex ? pInstanceRoot.Get() : nodes[src.ParentIndex];
-            Gem::ThrowGemError(pParent->AddChild(pNode));
+            Gem::TGemPtr<XSceneNode> pNode;
+            Gem::ThrowGemError(pParent->EmplaceChildNode(src.Name.c_str(), &pNode));
+            pNode->SetLocalTransform(src.LocalTransform);
             nodes[i] = pNode.Get();
         }
 

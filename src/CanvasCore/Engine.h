@@ -74,7 +74,6 @@ public:
     GEMMETHOD(EmplaceGameSession)(const char *name, XGameSession **ppSession) final;
     GEMMETHOD(RemoveGameSession)(XGameSession *pSession) final;
     GEMMETHOD(Update)(float dtime) final;
-    GEMMETHOD(CreateSceneNode)(XSceneNode **ppNode, const char * name = nullptr) final;
     GEMMETHOD(CreateCamera)(XCamera **ppCamera, const char * name = nullptr) final;
     GEMMETHOD(CreateLight)(LightType type, XLight **ppLight, const char * name = nullptr) final;
     GEMMETHOD(CreateMeshInstance)(XMeshInstance **ppMeshInstance, const char * name = nullptr) final;

@@ -23,10 +23,10 @@ CWorld::CWorld(XEngine *pEngine, XGfxDevice *pDevice) :
 //------------------------------------------------------------------------------------------------
 void CWorld::Initialize()
 {
-    Gem::TGemPtr<XSceneNode> pRoot;
-    Gem::ThrowGemError(m_pEngine->CreateSceneNode(&pRoot, "SceneRoot")); // throw(Gem::GemError)
+    Gem::TGemPtr<CSceneNode> pRoot;
+    Gem::ThrowGemError(CSceneNode::Create(m_pEngine, nullptr, "SceneRoot", &pRoot)); // throw(Gem::GemError)
     m_pRoot = pRoot;
-    static_cast<CSceneNode *>(pRoot.Get())->SetWorldRoot(this);
+    pRoot->SetWorldRoot(this);
     m_Culler.Initialize(pRoot);
 }
 
@@ -85,7 +85,7 @@ GEMMETHODIMP CWorld::EmplaceWorldObject(XModel *pModel, const char *name, XWorld
         if (pModel)
         {
             Gem::TGemPtr<XSceneNode> pInstanceRoot;
-            Gem::ThrowGemError(static_cast<CModel *>(pModel)->CreateInstance(&pInstanceRoot));
+            Gem::ThrowGemError(static_cast<CModel *>(pModel)->CreateInstance(GetNodeScope(), &pInstanceRoot));
             pObject->SetInstance(static_cast<CSceneNode *>(pInstanceRoot.Get()), pModel->GetDevice());
         }
 
@@ -213,8 +213,8 @@ static Transform TransformFromMatrix(const Math::FloatMatrix4x4 &m)
 }
 
 //------------------------------------------------------------------------------------------------
-// Adds pNode as the last child of pParent, or leaves it with no parent when pParent is nullptr,
-// with the local transform that keeps the given world matrix.
+// Moves pNode to be the last child of pParent, or out of its graph when pParent is nullptr, with
+// the local transform that keeps the given world matrix.  The caller keeps pNode retained.
 static Gem::Result ReparentKeepingWorld(XSceneNode *pNode, XSceneNode *pParent,
                                         const Math::FloatMatrix4x4 &world)
 {
@@ -222,11 +222,7 @@ static Gem::Result ReparentKeepingWorld(XSceneNode *pNode, XSceneNode *pParent,
     if (pParent)
         local = world * Math::AffineInverse(pParent->GetGlobalMatrix());
 
-    Gem::Result result = Gem::Result::Success;
-    if (pParent)
-        result = pParent->AddChild(pNode);
-    else if (pNode->GetParent())
-        result = pNode->GetParent()->RemoveChild(pNode);
+    Gem::Result result = pNode->Move(pParent);
     if (Gem::Failed(result))
         return result;
 
@@ -247,6 +243,12 @@ Gem::Result CWorld::AttachObject(CWorldObject *pObject, XSceneNode *pParent, boo
         return Gem::Result::InvalidArg;
     }
 
+    if (static_cast<CSceneNode *>(pParent)->GetScope() != GetNodeScope())
+    {
+        Canvas::LogError(m_pEngine->GetLogger(), "XWorldObject::Attach: the parent node is in another world");
+        return Gem::Result::InvalidArg;
+    }
+
     // The new parent must be outside the root node's subtree
     for (XSceneNode *pNode = pParent; pNode; pNode = pNode->GetParent())
     {
@@ -263,7 +265,7 @@ Gem::Result CWorld::AttachObject(CWorldObject *pObject, XSceneNode *pParent, boo
         if (keepWorldTransform)
             Gem::ThrowGemError(ReparentKeepingWorld(pObjectRoot, pParent, pObjectRoot->GetGlobalMatrix()));
         else
-            Gem::ThrowGemError(pParent->AddChild(pObjectRoot));
+            Gem::ThrowGemError(pObjectRoot->Move(pParent));
     }
     catch (const Gem::GemError &e)
     {
@@ -279,7 +281,7 @@ Gem::Result CWorld::DetachObject(CWorldObject *pObject)
     CSceneNode *pObjectRoot = pObject->GetRoot();
     if (pObjectRoot && pObjectRoot->GetParent())
     {
-        Gem::Result result = pObjectRoot->GetParent()->RemoveChild(pObjectRoot);
+        Gem::Result result = pObjectRoot->Move(nullptr);
         if (Gem::Failed(result))
             return result;
     }
@@ -329,7 +331,7 @@ GEMMETHODIMP CWorld::RemoveWorldObject(XWorldObject *pObject)
         CSceneNode *pObjectRoot = pImpl->GetRoot();
         XSceneNode *pDetachedFrom = pObjectRoot ? pObjectRoot->GetParent() : nullptr;
         if (pDetachedFrom)
-            Gem::ThrowGemError(pDetachedFrom->RemoveChild(pObjectRoot));
+            Gem::ThrowGemError(pObjectRoot->Move(nullptr));
 
         for (Attached &entry : attached)
         {

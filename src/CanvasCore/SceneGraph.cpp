@@ -12,8 +12,9 @@ namespace Canvas
 {
 
 //------------------------------------------------------------------------------------------------
-CSceneNode::CSceneNode(XEngine *pEngine) :
-    TObject(pEngine)
+CSceneNode::CSceneNode(XEngine *pEngine, std::shared_ptr<SceneNodeScope> pScope) :
+    TObject(pEngine),
+    m_pScope(std::move(pScope))
 {
     // Initialize cached matrices/quaternions
     m_LocalMatrix = Canvas::Math::IdentityMatrix<float, 4, 4>();
@@ -21,6 +22,26 @@ CSceneNode::CSceneNode(XEngine *pEngine) :
     m_GlobalMatrix = Canvas::Math::IdentityMatrix<float, 4, 4>();
 
     // All dirty flags are already set via member initialization (m_DirtyFlags = TransformDirtyFlags::All)
+}
+
+//------------------------------------------------------------------------------------------------
+Gem::Result CSceneNode::Create(XEngine *pEngine, std::shared_ptr<SceneNodeScope> pScope, const char *name, CSceneNode **ppNode)
+{
+    if (!ppNode)
+        return Gem::Result::BadPointer;
+    *ppNode = nullptr;
+
+    try
+    {
+        if (!pScope)
+            pScope = std::make_shared<SceneNodeScope>();
+    }
+    catch (const std::bad_alloc &)
+    {
+        return Gem::Result::OutOfMemory;
+    }
+
+    return TObject<XSceneNode>::CreateAndRegister<CSceneNode>(ppNode, pEngine, name, std::move(pScope));
 }
 
 //------------------------------------------------------------------------------------------------
@@ -121,28 +142,9 @@ void CSceneNode::UnlinkWrapper(ChildNode *pWrapper)
 // wrappers, or last when pBefore is nullptr.  pChild moves from its parent in one step: the new
 // wrapper holds it before the old parent releases it, and nothing can fail after it leaves its
 // old parent.
-Gem::Result CSceneNode::MoveChild(XSceneNode *pChild, ChildNode *pBefore)
+Gem::Result CSceneNode::MoveChild(CSceneNode *pChildNode, ChildNode *pBefore)
 {
-    CSceneNode *pChildNode = static_cast<CSceneNode *>(pChild);
-
-    // A world's root node has no parent, so each scene graph is one world's
-    if (pChildNode->IsWorldRoot())
-    {
-        Canvas::LogError(m_pEngine->GetLogger(),
-            "XSceneNode: a world's root node cannot be added to a node");
-        return Gem::Result::InvalidArg;
-    }
-
-    // A node is never its own ancestor
-    for (CSceneNode *pNode = this; pNode; pNode = pNode->m_pParent)
-    {
-        if (pNode == pChildNode)
-        {
-            Canvas::LogError(m_pEngine->GetLogger(),
-                "XSceneNode: a node cannot be added to its own subtree");
-            return Gem::Result::InvalidArg;
-        }
-    }
+    XSceneNode *pChild = pChildNode;
 
     // A world object whose root node moves is no longer due for removal
     if (pChildNode->m_pRootedObject)
@@ -228,48 +230,103 @@ void CSceneNode::ReleaseChild(CSceneNode *pChild, SceneStructureListener *pListe
 }
 
 //------------------------------------------------------------------------------------------------
-GEMMETHODIMP CSceneNode::AddChild(_In_ XSceneNode* pChild)
+Gem::Result CSceneNode::MoveUnder(CSceneNode *pParent, ChildNode *pBefore, const char *pMethod)
 {
-    if (!pChild)
+    // A world's root node has no parent, so each scene graph is one world's
+    if (IsWorldRoot())
+    {
+        Canvas::LogError(m_pEngine->GetLogger(), "%s: a world's root node does not move", pMethod);
         return Gem::Result::InvalidArg;
-    return MoveChild(pChild, nullptr);
+    }
+
+    if (!pParent)
+    {
+        if (m_pParent)
+        {
+            // The parent may hold the last reference to this node
+            Gem::TGemPtr<XSceneNode> pKeepAlive(this);
+            m_pParent->ReleaseChild(this, m_pParent->FindStructureListener());
+        }
+        return Gem::Result::Success;
+    }
+
+    if (pParent->m_pScope != m_pScope)
+    {
+        Canvas::LogError(m_pEngine->GetLogger(), "%s: the new parent is in another world", pMethod);
+        return Gem::Result::InvalidArg;
+    }
+
+    // A node is never its own ancestor
+    for (CSceneNode *pNode = pParent; pNode; pNode = pNode->m_pParent)
+    {
+        if (pNode == this)
+        {
+            Canvas::LogError(m_pEngine->GetLogger(), "%s: the new parent is in this node's subtree", pMethod);
+            return Gem::Result::InvalidArg;
+        }
+    }
+
+    return pParent->MoveChild(this, pBefore);
 }
 
 //------------------------------------------------------------------------------------------------
-GEMMETHODIMP CSceneNode::RemoveChild(_In_ XSceneNode* pChild)
+GEMMETHODIMP CSceneNode::EmplaceChildNode(const char *name, XSceneNode **ppNode)
 {
-    if (!pChild || m_ChildMap.find(pChild) == m_ChildMap.end())
-        return Gem::Result::InvalidArg;
-    ReleaseChild(static_cast<CSceneNode *>(pChild), FindStructureListener());
+    CFunctionSentinel sentinel("XSceneNode::EmplaceChildNode", m_pEngine->GetLogger());
+
+    if (ppNode)
+        *ppNode = nullptr;
+
+    Gem::TGemPtr<CSceneNode> pNode;
+    Gem::Result result = Create(m_pEngine, m_pScope, name, &pNode);
+    if (Gem::Succeeded(result))
+        result = MoveChild(pNode, nullptr);
+    if (Gem::Failed(result))
+        return result;
+
+    if (ppNode)
+        *ppNode = pNode.Detach();
     return Gem::Result::Success;
 }
 
 //------------------------------------------------------------------------------------------------
-GEMMETHODIMP CSceneNode::InsertChildBefore(_In_ XSceneNode* pChild, _In_ XSceneNode* pSibling)
+GEMMETHODIMP CSceneNode::Move(XSceneNode *pNewParent)
 {
-    if (!pChild || !pSibling || pChild == pSibling)
+    if (pNewParent && pNewParent->GetEngine() != m_pEngine)
+    {
+        Canvas::LogError(m_pEngine->GetLogger(), "XSceneNode::Move: the new parent was created by another engine");
         return Gem::Result::InvalidArg;
-    auto it = m_ChildMap.find(pSibling);
-    if (it == m_ChildMap.end())
-        return Gem::Result::InvalidArg;
-    return MoveChild(pChild, it->second);
+    }
+    return MoveUnder(static_cast<CSceneNode *>(pNewParent), nullptr, "XSceneNode::Move");
 }
 
 //------------------------------------------------------------------------------------------------
-GEMMETHODIMP CSceneNode::InsertChildAfter(_In_ XSceneNode* pChild, _In_ XSceneNode* pSibling)
+GEMMETHODIMP CSceneNode::MoveBefore(XSceneNode *pSibling)
 {
-    if (!pChild || !pSibling || pChild == pSibling)
+    if (!pSibling || pSibling == this || pSibling->GetEngine() != m_pEngine || !pSibling->GetParent())
+    {
+        Canvas::LogError(m_pEngine->GetLogger(), "XSceneNode::MoveBefore: the sibling is null, this node, another engine's, or has no parent");
         return Gem::Result::InvalidArg;
-    auto it = m_ChildMap.find(pSibling);
-    if (it == m_ChildMap.end())
-        return Gem::Result::InvalidArg;
+    }
+    CSceneNode *pParent = static_cast<CSceneNode *>(pSibling)->m_pParent;
+    return MoveUnder(pParent, pParent->m_ChildMap.at(pSibling), "XSceneNode::MoveBefore");
+}
 
-    // Placed before the node after pSibling.  When that node is pChild itself, pChild is
-    // already in place.
-    ChildNode *pBefore = it->second->m_pNext;
-    if (pBefore && pBefore->m_pNode.Get() == pChild)
+//------------------------------------------------------------------------------------------------
+GEMMETHODIMP CSceneNode::MoveAfter(XSceneNode *pSibling)
+{
+    if (!pSibling || pSibling == this || pSibling->GetEngine() != m_pEngine || !pSibling->GetParent())
+    {
+        Canvas::LogError(m_pEngine->GetLogger(), "XSceneNode::MoveAfter: the sibling is null, this node, another engine's, or has no parent");
+        return Gem::Result::InvalidArg;
+    }
+    CSceneNode *pParent = static_cast<CSceneNode *>(pSibling)->m_pParent;
+
+    // Placed before the node after pSibling.  When that node is this one, it is already in place.
+    ChildNode *pBefore = pParent->m_ChildMap.at(pSibling)->m_pNext;
+    if (pBefore && pBefore->m_pNode.Get() == this)
         return Gem::Result::Success;
-    return MoveChild(pChild, pBefore);
+    return MoveUnder(pParent, pBefore, "XSceneNode::MoveAfter");
 }
 
 //------------------------------------------------------------------------------------------------

@@ -409,12 +409,11 @@ private:
         pInst->SetMeshData(pMesh);
 
         Gem::TGemPtr<Canvas::XSceneNode> pNode;
-        Gem::ThrowGemError(m_pEngine->CreateSceneNode(&pNode, nameHint));
+        Gem::ThrowGemError(m_pWorld->GetRootNode()->EmplaceChildNode(nameHint, &pNode));
         pNode->SetLocalTranslation(translation);
         pNode->SetLocalScale(scale);
         pNode->SetLocalRotation(rotation);
         pNode->BindElement(pInst);
-        m_pWorld->GetRootNode()->AddChild(pNode);
 
         m_Instances.emplace_back(std::move(pInst));
         m_Nodes    .emplace_back(std::move(pNode));
@@ -494,11 +493,10 @@ private:
                      const char* nodeName)
     {
         Gem::TGemPtr<Canvas::XSceneNode> pNode;
-        Gem::ThrowGemError(m_pEngine->CreateSceneNode(&pNode, nodeName));
+        Gem::ThrowGemError(m_pWorld->GetRootNode()->EmplaceChildNode(nodeName, &pNode));
         pNode->SetLocalTranslation(position);
         pNode->SetLocalRotation(rotation);
         pNode->BindElement(pLight);
-        m_pWorld->GetRootNode()->AddChild(pNode);
         m_Lights.emplace_back(std::move(pLight));
         m_Nodes .emplace_back(std::move(pNode));
     }
@@ -718,7 +716,7 @@ private:
         m_pCamera->SetFarClip(500.0f);
         m_pCamera->SetFovAngle(static_cast<float>(Canvas::Math::Pi / 4.0));
 
-        Gem::ThrowGemError(m_pEngine->CreateSceneNode(&m_pCameraNode, "MainCameraNode"));
+        Gem::ThrowGemError(m_pWorld->GetRootNode()->EmplaceChildNode("MainCameraNode", &m_pCameraNode));
         m_pCameraNode->BindElement(m_pCamera);
 
         // Spawn well outside the grid for a wide opening view.
@@ -731,8 +729,6 @@ private:
 
         m_CameraYaw   = std::atan2(forward.Y, forward.X);
         m_CameraPitch = std::asin(std::clamp(forward.Z, -1.0f, 1.0f));
-
-        m_pWorld->GetRootNode()->AddChild(m_pCameraNode);
     }
 
     void LoadFontsAndUi()
