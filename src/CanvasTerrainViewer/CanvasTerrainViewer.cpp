@@ -131,18 +131,14 @@ public:
             pDirLight->SetShadowDepthBias(1e-4f, 2.0f, 0.5f);
         }
 
-        Gem::ThrowGemError(pEngine->CreateSceneNode(&m_pSunNode,  "SunNode"));
-        Gem::ThrowGemError(pEngine->CreateSceneNode(&m_pMoonNode, "MoonNode"));
-        Gem::ThrowGemError(pEngine->CreateSceneNode(&m_pAmbientNode, "AmbientNode"));
+        Canvas::XSceneNode* pRoot = pWorld->GetRootNode();
+        Gem::ThrowGemError(pRoot->EmplaceChildNode("SunNode", &m_pSunNode));
+        Gem::ThrowGemError(pRoot->EmplaceChildNode("MoonNode", &m_pMoonNode));
+        Gem::ThrowGemError(pRoot->EmplaceChildNode("AmbientNode", &m_pAmbientNode));
 
         m_pSunNode->BindElement(m_pSun);
         m_pMoonNode->BindElement(m_pMoon);
         m_pAmbientNode->BindElement(m_pAmbient);
-
-        Canvas::XSceneNode* pRoot = pWorld->GetRootNode();
-        pRoot->AddChild(m_pSunNode);
-        pRoot->AddChild(m_pMoonNode);
-        pRoot->AddChild(m_pAmbientNode);
 
         // Initial state - start at a sunrise-ish angle so the user sees colored
         // lighting on the first frame.  TimeString interprets phase=0.25 as
@@ -572,10 +568,9 @@ class CTerrainApp
             { 0.0f, 1.0f },
         };
 
-        Gem::ThrowGemError(m_pEngine->CreateSceneNode(&m_pTerrainRootNode, "TerrainRoot"));
+        Gem::ThrowGemError(m_pWorld->GetRootNode()->EmplaceChildNode("TerrainRoot", &m_pTerrainRootNode));
         m_pTerrainRootNode->SetLocalTranslation(
             Canvas::Math::FloatVector4{ matOpts.OriginX, matOpts.OriginY, 0.0f, 1.0f });
-        m_pWorld->GetRootNode()->AddChild(m_pTerrainRootNode);
 
         m_SubtileMeshes   .reserve(static_cast<size_t>(N) * N);
         m_SubtileInstances.reserve(static_cast<size_t>(N) * N);
@@ -650,7 +645,7 @@ class CTerrainApp
                 pInstance->SetMeshData(pMesh);
 
                 Gem::TGemPtr<Canvas::XSceneNode> pNode;
-                Gem::ThrowGemError(m_pEngine->CreateSceneNode(&pNode, meshName));
+                Gem::ThrowGemError(m_pTerrainRootNode->EmplaceChildNode(meshName, &pNode));
                 // Subtile placement is relative to the terrain root, which
                 // carries the heightfield's world origin.
                 pNode->SetLocalTranslation(Canvas::Math::FloatVector4{
@@ -658,7 +653,6 @@ class CTerrainApp
                     static_cast<float>(ty) * subSizeWorld,
                     0.0f, 1.0f });
                 pNode->BindElement(pInstance);
-                m_pTerrainRootNode->AddChild(pNode);
 
                 m_SubtileMeshes   .push_back(std::move(pMesh));
                 m_SubtileInstances.push_back(std::move(pInstance));
@@ -974,9 +968,8 @@ public:
             pCamera->SetFovAngle(static_cast<float>(Canvas::Math::Pi / 3.0));
 
             Gem::TGemPtr<Canvas::XSceneNode> pCameraNode;
-            Gem::ThrowGemError(pEngine->CreateSceneNode(&pCameraNode, "MainCameraNode"));
+            Gem::ThrowGemError(pWorld->GetRootNode()->EmplaceChildNode("MainCameraNode", &pCameraNode));
             pCameraNode->BindElement(pCamera);
-            pWorld->GetRootNode()->AddChild(pCameraNode);
 
             // Stash early so LoadTerrain can use them.
             m_pEngine = pEngine;

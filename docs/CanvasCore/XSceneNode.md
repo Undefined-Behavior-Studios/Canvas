@@ -1,8 +1,8 @@
 # XSceneNode
 
-A node in a scene graph. A node has a local transform, an ordered list of children, and the scene elements bound to it, such as meshes, lights, and cameras. A node holds its children and its bound elements, and refers to its parent weakly. A node can be a [world object](XWorldObject.md)'s root node.
+A node in a scene graph. A node has a local transform, an ordered list of children, and the scene elements bound to it, such as meshes, lights, and cameras. A node retains its children and its bound elements, and refers to its parent weakly. A node belongs to one [world](XWorld.md), whether it is in the world's scene graph or out of it. A node can be a [world object](XWorldObject.md)'s root node.
 
-Inherits `XObject`. Created by `XEngine::CreateSceneNode`.
+Inherits `XObject`. Made in a world by [`EmplaceChildNode`](#emplacechildnode) of a node of that world, and by [`XWorld::EmplaceWorldObject`](XWorld.md#emplaceworldobject), which makes an instance's nodes; each world makes its own root node.
 
 ## Transforms
 
@@ -10,44 +10,36 @@ A node's local transform is a `Transform`: a scale, a rotation, and a translatio
 
 ## Children
 
-### AddChild
+### EmplaceChildNode
 
 ```cpp
-Gem::Result AddChild(XSceneNode *pChild);
+Gem::Result EmplaceChildNode(const char *name, XSceneNode **ppNode);
 ```
 
-Makes `pChild` this node's last child. A child that has a parent, this node or another, moves in one step, with its subtree. Moving a world object's root node attaches the world object to this node, as [placing](../../src/CanvasCore/README.md#worlds-and-world-objects) it does.
+Makes a node in this node's world, with the identity transform, no children, and no bound elements, as this node's last child, which retains it. The node's name is `name`. When `ppNode` is not `nullptr`, `*ppNode` receives a strong reference to the node.
 
-| Result        | When                                                          |
-|---------------|---------------------------------------------------------------|
-| `InvalidArg`  | `pChild` is `nullptr`, this node, an ancestor of this node, or a world's root node |
-| `OutOfMemory` | The child list cannot grow; `pChild` is unchanged             |
+| Result        | When                                                               |
+|---------------|--------------------------------------------------------------------|
+| `OutOfMemory` | The node cannot be made; `*ppNode`, when given, is `nullptr`       |
 
-### InsertChildBefore, InsertChildAfter
+### Move, MoveBefore, MoveAfter
 
 ```cpp
-Gem::Result InsertChildBefore(XSceneNode *pChild, XSceneNode *pSibling);
-Gem::Result InsertChildAfter(XSceneNode *pChild, XSceneNode *pSibling);
+Gem::Result Move(XSceneNode *pNewParent);
+Gem::Result MoveBefore(XSceneNode *pSibling);
+Gem::Result MoveAfter(XSceneNode *pSibling);
 ```
 
-Makes `pChild` a child of this node, placed just before or just after `pSibling`, one of this node's children. A child that has a parent moves as for `AddChild`, including among this node's children.
+Each moves this node, with its subtree, in one step, and transfers its [retention](../../src/CanvasCore/README.md#live-objects) from its parent to its new parent; other strong references to it stay as they are. `Move` makes this node the last child of `pNewParent`. `MoveBefore` and `MoveAfter` place it just before or just after `pSibling`, under `pSibling`'s parent, including among its own siblings. A node keeps its local transform when it moves. Moving a world object's root node attaches the world object to its new parent, as [placing](../../src/CanvasCore/README.md#worlds-and-world-objects) it does.
 
-| Result        | When                                                                                                                  |
-|---------------|-----------------------------------------------------------------------------------------------------------------------|
-| `InvalidArg`  | `pChild` is `nullptr`, this node, an ancestor of this node, or a world's root node, or `pSibling` is `nullptr`, `pChild`, or not one of this node's children; `pChild` is unchanged |
-| `OutOfMemory` | The child list cannot grow; `pChild` is unchanged                                                                     |
+`Move(nullptr)` takes this node, with its subtree, out of its graph, and releases its parent's reference to it, which destroys it unless another strong reference retains it. The node then has no parent, and its global matrix is its local matrix. The world objects whose root nodes are in the subtree are [detached](../../src/CanvasCore/README.md#worlds-and-world-objects) and stay in their worlds. A node out of the graph stays in its world, and moves back under a node of its world. `Move(nullptr)` on a node with no parent changes nothing.
 
-### RemoveChild
+A node moves only under a node of its own world, and never into its own subtree. A world's root node has no parent and does not move.
 
-```cpp
-Gem::Result RemoveChild(XSceneNode *pChild);
-```
-
-Takes `pChild`, with its subtree, out of this node's children. `pChild` then has no parent, and its global matrix is its local matrix. This node releases `pChild`, which is destroyed when nothing else holds it. The world objects whose root nodes are in the subtree are [detached](../../src/CanvasCore/README.md#worlds-and-world-objects) and stay in their worlds.
-
-| Result        | When                                      |
-|---------------|-------------------------------------------|
-| `InvalidArg`  | `pChild` is not one of this node's children |
+| Result        | When                                                                                                                       |
+|---------------|----------------------------------------------------------------------------------------------------------------------------|
+| `InvalidArg`  | This node is a world's root node; the new parent was created by another engine, is a node of another world, or is in this node's subtree; or `pSibling` is `nullptr`, this node, or has no parent. The node is unchanged |
+| `OutOfMemory` | The new parent's child list cannot grow; the node is unchanged                                                              |
 
 ### GetParent
 

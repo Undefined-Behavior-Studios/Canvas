@@ -130,10 +130,9 @@ pCamera->SetNearClip(0.1f);
 pCamera->SetFarClip(1000.f);
 
 Gem::TGemPtr<Canvas::XSceneNode> pCameraNode;
-pEngine->CreateSceneNode(&pCameraNode, "CameraNode");
+pWorld->GetRootNode()->EmplaceChildNode("CameraNode", &pCameraNode);
 pCameraNode->BindElement(pCamera);
 pCameraNode->SetLocalTranslation({0.f, -5.f, 2.f, 0.f});
-pWorld->GetRootNode()->AddChild(pCameraNode);
 
 // 7. Add a mesh
 Gem::TGemPtr<Canvas::XGfxMeshData> pMeshData;
@@ -144,9 +143,8 @@ pEngine->CreateMeshInstance(&pMeshInstance, "CubeInstance");
 pMeshInstance->SetMeshData(pMeshData);
 
 Gem::TGemPtr<Canvas::XSceneNode> pMeshNode;
-pEngine->CreateSceneNode(&pMeshNode, "CubeNode");
+pWorld->GetRootNode()->EmplaceChildNode("CubeNode", &pMeshNode);
 pMeshNode->BindElement(pMeshInstance);
-pWorld->GetRootNode()->AddChild(pMeshNode);
 
 // 8. Render loop: one view of the whole back buffer, seen by the camera
 Gem::TGemPtr<Canvas::XGfxSurface> pBackBuffer;

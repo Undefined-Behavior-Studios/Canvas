@@ -71,6 +71,8 @@ GEMMETHODIMP CWorldObject::SetRootNode(XSceneNode *pNode)
             problem = "is another world object's root node";
         else if (pNew->IsWorldRoot())
             problem = "is a world's root node";
+        else if (m_pWorld && pNew->GetScope() != m_pWorld->GetNodeScope())
+            problem = "is in another world";
 
         if (problem)
         {
@@ -83,18 +85,17 @@ GEMMETHODIMP CWorldObject::SetRootNode(XSceneNode *pNode)
     Gem::TGemPtr<CSceneNode> pOld = m_pRootNode;
     if (pOld && pOld->GetParent())
     {
-        XSceneNode *pParent = pOld->GetParent();
         if (pNew)
         {
-            Gem::Result result = pParent->InsertChildBefore(pNew, pOld);
+            Gem::Result result = pNew->MoveBefore(pOld);
             if (Gem::Failed(result))
                 return result;
         }
-        Gem::Result result = pParent->RemoveChild(pOld);
+        Gem::Result result = pOld->Move(nullptr);
         if (Gem::Failed(result))
         {
             if (pNew)
-                pParent->RemoveChild(pNew);
+                pNew->Move(nullptr);
             return result;
         }
     }

@@ -468,9 +468,8 @@ class CApp
         pAmbientLight->SetIntensity(1.0f);
 
         Gem::TGemPtr<Canvas::XSceneNode> pAmbientNode;
-        Gem::ThrowGemError(pEngine->CreateSceneNode(&pAmbientNode, "DefaultAmbientLightNode"));
+        Gem::ThrowGemError(pWorld->GetRootNode()->EmplaceChildNode("DefaultAmbientLightNode", &pAmbientNode));
         Gem::ThrowGemError(pAmbientNode->BindElement(pAmbientLight));
-        Gem::ThrowGemError(pWorld->GetRootNode()->AddChild(pAmbientNode));
 
         Gem::TGemPtr<Canvas::XLight> pSunLight;
         Gem::ThrowGemError(pEngine->CreateLight(Canvas::LightType::Directional, &pSunLight, "DefaultSunLight"));
@@ -479,7 +478,7 @@ class CApp
 
         // A directional light emits along its node's +X (forward) row.
         Gem::TGemPtr<Canvas::XSceneNode> pSunNode;
-        Gem::ThrowGemError(pEngine->CreateSceneNode(&pSunNode, "DefaultSunLightNode"));
+        Gem::ThrowGemError(pWorld->GetRootNode()->EmplaceChildNode("DefaultSunLightNode", &pSunNode));
         Gem::ThrowGemError(pSunNode->BindElement(pSunLight));
         {
             const Canvas::Math::FloatVector4 up(0.0f, 0.0f, 1.0f, 0.0f);
@@ -488,7 +487,6 @@ class CApp
             Canvas::Math::ComposePointToBasisVectors(up, sunRotation[0], sunRotation[1], sunRotation[2]);
             pSunNode->SetLocalRotation(Canvas::Math::QuaternionFromRotationMatrix(sunRotation));
         }
-        Gem::ThrowGemError(pWorld->GetRootNode()->AddChild(pSunNode));
 
         m_pAmbientLight = pAmbientLight;
         m_pSunLight = pSunLight;
@@ -814,7 +812,7 @@ public:
             pCamera->SetFarClip(1000.f);
             pCamera->SetFovAngle(float(Canvas::Math::Pi / 4));
             Gem::TGemPtr<Canvas::XSceneNode> pCameraNode;
-            Gem::ThrowGemError(pEngine->CreateSceneNode(&pCameraNode, "MainCameraNode"));
+            Gem::ThrowGemError(pWorld->GetRootNode()->EmplaceChildNode("MainCameraNode", &pCameraNode));
             pCameraNode->SetName("MainCameraNode");
             Gem::ThrowGemError(pCameraNode->BindElement(pCamera));
             
@@ -843,8 +841,6 @@ public:
             // Initialize camera yaw/pitch from the look direction
             m_CameraYaw = atan2f(basisForward[1], basisForward[0]);
             m_CameraPitch = asinf(std::clamp(basisForward[2], -1.0f, 1.0f));
-            
-            pWorld->GetRootNode()->AddChild(pCameraNode);
 
             initStep = "load_or_build_world";
             if (!TryLoadImportedScene(pEngine, pWorld, pCamera, pCameraNode))

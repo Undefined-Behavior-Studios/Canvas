@@ -197,9 +197,10 @@ public: // XModel methods
         return (index < m_Content.AnimClips.size()) ? m_Content.AnimClips[index].Name.c_str() : nullptr;
     }
 
-    // Creates the nodes and elements of an instance under a new instance root, which has no
-    // parent and holds the instance's animation controller when the model has clips.
-    Gem::Result CreateInstance(XSceneNode **ppInstanceRoot);
+    // Creates the nodes and elements of an instance under a new instance root in pScope, the
+    // scope of a world's nodes, which has no parent and holds the instance's animation controller
+    // when the model has clips.
+    Gem::Result CreateInstance(const std::shared_ptr<SceneNodeScope> &pScope, XSceneNode **ppInstanceRoot);
 
     GEMMETHOD_(Math::AABB, GetBounds)() final
     {

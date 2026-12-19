@@ -111,6 +111,9 @@ public:
 
     // The culler of the world's scene graph, which renderers query
     CWorldCuller &GetCuller() { return m_Culler; }
+
+    // The scope of the world's nodes, which its root node makes and its nodes share.
+    const std::shared_ptr<SceneNodeScope> &GetNodeScope() const { return static_cast<CSceneNode *>(m_pRoot.Get())->GetScope(); }
     
 public: // XWorld methods
     GEMMETHOD_(XGfxDevice *, GetDevice)() final

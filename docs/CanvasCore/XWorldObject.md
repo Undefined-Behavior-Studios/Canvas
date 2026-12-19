@@ -27,7 +27,7 @@ Gem::Result SetRootNode(XSceneNode *pNode);
 
 | Result       | When                                                                                                         |
 |--------------|--------------------------------------------------------------------------------------------------------------|
-| `InvalidArg` | `pNode` has a parent, is another world object's root node, is a world's root node, or was created by another engine |
+| `InvalidArg` | `pNode` has a parent, is another world object's root node, is a world's root node, is a node of another world than the world object's, or was created by another engine |
 
 ### Attach, Detach
 
@@ -42,7 +42,7 @@ Gem::Result Detach();
 
 | Result        | When                                                                                                     |
 |---------------|----------------------------------------------------------------------------------------------------------|
-| `InvalidArg`  | `Attach`: the world object has no root node, `pParent` is `nullptr`, `pParent` was created by another engine, or `pParent` is in the root node's subtree |
+| `InvalidArg`  | `Attach`: the world object has no root node, `pParent` is `nullptr`, `pParent` was created by another engine or is a node of another world, or `pParent` is in the root node's subtree |
 | `Unavailable` | The world object is in no world                                                                          |
 
 ### FindNode

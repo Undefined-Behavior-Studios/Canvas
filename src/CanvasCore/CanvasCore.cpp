@@ -256,14 +256,6 @@ GEMMETHODIMP CEngine::Update(float dtime)
 }
 
 //------------------------------------------------------------------------------------------------
-GEMMETHODIMP CEngine::CreateSceneNode(XSceneNode **ppNode, const char * name)
-{
-    CFunctionSentinel sentinel("XEngine::CreateSceneNode", m_pLogger);
-
-    return CreateObject<CSceneNode>(ppNode, name);
-}
-
-//------------------------------------------------------------------------------------------------
 GEMMETHODIMP CEngine::CreateCamera(XCamera **ppCamera, const char * name)
 {
     CFunctionSentinel sentinel("XEngine::CreateCamera", m_pLogger);
