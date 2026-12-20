@@ -39,7 +39,7 @@ A node's **border box** is the rectangle layout gives it. Its **padding box** li
 
 A node has:
 
-- **Children**, in order. `XUINode::EmplaceChildNode` makes a node as the node's last child. `XUINode::Move` moves a node, with its subtree, to the last child of a new parent, `MoveBefore` and `MoveAfter` move it before or after a sibling, and `Move(nullptr)` takes it out of the tree, which releases its parent's reference to it, so that the app may move it back. A node moves only within its own UI graph, and its graph's root node and popup root do not move. Moving a node into its own subtree fails with `Gem::Result::InvalidArg` and changes nothing.
+- **Children**, in order. `XUINode::EmplaceChildNode` makes a node as the node's last child. `XUINode::Move(pNewParent, pBefore)` moves a node, with its subtree, to a child of `pNewParent`, just before its child `pBefore`, or last when `pBefore` is `nullptr`, and `Move(nullptr)` takes it out of the tree, which releases its parent's reference to it, so that the app may move it back. A node moves only within its own UI graph, and its graph's root node and popup root do not move. Moving a node into its own subtree fails with `Gem::Result::InvalidArg` and changes nothing.
 - **Layout properties**, which [layout](#layout) uses to size and place it and its children.
 - **Box properties**: background color, border width and color per edge, corner radius per corner, and opacity, which multiplies the opacity of the node's subtree.
 - **Text properties**, which its text elements use and which its descendants inherit (see [Text](#text)).
