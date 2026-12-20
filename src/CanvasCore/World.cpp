@@ -435,11 +435,10 @@ GEMMETHODIMP_(XWorldObject *) CWorld::FindObject(const char *uniqueName)
 }
 
 //------------------------------------------------------------------------------------------------
-GEMMETHODIMP CWorld::CreateUIGraph(XUIGraph **ppGraph)
+GEMMETHODIMP CWorld::EmplaceUIGraph(XUIGraph **ppGraph)
 {
-    if (!ppGraph)
-        return Gem::Result::BadPointer;
-    *ppGraph = nullptr;
+    if (ppGraph)
+        *ppGraph = nullptr;
 
     try
     {
@@ -447,7 +446,8 @@ GEMMETHODIMP CWorld::CreateUIGraph(XUIGraph **ppGraph)
         Gem::ThrowGemError(static_cast<CEngine *>(m_pEngine)->CreateObject<CUIGraph>(&pGraph, "UIGraph", m_pDevice.Get()));
         static_cast<CUIGraph *>(pGraph.Get())->SetCallbackThread(m_CallbackThread);
         m_UIGraphs.push_back(pGraph);
-        *ppGraph = pGraph.Detach();
+        if (ppGraph)
+            *ppGraph = pGraph.Detach();
     }
     catch (const Gem::GemError &e)
     {

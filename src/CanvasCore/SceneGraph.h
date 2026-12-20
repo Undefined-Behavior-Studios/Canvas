@@ -18,14 +18,6 @@ class CWorldObject;
 class CWorld;
 
 //------------------------------------------------------------------------------------------------
-// The scope a scene node moves in: one world's nodes, or the nodes of a graph outside any world.
-// Each node shares its scope with the nodes it moves among, and a node moves only under a node
-// of its own scope.  Shared, so a scope outlives its world while the app holds its nodes.
-struct SceneNodeScope
-{
-};
-
-//------------------------------------------------------------------------------------------------
 template<class _Base>
 class TSceneElement :
     public TObject<_Base>
@@ -119,20 +111,18 @@ public:
         GEM_INTERFACE_ENTRY(XSceneNode)
     END_GEM_INTERFACE_MAP()
 
-    CSceneNode(XEngine *pEngine, std::shared_ptr<SceneNodeScope> pScope);
+    CSceneNode(XEngine *pEngine, std::shared_ptr<NodeScope> pScope);
 
     // Makes a node with no parent in pScope, or, when pScope is null, in a new scope of its own,
     // as the root node of a graph outside any world.  Sets *ppNode to nullptr on failure.
-    static Gem::Result Create(XEngine *pEngine, std::shared_ptr<SceneNodeScope> pScope, _In_opt_z_ const char *name, CSceneNode **ppNode);
+    static Gem::Result Create(XEngine *pEngine, std::shared_ptr<NodeScope> pScope, _In_opt_z_ const char *name, CSceneNode **ppNode);
 
     void Initialize();
     void Uninitialize();    
 
 public: // XSceneNode methods
     GEMMETHOD(EmplaceChildNode)(_In_opt_z_ const char *name, _Out_opt_ XSceneNode **ppNode) final;
-    GEMMETHOD(Move)(_In_opt_ XSceneNode *pNewParent) final;
-    GEMMETHOD(MoveBefore)(_In_ XSceneNode *pSibling) final;
-    GEMMETHOD(MoveAfter)(_In_ XSceneNode *pSibling) final;
+    GEMMETHOD(Move)(_In_opt_ XSceneNode *pNewParent, _In_opt_ XSceneNode *pBefore = nullptr) final;
     GEMMETHOD(BindElement)(_In_ XSceneElement *pElement) final;
     GEMMETHOD_(XSceneNode *, GetParent)() final;
     GEMMETHOD_(XSceneNode *, GetFirstChild)() final;
@@ -273,7 +263,7 @@ public: // XSceneNode methods
     CSceneNode *GetParentNode() const { return m_pParent; }
 
     // The scope this node moves in, which it shares with the nodes of its world.
-    const std::shared_ptr<SceneNodeScope> &GetScope() const { return m_pScope; }
+    const std::shared_ptr<NodeScope> &GetScope() const { return m_pScope; }
 
     // Whether this node is a world's root node.  Set by the world that creates it.
     bool IsWorldRoot() const { return m_IsWorldRoot; }
@@ -307,7 +297,7 @@ private:
     friend class SceneChangeTracker;
     static constexpr uint32_t kNotChanged = UINT32_MAX;
 
-    std::shared_ptr<SceneNodeScope> m_pScope;
+    std::shared_ptr<NodeScope> m_pScope;
     CWorldObject *m_pRootedObject = nullptr; // Weak pointer
     bool m_IsWorldRoot = false;
     CWorld *m_pRootWorld = nullptr; // Weak pointer
@@ -328,10 +318,6 @@ private:
 
     void UnlinkWrapper(ChildNode *pWrapper);
     Gem::Result MoveChild(CSceneNode *pChild, ChildNode *pBefore);
-
-    // Moves this node under pParent, before pBefore, one of pParent's child wrappers, or last when
-    // pBefore is nullptr, after the checks every move makes.  pMethod names the method for the log.
-    Gem::Result MoveUnder(CSceneNode *pParent, ChildNode *pBefore, const char *pMethod);
 
     // Takes pChild out of this node's children.  pListener, when not null, is told first that
     // pChild's subtree is leaving its graph.

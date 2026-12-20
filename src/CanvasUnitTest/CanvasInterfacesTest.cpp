@@ -84,7 +84,7 @@ Gem::Result MakeWorldObject(Canvas::XWorld *pWorld, Canvas::XSceneNode *pRootNod
             result = pObject->SetRootNode(pRootNode);
         if (pParent)
         {
-            const Gem::Result restored = pNext ? pRootNode->MoveBefore(pNext) : pRootNode->Move(pParent);
+            const Gem::Result restored = pRootNode->Move(pParent, pNext);
             if (Gem::Succeeded(result))
                 result = restored;
         }
@@ -181,28 +181,29 @@ TEST(CanvasInterfacesTest, WorldUIGraphs)
     Gem::TGemPtr<Canvas::XWorld> pWorld;
     ASSERT_TRUE(Succeeded(CreateTestWorld(pEngine, &pWorld, "UIWorld")));
 
-    EXPECT_EQ(Gem::Result::BadPointer, pWorld->CreateUIGraph(nullptr));
-
-    // The world creates its UI graphs on its own device
+    // The world makes its UI graphs on its own device, and retains them; the output pointer is
+    // optional
+    ASSERT_TRUE(Succeeded(pWorld->EmplaceUIGraph(nullptr)));
     Gem::TGemPtr<Canvas::XUIGraph> pHud;
     Gem::TGemPtr<Canvas::XUIGraph> pMenu;
-    ASSERT_TRUE(Succeeded(pWorld->CreateUIGraph(&pHud)));
-    ASSERT_TRUE(Succeeded(pWorld->CreateUIGraph(&pMenu)));
+    ASSERT_TRUE(Succeeded(pWorld->EmplaceUIGraph(&pHud)));
+    ASSERT_TRUE(Succeeded(pWorld->EmplaceUIGraph(&pMenu)));
     ASSERT_NE(nullptr, pHud.Get());
     ASSERT_NE(nullptr, pMenu.Get());
     EXPECT_NE(pHud.Get(), pMenu.Get());
     EXPECT_EQ(pDevice.Get(), pHud->GetDevice());
 
     Gem::TGemPtr<Canvas::XUINode> pNode;
-    ASSERT_TRUE(Succeeded(pHud->CreateNode(nullptr, &pNode)));
+    ASSERT_TRUE(Succeeded(pHud->GetRootNode()->EmplaceChildNode(nullptr, &pNode)));
     EXPECT_TRUE(Succeeded(pWorld->Update(0.0f)));
 
-    // A node is never added to its own subtree
+    // A node never moves into its own subtree, or into another UI graph
     Gem::TGemPtr<Canvas::XUINode> pChild;
-    ASSERT_TRUE(Succeeded(pHud->CreateNode(nullptr, &pChild)));
-    ASSERT_TRUE(Succeeded(pNode->AddChild(pChild)));
-    EXPECT_EQ(Gem::Result::InvalidArg, pNode->AddChild(pNode));
-    EXPECT_EQ(Gem::Result::InvalidArg, pChild->AddChild(pNode));
+    ASSERT_TRUE(Succeeded(pHud->GetRootNode()->EmplaceChildNode(nullptr, &pChild)));
+    ASSERT_TRUE(Succeeded(pChild->Move(pNode)));
+    EXPECT_EQ(Gem::Result::InvalidArg, pNode->Move(pNode));
+    EXPECT_EQ(Gem::Result::InvalidArg, pNode->Move(pChild));
+    EXPECT_EQ(Gem::Result::InvalidArg, pChild->Move(pMenu->GetRootNode()));
     EXPECT_EQ(pNode.Get(), pChild->GetParent());
 
     // A UI graph created on its own is not one of the world's
@@ -234,7 +235,7 @@ TEST(CanvasInterfacesTest, CallbackThreads)
     Gem::TGemPtr<Canvas::XWorld> pWorkerWorld;
     std::thread([&]
     {
-        ASSERT_TRUE(Succeeded(pWorld->CreateUIGraph(&pHud)));
+        ASSERT_TRUE(Succeeded(pWorld->EmplaceUIGraph(&pHud)));
         ASSERT_TRUE(Succeeded(CreateTestUIGraph(pEngine, &pConsole)));
         ASSERT_TRUE(Succeeded(CreateTestWorld(pEngine, &pWorkerWorld, "WorkerWorld")));
 
@@ -2601,7 +2602,7 @@ TEST(CanvasInterfacesTest, WorldObjectPlace)
     Gem::TGemPtr<Canvas::XWorld> pOtherWorld;
     ASSERT_TRUE(Succeeded(CreateTestWorld(pEngine, &pOtherWorld, "OtherWorld")));
     EXPECT_EQ(Gem::Result::InvalidArg, pOtherWorld->GetRootNode()->Move(pGround));
-    EXPECT_EQ(Gem::Result::InvalidArg, pOtherWorld->GetRootNode()->MoveBefore(pGround));
+    EXPECT_EQ(Gem::Result::InvalidArg, pOtherWorld->GetRootNode()->Move(pGround->GetParent(), pGround));
     auto pOtherNode = MakeNode(pOtherWorld->GetRootNode(), "OtherNode", 0.0f, 0.0f, 0.0f);
     EXPECT_EQ(Gem::Result::InvalidArg, pRoot->Move(pOtherNode));
     EXPECT_EQ(nullptr, pOtherWorld->GetRootNode()->GetParent());
@@ -2931,24 +2932,24 @@ TEST(CanvasInterfacesTest, SceneNodeMoves)
     auto pX = MakeNode(pB, "X", 0.0f, 0.0f, 0.0f);
     auto pY = MakeNode(pB, "Y", 0.0f, 0.0f, 0.0f);
     EXPECT_EQ(std::vector<std::string>({ "Child", "X", "Y" }), ChildNames(pB));
-    ASSERT_TRUE(Succeeded(pY->MoveBefore(pX)));
+    ASSERT_TRUE(Succeeded(pY->Move(pB, pX)));
     EXPECT_EQ(std::vector<std::string>({ "Child", "Y", "X" }), ChildNames(pB));
-    ASSERT_TRUE(Succeeded(pX->MoveAfter(pY)));
+    ASSERT_TRUE(Succeeded(pX->Move(pB, pX)));
     EXPECT_EQ(std::vector<std::string>({ "Child", "Y", "X" }), ChildNames(pB));
-    ASSERT_TRUE(Succeeded(pB->GetFirstChild()->MoveAfter(pX)));
+    ASSERT_TRUE(Succeeded(pB->GetFirstChild()->Move(pB)));
     EXPECT_EQ(std::vector<std::string>({ "Y", "X", "Child" }), ChildNames(pB));
     ASSERT_TRUE(Succeeded(pY->Move(pB)));
     EXPECT_EQ(std::vector<std::string>({ "X", "Child", "Y" }), ChildNames(pB));
     auto pZ = MakeNode(pA, "Z", 0.0f, 0.0f, 0.0f);
-    ASSERT_TRUE(Succeeded(pZ->MoveBefore(pX)));
+    ASSERT_TRUE(Succeeded(pZ->Move(pB, pX)));
     EXPECT_EQ(std::vector<std::string>({ "Z", "X", "Child", "Y" }), ChildNames(pB));
     EXPECT_EQ(nullptr, pA->GetFirstChild());
 
     // A failed move leaves the node where it was
     ASSERT_TRUE(Succeeded(pZ->Move(pA)));
-    EXPECT_EQ(Gem::Result::InvalidArg, pX->MoveAfter(pX));
-    EXPECT_EQ(Gem::Result::InvalidArg, pX->MoveBefore(nullptr));
-    EXPECT_EQ(Gem::Result::InvalidArg, pX->MoveBefore(pRoot));
+    EXPECT_EQ(Gem::Result::InvalidArg, pX->Move(pA, pY));
+    EXPECT_EQ(Gem::Result::InvalidArg, pX->Move(nullptr, pY));
+    EXPECT_EQ(Gem::Result::InvalidArg, pX->Move(pB, pRoot));
     EXPECT_EQ(pB.Get(), pX->GetParent());
     EXPECT_EQ(std::vector<std::string>({ "X", "Child", "Y" }), ChildNames(pB));
 
@@ -2957,7 +2958,7 @@ TEST(CanvasInterfacesTest, SceneNodeMoves)
     ASSERT_NE(nullptr, pChild);
     EXPECT_EQ(Gem::Result::InvalidArg, pB->Move(pChild->GetFirstChild()));
     EXPECT_EQ(Gem::Result::InvalidArg, pChild->Move(pChild));
-    EXPECT_EQ(Gem::Result::InvalidArg, pB->MoveBefore(pX));
+    EXPECT_EQ(Gem::Result::InvalidArg, pB->Move(pChild, pChild->GetFirstChild()));
     EXPECT_EQ(pRoot, pB->GetParent());
 
     // A world's root node does not move, and a node moves only under a node of its own world
@@ -2966,8 +2967,8 @@ TEST(CanvasInterfacesTest, SceneNodeMoves)
     auto pOther = MakeNode(pOtherWorld->GetRootNode(), "Other", 0.0f, 0.0f, 0.0f);
     EXPECT_EQ(Gem::Result::InvalidArg, pRoot->Move(nullptr));
     EXPECT_EQ(Gem::Result::InvalidArg, pOther->Move(pB));
-    EXPECT_EQ(Gem::Result::InvalidArg, pOther->MoveBefore(pX));
-    EXPECT_EQ(Gem::Result::InvalidArg, pX->MoveAfter(pOther));
+    EXPECT_EQ(Gem::Result::InvalidArg, pOther->Move(pB, pX));
+    EXPECT_EQ(Gem::Result::InvalidArg, pX->Move(pOtherWorld->GetRootNode(), pOther));
     EXPECT_EQ(pOtherWorld->GetRootNode(), pOther->GetParent());
     EXPECT_EQ(pB.Get(), pX->GetParent());
 
@@ -3084,8 +3085,8 @@ TEST(CanvasInterfacesTest, UIElementBindAndDetach)
     ASSERT_TRUE(Succeeded(CreateTestUIGraph(pEngine, &pGraph)));
     Gem::TGemPtr<Canvas::XUINode> pA;
     Gem::TGemPtr<Canvas::XUINode> pB;
-    ASSERT_TRUE(Succeeded(pGraph->CreateNode(nullptr, &pA)));
-    ASSERT_TRUE(Succeeded(pGraph->CreateNode(nullptr, &pB)));
+    ASSERT_TRUE(Succeeded(pGraph->GetRootNode()->EmplaceChildNode(nullptr, &pA)));
+    ASSERT_TRUE(Succeeded(pGraph->GetRootNode()->EmplaceChildNode(nullptr, &pB)));
 
     Gem::TGemPtr<Canvas::XUITextElement> pMoving;
     Gem::TGemPtr<Canvas::XUITextElement> pText;
@@ -3122,7 +3123,7 @@ TEST(CanvasInterfacesTest, UIElementBindAndDetach)
 
     // An element outlives a destroyed node
     ASSERT_TRUE(Succeeded(pB->BindElement(pText)));
-    ASSERT_TRUE(Succeeded(pGraph->GetRootNode()->RemoveChild(pB)));
+    ASSERT_TRUE(Succeeded(pB->Move(nullptr)));
     pB = nullptr;
     EXPECT_EQ(nullptr, pText->GetAttachedNode());
 
@@ -3136,7 +3137,7 @@ TEST(CanvasInterfacesTest, UIElementBindAndDetach)
     EXPECT_EQ(0u, pA->GetBoundElementCount());
 }
 
-TEST(CanvasInterfacesTest, UINodeRemoveChild)
+TEST(CanvasInterfacesTest, UINodeMoves)
 {
     Gem::TGemPtr<XEngine> pEngine;
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
@@ -3144,37 +3145,86 @@ TEST(CanvasInterfacesTest, UINodeRemoveChild)
 
     Gem::TGemPtr<Canvas::XUIGraph> pGraph;
     ASSERT_TRUE(Succeeded(CreateTestUIGraph(pEngine, &pGraph)));
-    Gem::TGemPtr<Canvas::XUINode> pA;
-    Gem::TGemPtr<Canvas::XUINode> pB;
-    Gem::TGemPtr<Canvas::XUINode> pChild;
-    ASSERT_TRUE(Succeeded(pGraph->CreateNode(nullptr, &pA)));
-    ASSERT_TRUE(Succeeded(pGraph->CreateNode(nullptr, &pB)));
-    ASSERT_TRUE(Succeeded(pGraph->CreateNode(pA, &pChild)));
+    Canvas::XUINode *pRoot = pGraph->GetRootNode();
+    auto childNames = [](Canvas::XUINode *pParent)
+    {
+        std::vector<std::string> names;
+        for (Canvas::XUINode *pChild = pParent->GetFirstChild(); pChild; pChild = pChild->GetNextSibling())
+            names.push_back(pChild->GetName());
+        return names;
+    };
 
-    // Removing a node from a node that is not its parent fails and leaves it where it is
-    EXPECT_EQ(Gem::Result::InvalidArg, pB->RemoveChild(pChild));
-    EXPECT_EQ(pA.Get(), pChild->GetParent());
-    EXPECT_EQ(pChild.Get(), pA->GetFirstChild());
+    Gem::TGemPtr<Canvas::XUINode> pA, pB, pChild;
+    ASSERT_TRUE(Succeeded(pRoot->EmplaceChildNode("A", &pA)));
+    ASSERT_TRUE(Succeeded(pRoot->EmplaceChildNode("B", &pB)));
+    ASSERT_TRUE(Succeeded(pA->EmplaceChildNode("Child", &pChild)));
+    ASSERT_TRUE(Succeeded(pChild->EmplaceChildNode("Grandchild", nullptr)));
 
-    EXPECT_EQ(Gem::Result::BadPointer, pA->RemoveChild(nullptr));
-
-    // Adding a node to another parent takes it out of its old parent's children
-    Gem::TGemPtr<Canvas::XUINode> pFirst;
-    Gem::TGemPtr<Canvas::XUINode> pLast;
-    ASSERT_TRUE(Succeeded(pGraph->CreateNode(pA, &pLast)));
-    ASSERT_TRUE(Succeeded(pGraph->CreateNode(pB, &pFirst)));
-    ASSERT_TRUE(Succeeded(pB->AddChild(pChild)));
+    // Moving a node to another parent takes it, with its subtree, out of its old parent's children
+    Gem::TGemPtr<Canvas::XUINode> pX, pY;
+    ASSERT_TRUE(Succeeded(pA->EmplaceChildNode("Last", nullptr)));
+    ASSERT_TRUE(Succeeded(pB->EmplaceChildNode("X", &pX)));
+    ASSERT_TRUE(Succeeded(pChild->Move(pB)));
     EXPECT_EQ(pB.Get(), pChild->GetParent());
-    EXPECT_EQ(pLast.Get(), pA->GetFirstChild());
-    EXPECT_EQ(nullptr, pLast->GetNextSibling());
-    EXPECT_EQ(pChild.Get(), pFirst->GetNextSibling());
-    EXPECT_EQ(nullptr, pChild->GetNextSibling());
-    EXPECT_EQ(Gem::Result::InvalidArg, pA->RemoveChild(pChild));
+    EXPECT_EQ(std::vector<std::string>({ "Last" }), childNames(pA));
+    EXPECT_EQ(std::vector<std::string>({ "X", "Child" }), childNames(pB));
+    EXPECT_STREQ("Grandchild", pChild->GetFirstChild()->GetName());
 
-    ASSERT_TRUE(Succeeded(pB->RemoveChild(pChild)));
+    // Ordering among siblings, moving within a parent and from another
+    ASSERT_TRUE(Succeeded(pB->EmplaceChildNode("Y", &pY)));
+    ASSERT_TRUE(Succeeded(pY->Move(pB, pX)));
+    EXPECT_EQ(std::vector<std::string>({ "Y", "X", "Child" }), childNames(pB));
+    ASSERT_TRUE(Succeeded(pX->Move(pB, pX)));
+    EXPECT_EQ(std::vector<std::string>({ "Y", "X", "Child" }), childNames(pB));
+    ASSERT_TRUE(Succeeded(pY->Move(pB)));
+    EXPECT_EQ(std::vector<std::string>({ "X", "Child", "Y" }), childNames(pB));
+    ASSERT_TRUE(Succeeded(pX->Move(pB)));
+    EXPECT_EQ(std::vector<std::string>({ "Child", "Y", "X" }), childNames(pB));
+    ASSERT_TRUE(Succeeded(pA->GetFirstChild()->Move(pB, pChild)));
+    EXPECT_EQ(std::vector<std::string>({ "Last", "Child", "Y", "X" }), childNames(pB));
+    EXPECT_EQ(nullptr, pA->GetFirstChild());
+
+    // A failed move leaves the node where it was
+    EXPECT_EQ(Gem::Result::InvalidArg, pX->Move(pA, pY));
+    EXPECT_EQ(Gem::Result::InvalidArg, pX->Move(nullptr, pY));
+    EXPECT_EQ(Gem::Result::InvalidArg, pX->Move(pB, pRoot));
+    EXPECT_EQ(Gem::Result::InvalidArg, pB->Move(pChild->GetFirstChild()));
+    EXPECT_EQ(Gem::Result::InvalidArg, pB->Move(pChild, pChild->GetFirstChild()));
+    EXPECT_EQ(pRoot, pB->GetParent());
+    EXPECT_EQ(std::vector<std::string>({ "Last", "Child", "Y", "X" }), childNames(pB));
+
+    // A UI graph's root node does not move, and a node moves only within its own UI graph
+    Gem::TGemPtr<Canvas::XUIGraph> pOtherGraph;
+    ASSERT_TRUE(Succeeded(CreateTestUIGraph(pEngine, &pOtherGraph)));
+    Gem::TGemPtr<Canvas::XUINode> pOther;
+    ASSERT_TRUE(Succeeded(pOtherGraph->GetRootNode()->EmplaceChildNode("Other", &pOther)));
+    EXPECT_EQ(Gem::Result::InvalidArg, pRoot->Move(nullptr));
+    EXPECT_EQ(Gem::Result::InvalidArg, pRoot->Move(pOther));
+    EXPECT_EQ(Gem::Result::InvalidArg, pOther->Move(pB));
+    EXPECT_EQ(Gem::Result::InvalidArg, pOther->Move(pB, pX));
+    EXPECT_EQ(Gem::Result::InvalidArg, pX->Move(pOtherGraph->GetRootNode(), pOther));
+    EXPECT_EQ(pOtherGraph->GetRootNode(), pOther->GetParent());
+
+    // A node out of its tree stays in its UI graph, and moves back
+    ASSERT_TRUE(Succeeded(pChild->Move(nullptr)));
     EXPECT_EQ(nullptr, pChild->GetParent());
-    EXPECT_EQ(nullptr, pFirst->GetNextSibling());
-    EXPECT_EQ(Gem::Result::InvalidArg, pB->RemoveChild(pChild));
+    EXPECT_EQ(nullptr, pChild->GetNextSibling());
+    EXPECT_EQ(std::vector<std::string>({ "Last", "Y", "X" }), childNames(pB));
+    EXPECT_TRUE(Succeeded(pChild->Move(nullptr)));
+    EXPECT_EQ(Gem::Result::InvalidArg, pChild->Move(pOther));
+    ASSERT_TRUE(Succeeded(pChild->Move(pA)));
+    EXPECT_EQ(pA.Get(), pChild->GetParent());
+
+    // Taking a node that nothing else retains out of its tree destroys it
+    Gem::TGemPtr<Canvas::XUITextElement> pText;
+    ASSERT_TRUE(Succeeded(pEngine->CreateUITextElement(&pText)));
+    ASSERT_TRUE(Succeeded(pA->EmplaceChildNode("Doomed", nullptr)));
+    Canvas::XUINode *pDoomed = pChild->GetNextSibling();
+    ASSERT_NE(nullptr, pDoomed);
+    ASSERT_TRUE(Succeeded(pDoomed->BindElement(pText)));
+    ASSERT_TRUE(Succeeded(pDoomed->Move(nullptr)));
+    EXPECT_EQ(nullptr, pChild->GetNextSibling());
+    EXPECT_EQ(nullptr, pText->GetAttachedNode());
 }
 
 TEST(CanvasInterfacesTest, UINodeBoxProperties)
@@ -3186,7 +3236,7 @@ TEST(CanvasInterfacesTest, UINodeBoxProperties)
     Gem::TGemPtr<Canvas::XUIGraph> pGraph;
     ASSERT_TRUE(Succeeded(CreateTestUIGraph(pEngine, &pGraph)));
     Gem::TGemPtr<Canvas::XUINode> pNode;
-    ASSERT_TRUE(Succeeded(pGraph->CreateNode(nullptr, &pNode)));
+    ASSERT_TRUE(Succeeded(pGraph->GetRootNode()->EmplaceChildNode(nullptr, &pNode)));
 
     // A new node's box draws nothing
     EXPECT_EQ(0.0f, pNode->GetSize().X);
@@ -3265,7 +3315,7 @@ TEST(CanvasInterfacesTest, UINodeRejectsForeignElement)
     Gem::TGemPtr<Canvas::XUIGraph> pGraph;
     ASSERT_TRUE(Succeeded(CreateTestUIGraph(pEngine, &pGraph)));
     Gem::TGemPtr<Canvas::XUINode> pNode;
-    ASSERT_TRUE(Succeeded(pGraph->CreateNode(nullptr, &pNode)));
+    ASSERT_TRUE(Succeeded(pGraph->GetRootNode()->EmplaceChildNode(nullptr, &pNode)));
 
     Gem::TGemPtr<ForeignUIElement> pForeign;
     ASSERT_TRUE(Succeeded(Gem::TGenericImpl<ForeignUIElement>::Create(&pForeign)));
@@ -3662,13 +3712,13 @@ TEST(CanvasInterfacesTest, UIGraphDrawOrder)
 
     // root -> A -> A1, A2 -> A2a; root -> B (no content) -> B1; root -> C
     Gem::TGemPtr<Canvas::XUINode> pA, pA1, pA2, pA2a, pB, pB1, pC;
-    ASSERT_TRUE(Succeeded(pGraph->CreateNode(nullptr, &pA)));
-    ASSERT_TRUE(Succeeded(pGraph->CreateNode(pA, &pA1)));
-    ASSERT_TRUE(Succeeded(pGraph->CreateNode(pA, &pA2)));
-    ASSERT_TRUE(Succeeded(pGraph->CreateNode(pA2, &pA2a)));
-    ASSERT_TRUE(Succeeded(pGraph->CreateNode(nullptr, &pB)));
-    ASSERT_TRUE(Succeeded(pGraph->CreateNode(pB, &pB1)));
-    ASSERT_TRUE(Succeeded(pGraph->CreateNode(nullptr, &pC)));
+    ASSERT_TRUE(Succeeded(pGraph->GetRootNode()->EmplaceChildNode(nullptr, &pA)));
+    ASSERT_TRUE(Succeeded(pA->EmplaceChildNode(nullptr, &pA1)));
+    ASSERT_TRUE(Succeeded(pA->EmplaceChildNode(nullptr, &pA2)));
+    ASSERT_TRUE(Succeeded(pA2->EmplaceChildNode(nullptr, &pA2a)));
+    ASSERT_TRUE(Succeeded(pGraph->GetRootNode()->EmplaceChildNode(nullptr, &pB)));
+    ASSERT_TRUE(Succeeded(pB->EmplaceChildNode(nullptr, &pB1)));
+    ASSERT_TRUE(Succeeded(pGraph->GetRootNode()->EmplaceChildNode(nullptr, &pC)));
     pA->SetLocalPosition(Canvas::Math::FloatVector2(100.0f, 50.0f));
     pA2->SetLocalPosition(Canvas::Math::FloatVector2(1.0f, 2.0f));
 
@@ -3719,13 +3769,13 @@ TEST(CanvasInterfacesTest, UIGraphNodeBoxes)
 
     // root -> P -> C; root -> Empty, Unseen, Invisible; root -> Faded -> FadedChild
     Gem::TGemPtr<Canvas::XUINode> pP, pC, pEmpty, pUnseen, pInvisible, pFaded, pFadedChild;
-    ASSERT_TRUE(Succeeded(pGraph->CreateNode(nullptr, &pP)));
-    ASSERT_TRUE(Succeeded(pGraph->CreateNode(pP, &pC)));
-    ASSERT_TRUE(Succeeded(pGraph->CreateNode(nullptr, &pEmpty)));
-    ASSERT_TRUE(Succeeded(pGraph->CreateNode(nullptr, &pUnseen)));
-    ASSERT_TRUE(Succeeded(pGraph->CreateNode(nullptr, &pInvisible)));
-    ASSERT_TRUE(Succeeded(pGraph->CreateNode(nullptr, &pFaded)));
-    ASSERT_TRUE(Succeeded(pGraph->CreateNode(pFaded, &pFadedChild)));
+    ASSERT_TRUE(Succeeded(pGraph->GetRootNode()->EmplaceChildNode(nullptr, &pP)));
+    ASSERT_TRUE(Succeeded(pP->EmplaceChildNode(nullptr, &pC)));
+    ASSERT_TRUE(Succeeded(pGraph->GetRootNode()->EmplaceChildNode(nullptr, &pEmpty)));
+    ASSERT_TRUE(Succeeded(pGraph->GetRootNode()->EmplaceChildNode(nullptr, &pUnseen)));
+    ASSERT_TRUE(Succeeded(pGraph->GetRootNode()->EmplaceChildNode(nullptr, &pInvisible)));
+    ASSERT_TRUE(Succeeded(pGraph->GetRootNode()->EmplaceChildNode(nullptr, &pFaded)));
+    ASSERT_TRUE(Succeeded(pFaded->EmplaceChildNode(nullptr, &pFadedChild)));
 
     pP->SetLocalPosition(Canvas::Math::FloatVector2(10.0f, 20.0f));
     pP->SetSize(Canvas::Math::FloatVector2(100.0f, 50.0f));
@@ -3810,7 +3860,7 @@ TEST(CanvasInterfacesTest, UINodeVisibilityProperties)
     Gem::TGemPtr<Canvas::XUIGraph> pGraph;
     ASSERT_TRUE(Succeeded(CreateTestUIGraph(pEngine, &pGraph)));
     Gem::TGemPtr<Canvas::XUINode> pNode;
-    ASSERT_TRUE(Succeeded(pGraph->CreateNode(nullptr, &pNode)));
+    ASSERT_TRUE(Succeeded(pGraph->GetRootNode()->EmplaceChildNode(nullptr, &pNode)));
 
     // A new node is visible, hit-testable, unclipped, and in layer 0
     EXPECT_TRUE(pNode->IsVisible());
@@ -3839,10 +3889,10 @@ TEST(CanvasInterfacesTest, UIGraphHiddenNodes)
 
     // root -> A -> A1, A2; root -> B.  Each box's red channel names its node.
     Gem::TGemPtr<Canvas::XUINode> pA, pA1, pA2, pB;
-    ASSERT_TRUE(Succeeded(pGraph->CreateNode(nullptr, &pA)));
-    ASSERT_TRUE(Succeeded(pGraph->CreateNode(pA, &pA1)));
-    ASSERT_TRUE(Succeeded(pGraph->CreateNode(pA, &pA2)));
-    ASSERT_TRUE(Succeeded(pGraph->CreateNode(nullptr, &pB)));
+    ASSERT_TRUE(Succeeded(pGraph->GetRootNode()->EmplaceChildNode(nullptr, &pA)));
+    ASSERT_TRUE(Succeeded(pA->EmplaceChildNode(nullptr, &pA1)));
+    ASSERT_TRUE(Succeeded(pA->EmplaceChildNode(nullptr, &pA2)));
+    ASSERT_TRUE(Succeeded(pGraph->GetRootNode()->EmplaceChildNode(nullptr, &pB)));
     float name = 0.0f;
     for (Canvas::XUINode *pNode : {pA.Get(), pA1.Get(), pA2.Get(), pB.Get()})
     {
@@ -3888,11 +3938,11 @@ TEST(CanvasInterfacesTest, UIGraphLayers)
     // root -> N0 (layer 1) -> N0a (layer -5); root -> N1 (layer 0), N2 (layer -1), N3 (layer 0).
     // Each box's red channel names its node, N0a being 4.
     Gem::TGemPtr<Canvas::XUINode> pN0, pN1, pN2, pN3, pN0a;
-    ASSERT_TRUE(Succeeded(pGraph->CreateNode(nullptr, &pN0)));
-    ASSERT_TRUE(Succeeded(pGraph->CreateNode(nullptr, &pN1)));
-    ASSERT_TRUE(Succeeded(pGraph->CreateNode(nullptr, &pN2)));
-    ASSERT_TRUE(Succeeded(pGraph->CreateNode(nullptr, &pN3)));
-    ASSERT_TRUE(Succeeded(pGraph->CreateNode(pN0, &pN0a)));
+    ASSERT_TRUE(Succeeded(pGraph->GetRootNode()->EmplaceChildNode(nullptr, &pN0)));
+    ASSERT_TRUE(Succeeded(pGraph->GetRootNode()->EmplaceChildNode(nullptr, &pN1)));
+    ASSERT_TRUE(Succeeded(pGraph->GetRootNode()->EmplaceChildNode(nullptr, &pN2)));
+    ASSERT_TRUE(Succeeded(pGraph->GetRootNode()->EmplaceChildNode(nullptr, &pN3)));
+    ASSERT_TRUE(Succeeded(pN0->EmplaceChildNode(nullptr, &pN0a)));
     float name = 0.0f;
     for (Canvas::XUINode *pNode : {pN0.Get(), pN1.Get(), pN2.Get(), pN3.Get(), pN0a.Get()})
     {
@@ -3939,12 +3989,12 @@ TEST(CanvasInterfacesTest, UIGraphClipping)
 
     // root -> P (clips, with text) -> C (clips) -> D; root -> E; root -> F (clips to no area) -> G
     Gem::TGemPtr<Canvas::XUINode> pP, pC, pD, pE, pF, pG;
-    ASSERT_TRUE(Succeeded(pGraph->CreateNode(nullptr, &pP)));
-    ASSERT_TRUE(Succeeded(pGraph->CreateNode(pP, &pC)));
-    ASSERT_TRUE(Succeeded(pGraph->CreateNode(pC, &pD)));
-    ASSERT_TRUE(Succeeded(pGraph->CreateNode(nullptr, &pE)));
-    ASSERT_TRUE(Succeeded(pGraph->CreateNode(nullptr, &pF)));
-    ASSERT_TRUE(Succeeded(pGraph->CreateNode(pF, &pG)));
+    ASSERT_TRUE(Succeeded(pGraph->GetRootNode()->EmplaceChildNode(nullptr, &pP)));
+    ASSERT_TRUE(Succeeded(pP->EmplaceChildNode(nullptr, &pC)));
+    ASSERT_TRUE(Succeeded(pC->EmplaceChildNode(nullptr, &pD)));
+    ASSERT_TRUE(Succeeded(pGraph->GetRootNode()->EmplaceChildNode(nullptr, &pE)));
+    ASSERT_TRUE(Succeeded(pGraph->GetRootNode()->EmplaceChildNode(nullptr, &pF)));
+    ASSERT_TRUE(Succeeded(pF->EmplaceChildNode(nullptr, &pG)));
     for (Canvas::XUINode *pNode : {pP.Get(), pC.Get(), pD.Get(), pE.Get(), pF.Get(), pG.Get()})
     {
         pNode->SetSize(Canvas::Math::FloatVector2(100.0f, 100.0f));
@@ -4017,7 +4067,7 @@ TEST(CanvasInterfacesTest, UIGraphTextDrawList)
     Gem::TGemPtr<Canvas::XUIGraph> pGraph;
     ASSERT_TRUE(Succeeded(CreateTestUIGraph(f.pEngine, &pGraph)));
     Gem::TGemPtr<Canvas::XUINode> pNode;
-    ASSERT_TRUE(Succeeded(pGraph->CreateNode(nullptr, &pNode)));
+    ASSERT_TRUE(Succeeded(pGraph->GetRootNode()->EmplaceChildNode(nullptr, &pNode)));
     pNode->SetLocalPosition(Canvas::Math::FloatVector2(10.0f, 20.0f));
     pNode->SetSize(Canvas::Math::FloatVector2(40.0f, 20.0f));
     pNode->SetBackgroundColor(Canvas::UIColor{ 0.0f, 0.0f, 0.0f, 1.0f });
@@ -4160,7 +4210,7 @@ TEST(CanvasInterfacesTest, UIGraphScale)
     // A box's edges, the inner edges of its borders included, round to whole pixels; its corner
     // radii scale
     Gem::TGemPtr<Canvas::XUINode> pNode, pSliver;
-    ASSERT_TRUE(Succeeded(pGraph->CreateNode(nullptr, &pNode)));
+    ASSERT_TRUE(Succeeded(pGraph->GetRootNode()->EmplaceChildNode(nullptr, &pNode)));
     pNode->SetLocalPosition(Canvas::Math::FloatVector2(10.1f, 20.5f));
     pNode->SetSize(Canvas::Math::FloatVector2(5.5f, 3.0f));
     pNode->SetBackgroundColor(Canvas::UIColor{ 1.0f, 1.0f, 1.0f, 1.0f });
@@ -4168,7 +4218,7 @@ TEST(CanvasInterfacesTest, UIGraphScale)
     pNode->SetCornerRadii({ 2.0f, 2.0f, 2.0f, 2.0f });
 
     // A box narrower than half a pixel has no area once rounded, and draws nothing
-    ASSERT_TRUE(Succeeded(pGraph->CreateNode(nullptr, &pSliver)));
+    ASSERT_TRUE(Succeeded(pGraph->GetRootNode()->EmplaceChildNode(nullptr, &pSliver)));
     pSliver->SetLocalPosition(Canvas::Math::FloatVector2(10.0f, 0.0f));
     pSliver->SetSize(Canvas::Math::FloatVector2(0.2f, 10.0f));
     pSliver->SetBackgroundColor(Canvas::UIColor{ 1.0f, 1.0f, 1.0f, 1.0f });
@@ -4220,7 +4270,7 @@ TEST(CanvasInterfacesTest, UIGraphBounds)
     EXPECT_EQ(250, pGraph->GetBounds().Bottom);
 
     Gem::TGemPtr<Canvas::XUINode> pNode;
-    ASSERT_TRUE(Succeeded(pGraph->CreateNode(nullptr, &pNode)));
+    ASSERT_TRUE(Succeeded(pGraph->GetRootNode()->EmplaceChildNode(nullptr, &pNode)));
     pNode->SetLocalPosition(Canvas::Math::FloatVector2(10.0f, 20.0f));
     pNode->SetSize(Canvas::Math::FloatVector2(15.0f, 5.0f));
     pNode->SetBackgroundColor(Canvas::UIColor{ 1.0f, 1.0f, 1.0f, 1.0f });
@@ -4281,7 +4331,7 @@ TEST(CanvasInterfacesTest, SceneNodeOperationsOnWorldObjects)
     // Moving a root node attaches its world object to its new parent
     ASSERT_TRUE(Succeeded(w.pCarNode->Move(w.pElevatorNode)));
     EXPECT_EQ(w.pElevator.Get(), w.pCarNode->GetParent()->GetWorldObject());
-    ASSERT_TRUE(Succeeded(w.pPlatform->MoveBefore(w.pCarNode)));
+    ASSERT_TRUE(Succeeded(w.pPlatform->Move(w.pCarNode->GetParent(), w.pCarNode)));
     EXPECT_EQ(w.pElevator.Get(), w.pPlatform->GetWorldObject());
 
     // Removing a root node detaches its world object; the world objects attached to its nodes stay

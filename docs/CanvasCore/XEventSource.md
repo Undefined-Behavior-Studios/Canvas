@@ -40,7 +40,7 @@ Gem::Result RaiseEvent(EventTypeId type, uint32_t argCount, const Value *pArgs);
 
 Raises an event of `type` from this source, with the `argCount` values at `pArgs` as its arguments, in the order the type declares them, and delivers it before it returns, as [Delivery](../Events.md#delivery) and [Routing](../Events.md#routing) describe. A handler may raise events, which are delivered inside the delivery of the event that raised them.
 
-`RaiseEvent` is bound to the source's [callback thread](../../src/CanvasCore/README.md#callback-threads): its world's for a world, a world object in a world, or a node of a world's UI graph, and its UI graph's for a node of a UI graph created with `XEngine::CreateUIGraph`. A world object raises events only while it is active in a world.
+`RaiseEvent` is bound to the source's [callback thread](../../src/CanvasCore/README.md#callback-threads): its world's for a world, a world object in a world, or a node of a world's UI graph, and its UI graph's for a node of one of a game session's own UI graphs, made with `XGameSession::EmplaceUIGraph`. A world object raises events only while it is active in a world.
 
 | Result        | When                                                                                   |
 |---------------|----------------------------------------------------------------------------------------|

@@ -44,7 +44,7 @@ Gem::Result EmplaceUIGraph(_Out_opt_ XUIGraph **ppGraph);
 Gem::Result RemoveUIGraph(XUIGraph *pGraph);
 ```
 
-`EmplaceUIGraph` makes one of the session's own [UI graphs](XUIGraph.md), shown independently of every world, such as a console or a tool window's panel. The session's update updates its own UI graphs after its active world, in the order they were emplaced. The session retains each until `RemoveUIGraph` or the session's destruction. `ppGraph`, which may be `nullptr`, receives a strong reference to it. A world's UI graphs are created by [`XWorld::CreateUIGraph`](XWorld.md#createuigraph-removeuigraph).
+`EmplaceUIGraph` makes one of the session's own [UI graphs](XUIGraph.md), shown independently of every world, such as a console or a tool window's panel. The session's update updates its own UI graphs after its active world, in the order they were emplaced. The session retains each until `RemoveUIGraph` or the session's destruction. `ppGraph`, which may be `nullptr`, receives a strong reference to it. A world's UI graphs are made by [`XWorld::EmplaceUIGraph`](XWorld.md#emplaceuigraph-removeuigraph).
 
 | Result       | When                                                         |
 |--------------|--------------------------------------------------------------|

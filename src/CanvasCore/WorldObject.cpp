@@ -87,7 +87,7 @@ GEMMETHODIMP CWorldObject::SetRootNode(XSceneNode *pNode)
     {
         if (pNew)
         {
-            Gem::Result result = pNew->MoveBefore(pOld);
+            Gem::Result result = pNew->Move(pOld->GetParent(), pOld);
             if (Gem::Failed(result))
                 return result;
         }

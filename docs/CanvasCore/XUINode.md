@@ -1,8 +1,8 @@
 # XUINode
 
-A node in a UI graph, the screen-space UI drawn over a [world](../../src/CanvasCore/README.md#worlds-and-world-objects) or shown on its own. A node has a position, a [box](#box), an ordered list of children, and the UI elements bound to it, such as text. A node holds its children and its bound elements, and refers to its parent weakly. [CanvasUI](../CanvasUI.md) describes how UI graphs, nodes, and elements fit together.
+A node in a UI graph, the screen-space UI drawn over a [world](../../src/CanvasCore/README.md#worlds-and-world-objects) or shown on its own. A node has a position, a [box](#box), an ordered list of children, and the UI elements bound to it, such as text. A node retains its children and its bound elements, and refers to its parent weakly. A node belongs to one UI graph, whether it is in the graph's tree or out of it. [CanvasUI](../CanvasUI.md) describes how UI graphs, nodes, and elements fit together.
 
-Inherits `XObject`. Created by `XUIGraph::CreateNode`, which makes the new node the last child of the given parent, or of the graph's root node when the parent is `nullptr`. A node is an [event source](XEventSource.md), which `QueryInterface` returns. Its callback thread is its UI graph's, and an event of a type that bubbles reaches its ancestors, as [Routing](../Events.md#routing) describes.
+Inherits `XObject`. Made in a UI graph by [`EmplaceChildNode`](#emplacechildnode) of a node of that graph; each UI graph makes its own root node. A node is an [event source](XEventSource.md), which `QueryInterface` returns. Its callback thread is its UI graph's, and an event of a type that bubbles reaches its ancestors, as [Routing](../Events.md#routing) describes.
 
 ## Positions
 
@@ -135,32 +135,34 @@ Get or set this node's layer, a signed integer that orders it among its siblings
 
 ## Children
 
-### AddChild
+### EmplaceChildNode
 
 ```cpp
-Gem::Result AddChild(XUINode *pChild);
+Gem::Result EmplaceChildNode(const char *name, XUINode **ppNode);
 ```
 
-Makes `pChild` this node's last child. A child that has another parent moves, with its subtree. Adding a node that is already one of this node's children changes nothing. A node is never added to its own subtree.
+Makes a node in this node's UI graph, at position (0, 0), with no children and no bound elements, as this node's last child, which retains it. The node's name is `name`. When `ppNode` is not `nullptr`, `*ppNode` receives a strong reference to the node.
 
-| Result        | When                                              |
-|---------------|---------------------------------------------------|
-| `BadPointer`  | `pChild` is `nullptr`                             |
-| `InvalidArg`  | `pChild` is this node or an ancestor of it        |
-| `OutOfMemory` | The child list cannot grow; `pChild` is unchanged |
+| Result        | When                                                               |
+|---------------|--------------------------------------------------------------------|
+| `OutOfMemory` | The node cannot be made; `*ppNode`, when given, is `nullptr`       |
 
-### RemoveChild
+### Move
 
 ```cpp
-Gem::Result RemoveChild(XUINode *pChild);
+Gem::Result Move(XUINode *pNewParent, XUINode *pBefore = nullptr);
 ```
 
-Takes `pChild`, with its subtree, out of this node's children. `pChild` then has no parent. This node releases `pChild`, which is destroyed when nothing else holds it.
+Moves this node, with its subtree, in one step, and transfers its [retention](../../src/CanvasCore/README.md#live-objects) from its parent to its new parent; other strong references to it stay as they are. It becomes a child of `pNewParent`, just before `pBefore`, which is one of `pNewParent`'s children, or last when `pBefore` is `nullptr`; it may move among its own siblings. A node placed before itself stays where it is. A node keeps its local position when it moves.
 
-| Result       | When                                        |
-|--------------|---------------------------------------------|
-| `BadPointer` | `pChild` is `nullptr`                       |
-| `InvalidArg` | `pChild` is not one of this node's children |
+`Move(nullptr)` takes this node, with its subtree, out of its tree, and releases its parent's reference to it, which destroys it unless another strong reference retains it. The node then has no parent. A node out of its tree stays in its UI graph, and moves back under a node of its graph. `Move(nullptr)` on a node with no parent changes nothing.
+
+A node moves only within its own UI graph, and never into its own subtree. A UI graph's root node has no parent and does not move.
+
+| Result        | When                                                                                                                       |
+|---------------|----------------------------------------------------------------------------------------------------------------------------|
+| `InvalidArg`  | This node is its UI graph's root node; the new parent was created by another engine, is in another UI graph, or is in this node's subtree; or `pBefore` was created by another engine, or is not a child of `pNewParent`, including when `pNewParent` is `nullptr`. The node is unchanged |
+| `OutOfMemory` | The new parent's child list cannot grow; the node is unchanged                                                              |
 
 ### GetParent
 

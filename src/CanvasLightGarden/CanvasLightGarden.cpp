@@ -757,10 +757,10 @@ private:
         m_pFont     = LoadFont(fontsDir / "Inter-Regular.ttf",         "Inter");
         m_pFontMono = LoadFont(fontsDir / "JetBrainsMono-Regular.ttf", "JetBrainsMono");
 
-        Gem::ThrowGemError(m_pWorld->CreateUIGraph(&m_pUIGraph));
+        Gem::ThrowGemError(m_pWorld->EmplaceUIGraph(&m_pUIGraph));
 
         Gem::TGemPtr<Canvas::XUINode> pHud;
-        Gem::ThrowGemError(m_pUIGraph->CreateNode(nullptr, &pHud));
+        Gem::ThrowGemError(m_pUIGraph->GetRootNode()->EmplaceChildNode("Hud", &pHud));
         pHud->SetLocalPosition(FloatVector2(6.0f, 6.0f));
 
         // A rounded panel, its border thin and gray but for an accent edge on the left, which

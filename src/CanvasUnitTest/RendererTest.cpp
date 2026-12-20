@@ -311,7 +311,7 @@ TEST(RendererTest, UIGraphDrawsAtItsBoundsInTheView)
     ASSERT_TRUE(Succeeded(CreateTestUIGraph(f.pEngine, &pGraph)));
     ASSERT_TRUE(Succeeded(pGraph->SetBounds({ 100, 50, 300, 150 })));
     Gem::TGemPtr<XUINode> pNode;
-    ASSERT_TRUE(Succeeded(pGraph->CreateNode(nullptr, &pNode)));
+    ASSERT_TRUE(Succeeded(pGraph->GetRootNode()->EmplaceChildNode(nullptr, &pNode)));
     pNode->SetLocalPosition(FloatVector2(10.0f, 20.0f));
     pNode->SetSize(FloatVector2(15.0f, 5.0f));
     pNode->SetBackgroundColor(UIColor{ 1.0f, 1.0f, 1.0f, 1.0f });
@@ -378,7 +378,7 @@ TEST(RendererTest, DrawsThroughTheDeviceQueue)
     Gem::TGemPtr<XFont> pFont;
     ASSERT_TRUE(Succeeded(f.pEngine->CreateFont(fontData.data(), fontData.size(), "Inter", &pFont)));
     Gem::TGemPtr<XUIGraph> pGraph;
-    ASSERT_TRUE(Succeeded(pWorld->CreateUIGraph(&pGraph)));
+    ASSERT_TRUE(Succeeded(pWorld->EmplaceUIGraph(&pGraph)));
     ASSERT_TRUE(Succeeded(pGraph->SetBounds({ 64, 0, 128, 64 })));
     Gem::TGemPtr<XUITextElement> pText;
     ASSERT_TRUE(Succeeded(f.pEngine->CreateUITextElement(&pText)));

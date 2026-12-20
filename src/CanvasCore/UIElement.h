@@ -103,6 +103,8 @@ public:
 
 protected:
     CUINodeImpl* m_pParent = nullptr;
+    std::shared_ptr<NodeScope> m_pScope;
+    bool m_IsGraphRoot = false;
     ChildNode* m_pFirstChild = nullptr;
     ChildNode* m_pLastChild = nullptr;
     ChildNode* m_pMyEntry = nullptr;
@@ -142,7 +144,8 @@ public:
         GEM_INTERFACE_ENTRY_AGGREGATE(XEventSource, &m_EventSource)
     END_GEM_INTERFACE_MAP()
 
-    CUINodeImpl(XEngine* pEngine) : TObject(pEngine), m_EventSource(this, this, pEngine) {}
+    CUINodeImpl(XEngine* pEngine, std::shared_ptr<NodeScope> pScope) :
+        TObject(pEngine), m_pScope(std::move(pScope)), m_EventSource(this, this, pEngine) {}
     ~CUINodeImpl();
 
     void Initialize() {}
@@ -156,12 +159,19 @@ public:
 
     CUINodeImpl *GetParentImpl() { return m_pParent; }
 
+    // The scope this node moves in, which it shares with the nodes of its UI graph.
+    const std::shared_ptr<NodeScope> &GetScope() const { return m_pScope; }
+
+    // Makes this node its UI graph's root node, which does not move.  Set by the graph that
+    // creates it.
+    void SetGraphRoot() { m_IsGraphRoot = true; }
+
     // Gives the node and its subtree a UI graph's callback thread.
     void SetCallbackThread(std::thread::id callbackThread);
 
     // XUINode interface
-    GEMMETHOD(AddChild)(_In_ XUINode* pChild) final;
-    GEMMETHOD(RemoveChild)(_In_ XUINode* pChild) final;
+    GEMMETHOD(EmplaceChildNode)(_In_opt_z_ const char* name, _Out_opt_ XUINode** ppNode) final;
+    GEMMETHOD(Move)(_In_opt_ XUINode* pNewParent, _In_opt_ XUINode* pBefore = nullptr) final;
     GEMMETHOD_(XUINode*, GetParent)() final { return m_pParent; }
     GEMMETHOD_(XUINode*, GetFirstChild)() final;
     GEMMETHOD_(XUINode*, GetNextSibling)() final;
@@ -205,6 +215,10 @@ private:
     static CUINodeImpl* GetImpl(XUINode* pNode);
     // Takes the child that pEntry holds out of this node's children and deletes pEntry.
     void UnlinkChild(ChildNode* pEntry);
+
+    // Makes pChild a child of this node, before pBefore, one of this node's child entries, or
+    // last when pBefore is nullptr.  pChild moves from its parent in one step.
+    Gem::Result LinkChild(CUINodeImpl* pChild, ChildNode* pBefore);
 };
 
 } // namespace Canvas

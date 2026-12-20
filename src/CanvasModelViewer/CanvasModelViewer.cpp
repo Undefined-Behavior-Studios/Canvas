@@ -885,11 +885,11 @@ public:
             initStep = "create_ui_graph";
             // Create the world's UI graph for the HUD
             Gem::TGemPtr<Canvas::XUIGraph> pUIGraph;
-            Gem::ThrowGemError(pWorld->CreateUIGraph(&pUIGraph));
+            Gem::ThrowGemError(pWorld->EmplaceUIGraph(&pUIGraph));
 
             // Single HUD node for all UI elements
             Gem::TGemPtr<Canvas::XUINode> pHudNode;
-            Gem::ThrowGemError(pUIGraph->CreateNode(nullptr, &pHudNode));
+            Gem::ThrowGemError(pUIGraph->GetRootNode()->EmplaceChildNode("Hud", &pHudNode));
             pHudNode->SetLocalPosition(Canvas::Math::FloatVector2(6.0f, 6.0f));
 
             // HUD background panel

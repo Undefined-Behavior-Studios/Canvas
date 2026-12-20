@@ -22,15 +22,13 @@ Makes a node in this node's world, with the identity transform, no children, and
 |---------------|--------------------------------------------------------------------|
 | `OutOfMemory` | The node cannot be made; `*ppNode`, when given, is `nullptr`       |
 
-### Move, MoveBefore, MoveAfter
+### Move
 
 ```cpp
-Gem::Result Move(XSceneNode *pNewParent);
-Gem::Result MoveBefore(XSceneNode *pSibling);
-Gem::Result MoveAfter(XSceneNode *pSibling);
+Gem::Result Move(XSceneNode *pNewParent, XSceneNode *pBefore = nullptr);
 ```
 
-Each moves this node, with its subtree, in one step, and transfers its [retention](../../src/CanvasCore/README.md#live-objects) from its parent to its new parent; other strong references to it stay as they are. `Move` makes this node the last child of `pNewParent`. `MoveBefore` and `MoveAfter` place it just before or just after `pSibling`, under `pSibling`'s parent, including among its own siblings. A node keeps its local transform when it moves. Moving a world object's root node attaches the world object to its new parent, as [placing](../../src/CanvasCore/README.md#worlds-and-world-objects) it does.
+Moves this node, with its subtree, in one step, and transfers its [retention](../../src/CanvasCore/README.md#live-objects) from its parent to its new parent; other strong references to it stay as they are. It becomes a child of `pNewParent`, just before `pBefore`, which is one of `pNewParent`'s children, or last when `pBefore` is `nullptr`; it may move among its own siblings. A node placed before itself stays where it is. A node keeps its local transform when it moves. Moving a world object's root node attaches the world object to its new parent, as [placing](../../src/CanvasCore/README.md#worlds-and-world-objects) it does.
 
 `Move(nullptr)` takes this node, with its subtree, out of its graph, and releases its parent's reference to it, which destroys it unless another strong reference retains it. The node then has no parent, and its global matrix is its local matrix. The world objects whose root nodes are in the subtree are [detached](../../src/CanvasCore/README.md#worlds-and-world-objects) and stay in their worlds. A node out of the graph stays in its world, and moves back under a node of its world. `Move(nullptr)` on a node with no parent changes nothing.
 
@@ -38,7 +36,7 @@ A node moves only under a node of its own world, and never into its own subtree.
 
 | Result        | When                                                                                                                       |
 |---------------|----------------------------------------------------------------------------------------------------------------------------|
-| `InvalidArg`  | This node is a world's root node; the new parent was created by another engine, is a node of another world, or is in this node's subtree; or `pSibling` is `nullptr`, this node, or has no parent. The node is unchanged |
+| `InvalidArg`  | This node is a world's root node; the new parent was created by another engine, is a node of another world, or is in this node's subtree; or `pBefore` was created by another engine, or is not a child of `pNewParent`, including when `pNewParent` is `nullptr`. The node is unchanged |
 | `OutOfMemory` | The new parent's child list cannot grow; the node is unchanged                                                              |
 
 ### GetParent

@@ -75,7 +75,7 @@ Math::AABB ComputeBounds(const ModelContent &content, const std::vector<Skeleton
 //================================================================================================
 
 //------------------------------------------------------------------------------------------------
-Gem::Result CModel::CreateInstance(const std::shared_ptr<SceneNodeScope> &pScope, XSceneNode **ppInstanceRoot)
+Gem::Result CModel::CreateInstance(const std::shared_ptr<NodeScope> &pScope, XSceneNode **ppInstanceRoot)
 {
     *ppInstanceRoot = nullptr;
 

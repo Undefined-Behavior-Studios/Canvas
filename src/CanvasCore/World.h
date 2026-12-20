@@ -113,7 +113,7 @@ public:
     CWorldCuller &GetCuller() { return m_Culler; }
 
     // The scope of the world's nodes, which its root node makes and its nodes share.
-    const std::shared_ptr<SceneNodeScope> &GetNodeScope() const { return static_cast<CSceneNode *>(m_pRoot.Get())->GetScope(); }
+    const std::shared_ptr<NodeScope> &GetNodeScope() const { return static_cast<CSceneNode *>(m_pRoot.Get())->GetScope(); }
     
 public: // XWorld methods
     GEMMETHOD_(XGfxDevice *, GetDevice)() final
@@ -155,7 +155,7 @@ public: // XWorld methods
         return &m_Background;
     }
 
-    GEMMETHOD(CreateUIGraph)(XUIGraph **ppGraph) final;
+    GEMMETHOD(EmplaceUIGraph)(_Out_opt_ XUIGraph **ppGraph) final;
     GEMMETHOD(RemoveUIGraph)(XUIGraph *pGraph) final;
 
     GEMMETHOD(Update)(float dtime) final;
