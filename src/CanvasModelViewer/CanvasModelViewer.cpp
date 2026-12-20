@@ -246,7 +246,7 @@ class CApp
     std::string m_fpsString;
     std::filesystem::path m_ModelPath;
 
-    Gem::TGemPtr<Canvas::XModel> m_pModel;
+    Gem::TGemPtr<Canvas::XWorldObjectTemplate> m_pTemplate;
     Gem::TGemPtr<Canvas::XWorldObject> m_pInstance;
     Gem::TGemPtr<Canvas::XAnimationController> m_pAnimCtrl;
     bool m_inBindPose = true;
@@ -486,7 +486,6 @@ class CApp
         Canvas::XCamera *pDefaultCamera,
         Canvas::XSceneNode *pDefaultCameraNode)
     {
-        Canvas::XGfxDevice *pDevice = pWorld->GetDevice();
         try
         {
         if (m_ModelPath.empty())
@@ -554,11 +553,12 @@ class CApp
         LogSceneBounds("Imported scene bounds", imported.SceneBounds);
 
         // -----------------------------------------------------------------
-        // Build XModel from imported FBX data
+        // Build a world object template from imported FBX data
         // -----------------------------------------------------------------
         Canvas::XLogger *pLocalLogger = m_pLogger.Get();
-        Canvas::Fbx::BuildModelOptions buildOpts;
-        buildOpts.pModelName = importPath.filename().string().c_str();
+        const std::string templateName = importPath.filename().string();
+        Canvas::Fbx::BuildTemplateOptions buildOpts;
+        buildOpts.pTemplateName = templateName.c_str();
         buildOpts.pLogger = pLocalLogger;
         buildOpts.TextureLoader = [pLocalLogger](
             Canvas::XGfxDevice *pDev,
@@ -572,17 +572,17 @@ class CApp
             return true;
         };
 
-        Gem::TGemPtr<Canvas::XModel> pModel;
-        Gem::ThrowGemError(Canvas::Fbx::BuildModel(pEngine, pDevice, imported, buildOpts, &pModel));
+        Gem::TGemPtr<Canvas::XWorldObjectTemplate> pTemplate;
+        Gem::ThrowGemError(Canvas::Fbx::BuildWorldObjectTemplate(pEngine, imported, buildOpts, &pTemplate));
 
         // -----------------------------------------------------------------
-        // Instantiate model into the world
+        // Instantiate the template into the world
         // -----------------------------------------------------------------
         Gem::TGemPtr<Canvas::XWorldObject> pInstance;
-        Gem::ThrowGemError(pWorld->EmplaceWorldObject(pModel, nullptr, &pInstance));
+        Gem::ThrowGemError(pWorld->EmplaceWorldObject(pTemplate, nullptr, &pInstance));
         Gem::ThrowGemError(pInstance->Attach(pWorld->GetRootNode(), false));
 
-        m_pModel = pModel;
+        m_pTemplate = pTemplate;
         m_pInstance = pInstance;
 
         // Store animation controller (null for static models with no clips)

@@ -1,15 +1,16 @@
 //================================================================================================
 // Skeleton - shared skeleton data and the per-instance skeleton pose
 //
-// ModelSkeletonData : immutable bone table stored on CModel, shared by every instance.
+// TemplateSkeletonData : immutable bone table stored on CWorldObjectTemplate, shared by every
+//                        instance.
 //
-// SkeletonPose      : bone matrices (skeleton space), composed parents first from local
-//                     bone transforms, plus the composed rotation and scale used to give
-//                     socket nodes a translation/rotation/scale local transform.
+// SkeletonPose         : bone matrices (skeleton space), composed parents first from local
+//                        bone transforms, plus the composed rotation and scale used to give
+//                        socket nodes a translation/rotation/scale local transform.
 //
-// CSkeletonInstance : one instance's pose of one skeleton, bound as a scene element to
-//                     the node whose space the skeleton is in.  Its Update recomputes the pose
-//                     and moves the instance's socket nodes when the bones changed.
+// CSkeletonInstance    : one instance's pose of one skeleton, an element on the node whose
+//                        space the skeleton is in.  Its Update recomputes the pose and moves
+//                        the instance's socket nodes when the bones changed.
 //
 // Bone matrices compose parents first, with row vectors:
 //   - Bone matrix: M[j] = local[j] * M[parent(j)]; M[root] = local[root]
@@ -31,7 +32,7 @@ namespace Canvas
 #pragma warning(push)
 #pragma warning(disable: 4324) // structure padded due to alignment specifier
 #endif
-struct ModelBoneData
+struct TemplateBoneData
 {
     std::string         Name;
     uint32_t            ParentIndex = InvalidIndex;   // less than the bone's own index
@@ -41,11 +42,11 @@ struct ModelBoneData
 #pragma warning(pop)
 #endif
 
-struct ModelSkeletonData
+struct TemplateSkeletonData
 {
     std::string                 Name;
     uint32_t                    NodeIndex = InvalidIndex;  // InvalidIndex: the instance root
-    std::vector<ModelBoneData> Bones;
+    std::vector<TemplateBoneData> Bones;
 };
 
 //------------------------------------------------------------------------------------------------
@@ -56,7 +57,7 @@ struct SkeletonPose
     std::vector<Math::FloatVector4>     Scales;     // composed per-axis scale, skeleton space
 
     // Composes the bones' local transforms (one per bone) parents first.
-    void Compute(const ModelSkeletonData &skeleton, const Transform *pLocalTransforms);
+    void Compute(const TemplateSkeletonData &skeleton, const Transform *pLocalTransforms);
 
     // A socket node's transform, relative to the skeleton's node, from the socket's local
     // transform relative to the given bone.
@@ -83,9 +84,9 @@ class CSkeletonInstance :
 #pragma warning(pop)
 #endif
 
-    // Strong reference to the model that owns the shared skeleton data (m_pData points into it).
-    Gem::TGemPtr<XModel>        m_pModel;
-    const ModelSkeletonData    *m_pData = nullptr;
+    // Strong reference to the template that owns the shared skeleton data (m_pData points into it).
+    Gem::TGemPtr<XWorldObjectTemplate>  m_pTemplate;
+    const TemplateSkeletonData         *m_pData = nullptr;
 
     std::vector<Transform>      m_LocalTransforms;  // one per bone
     SkeletonPose                m_Pose;
@@ -110,7 +111,7 @@ public:
     void Uninitialize() {}
 
     // Called once after construction, before the element is bound to its node.
-    void Bind(XModel *pModel, const ModelSkeletonData *pData);
+    void Bind(XWorldObjectTemplate *pTemplate, const TemplateSkeletonData *pData);
 
     // Registers a socket node; its local transform is set on the next Update.
     void AddSocket(XSceneNode *pNode, uint32_t boneIndex, const Transform &localTransform);

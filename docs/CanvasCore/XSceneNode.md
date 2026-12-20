@@ -110,7 +110,7 @@ XSceneElement *GetElement(uint32_t index);
 XAnimationController *GetAnimationController();
 ```
 
-Returns a weak pointer to the [animation controller](XAnimationController.md) this node holds, or `nullptr` when it holds none. The root node of an instance of a model that has animation clips holds the instance's controller, which animates the nodes of the instance. [`XWorld::Update`](XWorld.md#update) updates a node's controller, before the elements on it, when the node belongs to an active world object.
+Returns a weak pointer to the [animation controller](XAnimationController.md) this node holds, or `nullptr` when it holds none. The root node of an instance of a template that has animation clips holds the instance's controller, which animates the nodes of the instance. [`XWorld::Update`](XWorld.md#update) updates a node's controller, before the elements on it, when the node belongs to an active world object.
 
 ## Transform Methods
 

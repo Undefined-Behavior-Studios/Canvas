@@ -5,14 +5,15 @@ cmake_minimum_required(VERSION 3.24)
 add_library(CanvasCore SHARED
     # Source files
     Animation.cpp
+    AssetLibrary.cpp
     Camera.cpp
     CanvasCore.cpp
     Events.cpp
     dllmain.cpp
-    Model.cpp
     World.cpp
     GameSession.cpp
     WorldObject.cpp
+    WorldObjectTemplate.cpp
     Timer.cpp
     SceneGraph.cpp
     SceneChangeTracker.cpp
@@ -33,6 +34,7 @@ add_library(CanvasCore SHARED
     ../Inc/CanvasEnumFlags.h
     ../Inc/CanvasMath.hpp
     Animation.h
+    AssetLibrary.h
     Camera.h
     Engine.h
     Events.h
@@ -46,10 +48,10 @@ add_library(CanvasCore SHARED
     DataSource.h
     Light.h
     Mesh.h
-    Model.h
     World.h
     GameSession.h
     WorldObject.h
+    WorldObjectTemplate.h
     SceneGraph.h
     SceneChangeTracker.h
     Skeleton.h

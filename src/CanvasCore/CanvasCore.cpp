@@ -6,7 +6,7 @@
 
 #include "Engine.h"
 #include "Object.h"
-#include "Model.h"
+#include "AssetLibrary.h"
 #include "World.h"
 #include "CanvasGfx.h"
 #include "FontImpl.h"
@@ -21,16 +21,18 @@ namespace Canvas
 void CEngine::Initialize()
 {
     Gem::ThrowGemError(Canvas::RegisterEventType<ParentRemovedEvent>(this, &m_EventTypeIds.ParentRemoved)); // throw(Gem::GemError)
+    Gem::ThrowGemError(CreateObject<CAssetLibrary>(&m_pAssetLibrary, "AssetLibrary")); // throw(Gem::GemError)
 }
 
 //------------------------------------------------------------------------------------------------
 void CEngine::Uninitialize()
 {
-    // Releasing the game sessions' contents and the sessions, then the renderer and its device, releases everything the
-    // engine holds before the leak report
+    // Releasing the game sessions' contents and the sessions, then the asset library, the renderer, and its device,
+    // releases everything the engine holds before the leak report
     for (const Gem::TGemPtr<XGameSession> &pSession : m_Sessions)
         static_cast<CGameSession *>(pSession.Get())->ReleaseContents();
     m_Sessions.clear();
+    m_pAssetLibrary = nullptr;
     m_pRenderer = nullptr;
     m_pDevice = nullptr;
     m_pBackend = nullptr;
@@ -249,17 +251,6 @@ GEMMETHODIMP CEngine::Update(float dtime)
     }
     m_Updating = false;
     return result;
-}
-
-//------------------------------------------------------------------------------------------------
-GEMMETHODIMP CEngine::CreateModelBuilder(XGfxDevice *pDevice, XModelBuilder **ppBuilder, const char * name)
-{
-    CFunctionSentinel sentinel("XEngine::CreateModelBuilder", m_pLogger);
-
-    if (!pDevice)
-        return Gem::Result::BadPointer;
-
-    return CreateObject<CModelBuilder>(ppBuilder, name, pDevice);
 }
 
 //------------------------------------------------------------------------------------------------

@@ -21,7 +21,6 @@ class CWorldObject :
     Gem::TGemPtr<CSceneNode> m_pRootNode;           // The root node refers back to this object weakly
     size_t m_WorldIndex = 0;
     const std::string *m_pUniqueName = nullptr;     // Points at its world's copy, in the world's unique-name map
-    Gem::TGemPtr<XGfxDevice> m_pDevice;             // The device of the model it instantiates, if any
     bool m_RemovalPending = false;
     Gem::TAggregate<TEventSource<CWorldObject>, CWorldObject> m_EventSource;
 
@@ -63,13 +62,8 @@ public:
     size_t GetWorldIndex() const { return m_WorldIndex; }
     void SetWorldIndex(size_t index) { m_WorldIndex = index; }
 
-    // The instance of a model the object is created as: its root node, and the device that holds
-    // the model's GPU resources.
-    void SetInstance(CSceneNode *pRootNode, XGfxDevice *pDevice);
-
-    // The device whose GPU resources the object's nodes draw with, or nullptr when it is not an
-    // instance of a model.
-    XGfxDevice *GetDevice() const { return m_pDevice.Get(); }
+    // The instance of a world object template the object is created as: its root node.
+    void SetInstance(CSceneNode *pRootNode);
 
     // Updates the object's nodes: each node's animation controller, then the elements on it.
     // Called by the world for each of its active world objects.

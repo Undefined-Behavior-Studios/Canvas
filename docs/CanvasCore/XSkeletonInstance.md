@@ -1,8 +1,8 @@
 # XSkeletonInstance
 
-The pose of one skeleton in one instance of a [model](XModel.md). A skeleton instance is a [scene element](XSceneElement.md) on the node whose space the skeleton is in, and its bones are not scene nodes. Each bone has a local transform relative to its parent bone, or, for a root bone, to the node: the position and rotation of its **joint**, the point it pivots about, and its scale. A skinned [mesh instance](XMeshInstance.md) deforms with the bones, and the bones' names and parents are shared by every instance of the model.
+The pose of one skeleton in one instance of a [world object template](XWorldObjectTemplate.md). A skeleton instance is a [scene element](XSceneElement.md) on the node whose space the skeleton is in, and its bones are not scene nodes. Each bone has a local transform relative to its parent bone, or, for a root bone, to the node: the position and rotation of its **joint**, the point it pivots about, and its scale. A skinned [mesh instance](XMeshInstance.md) deforms with the bones, and the bones' names and parents are shared by every instance of the template.
 
-Inherits [`XSceneElement`](XSceneElement.md). Created by [`XWorld::EmplaceWorldObject`](XWorld.md#emplaceworldobject), one for each skeleton of the model it instantiates, bound to the scene node of the skeleton's model node, or to the instance root. The skeleton instance takes the skeleton's name, and holds the model.
+Inherits [`XSceneElement`](XSceneElement.md). Created by [`XWorld::EmplaceWorldObject`](XWorld.md#emplaceworldobject), one for each skeleton of the template it instantiates, on the scene node of the skeleton's template node, or on the instance root. The skeleton instance takes the skeleton's name, and retains the template.
 
 ## Bones
 
@@ -53,7 +53,7 @@ Returns the matrix of the bone at `index` in skeleton space, relative to the ske
 
 ## Sockets
 
-A **socket** is a scene node of the instance that follows a bone: a child of the skeleton instance's node, with a transform relative to the bone, which [`XModelBuilder::AddSocket`](XModelBuilder.md#addsocket) gives it. Content placed under a socket follows the bone. A socket follows its bone while it is a child of the skeleton instance's node; a socket moved elsewhere keeps its last transform.
+A **socket** is a scene node of the instance that follows a bone: a child of the skeleton instance's node, with a transform relative to the bone, which its [template node](XAssetLibrary.md#nodes) gives it. Content placed under a socket follows the bone. A socket follows its bone while it is a child of the skeleton instance's node; a socket moved elsewhere keeps its last transform.
 
 A socket's local transform is the bone's composed transform times the socket's transform relative to the bone. The translation is exact. The rotation and the scale compose the bone's and its ancestors' rotations and scales separately, as [`XSceneNode::GetGlobalRotation`](XSceneNode.md#getglobalrotation) does, and match the bone matrix when every ancestor's scale is uniform.
 

@@ -24,6 +24,7 @@
 using namespace Canvas;
 using namespace Gem;
 
+#include <deque>
 #include <new>
 #include <vector>
 #include <map>

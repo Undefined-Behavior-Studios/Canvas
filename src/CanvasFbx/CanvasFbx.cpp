@@ -1650,20 +1650,20 @@ Gem::Result ImportScene(
 #endif
 
 //================================================================================================
-// BuildModel - convert an ImportedScene into a fully populated XModel
+// BuildWorldObjectTemplate - convert an ImportedScene into a world object template
 //================================================================================================
 
 namespace
 {
 
 //------------------------------------------------------------------------------------------------
-// How BuildModel divides the imported hierarchy between model nodes and skeleton bones.
+// How BuildWorldObjectTemplate divides the imported hierarchy between template nodes and skeleton bones.
 //
 // The skin bones of skins that share a skin bone form one skeleton.  A skeleton is in the space
 // of its owner: the nearest common ancestor of its skin bones' parents, or the instance root
 // when they have none.  Its bones are its skin bones and every node between a skin bone and the
 // owner, so each root bone is a child of the owner.  Skeletons whose bones overlap, or whose owner is a
-// bone of another skeleton, are merged.  Every other node is a model node.
+// bone of another skeleton, are merged.  Every other node is a template node.
 //------------------------------------------------------------------------------------------------
 struct SkeletonLayout
 {
@@ -1674,7 +1674,7 @@ struct SkeletonLayout
     };
 
     std::vector<Skeleton>   Skeletons;
-    std::vector<int32_t>    SkeletonOfNode;         // per imported node; -1 for a model node
+    std::vector<int32_t>    SkeletonOfNode;         // per imported node; -1 for a template node
     std::vector<uint32_t>   BoneOfNode;             // per imported node; its bone index
 };
 
@@ -1802,7 +1802,7 @@ SkeletonLayout ComputeSkeletonLayout(
             }
         }
 
-        // An owner is a model node: one that is another group's bone merges the two.
+        // An owner is a template node: one that is another group's bone merges the two.
         for (int32_t n : order)
         {
             if (!isSkinBone[static_cast<size_t>(n)])
@@ -1841,30 +1841,46 @@ SkeletonLayout ComputeSkeletonLayout(
 
 } // anonymous namespace
 
-Gem::Result BuildModel(
-    _In_    Canvas::XEngine        *pEngine,
-    _In_    Canvas::XGfxDevice     *pDevice,
-    _In_    const ImportedScene    &scene,
-    _In_    const BuildModelOptions &options,
-    _Out_   Canvas::XModel        **ppModel)
+Gem::Result BuildWorldObjectTemplate(
+    _In_    Canvas::XEngine                 *pEngine,
+    _In_    const ImportedScene             &scene,
+    _In_    const BuildTemplateOptions      &options,
+    _Out_   Canvas::XWorldObjectTemplate   **ppTemplate)
 {
-    if (!pEngine || !pDevice || !ppModel)
+    if (!ppTemplate)
+        return Gem::Result::BadPointer;
+    *ppTemplate = nullptr;
+    if (!pEngine)
+        return Gem::Result::BadPointer;
+    Canvas::XGfxDevice *pDevice = pEngine->GetGfxDevice();
+    if (!pDevice)
         return Gem::Result::InvalidArg;
 
-    *ppModel = nullptr;
-
     Canvas::XLogger *pLogger = options.pLogger;
-    const char *modelName = (options.pModelName && options.pModelName[0])
-        ? options.pModelName
-        : "ImportedModel";
+    const char *templateName = (options.pTemplateName && options.pTemplateName[0])
+        ? options.pTemplateName
+        : "ImportedTemplate";
 
-    Gem::TGemPtr<Canvas::XModelBuilder> pBuilder;
-    Gem::Result gr = pEngine->CreateModelBuilder(pDevice, &pBuilder, "CanvasFbx.BuildModel");
-    if (Gem::Failed(gr))
-        return gr;
-    gr = pBuilder->Begin(modelName);
-    if (Gem::Failed(gr))
-        return gr;
+    Gem::Result gr = Gem::Result::Success;
+
+    // The template's tables, and the storage their entries point into, which lives until
+    // CreateWorldObjectTemplate copies it.  Deques keep their elements in place as they grow.
+    std::deque<std::string> strings;
+    const auto Keep = [&](std::string s) { return strings.emplace_back(std::move(s)).c_str(); };
+    std::vector<Canvas::XGfxSurface *>  textureTable;
+    std::vector<Canvas::XGfxMaterial *> materialTable;
+    std::vector<Canvas::XGfxMeshData *> meshDataTable;
+    std::vector<Canvas::TemplateNodeDesc>       nodeTable;
+    std::vector<Canvas::TemplateMeshDesc>       meshTable;
+    std::vector<Canvas::TemplateCameraDesc>     cameraTable;
+    std::vector<Canvas::TemplateLightDesc>      lightTable;
+    std::vector<Canvas::TemplateSkeletonDesc>   skeletonTable;
+    std::vector<Canvas::AnimationTargetDesc>    targetTable;
+    std::vector<Canvas::AnimationClipDesc>      clipTable;
+    std::deque<std::vector<Canvas::TemplateBoneDesc>>   boneStorage;
+    std::deque<std::vector<uint32_t>>                   indexStorage;
+    std::deque<std::vector<float>>                      floatStorage;
+    std::deque<std::vector<Canvas::AnimationTrackDesc>> trackStorage;
 
     // -----------------------------------------------------------------
     // Textures: invoke the caller's loader for each referenced image.
@@ -1879,12 +1895,12 @@ Gem::Result BuildModel(
             if (options.TextureLoader(pDevice, scene.Textures[i], &pSurface))
             {
                 textures[i].Attach(pSurface);
-                pBuilder->AddTexture(textures[i], nullptr);
+                textureTable.push_back(pSurface);
             }
             else
             {
                 Canvas::LogWarn(pLogger,
-                    "BuildModel: texture %zu failed to load (path='%s', embedded=%s); slot will be unbound",
+                    "BuildWorldObjectTemplate: texture %zu failed to load (path='%s', embedded=%s); slot will be unbound",
                     i, scene.Textures[i].AbsoluteFilePath.c_str(),
                     scene.Textures[i].Embedded ? "true" : "false");
             }
@@ -1919,7 +1935,7 @@ Gem::Result BuildModel(
         gr = pDevice->CreateMaterial(&pMaterial);
         if (Gem::Failed(gr))
         {
-            Canvas::LogWarn(pLogger, "BuildModel: failed to create material %zu '%s'", i, srcMat.Name.c_str());
+            Canvas::LogWarn(pLogger, "BuildWorldObjectTemplate: failed to create material %zu '%s'", i, srcMat.Name.c_str());
             continue;
         }
 
@@ -1933,19 +1949,20 @@ Gem::Result BuildModel(
         BindRole(pMaterial.Get(), Canvas::MaterialLayerRole::Metallic,         srcMat.MetallicTextureIndex);
         BindRole(pMaterial.Get(), Canvas::MaterialLayerRole::AmbientOcclusion, srcMat.AmbientOcclusionTextureIndex);
         materials[i] = pMaterial;
-        pBuilder->AddMaterial(pMaterial, nullptr);
+        materialTable.push_back(pMaterial);
     }
 
     // -----------------------------------------------------------------
     // Mesh data: create GPU mesh data per imported mesh
     // -----------------------------------------------------------------
+    std::vector<Gem::TGemPtr<Canvas::XGfxMeshData>> meshData;
     std::vector<uint32_t> meshDataIndex(scene.Meshes.size(), Canvas::InvalidIndex);
     for (size_t meshIndex = 0; meshIndex < scene.Meshes.size(); ++meshIndex)
     {
         const ImportedMesh &srcMesh = scene.Meshes[meshIndex];
         if (srcMesh.Parts.empty())
         {
-            Canvas::LogWarn(pLogger, "BuildModel: skipping mesh '%s': no parts", srcMesh.Name.c_str());
+            Canvas::LogWarn(pLogger, "BuildWorldObjectTemplate: skipping mesh '%s': no parts", srcMesh.Name.c_str());
             continue;
         }
 
@@ -1964,7 +1981,7 @@ Gem::Result BuildModel(
             if (vertexCount == 0 || part.Normals.size() != part.Positions.size())
             {
                 Canvas::LogWarn(pLogger,
-                    "BuildModel: mesh '%s' part %zu: invalid vertex streams (positions=%zu normals=%zu); skipping",
+                    "BuildWorldObjectTemplate: mesh '%s' part %zu: invalid vertex streams (positions=%zu normals=%zu); skipping",
                     srcMesh.Name.c_str(), partIndex, part.Positions.size(), part.Normals.size());
                 continue;
             }
@@ -2006,7 +2023,7 @@ Gem::Result BuildModel(
 
         if (groups.empty())
         {
-            Canvas::LogWarn(pLogger, "BuildModel: mesh '%s': all parts skipped", srcMesh.Name.c_str());
+            Canvas::LogWarn(pLogger, "BuildWorldObjectTemplate: mesh '%s': all parts skipped", srcMesh.Name.c_str());
             continue;
         }
 
@@ -2019,17 +2036,17 @@ Gem::Result BuildModel(
         gr = pDevice->CreateMeshData(desc, &pMeshData);
         if (Gem::Failed(gr))
         {
-            Canvas::LogWarn(pLogger, "BuildModel: failed to create mesh data for '%s'", srcMesh.Name.c_str());
+            Canvas::LogWarn(pLogger, "BuildWorldObjectTemplate: failed to create mesh data for '%s'", srcMesh.Name.c_str());
             continue;
         }
 
-        gr = pBuilder->AddMeshData(pMeshData, &meshDataIndex[meshIndex]);
-        if (Gem::Failed(gr))
-            return gr;
+        meshDataIndex[meshIndex] = static_cast<uint32_t>(meshDataTable.size());
+        meshData.push_back(pMeshData);
+        meshDataTable.push_back(pMeshData);
     }
 
     // -----------------------------------------------------------------
-    // Hierarchy: which imported nodes are model nodes and which are bones
+    // Hierarchy: which imported nodes are template nodes and which are bones
     // -----------------------------------------------------------------
     const size_t nodeCount = scene.Nodes.size();
     std::vector<int32_t> parents(nodeCount, -1);
@@ -2039,7 +2056,7 @@ Gem::Result BuildModel(
         if (parentIndex >= 0 && static_cast<size_t>(parentIndex) < nodeCount && static_cast<size_t>(parentIndex) != ni)
             parents[ni] = parentIndex;
         else if (parentIndex >= 0)
-            Canvas::LogWarn(pLogger, "BuildModel: node %zu has an invalid parent index %d; treating it as a root", ni, parentIndex);
+            Canvas::LogWarn(pLogger, "BuildWorldObjectTemplate: node %zu has an invalid parent index %d; treating it as a root", ni, parentIndex);
     }
     const std::vector<int32_t> order = ParentsFirstOrder(parents);
 
@@ -2068,7 +2085,7 @@ Gem::Result BuildModel(
                 [nodeCount](int32_t b) { return b >= 0 && static_cast<size_t>(b) < nodeCount; });
         if (!bonesValid)
         {
-            Canvas::LogWarn(pLogger, "BuildModel: mesh '%s' has a skin bone outside the hierarchy; drawing it unskinned",
+            Canvas::LogWarn(pLogger, "BuildWorldObjectTemplate: mesh '%s' has a skin bone outside the hierarchy; drawing it unskinned",
                 scene.Meshes[meshIndex].Name.c_str());
             skinNode[meshIndex] = -1;
             continue;
@@ -2084,7 +2101,7 @@ Gem::Result BuildModel(
 
     try
     {
-        std::vector<uint32_t> modelNodeOf(nodeCount, Canvas::InvalidIndex);
+        std::vector<uint32_t> templateNodeOf(nodeCount, Canvas::InvalidIndex);
         std::vector<uint32_t> skeletonIndex(layout.Skeletons.size(), Canvas::InvalidIndex);
         std::vector<std::vector<uint32_t>> socketOf(layout.Skeletons.size());
 
@@ -2097,32 +2114,25 @@ Gem::Result BuildModel(
                 if (src.OwnerNode != ownerNode)
                     continue;
 
-                std::vector<std::string> names;
-                std::vector<Canvas::ModelBoneDesc> bones(src.Bones.size());
-                names.reserve(src.Bones.size());
-                for (size_t j = 0; j < src.Bones.size(); ++j)
-                {
-                    const size_t ni = static_cast<size_t>(src.Bones[j]);
-                    names.push_back(NodeName(ni));
-                }
+                std::vector<Canvas::TemplateBoneDesc> &bones = boneStorage.emplace_back(src.Bones.size());
                 for (size_t j = 0; j < src.Bones.size(); ++j)
                 {
                     // A root bone's parent is the owner; every other bone's is a bone.
                     const size_t ni = static_cast<size_t>(src.Bones[j]);
                     const int32_t p = parents[ni];
                     const bool parentIsBone = p >= 0 && layout.SkeletonOfNode[static_cast<size_t>(p)] == static_cast<int32_t>(s);
-                    bones[j].Name          = names[j].c_str();
+                    bones[j].Name          = Keep(NodeName(ni));
                     bones[j].ParentIndex   = parentIsBone ? layout.BoneOfNode[static_cast<size_t>(p)] : Canvas::InvalidIndex;
                     bones[j].RestTransform = scene.Nodes[ni].LocalTransform;
                 }
 
-                Canvas::ModelSkeletonDesc desc{};
-                const std::string name = ownerNode >= 0 ? NodeName(static_cast<size_t>(ownerNode)) + "_Skeleton" : std::string("Skeleton");
-                desc.Name      = name.c_str();
-                desc.NodeIndex = ownerNode >= 0 ? modelNodeOf[static_cast<size_t>(ownerNode)] : Canvas::InvalidIndex;
+                Canvas::TemplateSkeletonDesc desc{};
+                desc.Name      = Keep(ownerNode >= 0 ? NodeName(static_cast<size_t>(ownerNode)) + "_Skeleton" : std::string("Skeleton"));
+                desc.NodeIndex = ownerNode >= 0 ? templateNodeOf[static_cast<size_t>(ownerNode)] : Canvas::InvalidIndex;
                 desc.BoneCount = static_cast<uint32_t>(bones.size());
                 desc.pBones    = bones.data();
-                Gem::ThrowGemError(pBuilder->AddSkeleton(&desc, &skeletonIndex[s]));
+                skeletonIndex[s] = static_cast<uint32_t>(skeletonTable.size());
+                skeletonTable.push_back(desc);
                 socketOf[s].assign(bones.size(), Canvas::InvalidIndex);
             }
         };
@@ -2134,17 +2144,17 @@ Gem::Result BuildModel(
             const uint32_t j = layout.BoneOfNode[boneNode];
             if (socketOf[s][j] == Canvas::InvalidIndex)
             {
-                const std::string name = NodeName(boneNode) + "_Socket";
-                Canvas::ModelSocketDesc desc{};
-                desc.Name          = name.c_str();
-                desc.SkeletonIndex = skeletonIndex[s];
-                desc.BoneIndex     = j;
-                Gem::ThrowGemError(pBuilder->AddSocket(&desc, &socketOf[s][j]));
+                Canvas::TemplateNodeDesc desc{};
+                desc.Name                = Keep(NodeName(boneNode) + "_Socket");
+                desc.ParentSkeletonIndex = skeletonIndex[s];
+                desc.ParentBoneIndex     = j;
+                socketOf[s][j] = static_cast<uint32_t>(nodeTable.size());
+                nodeTable.push_back(desc);
             }
             return socketOf[s][j];
         };
 
-        // Model nodes, parents first.  A model node under a bone hangs from the bone's socket.
+        // Template nodes, parents first.  A template node under a bone hangs from the bone's socket.
         AddSkeletonsOwnedBy(-1);
         for (int32_t n : order)
         {
@@ -2152,16 +2162,16 @@ Gem::Result BuildModel(
             if (layout.SkeletonOfNode[ni] >= 0)
                 continue;
 
-            const std::string name = NodeName(ni);
-            Canvas::ModelNodeDesc desc{};
-            desc.Name      = name.c_str();
+            Canvas::TemplateNodeDesc desc{};
+            desc.Name           = Keep(NodeName(ni));
             desc.LocalTransform = scene.Nodes[ni].LocalTransform;
             const int32_t p = parents[ni];
             if (p >= 0)
                 desc.ParentIndex = layout.SkeletonOfNode[static_cast<size_t>(p)] >= 0
                     ? SocketFor(static_cast<size_t>(p))
-                    : modelNodeOf[static_cast<size_t>(p)];
-            Gem::ThrowGemError(pBuilder->AddNode(&desc, &modelNodeOf[ni]));
+                    : templateNodeOf[static_cast<size_t>(p)];
+            templateNodeOf[ni] = static_cast<uint32_t>(nodeTable.size());
+            nodeTable.push_back(desc);
             AddSkeletonsOwnedBy(n);
         }
 
@@ -2177,19 +2187,18 @@ Gem::Result BuildModel(
             if (!hasMesh && !hasLight && !hasCamera)
                 continue;
 
-            const uint32_t node = layout.SkeletonOfNode[ni] >= 0 ? SocketFor(ni) : modelNodeOf[ni];
+            const uint32_t node = layout.SkeletonOfNode[ni] >= 0 ? SocketFor(ni) : templateNodeOf[ni];
             const std::string nodeName = NodeName(ni);
 
             if (hasMesh)
             {
                 const size_t meshIndex = static_cast<size_t>(srcNode.MeshIndex);
-                const std::string name = nodeName + "_Mesh";
-                Canvas::ModelMeshDesc desc{};
-                desc.Name          = name.c_str();
+                Canvas::TemplateMeshDesc desc{};
+                desc.Name          = Keep(nodeName + "_Mesh");
                 desc.NodeIndex     = node;
                 desc.MeshDataIndex = meshDataIndex[meshIndex];
 
-                std::vector<uint32_t> skeletonBoneIndices;
+                std::vector<uint32_t> &skeletonBoneIndices = indexStorage.emplace_back();
                 const ImportedSkin &skin = scene.Meshes[meshIndex].Skin;
                 if (skinNode[meshIndex] == n)
                 {
@@ -2201,17 +2210,16 @@ Gem::Result BuildModel(
                     desc.pSkeletonBoneIndices = skeletonBoneIndices.data();
                     desc.pInvBindPoses        = skin.InvBindPoses.data();
                 }
-                Gem::ThrowGemError(pBuilder->AddMesh(&desc, nullptr));
+                meshTable.push_back(desc);
             }
 
             if (hasLight)
             {
                 const ImportedLight &srcLight = scene.Lights[static_cast<size_t>(srcNode.LightIndex)];
-                const std::string name = srcLight.Name.empty()
+                Canvas::TemplateLightDesc desc{};
+                desc.Name                        = Keep(srcLight.Name.empty()
                     ? ("ImportedLight_" + std::to_string(srcNode.LightIndex))
-                    : srcLight.Name;
-                Canvas::ModelLightDesc desc{};
-                desc.Name                        = name.c_str();
+                    : srcLight.Name);
                 desc.NodeIndex                   = node;
                 desc.Light.Type                 = srcLight.Type;
                 desc.Light.Color                = srcLight.Color;
@@ -2225,38 +2233,35 @@ Gem::Result BuildModel(
                     desc.Light.SpotInnerAngle = srcLight.SpotInnerAngle;
                     desc.Light.SpotOuterAngle = srcLight.SpotOuterAngle;
                 }
-                Gem::ThrowGemError(pBuilder->AddLight(&desc, nullptr));
+                lightTable.push_back(desc);
             }
 
             if (hasCamera)
             {
                 const ImportedCamera &srcCamera = scene.Cameras[static_cast<size_t>(srcNode.CameraIndex)];
-                const std::string name = srcCamera.Name.empty()
+                Canvas::TemplateCameraDesc desc{};
+                desc.Name               = Keep(srcCamera.Name.empty()
                     ? ("ImportedCamera_" + std::to_string(srcNode.CameraIndex))
-                    : srcCamera.Name;
-                Canvas::ModelCameraDesc desc{};
-                desc.Name               = name.c_str();
+                    : srcCamera.Name);
                 desc.NodeIndex          = node;
                 desc.Camera.NearClip    = srcCamera.NearClip;
                 desc.Camera.FarClip     = srcCamera.FarClip;
                 desc.Camera.FovAngle    = srcCamera.FovAngle;
                 desc.Camera.AspectRatio = srcCamera.AspectRatio;
-                Gem::ThrowGemError(pBuilder->AddCamera(&desc, nullptr));
+                cameraTable.push_back(desc);
             }
         }
 
         // -----------------------------------------------------------------
         // Animation targets and clips.  An imported node's tracks animate its bone when the
-        // node is a bone, and its model node otherwise.  Each node property that any clip
-        // animates becomes one animation target, added before the first clip that drives it.
+        // node is a bone, and its template node otherwise.  Each node property that any clip
+        // animates becomes one animation target.
         // -----------------------------------------------------------------
         std::map<std::pair<size_t, ImportedTransformProperty>, uint32_t> targetOf;
         for (const ImportedAnimationClip& srcClip : scene.AnimationClips)
         {
-            std::vector<std::vector<float>> packedValues;
-            std::vector<Canvas::AnimationTrackDesc> trackDescs;
-            std::vector<uint32_t> trackTargets;
-            packedValues.reserve(srcClip.Tracks.size());
+            std::vector<Canvas::AnimationTrackDesc> &trackDescs = trackStorage.emplace_back();
+            std::vector<uint32_t> &trackTargets = indexStorage.emplace_back();
             trackDescs.reserve(srcClip.Tracks.size());
             trackTargets.reserve(srcClip.Tracks.size());
 
@@ -2275,9 +2280,9 @@ Gem::Result BuildModel(
                     target.SkeletonIndex = skeletonIndex[static_cast<size_t>(layout.SkeletonOfNode[ni])];
                     target.Index         = layout.BoneOfNode[ni];
                 }
-                else if (modelNodeOf[ni] != Canvas::InvalidIndex)
+                else if (templateNodeOf[ni] != Canvas::InvalidIndex)
                 {
-                    target.Index = modelNodeOf[ni];
+                    target.Index = templateNodeOf[ni];
                 }
                 else
                 {
@@ -2288,11 +2293,14 @@ Gem::Result BuildModel(
 
                 auto [it, inserted] = targetOf.try_emplace({ ni, srcTrack.Property }, Canvas::InvalidIndex);
                 if (inserted)
-                    Gem::ThrowGemError(pBuilder->AddAnimationTarget(&target, &it->second));
+                {
+                    it->second = static_cast<uint32_t>(targetTable.size());
+                    targetTable.push_back(target);
+                }
 
                 const AnimationValueType valueType = rotation ? AnimationValueType::Quaternion : AnimationValueType::Float3;
                 const size_t components = Canvas::AnimationValueComponents(valueType);
-                std::vector<float>& packed = packedValues.emplace_back();
+                std::vector<float>& packed = floatStorage.emplace_back();
                 packed.reserve(srcTrack.Values.size() * components);
                 for (const Math::FloatVector4& v : srcTrack.Values)
                     for (size_t c = 0; c < components; ++c)
@@ -2314,20 +2322,40 @@ Gem::Result BuildModel(
             desc.pTracks       = trackDescs.data();
             desc.pTrackTargets = trackTargets.data();
             desc.TrackCount    = static_cast<uint32_t>(trackDescs.size());
-
-            gr = pBuilder->AddAnimationClip(&desc, nullptr);
-            if (Gem::Failed(gr))
-                Canvas::LogWarn(pLogger, "BuildModel: failed to add animation clip '%s'",
-                    srcClip.Name.c_str());
+            clipTable.push_back(desc);
         }
-
-        Gem::ThrowGemError(pBuilder->Build(ppModel));
     }
-    catch (const Gem::GemError &e)
+    catch (const std::bad_alloc &)
     {
-        Canvas::LogError(pLogger, "BuildModel: model '%s' failed: %s", modelName, GemResultString(e.Result()));
-        return e.Result();
+        return Gem::Result::OutOfMemory;
     }
+
+    Canvas::WorldObjectTemplateDesc desc{};
+    desc.MeshDataCount        = static_cast<uint32_t>(meshDataTable.size());
+    desc.ppMeshData           = meshDataTable.data();
+    desc.MaterialCount        = static_cast<uint32_t>(materialTable.size());
+    desc.ppMaterials          = materialTable.data();
+    desc.TextureCount         = static_cast<uint32_t>(textureTable.size());
+    desc.ppTextures           = textureTable.data();
+    desc.NodeCount            = static_cast<uint32_t>(nodeTable.size());
+    desc.pNodes               = nodeTable.data();
+    desc.MeshCount            = static_cast<uint32_t>(meshTable.size());
+    desc.pMeshes              = meshTable.data();
+    desc.CameraCount          = static_cast<uint32_t>(cameraTable.size());
+    desc.pCameras             = cameraTable.data();
+    desc.LightCount           = static_cast<uint32_t>(lightTable.size());
+    desc.pLights              = lightTable.data();
+    desc.SkeletonCount        = static_cast<uint32_t>(skeletonTable.size());
+    desc.pSkeletons           = skeletonTable.data();
+    desc.AnimationTargetCount = static_cast<uint32_t>(targetTable.size());
+    desc.pAnimationTargets    = targetTable.data();
+    desc.AnimationClipCount   = static_cast<uint32_t>(clipTable.size());
+    desc.pAnimationClips      = clipTable.data();
+
+    gr = pEngine->GetAssetLibrary()->CreateWorldObjectTemplate(desc, templateName, ppTemplate);
+    if (Gem::Failed(gr))
+        Canvas::LogError(pLogger, "BuildWorldObjectTemplate: template '%s' failed: %s", templateName, GemResultString(gr));
+    return gr;
 
     return Gem::Result::Success;
 }

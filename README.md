@@ -30,9 +30,9 @@ Key concepts:
 
 | Concept                             | Description                                                                                                                                                        |
 |-------------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| **XEngine**                         | Root object.  Makes game sessions, and creates fonts and model builders.                                                                                           |
+| **XEngine**                         | Root object.  Makes game sessions, holds the asset library, and creates fonts.                                                                                     |
 | **XWorld / XSceneNode**             | A world and its scene graph, a hierarchical transform graph.  Nodes carry local rotation (quaternion), translation, and scale; global transforms are lazily computed with dirty-flag propagation. |
-| **XWorldObject**                    | The identity and state of something in a world, such as a model instance.  Made of the scene nodes under its root node.                                            |
+| **XWorldObject**                    | The identity and state of something in a world, such as a template instance.  Made of the scene nodes under its root node.                                         |
 | **XCamera**                         | Perspective camera (FOV, near/far clip, aspect ratio, exposure compensation).  Attaches to a scene node for positioning.                                           |
 | **XLight**                          | Point, directional, spot, ambient, and area light types with attenuation and spot-angle parameters.                                                                |
 | **XMeshInstance**                   | Draws GPU mesh data on a scene node.                                                                                                                               |

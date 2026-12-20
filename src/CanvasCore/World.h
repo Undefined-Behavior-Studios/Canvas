@@ -123,7 +123,7 @@ public: // XWorld methods
 
     GEMMETHOD_(XSceneNode *, GetRootNode)();
 
-    GEMMETHOD(EmplaceWorldObject)(_In_opt_ XModel *pModel, _In_opt_z_ const char *name, _Out_opt_ XWorldObject **ppObject) final;
+    GEMMETHOD(EmplaceWorldObject)(_In_opt_ XWorldObjectTemplate *pTemplate, _In_opt_z_ const char *name, _Out_opt_ XWorldObject **ppObject) final;
     GEMMETHOD(ActivateObject)(_In_ XWorldObject *pObject) final;
     GEMMETHOD(DeactivateObject)(_In_ XWorldObject *pObject) final;
     GEMMETHOD(RemoveWorldObject)(_In_ XWorldObject *pObject) final;
