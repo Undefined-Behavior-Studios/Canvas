@@ -401,7 +401,7 @@ enum class AssetType : uint32_t
 };
 ```
 
-This covers everything `XModel` round-trips except its model-level active-camera and bounds designation (see [Future Directions](#future-directions)).
+This covers everything `XWorldObjectTemplate` round-trips except its template-level bounds (see [Future Directions](#future-directions)).
 
 ### Compression
 
@@ -1287,7 +1287,7 @@ Directions the current design leaves room for, by area. This section is not part
 ### Content
 
 - **Per-instance overrides**: a placement's nested instance is an unmodified instance of the placed bundle. Overrides such as material swaps or script parameters would extend `CpkgPlacementData` with an override list.
-- **Bundle-level settings**: there is no asset type for the model-level metadata `XModel` carries (the active-camera-node designation, overall bounds). It would need its own `AssetType` value and schema.
+- **Bundle-level settings**: there is no asset type for the template-level metadata `XWorldObjectTemplate` carries, such as its overall bounds. It would need its own `AssetType` value and schema.
 - **World attributes**: `CpkgWorldSettingsData` holds the world-wide settings the engine has today. Settings such as gravity, spawn points, or global lighting would extend it as the engine grows them.
 - **World variants**: content subsets of one world toggled on and off at runtime, such as a town before and after its destruction.
 - **Local sky overrides**: volumes that override the active skybox within a bounded area and blend by camera position.
