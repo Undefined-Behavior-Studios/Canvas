@@ -223,7 +223,7 @@ TEST(SceneStructureListenerTest, ReportsStructureChanges)
     EXPECT_TRUE(Succeeded(pEngine->CreateLight(LightType::Point, &pLight)));
     EXPECT_TRUE(Succeeded(pSubtreeChild->BindElement(pLight)));
     pLeafA->SetLocalTranslation(kOffset);
-    EXPECT_TRUE(Succeeded(pLeafB->MoveBefore(pLeafA)));
+    EXPECT_TRUE(Succeeded(pLeafB->Move(pLeafA->GetParent(), pLeafA)));
     EXPECT_EQ(listener.Take(), Calls{}) << "Another graph, a move, and a reorder";
 
     EXPECT_TRUE(Succeeded(pSubtree->Move(pLeafA)));

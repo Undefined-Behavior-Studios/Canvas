@@ -661,23 +661,20 @@ XAnimation : public Gem::XGeneric
 struct
 XSceneNode : public XObject
 {
-    GEM_INTERFACE_DECLARE(XSceneNode, 0x634623C90593424F);
+    GEM_INTERFACE_DECLARE(XSceneNode, 0x33A9332FC9569467);
 
     // Makes a node in this node's world as this node's last child, which retains it.  Sets
     // *ppNode, when ppNode is not nullptr, to a strong reference to the node, or to nullptr on
     // failure.
     GEMMETHOD(EmplaceChildNode)(_In_opt_z_ const char *name, _Out_opt_ XSceneNode **ppNode) = 0;
 
-    // Each moves this node, with its subtree, in one step, transferring its retention from its
-    // parent to its new parent.  Move makes it the last child of pNewParent, or, when pNewParent
-    // is nullptr, takes it out of its graph, which destroys it unless another strong reference
-    // retains it.  MoveBefore and MoveAfter place it just before or after pSibling, under
-    // pSibling's parent.  Returns Gem::Result::InvalidArg when this node is a world's root node,
-    // the new parent is in another world or in this node's subtree, or pSibling is nullptr,
-    // this node, or has no parent.
-    GEMMETHOD(Move)(_In_opt_ XSceneNode *pNewParent) = 0;
-    GEMMETHOD(MoveBefore)(_In_ XSceneNode *pSibling) = 0;
-    GEMMETHOD(MoveAfter)(_In_ XSceneNode *pSibling) = 0;
+    // Moves this node, with its subtree, in one step, transferring its retention from its parent
+    // to pNewParent.  Makes it a child of pNewParent, just before pBefore, or last when pBefore
+    // is nullptr.  When pNewParent is nullptr, takes it out of its graph, which destroys it
+    // unless another strong reference retains it.  Returns Gem::Result::InvalidArg when pBefore
+    // is not a child of pNewParent, this node is a world's root node, or the new parent is in
+    // another world or in this node's subtree.
+    GEMMETHOD(Move)(_In_opt_ XSceneNode *pNewParent, _In_opt_ XSceneNode *pBefore = nullptr) = 0;
     GEMMETHOD(BindElement)(_In_ XSceneElement *pElement) = 0;
 
     GEMMETHOD_(XSceneNode *, GetParent)() = 0;
@@ -896,7 +893,7 @@ XLight : public XSceneElement
 struct
 XWorld : public XObject
 {
-    GEM_INTERFACE_DECLARE(XWorld, 0xCEB77864C904B06C);
+    GEM_INTERFACE_DECLARE(XWorld, 0xA491787533809D57);
 
     GEMMETHOD_(XGfxDevice *, GetDevice)() = 0;
     GEMMETHOD_(XSceneNode *, GetRootNode)() = 0;
@@ -936,13 +933,12 @@ XWorld : public XObject
     // Returns the current background (never nullptr).
     GEMMETHOD_(const GfxBackgroundDesc *, GetBackground)() const = 0;
 
-    // UI graphs of the world's screen-space UI, such as its HUD and menus.
-    // The world holds each UI graph it creates until RemoveUIGraph or the
-    // world's release.  Update updates them after the scene graph, in the
-    // order they were created; XRenderer::RenderUIGraph renders each into
-    // a view.  A UI graph shown independently of every world is added
-    // with XGameSession::EmplaceUIGraph.
-    GEMMETHOD(CreateUIGraph)(XUIGraph **ppGraph) = 0;
+    // Makes a UI graph of the world's screen-space UI, such as its HUD and menus, which the world
+    // retains until RemoveUIGraph.  Update updates the world's UI graphs after the scene graph, in
+    // the order they were emplaced; XRenderer::RenderUIGraph renders each into a view.  ppGraph,
+    // which may be nullptr, receives a strong reference to it, or nullptr on failure.  A UI graph
+    // shown independently of every world is made with XGameSession::EmplaceUIGraph.
+    GEMMETHOD(EmplaceUIGraph)(_Out_opt_ XUIGraph **ppGraph) = 0;
     // Returns Gem::Result::NotFound when pGraph is not one of this world's
     // UI graphs.
     GEMMETHOD(RemoveUIGraph)(XUIGraph *pGraph) = 0;
@@ -1451,10 +1447,20 @@ struct XUITextElement : public XUIElement
 //------------------------------------------------------------------------------------------------
 struct XUINode : public XObject
 {
-    GEM_INTERFACE_DECLARE(XUINode, 0x0CFA4C8B28AD2E82);
+    GEM_INTERFACE_DECLARE(XUINode, 0xD580F56C04B169A3);
 
-    GEMMETHOD(AddChild)(_In_ XUINode* pChild) = 0;
-    GEMMETHOD(RemoveChild)(_In_ XUINode* pChild) = 0;
+    // Makes a node in this node's UI graph as this node's last child, which retains it.  Sets
+    // *ppNode, when ppNode is not nullptr, to a strong reference to the node, or to nullptr on
+    // failure.
+    GEMMETHOD(EmplaceChildNode)(_In_opt_z_ const char* name, _Out_opt_ XUINode** ppNode) = 0;
+
+    // Moves this node, with its subtree, in one step, transferring its retention from its parent
+    // to pNewParent.  Makes it a child of pNewParent, just before pBefore, or last when pBefore
+    // is nullptr.  When pNewParent is nullptr, takes it out of its tree, which destroys it
+    // unless another strong reference retains it.  Returns Gem::Result::InvalidArg when pBefore
+    // is not a child of pNewParent, this node is its UI graph's root node, or the new parent is
+    // in another UI graph or in this node's subtree.
+    GEMMETHOD(Move)(_In_opt_ XUINode* pNewParent, _In_opt_ XUINode* pBefore = nullptr) = 0;
     GEMMETHOD_(XUINode*, GetParent)() = 0;
     GEMMETHOD_(XUINode*, GetFirstChild)() = 0;
     GEMMETHOD_(XUINode*, GetNextSibling)() = 0;
@@ -1497,11 +1503,10 @@ struct XUINode : public XObject
 //------------------------------------------------------------------------------------------------
 struct XUIGraph : public XObject
 {
-    GEM_INTERFACE_DECLARE(XUIGraph, 0x29E4EEBC2E184F12);
+    GEM_INTERFACE_DECLARE(XUIGraph, 0x87071772ABB81654);
 
     GEMMETHOD_(XGfxDevice *, GetDevice)() = 0;
     GEMMETHOD(RemoveElement)(XUIElement* pElement) = 0;
-    GEMMETHOD(CreateNode)(XUINode* pParent, XUINode** ppNode) = 0;
     GEMMETHOD_(XUINode*, GetRootNode)() = 0;
 
     // The graph's bounds: a rectangle in the pixels of the view it renders into, which the root

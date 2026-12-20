@@ -480,12 +480,12 @@ TEST(CanvasEventsTest, ReleasingExpiredHandlersMayChangeWhatUpdateWalks)
         Gem::TGemPtr<Canvas::XUIGraph> pGraph;
         ASSERT_TRUE(Succeeded(CreateTestUIGraph(pEngine, &pGraph)));
         Gem::TGemPtr<Canvas::XUINode> pNode, pChild;
-        ASSERT_TRUE(Succeeded(pGraph->CreateNode(nullptr, &pNode)));
-        ASSERT_TRUE(Succeeded(pGraph->CreateNode(pNode, &pChild)));
+        ASSERT_TRUE(Succeeded(pGraph->GetRootNode()->EmplaceChildNode(nullptr, &pNode)));
+        ASSERT_TRUE(Succeeded(pNode->EmplaceChildNode(nullptr, &pChild)));
         bool destroyed = false;
         Canvas::XUINode *pRemoved = pNode;
         addExpiring(pNode, &destroyed,
-            [&]() { EXPECT_TRUE(Succeeded(pGraph->GetRootNode()->RemoveChild(pRemoved))); });
+            [&]() { EXPECT_TRUE(Succeeded(pRemoved->Move(nullptr))); });
         pNode = nullptr;
         pChild = nullptr;
         ASSERT_TRUE(Succeeded(pGraph->Update()));
@@ -509,9 +509,9 @@ TEST(CanvasEventsTest, ReleasingExpiredHandlersMayChangeWhatUpdateWalks)
     // A UI graph of a world that an expired handler of one of its nodes removes from the world
     {
         Gem::TGemPtr<Canvas::XUIGraph> pGraph;
-        ASSERT_TRUE(Succeeded(pWorld->CreateUIGraph(&pGraph)));
+        ASSERT_TRUE(Succeeded(pWorld->EmplaceUIGraph(&pGraph)));
         Gem::TGemPtr<Canvas::XUINode> pNode;
-        ASSERT_TRUE(Succeeded(pGraph->CreateNode(nullptr, &pNode)));
+        ASSERT_TRUE(Succeeded(pGraph->GetRootNode()->EmplaceChildNode(nullptr, &pNode)));
         bool destroyed = false;
         Canvas::XUIGraph *pRemoved = pGraph;
         addExpiring(pNode, &destroyed,
@@ -588,9 +588,9 @@ TEST(CanvasEventsTest, Threads)
     Gem::TGemPtr<Canvas::XWorldObject> pLever;
     ASSERT_TRUE(Succeeded(pWorld->EmplaceWorldObject(nullptr, "Lever", &pLever)));
     Gem::TGemPtr<Canvas::XUIGraph> pHud;
-    ASSERT_TRUE(Succeeded(pWorld->CreateUIGraph(&pHud)));
+    ASSERT_TRUE(Succeeded(pWorld->EmplaceUIGraph(&pHud)));
     Gem::TGemPtr<Canvas::XUINode> pButton;
-    ASSERT_TRUE(Succeeded(pHud->CreateNode(nullptr, &pButton)));
+    ASSERT_TRUE(Succeeded(pHud->GetRootNode()->EmplaceChildNode(nullptr, &pButton)));
 
     Gem::TGemPtr<TestHandler> pHandler = MakeTestHandler();
     for (Gem::XGeneric *pObject : { static_cast<Gem::XGeneric *>(pWorld.Get()), static_cast<Gem::XGeneric *>(pLever.Get()),
@@ -641,7 +641,7 @@ TEST(CanvasEventsTest, Threads)
     std::thread([&]
     {
         ASSERT_TRUE(Succeeded(CreateTestUIGraph(pEngine, &pConsole)));
-        ASSERT_TRUE(Succeeded(pConsole->CreateNode(nullptr, &pLine)));
+        ASSERT_TRUE(Succeeded(pConsole->GetRootNode()->EmplaceChildNode(nullptr, &pLine)));
         ASSERT_TRUE(Succeeded(GetSource(pLine)->AddHandler(ping, pHandler)));
         EXPECT_TRUE(Succeeded(Canvas::RaiseEvent(pLine.Get(), PingEvent{})));
     }).join();
@@ -661,8 +661,8 @@ TEST(CanvasEventsTest, Routing)
     ASSERT_TRUE(Succeeded(CreateTestUIGraph(pEngine, &pGraph)));
     Canvas::XUINode *pRoot = pGraph->GetRootNode();
     Gem::TGemPtr<Canvas::XUINode> pPanel, pButton;
-    ASSERT_TRUE(Succeeded(pGraph->CreateNode(nullptr, &pPanel)));
-    ASSERT_TRUE(Succeeded(pGraph->CreateNode(pPanel, &pButton)));
+    ASSERT_TRUE(Succeeded(pGraph->GetRootNode()->EmplaceChildNode(nullptr, &pPanel)));
+    ASSERT_TRUE(Succeeded(pPanel->EmplaceChildNode(nullptr, &pButton)));
     Gem::TGemPtr<Canvas::XEventSource> pButtonSource = GetSource(pButton);
 
     // Each handler records the node whose handlers are being called, and the phase
@@ -711,7 +711,7 @@ TEST(CanvasEventsTest, Routing)
 
     // A node removed from its parent no longer routes to it
     calls.clear();
-    ASSERT_TRUE(Succeeded(pPanel->RemoveChild(pButton)));
+    ASSERT_TRUE(Succeeded(pButton->Move(nullptr)));
     ASSERT_TRUE(Succeeded(Canvas::RaiseEvent(pButton.Get(), PressedEvent{})));
     EXPECT_EQ(std::vector<std::string>({ "button target", "button target" }), calls);
 }

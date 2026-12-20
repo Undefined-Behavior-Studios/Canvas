@@ -69,60 +69,104 @@ void CUINodeImpl::UnlinkChild(ChildNode* pEntry)
     delete pEntry;
 }
 
-GEMMETHODIMP CUINodeImpl::AddChild(_In_ XUINode* pChild)
+Gem::Result CUINodeImpl::LinkChild(CUINodeImpl* pChild, ChildNode* pBefore)
 {
-    if (!pChild)
-        return Gem::Result::BadPointer;
-
-    CUINodeImpl* pImpl = GetImpl(pChild);
-    if (pImpl->m_pParent == this)
-        return Gem::Result::Success;
-
-    // A node is never added to its own subtree
-    for (CUINodeImpl* pAncestor = this; pAncestor; pAncestor = pAncestor->m_pParent)
-    {
-        if (pAncestor == pImpl)
-            return Gem::Result::InvalidArg;
-    }
-
+    // The new entry holds the child before its old entry releases it
     ChildNode* pEntry = new (std::nothrow) ChildNode();
     if (!pEntry)
         return Gem::Result::OutOfMemory;
     pEntry->pNode = pChild;
 
-    if (pImpl->m_pParent)
-        pImpl->m_pParent->UnlinkChild(pImpl->m_pMyEntry);
+    if (pChild->m_pParent)
+        pChild->m_pParent->UnlinkChild(pChild->m_pMyEntry);
 
-    pImpl->m_pParent = this;
-    pImpl->m_pMyEntry = pEntry;
-    pImpl->SetCallbackThread(m_CallbackThread);
-
-    if (!m_pFirstChild)
-    {
-        m_pFirstChild = pEntry;
-        m_pLastChild = pEntry;
-    }
+    pEntry->pNext = pBefore;
+    pEntry->pPrev = pBefore ? pBefore->pPrev : m_pLastChild;
+    if (pEntry->pPrev)
+        pEntry->pPrev->pNext = pEntry;
     else
-    {
-        pEntry->pPrev = m_pLastChild;
-        m_pLastChild->pNext = pEntry;
+        m_pFirstChild = pEntry;
+    if (pBefore)
+        pBefore->pPrev = pEntry;
+    else
         m_pLastChild = pEntry;
-    }
 
+    pChild->m_pParent = this;
+    pChild->m_pMyEntry = pEntry;
+    pChild->SetCallbackThread(m_CallbackThread);
     return Gem::Result::Success;
 }
 
-GEMMETHODIMP CUINodeImpl::RemoveChild(_In_ XUINode* pChild)
+GEMMETHODIMP CUINodeImpl::EmplaceChildNode(const char* name, XUINode** ppNode)
 {
-    if (!pChild)
-        return Gem::Result::BadPointer;
+    if (ppNode)
+        *ppNode = nullptr;
 
-    CUINodeImpl* pImpl = GetImpl(pChild);
-    if (pImpl->m_pParent != this)
-        return Gem::Result::InvalidArg;
+    Gem::TGemPtr<CUINodeImpl> pNode;
+    Gem::Result result = CreateAndRegister(&pNode, m_pEngine, name, m_pScope);
+    if (Gem::Succeeded(result))
+        result = LinkChild(pNode, nullptr);
+    if (Gem::Failed(result))
+        return result;
 
-    UnlinkChild(pImpl->m_pMyEntry);
+    if (ppNode)
+        *ppNode = pNode.Detach();
     return Gem::Result::Success;
+}
+
+GEMMETHODIMP CUINodeImpl::Move(XUINode* pNewParent, XUINode* pBefore)
+{
+    if ((pNewParent && pNewParent->GetEngine() != m_pEngine) || (pBefore && pBefore->GetEngine() != m_pEngine))
+    {
+        Canvas::LogError(m_pEngine->GetLogger(), "XUINode::Move: the new parent or pBefore was created by another engine");
+        return Gem::Result::InvalidArg;
+    }
+    CUINodeImpl* pParent = GetImpl(pNewParent);
+    CUINodeImpl* pBeforeImpl = GetImpl(pBefore);
+    if (pBeforeImpl && (!pParent || pBeforeImpl->m_pParent != pParent))
+    {
+        Canvas::LogError(m_pEngine->GetLogger(), "XUINode::Move: pBefore is not a child of the new parent");
+        return Gem::Result::InvalidArg;
+    }
+
+    // A node placed before itself is already in place
+    if (pBeforeImpl == this)
+        return Gem::Result::Success;
+
+    if (m_IsGraphRoot)
+    {
+        Canvas::LogError(m_pEngine->GetLogger(), "XUINode::Move: a UI graph's root node does not move");
+        return Gem::Result::InvalidArg;
+    }
+
+    if (!pParent)
+    {
+        if (m_pParent)
+        {
+            // The parent may hold the last reference to this node
+            Gem::TGemPtr<XUINode> pKeepAlive(this);
+            m_pParent->UnlinkChild(m_pMyEntry);
+        }
+        return Gem::Result::Success;
+    }
+
+    if (pParent->m_pScope != m_pScope)
+    {
+        Canvas::LogError(m_pEngine->GetLogger(), "XUINode::Move: the new parent is in another UI graph");
+        return Gem::Result::InvalidArg;
+    }
+
+    // A node is never its own ancestor
+    for (CUINodeImpl* pAncestor = pParent; pAncestor; pAncestor = pAncestor->m_pParent)
+    {
+        if (pAncestor == this)
+        {
+            Canvas::LogError(m_pEngine->GetLogger(), "XUINode::Move: the new parent is in this node's subtree");
+            return Gem::Result::InvalidArg;
+        }
+    }
+
+    return pParent->LinkChild(this, pBeforeImpl ? pBeforeImpl->m_pMyEntry : nullptr);
 }
 
 GEMMETHODIMP_(XUINode*) CUINodeImpl::GetFirstChild()

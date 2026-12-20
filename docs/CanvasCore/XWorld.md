@@ -108,19 +108,18 @@ const GfxBackgroundDesc *GetBackground() const;
 
 ## UI Graphs
 
-### CreateUIGraph, RemoveUIGraph
+### EmplaceUIGraph, RemoveUIGraph
 
 ```cpp
-Gem::Result CreateUIGraph(XUIGraph **ppGraph);
+Gem::Result EmplaceUIGraph(XUIGraph **ppGraph);
 Gem::Result RemoveUIGraph(XUIGraph *pGraph);
 ```
 
-`CreateUIGraph` creates a UI graph for the world's screen-space UI, such as its HUD and menus, and holds it until `RemoveUIGraph` or the world's release. `*ppGraph` receives the UI graph. The world updates its UI graphs after its scene content, in the order they were created; [`XRenderer::RenderUIGraph`](XRenderer.md#renderuigraph) renders each into a view. A UI graph shown independently of every world is created with `XEngine::CreateUIGraph`.
+`EmplaceUIGraph` makes a UI graph for the world's screen-space UI, such as its HUD and menus, which the world retains until `RemoveUIGraph` or the world's destruction. `ppGraph`, which may be `nullptr`, receives a strong reference to it. The world updates its UI graphs after its scene content, in the order they were emplaced; [`XRenderer::RenderUIGraph`](XRenderer.md#renderuigraph) renders each into a view. A UI graph shown independently of every world is made with [`XGameSession::EmplaceUIGraph`](XGameSession.md#emplaceuigraph-removeuigraph).
 
 | Result        | When                                                     |
 |---------------|----------------------------------------------------------|
-| `BadPointer`  | `CreateUIGraph`: `ppGraph` is `nullptr`                  |
-| `OutOfMemory` | `CreateUIGraph`: the UI graph cannot be created          |
+| `OutOfMemory` | `EmplaceUIGraph`: the UI graph cannot be made; `*ppGraph`, when given, is `nullptr` |
 | `NotFound`    | `RemoveUIGraph`: `pGraph` is not one of this world's UI graphs |
 
 ## Frame

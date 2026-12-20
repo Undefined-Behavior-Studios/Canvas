@@ -177,31 +177,9 @@ Gem::Result CUIDrawBuilder::AddGlyphRun(uint32_t glyphCount, GfxUIGlyph **ppGlyp
 //------------------------------------------------------------------------------------------------
 void CUIGraph::Initialize()
 {
-    Gem::ThrowGemError(CreateAndRegister(&m_pRootNode, m_pEngine, "UIRoot")); // throw(Gem::GemError)
+    Gem::ThrowGemError(CreateAndRegister(&m_pRootNode, m_pEngine, "UIRoot", std::make_shared<NodeScope>())); // throw(Gem::GemError, std::bad_alloc)
+    m_pRootNode->SetGraphRoot();
     m_GlyphAtlas.CacheId = s_NextGlyphCacheId++;
-}
-
-//------------------------------------------------------------------------------------------------
-Gem::Result CUIGraph::CreateNode(XUINode* pParent, XUINode** ppNode)
-{
-    if (!ppNode)
-        return Gem::Result::BadPointer;
-
-    *ppNode = nullptr;
-
-    XUINode* pParentNode = pParent ? pParent : m_pRootNode.Get();
-
-    Gem::TGemPtr<CUINodeImpl> pNode;
-    Gem::Result result = CreateAndRegister(&pNode, m_pEngine, "UINode");
-    if (Gem::Failed(result))
-        return result;
-    pNode->SetCallbackThread(m_CallbackThread);
-    result = pParentNode->AddChild(pNode.Get());
-    if (Gem::Failed(result))
-        return result;
-
-    *ppNode = pNode.Detach();
-    return Gem::Result::Success;
 }
 
 //------------------------------------------------------------------------------------------------

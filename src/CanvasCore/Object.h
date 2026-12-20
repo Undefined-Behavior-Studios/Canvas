@@ -11,6 +11,15 @@ namespace Canvas
 {
 
 //------------------------------------------------------------------------------------------------
+// The scope a node moves in: the nodes of one world, of one UI graph, or of a scene graph outside
+// any world.  Each node shares its scope with the nodes it moves among, and a node moves only
+// under a node of its own scope.  Shared, so a scope outlives its world or UI graph while the app
+// holds its nodes.
+struct NodeScope
+{
+};
+
+//------------------------------------------------------------------------------------------------
 template<class _Base>
 class TObject :
     public Gem::TGeneric<_Base>
