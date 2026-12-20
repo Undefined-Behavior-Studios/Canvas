@@ -108,17 +108,22 @@ public:
     static constexpr float kSunPeakIntensity    = 4.0f;   // tuned for HDR lit scene
     static constexpr float kMoonPeakIntensity   = kSunPeakIntensity / 40.0f;
 
-    void Initialize(
-        Canvas::XEngine*           pEngine,
-        Canvas::XWorld*       pWorld)
+    void Initialize(Canvas::XWorld* pWorld)
     {
-        Gem::ThrowGemError(pEngine->CreateLight(Canvas::LightType::Directional, &m_pSun, "Sun"));
-        Gem::ThrowGemError(pEngine->CreateLight(Canvas::LightType::Directional, &m_pMoon, "Moon"));
-        Gem::ThrowGemError(pEngine->CreateLight(Canvas::LightType::Ambient,     &m_pAmbient, "Ambient"));
+        Canvas::XSceneNode* pRoot = pWorld->GetRootNode();
+        Gem::ThrowGemError(pRoot->EmplaceChildNode("SunNode", &m_pSunNode));
+        Gem::ThrowGemError(pRoot->EmplaceChildNode("MoonNode", &m_pMoonNode));
+        Gem::ThrowGemError(pRoot->EmplaceChildNode("AmbientNode", &m_pAmbientNode));
 
-        m_pSun->SetFlags(Canvas::LightFlags::Enabled | Canvas::LightFlags::CastsShadows);
-        m_pMoon->SetFlags(Canvas::LightFlags::Enabled | Canvas::LightFlags::CastsShadows);
-        m_pAmbient->SetFlags(Canvas::LightFlags::Enabled);
+        Canvas::LightDesc dirLight;
+        dirLight.Type  = Canvas::LightType::Directional;
+        dirLight.Flags = Canvas::LightFlags::Enabled | Canvas::LightFlags::CastsShadows;
+        Canvas::LightDesc ambient;
+        ambient.Type   = Canvas::LightType::Ambient;
+        ambient.Flags  = Canvas::LightFlags::Enabled;
+        Gem::ThrowGemError(m_pSunNode->EmplaceLight(dirLight, "Sun", &m_pSun));
+        Gem::ThrowGemError(m_pMoonNode->EmplaceLight(dirLight, "Moon", &m_pMoon));
+        Gem::ThrowGemError(m_pAmbientNode->EmplaceLight(ambient, "Ambient", &m_pAmbient));
 
         // Per-light shadow resolution + bias.  The shadow frustum extent
         // depends on the loaded terrain (heightScale drives shadow tail
@@ -130,15 +135,6 @@ public:
             pDirLight->SetShadowResolution(2048);
             pDirLight->SetShadowDepthBias(1e-4f, 2.0f, 0.5f);
         }
-
-        Canvas::XSceneNode* pRoot = pWorld->GetRootNode();
-        Gem::ThrowGemError(pRoot->EmplaceChildNode("SunNode", &m_pSunNode));
-        Gem::ThrowGemError(pRoot->EmplaceChildNode("MoonNode", &m_pMoonNode));
-        Gem::ThrowGemError(pRoot->EmplaceChildNode("AmbientNode", &m_pAmbientNode));
-
-        m_pSunNode->BindElement(m_pSun);
-        m_pMoonNode->BindElement(m_pMoon);
-        m_pAmbientNode->BindElement(m_pAmbient);
 
         // Initial state - start at a sunrise-ish angle so the user sees colored
         // lighting on the first frame.  TimeString interprets phase=0.25 as
@@ -640,10 +636,6 @@ class CTerrainApp
                 Gem::TGemPtr<Canvas::XGfxMeshData> pMesh;
                 Gem::ThrowGemError(m_pGfxDevice->CreateMeshData(meshDesc, &pMesh));
 
-                Gem::TGemPtr<Canvas::XMeshInstance> pInstance;
-                Gem::ThrowGemError(m_pEngine->CreateMeshInstance(&pInstance, meshName));
-                pInstance->SetMeshData(pMesh);
-
                 Gem::TGemPtr<Canvas::XSceneNode> pNode;
                 Gem::ThrowGemError(m_pTerrainRootNode->EmplaceChildNode(meshName, &pNode));
                 // Subtile placement is relative to the terrain root, which
@@ -652,7 +644,8 @@ class CTerrainApp
                     static_cast<float>(tx) * subSizeWorld,
                     static_cast<float>(ty) * subSizeWorld,
                     0.0f, 1.0f });
-                pNode->BindElement(pInstance);
+                Gem::TGemPtr<Canvas::XMeshInstance> pInstance;
+                Gem::ThrowGemError(pNode->EmplaceMeshInstance(pMesh, meshName, &pInstance));
 
                 m_SubtileMeshes   .push_back(std::move(pMesh));
                 m_SubtileInstances.push_back(std::move(pInstance));
@@ -961,15 +954,15 @@ public:
                 Canvas::GfxFormat::R16G16B16A16_Float, 4));
 
             initStep = "create_camera";
-            Gem::TGemPtr<Canvas::XCamera> pCamera;
-            Gem::ThrowGemError(pEngine->CreateCamera(&pCamera, "MainCamera"));
-            pCamera->SetNearClip(0.5f);
-            pCamera->SetFarClip(4000.0f);
-            pCamera->SetFovAngle(static_cast<float>(Canvas::Math::Pi / 3.0));
+            Canvas::CameraDesc cameraDesc;
+            cameraDesc.NearClip = 0.5f;
+            cameraDesc.FarClip  = 4000.0f;
+            cameraDesc.FovAngle = static_cast<float>(Canvas::Math::Pi / 3.0);
 
             Gem::TGemPtr<Canvas::XSceneNode> pCameraNode;
             Gem::ThrowGemError(pWorld->GetRootNode()->EmplaceChildNode("MainCameraNode", &pCameraNode));
-            pCameraNode->BindElement(pCamera);
+            Gem::TGemPtr<Canvas::XCamera> pCamera;
+            Gem::ThrowGemError(pCameraNode->EmplaceCamera(cameraDesc, "MainCamera", &pCamera));
 
             // Stash early so LoadTerrain can use them.
             m_pEngine = pEngine;
@@ -983,7 +976,7 @@ public:
 
             initStep = "init_day_night";
             m_DayNight.SetCycleSeconds(m_CycleSeconds);
-            m_DayNight.Initialize(pEngine, pWorld);
+            m_DayNight.Initialize(pWorld);
 
             initStep = "load_terrain";
             if (!LoadTerrain())

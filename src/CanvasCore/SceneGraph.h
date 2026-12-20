@@ -29,7 +29,6 @@ public:
         TObject<_Base>(pEngine) {}
 
 public:
-    GEMMETHOD(Detach)() final;
     GEMMETHOD_(XSceneNode *, GetAttachedNode)() final;
     GEMMETHOD(NotifyNodeContextChanged)(_In_ XSceneNode *pNode)
     {
@@ -123,7 +122,10 @@ public:
 public: // XSceneNode methods
     GEMMETHOD(EmplaceChildNode)(_In_opt_z_ const char *name, _Out_opt_ XSceneNode **ppNode) final;
     GEMMETHOD(Move)(_In_opt_ XSceneNode *pNewParent, _In_opt_ XSceneNode *pBefore = nullptr) final;
-    GEMMETHOD(BindElement)(_In_ XSceneElement *pElement) final;
+    GEMMETHOD(EmplaceCamera)(const CameraDesc &desc, _In_opt_z_ const char *name, _Out_opt_ XCamera **ppCamera) final;
+    GEMMETHOD(EmplaceLight)(const LightDesc &desc, _In_opt_z_ const char *name, _Out_opt_ XLight **ppLight) final;
+    GEMMETHOD(EmplaceMeshInstance)(_In_opt_ XGfxMeshData *pMeshData, _In_opt_z_ const char *name, _Out_opt_ XMeshInstance **ppMeshInstance) final;
+    GEMMETHOD(RemoveSceneElement)(_In_ XSceneElement *pElement) final;
     GEMMETHOD_(XSceneNode *, GetParent)() final;
     GEMMETHOD_(XSceneNode *, GetFirstChild)() final;
     GEMMETHOD_(XSceneNode *, GetNextChild)(_In_ XSceneNode* pCurrent) final;
@@ -288,6 +290,9 @@ public: // XSceneNode methods
     // The listener of the graph this node is in, or nullptr when it has none.
     SceneStructureListener *FindStructureListener() const;
 
+    // Puts pElement, an element on no node, on this node, which retains it.
+    Gem::Result AddElement(XSceneElement *pElement);
+
     // Removes pElement from this node's bound elements, releasing this node's reference to it,
     // which may destroy it.  Leaves the element's own node pointer to the caller.  Does nothing
     // when pElement is not bound to this node.
@@ -327,23 +332,6 @@ private:
 //------------------------------------------------------------------------------------------------
 // Template method implementations
 //------------------------------------------------------------------------------------------------
-template<class _Base>
-GEMMETHODIMP TSceneElement<_Base>::Detach()
-{
-    if (!m_pNode)
-        return Gem::Result::Success;
-
-    // The node may hold the last reference to this element.
-    Gem::TGemPtr<XSceneElement> pKeepAlive(this);
-    CSceneNode *pNode = static_cast<CSceneNode *>(m_pNode);
-
-    // Through the virtual, so elements that cache node-derived state (e.g. a camera's view
-    // matrix) see the change, as they do when their node is destroyed.
-    const Gem::Result result = NotifyNodeContextChanged(nullptr);
-    pNode->UnbindElement(this);
-    return result;
-}
-
 template<class _Base>
 GEMMETHODIMP_(XSceneNode *) TSceneElement<_Base>::GetAttachedNode()
 {

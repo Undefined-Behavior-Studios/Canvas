@@ -62,6 +62,8 @@ struct XWorld;
 struct XWorldObject;
 struct XCamera;
 struct XLight;
+struct CameraDesc;
+struct LightDesc;
 struct XGfxBuffer;
 struct XGfxMeshData;
 struct XGfxMaterial;
@@ -301,7 +303,7 @@ struct EventState
 struct
 XEngine : public Gem::XGeneric
 {
-    GEM_INTERFACE_DECLARE(XEngine, 0x01D9C120CCDA0823);
+    GEM_INTERFACE_DECLARE(XEngine, 0x666DB9DF71680DBC);
 
     // The engine's graphics device, which CreateEngine created with the engine's graphics backend,
     // and which the worlds and UI graphs of the engine's game session use; nullptr for an engine created
@@ -326,10 +328,6 @@ XEngine : public Gem::XGeneric
     // from inside Update, such as from an event handler, and the first failure of a game
     // session's update otherwise.
     GEMMETHOD(Update)(float dtime) = 0;
-
-    GEMMETHOD(CreateCamera)(XCamera **ppCamera, const char * name = nullptr) = 0;
-    GEMMETHOD(CreateLight)(LightType type, XLight **ppLight, const char * name = nullptr) = 0;
-    GEMMETHOD(CreateMeshInstance)(XMeshInstance **ppMeshInstance, const char * name = nullptr) = 0;
 
     // Creates a builder that produces immutable XModel templates whose GPU resources
     // belong to pDevice.  See XModelBuilder.
@@ -661,7 +659,7 @@ XAnimation : public Gem::XGeneric
 struct
 XSceneNode : public XObject
 {
-    GEM_INTERFACE_DECLARE(XSceneNode, 0x33A9332FC9569467);
+    GEM_INTERFACE_DECLARE(XSceneNode, 0x95F6B2B0696C3BE4);
 
     // Makes a node in this node's world as this node's last child, which retains it.  Sets
     // *ppNode, when ppNode is not nullptr, to a strong reference to the node, or to nullptr on
@@ -675,7 +673,19 @@ XSceneNode : public XObject
     // is not a child of pNewParent, this node is a world's root node, or the new parent is in
     // another world or in this node's subtree.
     GEMMETHOD(Move)(_In_opt_ XSceneNode *pNewParent, _In_opt_ XSceneNode *pBefore = nullptr) = 0;
-    GEMMETHOD(BindElement)(_In_ XSceneElement *pElement) = 0;
+
+    // Each makes an element on this node from desc, or for a mesh instance from pMeshData,
+    // which may be nullptr, and this node retains it until RemoveSceneElement.  Sets the out
+    // pointer, when it is not nullptr, to a strong reference to the element, or to nullptr on
+    // failure.
+    GEMMETHOD(EmplaceCamera)(const CameraDesc &desc, _In_opt_z_ const char *name, _Out_opt_ XCamera **ppCamera) = 0;
+    GEMMETHOD(EmplaceLight)(const LightDesc &desc, _In_opt_z_ const char *name, _Out_opt_ XLight **ppLight) = 0;
+    GEMMETHOD(EmplaceMeshInstance)(_In_opt_ XGfxMeshData *pMeshData, _In_opt_z_ const char *name, _Out_opt_ XMeshInstance **ppMeshInstance) = 0;
+
+    // Takes pElement off this node and releases this node's reference to it, which destroys it
+    // unless another strong reference retains it.  The element then has no node.  Returns
+    // Gem::Result::InvalidArg when pElement is not on this node.
+    GEMMETHOD(RemoveSceneElement)(_In_ XSceneElement *pElement) = 0;
 
     GEMMETHOD_(XSceneNode *, GetParent)() = 0;
     GEMMETHOD_(XSceneNode *, GetFirstChild)() = 0;
@@ -712,13 +722,9 @@ XSceneNode : public XObject
 struct
 XSceneElement : public XObject
 {
-    GEM_INTERFACE_DECLARE(XSceneElement, 0xD9F48C0E3F0775F0);
+    GEM_INTERFACE_DECLARE(XSceneElement, 0x052A285D8D22D99D);
 
-    // Detaches the element from a scene node.
-    // If attached, the reference is released by the node.
-    GEMMETHOD(Detach)() = 0;
-
-    // Returns a weak pointer to the scene node the element is attached to
+    // Returns a weak pointer to the node the element is on, or nullptr once it is off its node
     GEMMETHOD_(XSceneNode *, GetAttachedNode)() = 0;
 
     // Called by the node when the element is attached or node transforms become dirty
@@ -801,7 +807,7 @@ extern Gem::Result CANVAS_API LoadPluginLibrary(const char *path, struct XPlugin
 struct
 XCamera : public XSceneElement
 {
-    GEM_INTERFACE_DECLARE(XCamera, 0x4F4481985210AE1E);
+    GEM_INTERFACE_DECLARE(XCamera, 0x4F298CD68081C02F);
 
     GEMMETHOD_(void, SetNearClip)(float nearClip) = 0;
     GEMMETHOD_(void, SetFarClip)(float nearClip) = 0;
@@ -828,7 +834,7 @@ XCamera : public XSceneElement
 struct
 XLight : public XSceneElement
 {
-    GEM_INTERFACE_DECLARE(XLight, 0x97EC7872FDAD30F2);
+    GEM_INTERFACE_DECLARE(XLight, 0x777E7F867E38A83B);
 
     // Immutable attributes (set at creation)
     GEMMETHOD_(LightType, GetType)() const = 0;
@@ -1050,7 +1056,7 @@ XWorldObject : public XObject
 struct
 XSkeletonInstance : public XSceneElement
 {
-    GEM_INTERFACE_DECLARE(XSkeletonInstance, 0x3D9A61F7C40E82B5);
+    GEM_INTERFACE_DECLARE(XSkeletonInstance, 0xD81DEA29DCAB9B47);
 
     GEMMETHOD_(uint32_t, GetBoneCount)() const = 0;
     GEMMETHOD_(const char *, GetBoneName)(uint32_t index) const = 0;
@@ -1088,7 +1094,7 @@ struct SkinBindingDesc
 struct
 XMeshInstance : public XSceneElement
 {
-    GEM_INTERFACE_DECLARE(XMeshInstance, 0x1C80317FA3B1799D);
+    GEM_INTERFACE_DECLARE(XMeshInstance, 0xE612EC957926F7AF);
 
     GEMMETHOD_(XGfxMeshData *, GetMeshData)() = 0;
     GEMMETHOD_(void, SetMeshData)(XGfxMeshData *pMesh) = 0;
@@ -1178,8 +1184,8 @@ struct ModelMeshDesc
     const Math::FloatMatrix4x4*     pInvBindPoses        = nullptr;
 };
 
-// The settable properties of an XCamera.  Defaults match XEngine::CreateCamera.
-struct CameraParams
+// What XSceneNode::EmplaceCamera makes a camera from: the properties XCamera gets and sets.
+struct CameraDesc
 {
     float           NearClip      = 0.1f;
     float           FarClip       = 1000.0f;
@@ -1193,7 +1199,7 @@ struct ModelCameraDesc
 {
     const char*     Name      = nullptr;
     uint32_t        NodeIndex = InvalidIndex;
-    CameraParams    Params;
+    CameraDesc      Camera;
 };
 
 #ifdef _MSC_VER
@@ -1201,9 +1207,11 @@ struct ModelCameraDesc
 #pragma warning(disable: 4324) // structure padded due to alignment specifier (FloatVector4 is alignas(16))
 #endif // _MSC_VER
 
-// The settable properties of an XLight.  Defaults match XEngine::CreateLight.
-struct LightParams
+// What XSceneNode::EmplaceLight makes a light from: its type, which stays as made, and the
+// properties XLight gets and sets.
+struct LightDesc
 {
+    LightType           Type                 = LightType::Point;
     Math::FloatVector4  Color                = { 1.0f, 1.0f, 1.0f, 1.0f };
     float               Intensity            = 1.0f;
     LightFlags          Flags                = LightFlags::Enabled;
@@ -1220,8 +1228,7 @@ struct ModelLightDesc
 {
     const char*         Name      = nullptr;
     uint32_t            NodeIndex = InvalidIndex;
-    LightType           Type      = LightType::Point;
-    LightParams         Params;
+    LightDesc           Light;
 };
 
 // A skeleton bone.  ParentIndex is a bone index in the same skeleton, less than the bone's
@@ -1278,7 +1285,7 @@ struct ModelSocketDesc
 struct
 XModelBuilder : public XObject
 {
-    GEM_INTERFACE_DECLARE(XModelBuilder, 0x6B1E93D4A27C58F1);
+    GEM_INTERFACE_DECLARE(XModelBuilder, 0x39395BCA888C2AB6);
 
     // Device whose GPU resources the models are built from
     GEMMETHOD_(XGfxDevice *, GetDevice)() = 0;

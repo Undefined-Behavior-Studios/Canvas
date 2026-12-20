@@ -460,26 +460,26 @@ class CApp
 
     // Ambient fill plus a sun from above the default camera's side, so models without
     // lights are visible.
-    void AddDefaultLights(Canvas::XEngine *pEngine, Canvas::XWorld *pWorld)
+    void AddDefaultLights(Canvas::XWorld *pWorld)
     {
-        Gem::TGemPtr<Canvas::XLight> pAmbientLight;
-        Gem::ThrowGemError(pEngine->CreateLight(Canvas::LightType::Ambient, &pAmbientLight, "DefaultAmbientLight"));
-        pAmbientLight->SetColor(Canvas::Math::FloatVector4(0.15f, 0.15f, 0.2f, 0.0f));
-        pAmbientLight->SetIntensity(1.0f);
+        Canvas::LightDesc ambient;
+        ambient.Type      = Canvas::LightType::Ambient;
+        ambient.Color     = Canvas::Math::FloatVector4(0.15f, 0.15f, 0.2f, 0.0f);
+        ambient.Intensity = 1.0f;
 
         Gem::TGemPtr<Canvas::XSceneNode> pAmbientNode;
         Gem::ThrowGemError(pWorld->GetRootNode()->EmplaceChildNode("DefaultAmbientLightNode", &pAmbientNode));
-        Gem::ThrowGemError(pAmbientNode->BindElement(pAmbientLight));
+        Gem::ThrowGemError(pAmbientNode->EmplaceLight(ambient, "DefaultAmbientLight", &m_pAmbientLight));
 
-        Gem::TGemPtr<Canvas::XLight> pSunLight;
-        Gem::ThrowGemError(pEngine->CreateLight(Canvas::LightType::Directional, &pSunLight, "DefaultSunLight"));
-        pSunLight->SetColor(Canvas::Math::FloatVector4(1.0f, 0.95f, 0.85f, 0.0f));
-        pSunLight->SetIntensity(1.0f);
+        Canvas::LightDesc sun;
+        sun.Type      = Canvas::LightType::Directional;
+        sun.Color     = Canvas::Math::FloatVector4(1.0f, 0.95f, 0.85f, 0.0f);
+        sun.Intensity = 1.0f;
 
         // A directional light emits along its node's +X (forward) row.
         Gem::TGemPtr<Canvas::XSceneNode> pSunNode;
         Gem::ThrowGemError(pWorld->GetRootNode()->EmplaceChildNode("DefaultSunLightNode", &pSunNode));
-        Gem::ThrowGemError(pSunNode->BindElement(pSunLight));
+        Gem::ThrowGemError(pSunNode->EmplaceLight(sun, "DefaultSunLight", &m_pSunLight));
         {
             const Canvas::Math::FloatVector4 up(0.0f, 0.0f, 1.0f, 0.0f);
             Canvas::Math::FloatMatrix4x4 sunRotation = Canvas::Math::IdentityMatrix<float, 4, 4>();
@@ -487,9 +487,6 @@ class CApp
             Canvas::Math::ComposePointToBasisVectors(up, sunRotation[0], sunRotation[1], sunRotation[2]);
             pSunNode->SetLocalRotation(Canvas::Math::QuaternionFromRotationMatrix(sunRotation));
         }
-
-        m_pAmbientLight = pAmbientLight;
-        m_pSunLight = pSunLight;
     }
 
     bool TryLoadImportedScene(
@@ -619,7 +616,7 @@ class CApp
         if (imported.Lights.empty())
         {
             Canvas::LogInfo(m_pLogger.Get(), "Imported scene has no lights; adding default ambient and sun lights");
-            AddDefaultLights(pEngine, pWorld);
+            AddDefaultLights(pWorld);
         }
         for (const Canvas::Fbx::ImportedLight &light : imported.Lights)
         {
@@ -805,16 +802,14 @@ public:
             Gem::ThrowGemError(pDevice->CreateSwapChain(m_pWindow->GetNativeWindow(), true, &pSwapChain, Canvas::GfxFormat::R16G16B16A16_Float, 4));
 
             initStep = "create_camera";
-            Gem::TGemPtr<Canvas::XCamera> pCamera;
-            Gem::ThrowGemError(pEngine->CreateCamera(&pCamera, "MainCamera"));
-            pCamera->SetName("MainCamera");
-            pCamera->SetNearClip(0.1f);
-            pCamera->SetFarClip(1000.f);
-            pCamera->SetFovAngle(float(Canvas::Math::Pi / 4));
+            Canvas::CameraDesc cameraDesc;
+            cameraDesc.NearClip = 0.1f;
+            cameraDesc.FarClip  = 1000.f;
+            cameraDesc.FovAngle = float(Canvas::Math::Pi / 4);
             Gem::TGemPtr<Canvas::XSceneNode> pCameraNode;
             Gem::ThrowGemError(pWorld->GetRootNode()->EmplaceChildNode("MainCameraNode", &pCameraNode));
-            pCameraNode->SetName("MainCameraNode");
-            Gem::ThrowGemError(pCameraNode->BindElement(pCamera));
+            Gem::TGemPtr<Canvas::XCamera> pCamera;
+            Gem::ThrowGemError(pCameraNode->EmplaceCamera(cameraDesc, "MainCamera", &pCamera));
             
             // Position the camera
             Canvas::Math::FloatVector4 cameraPosition(7.0f, -7.0f, 5.0f, 0.0f);

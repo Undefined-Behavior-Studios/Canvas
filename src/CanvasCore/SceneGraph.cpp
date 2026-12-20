@@ -6,6 +6,8 @@
 
 #include "SceneGraph.h"
 #include "Camera.h"
+#include "Light.h"
+#include "Mesh.h"
 #include "WorldObject.h"
 
 namespace Canvas
@@ -370,17 +372,8 @@ GEMMETHODIMP_(XSceneNode *) CSceneNode::FindChild(const char *name)
 }
 
 //------------------------------------------------------------------------------------------------
-GEMMETHODIMP CSceneNode::BindElement(_In_ XSceneElement *pElement)
+Gem::Result CSceneNode::AddElement(XSceneElement *pElement)
 {
-    if (!pElement)
-        return Gem::Result::Success;
-
-    XSceneNode *pCurrentNode = pElement->GetAttachedNode();
-    if (pCurrentNode == this)
-        return Gem::Result::Success;
-
-    // This node takes its reference before the previous node releases its own, which may be
-    // the last.
     try
     {
         m_Elements.push_back(pElement);
@@ -390,13 +383,104 @@ GEMMETHODIMP CSceneNode::BindElement(_In_ XSceneElement *pElement)
         return Gem::Result::OutOfMemory;
     }
 
-    if (pCurrentNode)
-        static_cast<CSceneNode *>(pCurrentNode)->UnbindElement(pElement);
-
     const Gem::Result result = pElement->NotifyNodeContextChanged(this);
     NotifyChangeTracker();
     if (SceneStructureListener *pListener = FindStructureListener())
         pListener->OnElementBound(this, pElement);
+    return result;
+}
+
+//------------------------------------------------------------------------------------------------
+GEMMETHODIMP CSceneNode::EmplaceCamera(const CameraDesc &desc, const char *name, XCamera **ppCamera)
+{
+    CFunctionSentinel sentinel("XSceneNode::EmplaceCamera", m_pEngine->GetLogger());
+
+    if (ppCamera)
+        *ppCamera = nullptr;
+
+    Gem::TGemPtr<CCamera> pCamera;
+    Gem::Result result = CreateAndRegister(&pCamera, m_pEngine, name);
+    if (Gem::Failed(result))
+        return result;
+    pCamera->SetNearClip(desc.NearClip);
+    pCamera->SetFarClip(desc.FarClip);
+    pCamera->SetFovAngle(desc.FovAngle);
+    pCamera->SetAspectRatio(desc.AspectRatio);
+    pCamera->SetExposureStops(desc.ExposureStops);
+    result = AddElement(pCamera);
+    if (Gem::Failed(result))
+        return result;
+
+    if (ppCamera)
+        *ppCamera = pCamera.Detach();
+    return Gem::Result::Success;
+}
+
+//------------------------------------------------------------------------------------------------
+GEMMETHODIMP CSceneNode::EmplaceLight(const LightDesc &desc, const char *name, XLight **ppLight)
+{
+    CFunctionSentinel sentinel("XSceneNode::EmplaceLight", m_pEngine->GetLogger());
+
+    if (ppLight)
+        *ppLight = nullptr;
+
+    Gem::TGemPtr<CLight> pLight;
+    Gem::Result result = CreateAndRegister(&pLight, m_pEngine, name, desc.Type);
+    if (Gem::Failed(result))
+        return result;
+    pLight->SetColor(desc.Color);
+    pLight->SetIntensity(desc.Intensity);
+    pLight->SetFlags(desc.Flags);
+    pLight->SetRange(desc.Range);
+    pLight->SetAttenuation(desc.AttenuationConstant, desc.AttenuationLinear, desc.AttenuationQuadratic);
+    pLight->SetSpotAngles(desc.SpotInnerAngle, desc.SpotOuterAngle);
+    result = AddElement(pLight);
+    if (Gem::Failed(result))
+        return result;
+
+    if (ppLight)
+        *ppLight = pLight.Detach();
+    return Gem::Result::Success;
+}
+
+//------------------------------------------------------------------------------------------------
+GEMMETHODIMP CSceneNode::EmplaceMeshInstance(XGfxMeshData *pMeshData, const char *name, XMeshInstance **ppMeshInstance)
+{
+    CFunctionSentinel sentinel("XSceneNode::EmplaceMeshInstance", m_pEngine->GetLogger());
+
+    if (ppMeshInstance)
+        *ppMeshInstance = nullptr;
+
+    Gem::TGemPtr<CMeshInstance> pMesh;
+    Gem::Result result = CreateAndRegister(&pMesh, m_pEngine, name);
+    if (Gem::Failed(result))
+        return result;
+    pMesh->SetMeshData(pMeshData);
+    result = AddElement(pMesh);
+    if (Gem::Failed(result))
+        return result;
+
+    if (ppMeshInstance)
+        *ppMeshInstance = pMesh.Detach();
+    return Gem::Result::Success;
+}
+
+//------------------------------------------------------------------------------------------------
+GEMMETHODIMP CSceneNode::RemoveSceneElement(XSceneElement *pElement)
+{
+    if (!pElement || pElement->GetAttachedNode() != this)
+    {
+        Canvas::LogError(m_pEngine->GetLogger(), "XSceneNode::RemoveSceneElement: the element is not on this node");
+        return Gem::Result::InvalidArg;
+    }
+
+    // This node may hold the last reference to the element
+    Gem::TGemPtr<XSceneElement> pKeepAlive(pElement);
+
+    // Through the virtual, so elements that cache node-derived state, such as a camera's view
+    // matrix, see the change, as they do when their node is destroyed
+    const Gem::Result result = pElement->NotifyNodeContextChanged(nullptr);
+    UnbindElement(pElement);
     return result;
 }
 

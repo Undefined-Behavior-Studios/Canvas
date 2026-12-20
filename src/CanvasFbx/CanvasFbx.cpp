@@ -2217,17 +2217,17 @@ Gem::Result BuildModel(
                 Canvas::ModelLightDesc desc{};
                 desc.Name                        = name.c_str();
                 desc.NodeIndex                   = node;
-                desc.Type                        = srcLight.Type;
-                desc.Params.Color                = srcLight.Color;
-                desc.Params.Intensity            = srcLight.Intensity;
-                desc.Params.Range                = srcLight.Range;
-                desc.Params.AttenuationConstant  = srcLight.AttenuationConst;
-                desc.Params.AttenuationLinear    = srcLight.AttenuationLinear;
-                desc.Params.AttenuationQuadratic = srcLight.AttenuationQuad;
+                desc.Light.Type                 = srcLight.Type;
+                desc.Light.Color                = srcLight.Color;
+                desc.Light.Intensity            = srcLight.Intensity;
+                desc.Light.Range                = srcLight.Range;
+                desc.Light.AttenuationConstant  = srcLight.AttenuationConst;
+                desc.Light.AttenuationLinear    = srcLight.AttenuationLinear;
+                desc.Light.AttenuationQuadratic = srcLight.AttenuationQuad;
                 if (srcLight.Type == Canvas::LightType::Spot)
                 {
-                    desc.Params.SpotInnerAngle = srcLight.SpotInnerAngle;
-                    desc.Params.SpotOuterAngle = srcLight.SpotOuterAngle;
+                    desc.Light.SpotInnerAngle = srcLight.SpotInnerAngle;
+                    desc.Light.SpotOuterAngle = srcLight.SpotOuterAngle;
                 }
                 Gem::ThrowGemError(pBuilder->AddLight(&desc, nullptr));
             }
@@ -2241,10 +2241,10 @@ Gem::Result BuildModel(
                 Canvas::ModelCameraDesc desc{};
                 desc.Name               = name.c_str();
                 desc.NodeIndex          = node;
-                desc.Params.NearClip    = srcCamera.NearClip;
-                desc.Params.FarClip     = srcCamera.FarClip;
-                desc.Params.FovAngle    = srcCamera.FovAngle;
-                desc.Params.AspectRatio = srcCamera.AspectRatio;
+                desc.Camera.NearClip    = srcCamera.NearClip;
+                desc.Camera.FarClip     = srcCamera.FarClip;
+                desc.Camera.FovAngle    = srcCamera.FovAngle;
+                desc.Camera.AspectRatio = srcCamera.AspectRatio;
                 Gem::ThrowGemError(pBuilder->AddCamera(&desc, nullptr));
             }
         }

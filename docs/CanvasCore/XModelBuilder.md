@@ -112,7 +112,7 @@ Adds a mesh that draws the mesh data `MeshDataIndex` on the model node `NodeInde
 ### AddCamera
 
 ```cpp
-struct CameraParams
+struct CameraDesc
 {
     float           NearClip      = 0.1f;
     float           FarClip       = 1000.0f;
@@ -125,13 +125,13 @@ struct ModelCameraDesc
 {
     const char*     Name      = nullptr;
     uint32_t        NodeIndex = InvalidIndex;
-    CameraParams    Params;
+    CameraDesc      Camera;
 };
 
 Gem::Result AddCamera(const ModelCameraDesc *pDesc, uint32_t *pIndex);
 ```
 
-Adds a [camera](XCamera.md) with the lens `Params` on the model node `NodeIndex`.
+Adds a [camera](XCamera.md) with the lens `Camera` on the model node `NodeIndex`.
 
 | Result       | When                               |
 |--------------|------------------------------------|
@@ -140,8 +140,9 @@ Adds a [camera](XCamera.md) with the lens `Params` on the model node `NodeIndex`
 ### AddLight
 
 ```cpp
-struct LightParams
+struct LightDesc
 {
+    LightType           Type                 = LightType::Point;
     Math::FloatVector4  Color                = { 1.0f, 1.0f, 1.0f, 1.0f };
     float               Intensity            = 1.0f;
     LightFlags          Flags                = LightFlags::Enabled;
@@ -157,14 +158,13 @@ struct ModelLightDesc
 {
     const char*         Name      = nullptr;
     uint32_t            NodeIndex = InvalidIndex;
-    LightType           Type      = LightType::Point;
-    LightParams         Params;
+    LightDesc           Light;
 };
 
 Gem::Result AddLight(const ModelLightDesc *pDesc, uint32_t *pIndex);
 ```
 
-Adds a [light](XLight.md) of type `Type` with the properties `Params` on the model node `NodeIndex`.
+Adds a [light](XLight.md) of the type and with the properties in `Light` on the model node `NodeIndex`.
 
 | Result       | When                               |
 |--------------|------------------------------------|

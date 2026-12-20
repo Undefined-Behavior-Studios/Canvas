@@ -123,16 +123,14 @@ TEST(SceneChangeTrackerTest, ReportsElementChanges)
 
     auto pNode = MakeChild(pWorld, nullptr);
     Gem::TGemPtr<XLight> pLight;
-    EXPECT_TRUE(Succeeded(pEngine->CreateLight(LightType::Spot, &pLight)));
     Gem::TGemPtr<XMeshInstance> pMesh;
-    EXPECT_TRUE(Succeeded(pEngine->CreateMeshInstance(&pMesh)));
 
     SceneChangeTracker tracker;
     pNode->GetGlobalMatrix();
     tracker.Track(pNode);
 
-    EXPECT_TRUE(Succeeded(pNode->BindElement(pLight)));
-    EXPECT_EQ(size_t(1), ReportCount(tracker, pNode)) << "BindElement";
+    EXPECT_TRUE(Succeeded(pNode->EmplaceLight(LightDesc{ LightType::Spot }, nullptr, &pLight)));
+    EXPECT_EQ(size_t(1), ReportCount(tracker, pNode)) << "EmplaceLight";
     tracker.ClearChanges();
 
     pLight->SetRange(5.0f);
@@ -146,7 +144,7 @@ TEST(SceneChangeTrackerTest, ReportsElementChanges)
     pLight->SetIntensity(3.0f);
     EXPECT_EQ(size_t(0), ReportCount(tracker, pNode)) << "SetIntensity changes no extent";
 
-    EXPECT_TRUE(Succeeded(pNode->BindElement(pMesh)));
+    EXPECT_TRUE(Succeeded(pNode->EmplaceMeshInstance(nullptr, nullptr, &pMesh)));
     tracker.ClearChanges();
     pMesh->SetMeshData(nullptr);
     EXPECT_EQ(size_t(1), ReportCount(tracker, pNode)) << "SetMeshData";
@@ -220,8 +218,7 @@ TEST(SceneStructureListenerTest, ReportsStructureChanges)
     static_cast<CSceneNode*>(pRoot.Get())->SetStructureListener(&listener);
 
     Gem::TGemPtr<XLight> pLight;
-    EXPECT_TRUE(Succeeded(pEngine->CreateLight(LightType::Point, &pLight)));
-    EXPECT_TRUE(Succeeded(pSubtreeChild->BindElement(pLight)));
+    EXPECT_TRUE(Succeeded(pSubtreeChild->EmplaceLight(LightDesc{ LightType::Point }, nullptr, &pLight)));
     pLeafA->SetLocalTranslation(kOffset);
     EXPECT_TRUE(Succeeded(pLeafB->Move(pLeafA->GetParent(), pLeafA)));
     EXPECT_EQ(listener.Take(), Calls{}) << "Another graph, a move, and a reorder";
@@ -230,15 +227,11 @@ TEST(SceneStructureListenerTest, ReportsStructureChanges)
     EXPECT_EQ(listener.Take(), Calls{ "Added Subtree" });
 
     Gem::TGemPtr<XMeshInstance> pMesh;
-    EXPECT_TRUE(Succeeded(pEngine->CreateMeshInstance(&pMesh)));
-    EXPECT_TRUE(Succeeded(pSubtreeChild->BindElement(pMesh)));
+    EXPECT_TRUE(Succeeded(pSubtreeChild->EmplaceMeshInstance(nullptr, nullptr, &pMesh)));
     EXPECT_EQ(listener.Take(), Calls{ "Bound to SubtreeChild" });
 
-    EXPECT_TRUE(Succeeded(pLeafB->BindElement(pMesh)));
-    EXPECT_EQ(listener.Take(), (Calls{ "Unbinding from SubtreeChild", "Bound to LeafB" })) << "Rebinding";
-
-    EXPECT_TRUE(Succeeded(pMesh->Detach()));
-    EXPECT_EQ(listener.Take(), Calls{ "Unbinding from LeafB" });
+    EXPECT_TRUE(Succeeded(pSubtreeChild->RemoveSceneElement(pMesh)));
+    EXPECT_EQ(listener.Take(), Calls{ "Unbinding from SubtreeChild" });
 
     EXPECT_TRUE(Succeeded(pSubtreeChild->Move(pLeafB)));
     EXPECT_EQ(listener.Take(), Calls{}) << "Reparenting within the graph";

@@ -1,8 +1,8 @@
 # XSceneElement
 
-Something a [scene node](XSceneNode.md) places in a world, such as a mesh, a light, or a camera. An element bound to a node takes its position and orientation from the node's global matrix. A node holds the elements bound to it, and an element refers to its node weakly.
+Something a [scene node](XSceneNode.md) places in a world, such as a mesh, a light, or a camera. An element on a node takes its position and orientation from the node's global matrix. A node retains the elements on it, and an element refers to its node weakly.
 
-Inherits [`XObject`](XObject.md). The scene elements are [`XCamera`](XCamera.md), [`XLight`](XLight.md), [`XMeshInstance`](XMeshInstance.md), and [`XSkeletonInstance`](XSkeletonInstance.md). [`XSceneNode::BindElement`](XSceneNode.md#bindelement) binds an element to a node.
+Inherits [`XObject`](XObject.md). The scene elements are [`XCamera`](XCamera.md), [`XLight`](XLight.md), [`XMeshInstance`](XMeshInstance.md), and [`XSkeletonInstance`](XSkeletonInstance.md). A node makes each element on it with its `Emplace` methods, such as [`XSceneNode::EmplaceCamera`](XSceneNode.md#emplacecamera-emplacelight-emplacemeshinstance), and [`XSceneNode::RemoveSceneElement`](XSceneNode.md#removesceneelement) takes one off.
 
 ## Node
 
@@ -12,15 +12,7 @@ Inherits [`XObject`](XObject.md). The scene elements are [`XCamera`](XCamera.md)
 XSceneNode *GetAttachedNode();
 ```
 
-Returns a weak pointer to the node the element is bound to, or `nullptr` when it is bound to none. An element is bound to no node once its node is destroyed.
-
-### Detach
-
-```cpp
-Gem::Result Detach();
-```
-
-Unbinds the element from its node, which releases its reference, so the element is destroyed when nothing else holds it. Detaching an element bound to no node changes nothing.
+Returns a weak pointer to the node the element is on, or `nullptr` once it is off its node: after `RemoveSceneElement` takes it off, or once its node is destroyed. An element off its node stays off it.
 
 ### NotifyNodeContextChanged
 
@@ -28,7 +20,7 @@ Unbinds the element from its node, which releases its reference, so the element 
 Gem::Result NotifyNodeContextChanged(XSceneNode *pNode);
 ```
 
-A node calls it on each element bound to it when it binds the element, when the node's global matrix changes, and, with `nullptr`, when it unbinds the element. The app calls `BindElement` and `Detach` instead.
+A node calls it on each element on it when it makes the element, when the node's global matrix changes, and, with `nullptr`, when the element comes off it.
 
 ## Update
 
