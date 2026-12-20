@@ -1590,15 +1590,11 @@ Gem::Result ImportScene(
                     const int32_t cameraIndex = static_cast<int32_t>(pScene->Cameras.size() - 1);
                     cameraMap[pCamera] = cameraIndex;
                     outNode.CameraIndex = cameraIndex;
-                    if (pScene->ActiveCameraNodeIndex < 0)
-                        pScene->ActiveCameraNodeIndex = itNode->second;
                 }
             }
             else
             {
                 outNode.CameraIndex = itCamera->second;
-                if (pScene->ActiveCameraNodeIndex < 0)
-                    pScene->ActiveCameraNodeIndex = itNode->second;
             }
         }
     }
