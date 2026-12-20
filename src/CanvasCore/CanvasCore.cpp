@@ -6,16 +6,12 @@
 
 #include "Engine.h"
 #include "Object.h"
-#include "Camera.h"
-#include "Light.h"
-#include "Mesh.h"
 #include "Model.h"
 #include "World.h"
 #include "CanvasGfx.h"
 #include "FontImpl.h"
 #include "UIGraph.h"
 #include "Renderer.h"
-#include "UITextElement.h"
 #include "GameSession.h"
 
 namespace Canvas
@@ -288,18 +284,6 @@ GEMMETHODIMP CEngine::CreateFont(const uint8_t* pTTFData, size_t dataSize, const
 
     *ppFont = pFont.Detach();
     return Gem::Result::Success;
-}
-
-//------------------------------------------------------------------------------------------------
-GEMMETHODIMP CEngine::CreateUITextElement(XUITextElement **ppElement, const char * name)
-{
-    CFunctionSentinel sentinel("XEngine::CreateUITextElement", m_pLogger);
-
-    if (!ppElement)
-        return Gem::Result::BadPointer;
-    *ppElement = nullptr;
-
-    return CreateObject<CUITextElement>(ppElement, name ? name : "UITextElement");
 }
 
 //------------------------------------------------------------------------------------------------

@@ -1,6 +1,6 @@
 # XUIGraph
 
-A tree of [UI nodes](XUINode.md) and the [UI elements](XUIElement.md) bound to them, drawn in screen space over a [world](XWorld.md), such as a HUD or a menu, or on its own, such as a console. The graph retains its root node, and each node retains its children. [CanvasUI](../CanvasUI.md) describes how UI graphs, nodes, and elements fit together.
+A tree of [UI nodes](XUINode.md) and the [UI elements](XUIElement.md) on them, drawn in screen space over a [world](XWorld.md), such as a HUD or a menu, or on its own, such as a console. The graph retains its root node, and each node retains its children. [CanvasUI](../CanvasUI.md) describes how UI graphs, nodes, and elements fit together.
 
 Inherits [`XObject`](XObject.md). A world's UI graphs are made by [`XWorld::EmplaceUIGraph`](XWorld.md#emplaceuigraph-removeuigraph), which the world updates; a UI graph shown on its own is made by [`XGameSession::EmplaceUIGraph`](XGameSession.md#emplaceuigraph-removeuigraph), which the game session updates. Either is drawn into a view with [`XRenderer::RenderUIGraph`](XRenderer.md#renderuigraph).
 
@@ -13,18 +13,6 @@ XUINode *GetRootNode();
 ```
 
 Returns a weak pointer to the graph's root node, named `UIRoot`, at position (0, 0). The root node does not move. [`XUINode::EmplaceChildNode`](XUINode.md#emplacechildnode) makes the graph's other nodes.
-
-### RemoveElement
-
-```cpp
-Gem::Result RemoveElement(XUIElement *pElement);
-```
-
-Unbinds `pElement` from its node, as [`XUIElement::Detach`](XUIElement.md#detach) does.
-
-| Result       | When                     |
-|--------------|--------------------------|
-| `BadPointer` | `pElement` is `nullptr`  |
 
 ## Bounds and Scale
 

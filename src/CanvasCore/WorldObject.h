@@ -71,7 +71,7 @@ public:
     // instance of a model.
     XGfxDevice *GetDevice() const { return m_pDevice.Get(); }
 
-    // Updates the object's nodes: each node's animation controller, then its bound elements.
+    // Updates the object's nodes: each node's animation controller, then the elements on it.
     // Called by the world for each of its active world objects.
     Gem::Result Update(float dtime);
 

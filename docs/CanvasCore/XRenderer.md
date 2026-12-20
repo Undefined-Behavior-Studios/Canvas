@@ -85,9 +85,9 @@ Ends the view.
 Gem::Result RenderSceneGraph(XCamera *pCamera);
 ```
 
-Renders the scene graph of the camera's world into the view, as the camera sees it, with its aspect ratio taken from the view's rectangle. Adds to the view the world's background and the mesh instances and enabled lights the camera's frustum reaches, and the shadows that shadow-casting directional lights carry into the frustum, including those of mesh instances outside it. The scene graph is rendered as it stands. Called on the world's [exclusion group](../../src/CanvasCore/README.md#threads).
+Renders the scene graph of the camera's world into the view, as the camera sees it, with its aspect ratio taken from the view's rectangle. Adds to the view the world's background and the mesh instances and enabled lights the camera's frustum reaches, and the shadows that shadow-casting directional lights carry into the frustum, including those of mesh instances outside it. The scene graph is rendered as it stands. Called on the engine's [update thread](../../src/CanvasCore/README.md#the-update-thread).
 
-The first call for a world builds the bounding volume hierarchies that find what a camera can see, over the renderable elements and lights in its scene graph, so it takes longer than later calls. Later calls keep them current: they rebuild them after nodes have been added to or removed from the scene graph, elements bound or unbound, or meshes given their first mesh data or left with none, since the previous call, and otherwise update the bounds of the nodes that moved and the elements whose bounds changed, such as a light given a new range.
+The first call for a world builds the bounding volume hierarchies that find what a camera can see, over the renderable elements and lights in its scene graph, so it takes longer than later calls. Later calls keep them current: they rebuild them after nodes have been added to or removed from the scene graph, elements made or removed, or meshes given their first mesh data or left with none, since the previous call, and otherwise update the bounds of the nodes that moved and the elements whose bounds changed, such as a light given a new range.
 
 | Result        | When                                                                       |
 |---------------|----------------------------------------------------------------------------|

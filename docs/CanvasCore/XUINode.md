@@ -1,6 +1,6 @@
 # XUINode
 
-A node in a UI graph, the screen-space UI drawn over a [world](../../src/CanvasCore/README.md#worlds-and-world-objects) or shown on its own. A node has a position, a [box](#box), an ordered list of children, and the UI elements bound to it, such as text. A node retains its children and its bound elements, and refers to its parent weakly. A node belongs to one UI graph, whether it is in the graph's tree or out of it. [CanvasUI](../CanvasUI.md) describes how UI graphs, nodes, and elements fit together.
+A node in a UI graph, the screen-space UI drawn over a [world](../../src/CanvasCore/README.md#worlds-and-world-objects) or shown on its own. A node has a position, a [box](#box), an ordered list of children, and the UI elements on it, such as text. A node retains its children and the elements on it, and refers to its parent weakly. A node belongs to one UI graph, whether it is in the graph's tree or out of it. [CanvasUI](../CanvasUI.md) describes how UI graphs, nodes, and elements fit together.
 
 Inherits `XObject`. Made in a UI graph by [`EmplaceChildNode`](#emplacechildnode) of a node of that graph; each UI graph makes its own root node. A node is an [event source](XEventSource.md), which `QueryInterface` returns. Its callback thread is its UI graph's, and an event of a type that bubbles reaches its ancestors, as [Routing](../Events.md#routing) describes.
 
@@ -95,7 +95,7 @@ Get or set this node's opacity, from 0, transparent, to 1, opaque, the default. 
 
 ## Visibility, Clipping, and Draw Order
 
-A node draws its box, then its bound elements in binding order, then its children in draw order. [CanvasUI](../CanvasUI.md#nodes) describes how each of these properties affects drawing, layout, and input.
+A node draws its box, then its elements in the order they were made, then its children in draw order. [CanvasUI](../CanvasUI.md#nodes) describes how each of these properties affects drawing, layout, and input.
 
 ### IsVisible, SetVisible
 
@@ -141,7 +141,7 @@ Get or set this node's layer, a signed integer that orders it among its siblings
 Gem::Result EmplaceChildNode(const char *name, XUINode **ppNode);
 ```
 
-Makes a node in this node's UI graph, at position (0, 0), with no children and no bound elements, as this node's last child, which retains it. The node's name is `name`. When `ppNode` is not `nullptr`, `*ppNode` receives a strong reference to the node.
+Makes a node in this node's UI graph, at position (0, 0), with no children and no elements, as this node's last child, which retains it. The node's name is `name`. When `ppNode` is not `nullptr`, `*ppNode` receives a strong reference to the node.
 
 | Result        | When                                                               |
 |---------------|--------------------------------------------------------------------|
@@ -181,42 +181,39 @@ XUINode *GetNextSibling();
 
 `GetFirstChild` returns a weak pointer to this node's first child. `GetNextSibling` returns a weak pointer to the child after this node in its parent's children. Each returns `nullptr` when there is no such node.
 
-## Bound Elements
+## Elements
 
-An element is bound to at most one node, which its `XUIElement::GetAttachedNode` returns. `XUIElement::Detach` unbinds an element from its node, as `UnbindElement` does, and changes nothing for an element bound to no node; `XUIGraph::RemoveElement` detaches an element. When a node is destroyed, the elements bound to it that something else holds are bound to no node.
+An element is on the node that made it, which its `XUIElement::GetAttachedNode` returns, until `RemoveUIElement` takes it off. When a node is destroyed, the elements on it that another strong reference retains are on no node.
 
-### BindElement
-
-```cpp
-Gem::Result BindElement(XUIElement *pElement);
-```
-
-Binds `pElement` to this node, after the elements already bound to it, and holds it. Binding an element that is bound to another node first unbinds it from that node, which releases its reference. Binding an element that is already bound to this node changes nothing.
-
-| Result        | When                                                     |
-|---------------|----------------------------------------------------------|
-| `BadPointer`  | `pElement` is `nullptr`                                  |
-| `InvalidArg`  | `pElement` was not created by [`XEngine`](XEngine.md#createuitextelement); `pElement` is unchanged |
-| `OutOfMemory` | The element list cannot grow; `pElement` is unchanged    |
-
-### UnbindElement
+### EmplaceUITextElement
 
 ```cpp
-Gem::Result UnbindElement(XUIElement *pElement);
+Gem::Result EmplaceUITextElement(const char *name, XUITextElement **ppElement);
 ```
 
-Unbinds `pElement` from this node. `pElement` is then bound to no node, and this node releases it, so it is destroyed when nothing else holds it.
+Makes a [text element](XUITextElement.md) on this node, with no text and no font, after the elements already on it, which this node retains until [`RemoveUIElement`](#removeuielement). The element's name is `name`. When `ppElement` is not `nullptr`, it receives a strong reference to the element.
 
-| Result       | When                                       |
-|--------------|--------------------------------------------|
-| `BadPointer` | `pElement` is `nullptr`                    |
-| `InvalidArg` | `pElement` is not bound to this node       |
+| Result        | When                                                                   |
+|---------------|------------------------------------------------------------------------|
+| `OutOfMemory` | The element cannot be made; `*ppElement`, when given, is `nullptr`     |
 
-### GetBoundElementCount, GetBoundElement
+### RemoveUIElement
 
 ```cpp
-uint32_t GetBoundElementCount();
-XUIElement *GetBoundElement(uint32_t index);
+Gem::Result RemoveUIElement(XUIElement *pElement);
 ```
 
-`GetBoundElementCount` returns the number of elements bound to this node. `GetBoundElement` returns a weak pointer to the element at `index`, in binding order, where `index` is less than `GetBoundElementCount()`.
+Takes `pElement` off this node and releases this node's reference to it, which destroys it unless another strong reference retains it. The element then has no attached node.
+
+| Result       | When                                                     |
+|--------------|----------------------------------------------------------|
+| `InvalidArg` | `pElement` is `nullptr` or is not on this node            |
+
+### GetElementCount, GetElement
+
+```cpp
+uint32_t GetElementCount();
+XUIElement *GetElement(uint32_t index);
+```
+
+`GetElementCount` returns the number of elements on this node. `GetElement` returns a weak pointer to the element at `index`, in the order they were made, where `index` is less than `GetElementCount()`.

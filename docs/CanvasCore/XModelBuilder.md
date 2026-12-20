@@ -191,7 +191,7 @@ struct ModelSkeletonDesc
 Gem::Result AddSkeleton(const ModelSkeletonDesc *pDesc, uint32_t *pIndex);
 ```
 
-Adds a skeleton of `BoneCount` bones, in the space of the model node `NodeIndex`, or of the instance root when `NodeIndex` is `InvalidIndex`. Each instance has a [skeleton instance](XSkeletonInstance.md) bound to that node. A bone's `ParentIndex` is a lower bone index, or `InvalidIndex` for a root bone, and its `RestTransform` is relative to its parent bone, or to the skeleton's node for a root bone.
+Adds a skeleton of `BoneCount` bones, in the space of the model node `NodeIndex`, or of the instance root when `NodeIndex` is `InvalidIndex`. Each instance has a [skeleton instance](XSkeletonInstance.md) on that node. A bone's `ParentIndex` is a lower bone index, or `InvalidIndex` for a root bone, and its `RestTransform` is relative to its parent bone, or to the skeleton's node for a root bone.
 
 | Result        | When                                                                     |
 |---------------|--------------------------------------------------------------------------|

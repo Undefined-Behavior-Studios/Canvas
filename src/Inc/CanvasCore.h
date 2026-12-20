@@ -303,7 +303,7 @@ struct EventState
 struct
 XEngine : public Gem::XGeneric
 {
-    GEM_INTERFACE_DECLARE(XEngine, 0x666DB9DF71680DBC);
+    GEM_INTERFACE_DECLARE(XEngine, 0xFBA9F37ABB0FDBCB);
 
     // The engine's graphics device, which CreateEngine created with the engine's graphics backend,
     // and which the worlds and UI graphs of the engine's game session use; nullptr for an engine created
@@ -333,9 +333,8 @@ XEngine : public Gem::XGeneric
     // belong to pDevice.  See XModelBuilder.
     GEMMETHOD(CreateModelBuilder)(XGfxDevice *pDevice, XModelBuilder **ppBuilder, const char * name = nullptr) = 0;
 
-    // Text/UI factory methods
+    // Text factory methods
     GEMMETHOD(CreateFont)(const uint8_t* pTTFData, size_t dataSize, const char * name, XFont** ppFont) = 0;
-    GEMMETHOD(CreateUITextElement)(XUITextElement **ppElement, const char * name = nullptr) = 0;
 
     // Registers an event type and returns its id in pId, which may be nullptr.  Registering a
     // name again with the same desc returns the same id, and a desc that differs fails with
@@ -555,8 +554,8 @@ static constexpr uint32_t InvalidClipIndex = UINT32_MAX;
 //------------------------------------------------------------------------------------------------
 // XAnimationController - a behavior that animates the nodes and skeleton instances of a model
 // instance from baked animation clips.  It is not a spatial element: it has no bounds and is
-// bound to no node.  The instance root node holds it, and XWorld::Update ticks it, while
-// updating the world object the node belongs to, before the elements bound to that node, so
+// on no node.  The instance root node holds it, and XWorld::Update ticks it, while
+// updating the world object the node belongs to, before the elements on that node, so
 // animated values are in place before they are observed.
 //
 // One controller is created per instance of a model and holds its own playback state
@@ -707,9 +706,9 @@ XSceneNode : public XObject
     GEMMETHOD_(const Math::FloatMatrix4x4, GetGlobalMatrix)() = 0;
     GEMMETHOD_(const Math::FloatMatrix4x4, GetLocalMatrix)() = 0;
 
-    // Element iteration (bound elements on this node)
-    GEMMETHOD_(uint32_t, GetBoundElementCount)() = 0;
-    GEMMETHOD_(XSceneElement *, GetBoundElement)(uint32_t index) = 0;
+    // The elements on this node, in the order they were made
+    GEMMETHOD_(uint32_t, GetElementCount)() = 0;
+    GEMMETHOD_(XSceneElement *, GetElement)(uint32_t index) = 0;
     GEMMETHOD_(XAnimationController *, GetAnimationController)() = 0;
 
     // Returns a weak pointer to the world object this node belongs to, or nullptr if it belongs
@@ -1424,15 +1423,14 @@ enum class UIElementType : uint32_t
 //------------------------------------------------------------------------------------------------
 struct XUIElement : public XObject
 {
-    GEM_INTERFACE_DECLARE(XUIElement, 0xB4C1EBDF6F17B9C9);
+    GEM_INTERFACE_DECLARE(XUIElement, 0x2D87A282574E635C);
 
     GEMMETHOD_(UIElementType, GetType)() const = 0;
     GEMMETHOD_(bool, IsVisible)() const = 0;
     GEMMETHOD_(void, SetVisible)(bool visible) = 0;
 
-    // Node attachment (managed by XUINode::BindElement)
+    // The node the element is on, or nullptr after XUINode::RemoveUIElement
     GEMMETHOD_(XUINode*, GetAttachedNode)() = 0;
-    GEMMETHOD(Detach)() = 0;
 
     // Signed 2D offset relative to the parent UI node
     GEMMETHOD_(const Math::FloatVector2&, GetLocalOffset)() const = 0;
@@ -1442,7 +1440,7 @@ struct XUIElement : public XObject
 //------------------------------------------------------------------------------------------------
 struct XUITextElement : public XUIElement
 {
-    GEM_INTERFACE_DECLARE(XUITextElement, 0xC8282FF5E04B2019);
+    GEM_INTERFACE_DECLARE(XUITextElement, 0x66E290B5CFF22547);
 
     GEMMETHOD_(void, SetText)(const char * utf8Text) = 0;
     GEMMETHOD_(const char *, GetText)() const = 0;
@@ -1454,7 +1452,7 @@ struct XUITextElement : public XUIElement
 //------------------------------------------------------------------------------------------------
 struct XUINode : public XObject
 {
-    GEM_INTERFACE_DECLARE(XUINode, 0xD580F56C04B169A3);
+    GEM_INTERFACE_DECLARE(XUINode, 0x4CD8489D413764C9);
 
     // Makes a node in this node's UI graph as this node's last child, which retains it.  Sets
     // *ppNode, when ppNode is not nullptr, to a strong reference to the node, or to nullptr on
@@ -1501,19 +1499,27 @@ struct XUINode : public XObject
     GEMMETHOD_(int32_t, GetLayer)() const = 0;
     GEMMETHOD_(void, SetLayer)(int32_t layer) = 0;
 
-    GEMMETHOD(BindElement)(_In_ XUIElement* pElement) = 0;
-    GEMMETHOD(UnbindElement)(_In_ XUIElement* pElement) = 0;
-    GEMMETHOD_(uint32_t, GetBoundElementCount)() = 0;
-    GEMMETHOD_(XUIElement*, GetBoundElement)(uint32_t index) = 0;
+    // Makes a text element on this node, with no text and no font, which this node retains
+    // until RemoveUIElement.  Sets *ppElement, when ppElement is not nullptr, to a strong
+    // reference to the element, or to nullptr on failure.
+    GEMMETHOD(EmplaceUITextElement)(_In_opt_z_ const char* name, _Out_opt_ XUITextElement** ppElement) = 0;
+
+    // Takes pElement off this node and releases this node's reference to it, which destroys it
+    // unless another strong reference retains it.  The element then has no node.  Returns
+    // Gem::Result::InvalidArg when pElement is not on this node.
+    GEMMETHOD(RemoveUIElement)(_In_ XUIElement* pElement) = 0;
+
+    // The elements on this node, in the order they were made
+    GEMMETHOD_(uint32_t, GetElementCount)() = 0;
+    GEMMETHOD_(XUIElement*, GetElement)(uint32_t index) = 0;
 };
 
 //------------------------------------------------------------------------------------------------
 struct XUIGraph : public XObject
 {
-    GEM_INTERFACE_DECLARE(XUIGraph, 0x87071772ABB81654);
+    GEM_INTERFACE_DECLARE(XUIGraph, 0x0077A144957FA537);
 
     GEMMETHOD_(XGfxDevice *, GetDevice)() = 0;
-    GEMMETHOD(RemoveElement)(XUIElement* pElement) = 0;
     GEMMETHOD_(XUINode*, GetRootNode)() = 0;
 
     // The graph's bounds: a rectangle in the pixels of the view it renders into, which the root

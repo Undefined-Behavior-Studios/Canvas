@@ -116,10 +116,10 @@ const char *NonContributingLightReason(const Canvas::Fbx::ImportedLight &light)
 // The first camera bound to pNode, or nullptr.
 Canvas::XCamera *FindBoundCamera(Canvas::XSceneNode *pNode)
 {
-    for (uint32_t i = 0; pNode && i < pNode->GetBoundElementCount(); ++i)
+    for (uint32_t i = 0; pNode && i < pNode->GetElementCount(); ++i)
     {
         Gem::TGemPtr<Canvas::XCamera> pCamera;
-        if (Gem::Succeeded(pNode->GetBoundElement(i)->QueryInterface(&pCamera)))
+        if (Gem::Succeeded(pNode->GetElement(i)->QueryInterface(&pCamera)))
             return pCamera.Get();
     }
     return nullptr;
@@ -901,8 +901,7 @@ public:
 
             // Title text
             Gem::TGemPtr<Canvas::XUITextElement> pTitleText;
-            Gem::ThrowGemError(pEngine->CreateUITextElement(&pTitleText));
-            pHudNode->BindElement(pTitleText);
+            Gem::ThrowGemError(pHudNode->EmplaceUITextElement("TitleText", &pTitleText));
             pTitleText->SetLocalOffset(Canvas::Math::FloatVector2(12.0f, 4.0f));
             pTitleText->SetFont(pFont);
             {
@@ -915,8 +914,7 @@ public:
 
             // FPS text
             Gem::TGemPtr<Canvas::XUITextElement> pFpsText;
-            Gem::ThrowGemError(pEngine->CreateUITextElement(&pFpsText));
-            pHudNode->BindElement(pFpsText);
+            Gem::ThrowGemError(pHudNode->EmplaceUITextElement("FpsText", &pFpsText));
             pFpsText->SetLocalOffset(Canvas::Math::FloatVector2(12.0f, 40.0f));
             pFpsText->SetFont(pFontMono);
             {
@@ -929,8 +927,7 @@ public:
 
             // Camera-mode indicator text
             Gem::TGemPtr<Canvas::XUITextElement> pModeText;
-            Gem::ThrowGemError(pEngine->CreateUITextElement(&pModeText));
-            pHudNode->BindElement(pModeText);
+            Gem::ThrowGemError(pHudNode->EmplaceUITextElement("ModeText", &pModeText));
             pModeText->SetLocalOffset(Canvas::Math::FloatVector2(12.0f, 64.0f));
             pModeText->SetFont(pFontMono);
             {
@@ -943,8 +940,7 @@ public:
 
             // Animation indicator text
             Gem::TGemPtr<Canvas::XUITextElement> pAnimText;
-            Gem::ThrowGemError(pEngine->CreateUITextElement(&pAnimText));
-            pHudNode->BindElement(pAnimText);
+            Gem::ThrowGemError(pHudNode->EmplaceUITextElement("AnimText", &pAnimText));
             pAnimText->SetLocalOffset(Canvas::Math::FloatVector2(12.0f, 84.0f));
             pAnimText->SetFont(pFontMono);
             {

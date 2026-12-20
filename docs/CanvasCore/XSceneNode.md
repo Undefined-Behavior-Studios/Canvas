@@ -16,7 +16,7 @@ A node's local transform is a `Transform`: a scale, a rotation, and a translatio
 Gem::Result EmplaceChildNode(const char *name, XSceneNode **ppNode);
 ```
 
-Makes a node in this node's world, with the identity transform, no children, and no bound elements, as this node's last child, which retains it. The node's name is `name`. When `ppNode` is not `nullptr`, `*ppNode` receives a strong reference to the node.
+Makes a node in this node's world, with the identity transform, no children, and no elements, as this node's last child, which retains it. The node's name is `name`. When `ppNode` is not `nullptr`, `*ppNode` receives a strong reference to the node.
 
 | Result        | When                                                               |
 |---------------|--------------------------------------------------------------------|
@@ -93,14 +93,14 @@ Takes `pElement` off this node and releases this node's reference to it, which d
 |--------------|----------------------------------------------------------|
 | `InvalidArg` | `pElement` is `nullptr` or is not on this node            |
 
-### GetBoundElementCount, GetBoundElement
+### GetElementCount, GetElement
 
 ```cpp
-uint32_t GetBoundElementCount();
-XSceneElement *GetBoundElement(uint32_t index);
+uint32_t GetElementCount();
+XSceneElement *GetElement(uint32_t index);
 ```
 
-`GetBoundElementCount` returns the number of elements on this node. `GetBoundElement` returns a weak pointer to the element at `index`, in the order they were made, where `index` is less than `GetBoundElementCount()`.
+`GetElementCount` returns the number of elements on this node. `GetElement` returns a weak pointer to the element at `index`, in the order they were made, where `index` is less than `GetElementCount()`.
 
 ## Animation
 

@@ -427,10 +427,10 @@ struct ImportedFixture
             XSceneNode *pNode = stack.back();
             stack.pop_back();
             sceneNodes.emplace(pNode->GetName() ? pNode->GetName() : "", pNode);
-            for (uint32_t e = 0; e < pNode->GetBoundElementCount(); ++e)
+            for (uint32_t e = 0; e < pNode->GetElementCount(); ++e)
             {
                 Gem::TGemPtr<XSkeletonInstance> pSkeleton;
-                if (Succeeded(pNode->GetBoundElement(e)->QueryInterface(&pSkeleton)))
+                if (Succeeded(pNode->GetElement(e)->QueryInterface(&pSkeleton)))
                     skeletons.push_back(pSkeleton.Get());
             }
             for (XSceneNode *pChild = pNode->GetFirstChild(); pChild; pChild = pNode->GetNextChild(pChild))
@@ -497,10 +497,10 @@ struct ImportedFixture
                 itScene = sceneNodes.find(itNode->Name + "_Socket");
             ASSERT_NE(sceneNodes.end(), itScene) << "mesh node " << itNode->Name;
             XMeshInstance *pMesh = nullptr;
-            for (uint32_t e = 0; e < itScene->second->GetBoundElementCount() && !pMesh; ++e)
+            for (uint32_t e = 0; e < itScene->second->GetElementCount() && !pMesh; ++e)
             {
                 Gem::TGemPtr<XMeshInstance> p;
-                if (Succeeded(itScene->second->GetBoundElement(e)->QueryInterface(&p)))
+                if (Succeeded(itScene->second->GetElement(e)->QueryInterface(&p)))
                     pMesh = p.Get();
             }
             ASSERT_NE(nullptr, pMesh) << "mesh node " << itNode->Name;

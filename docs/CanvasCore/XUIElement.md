@@ -1,8 +1,8 @@
 # XUIElement
 
-Something a [UI node](XUINode.md) draws, such as text, after the node's [box](XUINode.md#box). An element draws at its node's global position plus its own local offset, in [UI units](../CanvasUI.md#coordinates-and-units). A node holds the elements bound to it, and an element refers to its node weakly. [CanvasUI](../CanvasUI.md) describes how UI graphs, nodes, and elements fit together.
+Something a [UI node](XUINode.md) draws, such as text, after the node's [box](XUINode.md#box). An element draws at its node's global position plus its own local offset, in [UI units](../CanvasUI.md#coordinates-and-units). A node retains the elements on it, and an element refers to its node weakly. [CanvasUI](../CanvasUI.md) describes how UI graphs, nodes, and elements fit together.
 
-Inherits [`XObject`](XObject.md). The UI element is [`XUITextElement`](XUITextElement.md), which the engine creates with [`XEngine::CreateUITextElement`](XEngine.md#createuitextelement). [`XUINode::BindElement`](XUINode.md#bindelement) binds an element to a node. An element belongs to no UI graph or graphics device: [`XUIGraph::Update`](XUIGraph.md#update) draws the elements bound to the graph's nodes.
+Inherits [`XObject`](XObject.md). The UI element is [`XUITextElement`](XUITextElement.md), which a node makes on itself with [`XUINode::EmplaceUITextElement`](XUINode.md#emplaceuitextelement), and [`XUINode::RemoveUIElement`](XUINode.md#removeuielement) takes one off. An element belongs to no graphics device: [`XUIGraph::Update`](XUIGraph.md#update) draws the elements on the graph's nodes.
 
 ## Colors
 
@@ -48,15 +48,7 @@ Get and set whether the element is visible. An element starts visible. A hidden 
 XUINode *GetAttachedNode();
 ```
 
-Returns a weak pointer to the node the element is bound to, or `nullptr` when it is bound to none.
-
-### Detach
-
-```cpp
-Gem::Result Detach();
-```
-
-Unbinds the element from its node, as [`XUINode::UnbindElement`](XUINode.md#unbindelement) does, which releases its reference. Detaching an element bound to no node changes nothing.
+Returns a weak pointer to the node the element is on, or `nullptr` once it is off its node: after `RemoveUIElement` takes it off, or once its node is destroyed. An element off its node stays off it.
 
 ### GetLocalOffset, SetLocalOffset
 
