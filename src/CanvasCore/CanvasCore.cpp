@@ -256,33 +256,6 @@ GEMMETHODIMP CEngine::Update(float dtime)
 }
 
 //------------------------------------------------------------------------------------------------
-GEMMETHODIMP CEngine::CreateCamera(XCamera **ppCamera, const char * name)
-{
-    CFunctionSentinel sentinel("XEngine::CreateCamera", m_pLogger);
-
-    return CreateObject<CCamera>(ppCamera, name);
-}
-
-//------------------------------------------------------------------------------------------------
-GEMMETHODIMP CEngine::CreateLight(LightType type, XLight **ppLight, const char * name)
-{
-    CFunctionSentinel sentinel("XEngine::CreateLight", m_pLogger);
-
-    // Create using the standard CreateObject pattern to ensure proper registration
-    Gem::Result result = CreateObject<CLight>(ppLight, name, type);
-    
-    return result;
-}
-
-//------------------------------------------------------------------------------------------------
-GEMMETHODIMP CEngine::CreateMeshInstance(XMeshInstance **ppMeshInstance, const char * name)
-{
-    CFunctionSentinel sentinel("XEngine::CreateMeshInstance", m_pLogger);
-
-    return CreateObject<CMeshInstance>(ppMeshInstance, name);
-}
-
-//------------------------------------------------------------------------------------------------
 GEMMETHODIMP CEngine::CreateModelBuilder(XGfxDevice *pDevice, XModelBuilder **ppBuilder, const char * name)
 {
     CFunctionSentinel sentinel("XEngine::CreateModelBuilder", m_pLogger);

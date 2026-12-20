@@ -53,16 +53,6 @@ Updates the engine's game session, as [Game Session Update](../../src/CanvasCore
 
 Each method below creates an object, registers it with the engine, and gives it the name `name`, for logs and debugging. `*ppObject`, or the method's other `X**` parameter, receives the object. Each returns `BadPointer` when that parameter is `nullptr`, and `OutOfMemory` when the object cannot be created.
 
-### CreateCamera, CreateLight, CreateMeshInstance
-
-```cpp
-Gem::Result CreateCamera(XCamera **ppCamera, const char *name = nullptr);
-Gem::Result CreateLight(LightType type, XLight **ppLight, const char *name = nullptr);
-Gem::Result CreateMeshInstance(XMeshInstance **ppMeshInstance, const char *name = nullptr);
-```
-
-Create a camera, a light of type `type`, or a mesh instance, each a scene element bound to no node until [`XSceneNode::BindElement`](XSceneNode.md#bindelement) binds it.
-
 ### CreateModelBuilder
 
 ```cpp

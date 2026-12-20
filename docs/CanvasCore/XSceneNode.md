@@ -1,6 +1,6 @@
 # XSceneNode
 
-A node in a scene graph. A node has a local transform, an ordered list of children, and the scene elements bound to it, such as meshes, lights, and cameras. A node retains its children and its bound elements, and refers to its parent weakly. A node belongs to one [world](XWorld.md), whether it is in the world's scene graph or out of it. A node can be a [world object](XWorldObject.md)'s root node.
+A node in a scene graph. A node has a local transform, an ordered list of children, and the scene elements on it, such as meshes, lights, and cameras. A node retains its children and its elements, and refers to its parent weakly. A node belongs to one [world](XWorld.md), whether it is in the world's scene graph or out of it. A node can be a [world object](XWorldObject.md)'s root node.
 
 Inherits `XObject`. Made in a world by [`EmplaceChildNode`](#emplacechildnode) of a node of that world, and by [`XWorld::EmplaceWorldObject`](XWorld.md#emplaceworldobject), which makes an instance's nodes; each world makes its own root node.
 
@@ -65,17 +65,33 @@ XSceneNode *FindChild(const char *name);
 
 Returns a weak pointer to the first of this node's children whose [name](../../src/CanvasCore/README.md#worlds-and-world-objects) is `name`, compared exactly, or `nullptr` when there is none or `name` is `nullptr`. Only direct children are searched.
 
-## Bound Elements
+## Elements
 
-### BindElement
+### EmplaceCamera, EmplaceLight, EmplaceMeshInstance
 
 ```cpp
-Gem::Result BindElement(XSceneElement *pElement);
+Gem::Result EmplaceCamera(const CameraDesc &desc, const char *name, XCamera **ppCamera);
+Gem::Result EmplaceLight(const LightDesc &desc, const char *name, XLight **ppLight);
+Gem::Result EmplaceMeshInstance(XGfxMeshData *pMeshData, const char *name, XMeshInstance **ppMeshInstance);
 ```
 
-Binds `pElement` to this node, after the elements already bound to it, and holds it. The element's attached node is then this node. An element is bound to at most one node: binding an element that is bound to another node first unbinds it from that node, which releases its reference. Binding an element that is already bound to this node, or `nullptr`, changes nothing.
+Each makes an element on this node, after the elements already on it, which this node retains until [`RemoveSceneElement`](#removesceneelement): a [camera](XCamera.md) with the lens in `desc`, a [light](XLight.md) of the type and with the properties in `desc`, or a [mesh instance](XMeshInstance.md) that draws `pMeshData`, which may be `nullptr`. The element's name is `name`, and its attached node is this node. When the out pointer is not `nullptr`, it receives a strong reference to the element.
 
-`XSceneElement::Detach` unbinds an element from its node, which releases its reference; detaching an element bound to no node changes nothing.
+| Result        | When                                                                   |
+|---------------|------------------------------------------------------------------------|
+| `OutOfMemory` | The element cannot be made; the out pointer, when given, is `nullptr`  |
+
+### RemoveSceneElement
+
+```cpp
+Gem::Result RemoveSceneElement(XSceneElement *pElement);
+```
+
+Takes `pElement` off this node and releases this node's reference to it, which destroys it unless another strong reference retains it. The element then has no attached node.
+
+| Result       | When                                                     |
+|--------------|----------------------------------------------------------|
+| `InvalidArg` | `pElement` is `nullptr` or is not on this node            |
 
 ### GetBoundElementCount, GetBoundElement
 
@@ -84,7 +100,7 @@ uint32_t GetBoundElementCount();
 XSceneElement *GetBoundElement(uint32_t index);
 ```
 
-`GetBoundElementCount` returns the number of elements bound to this node. `GetBoundElement` returns a weak pointer to the element at `index`, in binding order, where `index` is less than `GetBoundElementCount()`.
+`GetBoundElementCount` returns the number of elements on this node. `GetBoundElement` returns a weak pointer to the element at `index`, in the order they were made, where `index` is less than `GetBoundElementCount()`.
 
 ## Animation
 
@@ -94,7 +110,7 @@ XSceneElement *GetBoundElement(uint32_t index);
 XAnimationController *GetAnimationController();
 ```
 
-Returns a weak pointer to the [animation controller](XAnimationController.md) this node holds, or `nullptr` when it holds none. The root node of an instance of a model that has animation clips holds the instance's controller, which animates the nodes of the instance. [`XWorld::Update`](XWorld.md#update) updates a node's controller, before the elements bound to it, when the node belongs to an active world object.
+Returns a weak pointer to the [animation controller](XAnimationController.md) this node holds, or `nullptr` when it holds none. The root node of an instance of a model that has animation clips holds the instance's controller, which animates the nodes of the instance. [`XWorld::Update`](XWorld.md#update) updates a node's controller, before the elements on it, when the node belongs to an active world object.
 
 ## Transform Methods
 

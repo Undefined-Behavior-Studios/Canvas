@@ -116,7 +116,7 @@ Gem::Result CModel::CreateInstance(const std::shared_ptr<NodeScope> &pScope, XSc
             pSkeleton->Bind(this, &src);
 
             XSceneNode *pNode = src.NodeIndex == InvalidIndex ? pInstanceRoot.Get() : nodes[src.NodeIndex];
-            Gem::ThrowGemError(pNode->BindElement(pSkeleton));
+            Gem::ThrowGemError(static_cast<CSceneNode *>(pNode)->AddElement(pSkeleton));
             skeletons[s] = pSkeleton.Get();
         }
 
@@ -126,8 +126,7 @@ Gem::Result CModel::CreateInstance(const std::shared_ptr<NodeScope> &pScope, XSc
         for (const ModelMeshData &src : m_Content.Meshes)
         {
             Gem::TGemPtr<XMeshInstance> pMesh;
-            Gem::ThrowGemError(m_pEngine->CreateMeshInstance(&pMesh, src.Name.c_str()));
-            pMesh->SetMeshData(m_Content.MeshData[src.MeshDataIndex]);
+            Gem::ThrowGemError(nodes[src.NodeIndex]->EmplaceMeshInstance(m_Content.MeshData[src.MeshDataIndex], src.Name.c_str(), &pMesh));
             if (src.SkeletonIndex != InvalidIndex)
             {
                 SkinBindingDesc desc{};
@@ -137,33 +136,13 @@ Gem::Result CModel::CreateInstance(const std::shared_ptr<NodeScope> &pScope, XSc
                 desc.pInvBindPoses        = src.InvBindPoses.data();
                 Gem::ThrowGemError(pMesh->SetSkinBinding(&desc));
             }
-            Gem::ThrowGemError(nodes[src.NodeIndex]->BindElement(pMesh));
         }
 
         for (const ModelCameraData &src : m_Content.Cameras)
-        {
-            Gem::TGemPtr<XCamera> pCamera;
-            Gem::ThrowGemError(m_pEngine->CreateCamera(&pCamera, src.Name.c_str()));
-            pCamera->SetNearClip(src.Params.NearClip);
-            pCamera->SetFarClip(src.Params.FarClip);
-            pCamera->SetFovAngle(src.Params.FovAngle);
-            pCamera->SetAspectRatio(src.Params.AspectRatio);
-            pCamera->SetExposureStops(src.Params.ExposureStops);
-            Gem::ThrowGemError(nodes[src.NodeIndex]->BindElement(pCamera));
-        }
+            Gem::ThrowGemError(nodes[src.NodeIndex]->EmplaceCamera(src.Camera, src.Name.c_str(), nullptr));
 
         for (const ModelLightData &src : m_Content.Lights)
-        {
-            Gem::TGemPtr<XLight> pLight;
-            Gem::ThrowGemError(m_pEngine->CreateLight(src.Type, &pLight, src.Name.c_str()));
-            pLight->SetColor(src.Params.Color);
-            pLight->SetIntensity(src.Params.Intensity);
-            pLight->SetFlags(src.Params.Flags);
-            pLight->SetRange(src.Params.Range);
-            pLight->SetAttenuation(src.Params.AttenuationConstant, src.Params.AttenuationLinear, src.Params.AttenuationQuadratic);
-            pLight->SetSpotAngles(src.Params.SpotInnerAngle, src.Params.SpotOuterAngle);
-            Gem::ThrowGemError(nodes[src.NodeIndex]->BindElement(pLight));
-        }
+            Gem::ThrowGemError(nodes[src.NodeIndex]->EmplaceLight(src.Light, src.Name.c_str(), nullptr));
 
         // Animation controller when the model has clips
         if (!m_Content.AnimClips.empty())
@@ -384,7 +363,7 @@ GEMMETHODIMP CModelBuilder::AddCamera(_In_ const ModelCameraDesc *pDesc, _Out_op
         ModelCameraData camera;
         camera.Name      = StringOrEmpty(pDesc->Name);
         camera.NodeIndex = pDesc->NodeIndex;
-        camera.Params    = pDesc->Params;
+        camera.Camera    = pDesc->Camera;
 
         m_Content.Cameras.push_back(std::move(camera));
     }
@@ -411,8 +390,7 @@ GEMMETHODIMP CModelBuilder::AddLight(_In_ const ModelLightDesc *pDesc, _Out_opt_
         ModelLightData light;
         light.Name      = StringOrEmpty(pDesc->Name);
         light.NodeIndex = pDesc->NodeIndex;
-        light.Type      = pDesc->Type;
-        light.Params    = pDesc->Params;
+        light.Light     = pDesc->Light;
 
         m_Content.Lights.push_back(std::move(light));
     }

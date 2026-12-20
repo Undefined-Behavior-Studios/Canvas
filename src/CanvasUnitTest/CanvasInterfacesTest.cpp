@@ -930,8 +930,7 @@ TEST(CanvasInterfacesTest, CameraTest)
 
     // Create camera and attach to cameraNode
     Gem::TGemPtr<XCamera> pCamera;
-    EXPECT_TRUE(Succeeded(pEngine->CreateCamera(&pCamera)));
-    EXPECT_TRUE(Succeeded(pCameraNode->BindElement(pCamera)));
+    EXPECT_TRUE(Succeeded(pCameraNode->EmplaceCamera(Canvas::CameraDesc{}, nullptr, &pCamera)));
 
     // Set initial camera parameters
     const float fov = float(3.14159265358979323846 / 4.0); // 45 degrees
@@ -1085,8 +1084,7 @@ TEST(CanvasInterfacesTest, CameraNodeReparenting)
 
     // Create camera and attach
     Gem::TGemPtr<XCamera> pCamera;
-    EXPECT_TRUE(Succeeded(pEngine->CreateCamera(&pCamera)));
-    EXPECT_TRUE(Succeeded(pCameraNode->BindElement(pCamera)));
+    EXPECT_TRUE(Succeeded(pCameraNode->EmplaceCamera(Canvas::CameraDesc{}, nullptr, &pCamera)));
 
     // Set different transforms for A and B
     const float ninety = float(3.14159265358979323846 / 2.0);
@@ -1166,8 +1164,7 @@ TEST(CanvasInterfacesTest, CameraMatrixConsistency)
 
     // Create and attach camera
     Gem::TGemPtr<XCamera> pCamera;
-    EXPECT_TRUE(Succeeded(pEngine->CreateCamera(&pCamera)));
-    EXPECT_TRUE(Succeeded(pCameraNode->BindElement(pCamera)));
+    EXPECT_TRUE(Succeeded(pCameraNode->EmplaceCamera(Canvas::CameraDesc{}, nullptr, &pCamera)));
 
     // Set camera parameters
     pCamera->SetFovAngle(float(3.14159265358979323846 / 4.0));
@@ -1238,8 +1235,7 @@ TEST(CanvasInterfacesTest, LightTest)
 
     // Create light and attach to lightNode
     Gem::TGemPtr<XLight> pLight;
-    EXPECT_TRUE(Succeeded(pEngine->CreateLight(LightType::Point, &pLight)));
-    EXPECT_TRUE(Succeeded(pLightNode->BindElement(pLight)));
+    EXPECT_TRUE(Succeeded(pLightNode->EmplaceLight(LightDesc{ LightType::Point }, nullptr, &pLight)));
 
     // Verify light is attached to correct node
     EXPECT_TRUE(pLight->GetAttachedNode() == pLightNode.Get());
@@ -1303,8 +1299,7 @@ TEST(CanvasInterfacesTest, LightNodeReparenting)
 
     // Create and attach light
     Gem::TGemPtr<XLight> pLight;
-    EXPECT_TRUE(Succeeded(pEngine->CreateLight(LightType::Spot, &pLight)));
-    EXPECT_TRUE(Succeeded(pLightNode->BindElement(pLight)));
+    EXPECT_TRUE(Succeeded(pLightNode->EmplaceLight(LightDesc{ LightType::Spot }, nullptr, &pLight)));
 
     // Set different transforms for A and B
     const float ninety = float(3.14159265358979323846 / 2.0);
@@ -1369,8 +1364,7 @@ TEST(CanvasInterfacesTest, LightTransformPropagation)
 
     // Create and attach light
     Gem::TGemPtr<XLight> pLight;
-    EXPECT_TRUE(Succeeded(pEngine->CreateLight(LightType::Directional, &pLight)));
-    EXPECT_TRUE(Succeeded(pLightNode->BindElement(pLight)));
+    EXPECT_TRUE(Succeeded(pLightNode->EmplaceLight(LightDesc{ LightType::Directional }, nullptr, &pLight)));
 
     // Set initial transforms
     const float ninety = float(3.14159265358979323846 / 2.0);
@@ -1420,10 +1414,13 @@ TEST(CanvasInterfacesTest, LightProperties)
     Gem::TGemPtr<XEngine> pEngine;
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
     CreateTestEngineAndDevice(pEngine, pDevice);
+    Gem::TGemPtr<Canvas::XWorld> pWorld;
+    ASSERT_TRUE(Succeeded(CreateTestWorld(pEngine, &pWorld, "World")));
+    XSceneNode *pNode = pWorld->GetRootNode();
 
     // Test Point Light
     Gem::TGemPtr<XLight> pPointLight;
-    EXPECT_TRUE(Succeeded(pEngine->CreateLight(LightType::Point, &pPointLight)));
+    EXPECT_TRUE(Succeeded(pNode->EmplaceLight(LightDesc{ LightType::Point }, nullptr, &pPointLight)));
 
     // Verify immutable type
     EXPECT_TRUE(pPointLight->GetType() == LightType::Point);
@@ -1456,7 +1453,7 @@ TEST(CanvasInterfacesTest, LightProperties)
 
     // Test Spot Light
     Gem::TGemPtr<XLight> pSpotLight;
-    EXPECT_TRUE(Succeeded(pEngine->CreateLight(LightType::Spot, &pSpotLight)));
+    EXPECT_TRUE(Succeeded(pNode->EmplaceLight(LightDesc{ LightType::Spot }, nullptr, &pSpotLight)));
 
     // Verify type
     EXPECT_TRUE(pSpotLight->GetType() == LightType::Spot);
@@ -1472,7 +1469,7 @@ TEST(CanvasInterfacesTest, LightProperties)
 
     // Test Directional Light
     Gem::TGemPtr<XLight> pDirectionalLight;
-    EXPECT_TRUE(Succeeded(pEngine->CreateLight(LightType::Directional, &pDirectionalLight)));
+    EXPECT_TRUE(Succeeded(pNode->EmplaceLight(LightDesc{ LightType::Directional }, nullptr, &pDirectionalLight)));
     EXPECT_TRUE(pDirectionalLight->GetType() == LightType::Directional);
 
     // Directional lights can still have color and intensity
@@ -1484,7 +1481,7 @@ TEST(CanvasInterfacesTest, LightProperties)
 
     // Test Ambient Light
     Gem::TGemPtr<XLight> pAmbientLight;
-    EXPECT_TRUE(Succeeded(pEngine->CreateLight(LightType::Ambient, &pAmbientLight)));
+    EXPECT_TRUE(Succeeded(pNode->EmplaceLight(LightDesc{ LightType::Ambient }, nullptr, &pAmbientLight)));
     EXPECT_TRUE(pAmbientLight->GetType() == LightType::Ambient);
 
     // Ambient light should support color and intensity
@@ -1978,9 +1975,9 @@ TEST(CanvasInterfacesTest, ModelCameraInstantiation)
     Canvas::ModelCameraDesc camera{};
     camera.Name             = "ModelCamera";
     camera.NodeIndex        = camNode;
-    camera.Params.FovAngle  = 1.2f;
-    camera.Params.NearClip  = 0.5f;
-    camera.Params.FarClip   = 500.0f;
+    camera.Camera.FovAngle  = 1.2f;
+    camera.Camera.NearClip  = 0.5f;
+    camera.Camera.FarClip   = 500.0f;
     uint32_t cameraIndex = InvalidIndex;
     EXPECT_TRUE(Succeeded(pBuilder->AddCamera(&camera, &cameraIndex)));
 
@@ -2023,10 +2020,10 @@ TEST(CanvasInterfacesTest, ModelLightInstantiation)
     Canvas::ModelLightDesc light{};
     light.Name             = "PointLight";
     light.NodeIndex        = lightNode;
-    light.Type             = Canvas::LightType::Point;
-    light.Params.Color     = FloatVector4(1.0f, 0.5f, 0.0f, 1.0f);
-    light.Params.Intensity = 3.0f;
-    light.Params.Range     = 50.0f;
+    light.Light.Type       = Canvas::LightType::Point;
+    light.Light.Color      = FloatVector4(1.0f, 0.5f, 0.0f, 1.0f);
+    light.Light.Intensity  = 3.0f;
+    light.Light.Range      = 50.0f;
     EXPECT_TRUE(Succeeded(pBuilder->AddLight(&light, nullptr)));
 
     auto pModel = BuildModel(pBuilder);
@@ -2988,17 +2985,16 @@ TEST(CanvasInterfacesTest, SceneNodeMoves)
 
     // Taking a node that nothing else retains out of the graph destroys it
     Gem::TGemPtr<Canvas::XLight> pLight;
-    ASSERT_TRUE(Succeeded(pEngine->CreateLight(Canvas::LightType::Point, &pLight)));
     ASSERT_TRUE(Succeeded(pA->EmplaceChildNode("Doomed", nullptr)));
     Canvas::XSceneNode *pDoomed = pA->FindChild("Doomed");
     ASSERT_NE(nullptr, pDoomed);
-    ASSERT_TRUE(Succeeded(pDoomed->BindElement(pLight)));
+    ASSERT_TRUE(Succeeded(pDoomed->EmplaceLight(Canvas::LightDesc{ Canvas::LightType::Point }, nullptr, &pLight)));
     ASSERT_TRUE(Succeeded(pDoomed->Move(nullptr)));
     EXPECT_EQ(nullptr, pA->FindChild("Doomed"));
     EXPECT_EQ(nullptr, pLight->GetAttachedNode());
 }
 
-TEST(CanvasInterfacesTest, SceneElementBindAndDetach)
+TEST(CanvasInterfacesTest, SceneElementEmplaceAndRemove)
 {
     Gem::TGemPtr<XEngine> pEngine;
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
@@ -3009,37 +3005,71 @@ TEST(CanvasInterfacesTest, SceneElementBindAndDetach)
     auto pA = MakeNode(pWorld->GetRootNode(), "A", 0.0f, 0.0f, 0.0f);
     auto pB = MakeNode(pWorld->GetRootNode(), "B", 0.0f, 0.0f, 0.0f);
 
+    // A node makes each element from its description, with its name
+    Canvas::CameraDesc cameraDesc;
+    cameraDesc.NearClip      = 0.5f;
+    cameraDesc.FarClip       = 50.0f;
+    cameraDesc.FovAngle      = 1.0f;
+    cameraDesc.AspectRatio   = 2.0f;
+    cameraDesc.ExposureStops = 1.5f;
+    Gem::TGemPtr<Canvas::XCamera> pCamera;
+    ASSERT_TRUE(Succeeded(pA->EmplaceCamera(cameraDesc, "Camera", &pCamera)));
+    EXPECT_EQ(pA.Get(), pCamera->GetAttachedNode());
+    EXPECT_STREQ("Camera", pCamera->GetName());
+    EXPECT_EQ(0.5f, pCamera->GetNearClip());
+    EXPECT_EQ(50.0f, pCamera->GetFarClip());
+    EXPECT_EQ(1.0f, pCamera->GetFovAngle());
+    EXPECT_EQ(2.0f, pCamera->GetAspectRatio());
+    EXPECT_EQ(1.5f, pCamera->GetExposureStops());
+
+    Canvas::LightDesc lightDesc;
+    lightDesc.Type                 = Canvas::LightType::Spot;
+    lightDesc.Color                = Canvas::Math::FloatVector4(1.0f, 0.5f, 0.25f, 1.0f);
+    lightDesc.Intensity            = 2.0f;
+    lightDesc.Flags                = Canvas::LightFlags::Enabled | Canvas::LightFlags::CastsShadows;
+    lightDesc.Range                = 20.0f;
+    lightDesc.AttenuationConstant  = 1.0f;
+    lightDesc.AttenuationLinear    = 0.5f;
+    lightDesc.AttenuationQuadratic = 0.25f;
+    lightDesc.SpotInnerAngle       = 0.2f;
+    lightDesc.SpotOuterAngle       = 0.4f;
     Gem::TGemPtr<Canvas::XLight> pLight;
-    ASSERT_TRUE(Succeeded(pEngine->CreateLight(Canvas::LightType::Point, &pLight)));
-
-    // Binding to a second node moves the element; binding it again where it is changes nothing
-    ASSERT_TRUE(Succeeded(pA->BindElement(pLight)));
+    ASSERT_TRUE(Succeeded(pA->EmplaceLight(lightDesc, "Light", &pLight)));
     EXPECT_EQ(pA.Get(), pLight->GetAttachedNode());
-    ASSERT_TRUE(Succeeded(pB->BindElement(pLight)));
-    ASSERT_TRUE(Succeeded(pB->BindElement(pLight)));
-    EXPECT_EQ(0u, pA->GetBoundElementCount());
-    ASSERT_EQ(1u, pB->GetBoundElementCount());
-    EXPECT_EQ(pLight.Get(), pB->GetBoundElement(0));
-    EXPECT_EQ(pB.Get(), pLight->GetAttachedNode());
+    EXPECT_STREQ("Light", pLight->GetName());
+    EXPECT_EQ(Canvas::LightType::Spot, pLight->GetType());
+    EXPECT_TRUE(AlmostEqual(lightDesc.Color, pLight->GetColor()));
+    EXPECT_EQ(2.0f, pLight->GetIntensity());
+    EXPECT_EQ(lightDesc.Flags, pLight->GetFlags());
+    EXPECT_EQ(20.0f, pLight->GetRange());
+    float constant = 0.0f, linear = 0.0f, quadratic = 0.0f;
+    pLight->GetAttenuation(&constant, &linear, &quadratic);
+    EXPECT_EQ(1.0f, constant);
+    EXPECT_EQ(0.5f, linear);
+    EXPECT_EQ(0.25f, quadratic);
+    float inner = 0.0f, outer = 0.0f;
+    pLight->GetSpotAngles(&inner, &outer);
+    EXPECT_EQ(0.2f, inner);
+    EXPECT_EQ(0.4f, outer);
+    EXPECT_EQ(2u, pA->GetBoundElementCount());
 
-    // Detach unbinds the element from its node; detaching an unbound element does nothing
-    ASSERT_TRUE(Succeeded(pLight->Detach()));
-    EXPECT_EQ(0u, pB->GetBoundElementCount());
-    EXPECT_EQ(nullptr, pLight->GetAttachedNode());
-    EXPECT_TRUE(Succeeded(pLight->Detach()));
-
-    // An element that only its node holds survives moving to another node, and detaching it
-    // releases it
-    {
-        Gem::TGemPtr<Canvas::XMeshInstance> pMesh;
-        ASSERT_TRUE(Succeeded(pEngine->CreateMeshInstance(&pMesh)));
-        ASSERT_TRUE(Succeeded(pA->BindElement(pMesh)));
-    }
-    ASSERT_TRUE(Succeeded(pB->BindElement(pA->GetBoundElement(0))));
-    EXPECT_EQ(0u, pA->GetBoundElementCount());
+    // An element emplaced with no output pointer is retained by its node alone
+    ASSERT_TRUE(Succeeded(pB->EmplaceMeshInstance(nullptr, "Mesh", nullptr)));
     ASSERT_EQ(1u, pB->GetBoundElementCount());
     EXPECT_EQ(pB.Get(), pB->GetBoundElement(0)->GetAttachedNode());
-    ASSERT_TRUE(Succeeded(pB->GetBoundElement(0)->Detach()));
+    EXPECT_STREQ("Mesh", pB->GetBoundElement(0)->GetName());
+
+    // Removing takes an element off its node, and only an element on that node
+    EXPECT_EQ(Gem::Result::InvalidArg, pB->RemoveSceneElement(pLight));
+    ASSERT_TRUE(Succeeded(pA->RemoveSceneElement(pLight)));
+    ASSERT_EQ(1u, pA->GetBoundElementCount());
+    EXPECT_EQ(pCamera.Get(), pA->GetBoundElement(0));
+    EXPECT_EQ(nullptr, pLight->GetAttachedNode());
+    EXPECT_EQ(Gem::Result::InvalidArg, pA->RemoveSceneElement(pLight));
+    EXPECT_STREQ("Light", pLight->GetName());
+
+    // Removing an element that only its node retains destroys it
+    ASSERT_TRUE(Succeeded(pB->RemoveSceneElement(pB->GetBoundElement(0))));
     EXPECT_EQ(0u, pB->GetBoundElementCount());
 }
 

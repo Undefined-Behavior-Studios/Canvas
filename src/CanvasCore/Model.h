@@ -61,15 +61,14 @@ struct ModelCameraData
 {
     std::string         Name;
     uint32_t            NodeIndex = InvalidIndex;
-    CameraParams        Params;
+    CameraDesc          Camera;
 };
 
 struct ModelLightData
 {
     std::string         Name;
     uint32_t            NodeIndex = InvalidIndex;
-    LightType           Type      = LightType::Point;
-    LightParams         Params;
+    LightDesc           Light;
 };
 
 struct ModelContent

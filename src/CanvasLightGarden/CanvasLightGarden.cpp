@@ -404,16 +404,14 @@ private:
                      const FloatQuaternion& rotation,
                      const char* nameHint)
     {
-        Gem::TGemPtr<Canvas::XMeshInstance> pInst;
-        Gem::ThrowGemError(m_pEngine->CreateMeshInstance(&pInst, nameHint));
-        pInst->SetMeshData(pMesh);
-
         Gem::TGemPtr<Canvas::XSceneNode> pNode;
         Gem::ThrowGemError(m_pWorld->GetRootNode()->EmplaceChildNode(nameHint, &pNode));
         pNode->SetLocalTranslation(translation);
         pNode->SetLocalScale(scale);
         pNode->SetLocalRotation(rotation);
-        pNode->BindElement(pInst);
+
+        Gem::TGemPtr<Canvas::XMeshInstance> pInst;
+        Gem::ThrowGemError(pNode->EmplaceMeshInstance(pMesh, nameHint, &pInst));
 
         m_Instances.emplace_back(std::move(pInst));
         m_Nodes    .emplace_back(std::move(pNode));
@@ -422,27 +420,27 @@ private:
 
     void AddAmbient(const FloatVector4& color, float intensity)
     {
-        Gem::TGemPtr<Canvas::XLight> pLight;
-        Gem::ThrowGemError(m_pEngine->CreateLight(Canvas::LightType::Ambient, &pLight, "Ambient"));
-        pLight->SetColor(color);
-        pLight->SetIntensity(intensity);
-        pLight->SetFlags(Canvas::LightFlags::Enabled);
-        AttachLight(pLight, FloatVector4(0, 0, 0, 1),
-                    FloatQuaternion{}, "AmbientNode");
+        Canvas::LightDesc desc;
+        desc.Type      = Canvas::LightType::Ambient;
+        desc.Color     = color;
+        desc.Intensity = intensity;
+        desc.Flags     = Canvas::LightFlags::Enabled;
+        AddLight(desc, "Ambient", FloatVector4(0, 0, 0, 1),
+                 FloatQuaternion{}, "AmbientNode");
     }
 
     void AddDirectionalSun(const FloatVector4& photonDir,
                            const FloatVector4& color, float intensity)
     {
-        Gem::TGemPtr<Canvas::XLight> pLight;
-        Gem::ThrowGemError(m_pEngine->CreateLight(Canvas::LightType::Directional, &pLight, "Sun"));
-        pLight->SetColor(color);
-        pLight->SetIntensity(intensity);
-        pLight->SetFlags(Canvas::LightFlags::Enabled | Canvas::LightFlags::CastsShadows);
+        Canvas::LightDesc desc;
+        desc.Type      = Canvas::LightType::Directional;
+        desc.Color     = color;
+        desc.Intensity = intensity;
+        desc.Flags     = Canvas::LightFlags::Enabled | Canvas::LightFlags::CastsShadows;
+        const FloatQuaternion q = QuaternionLookingAlong(photonDir, { 0, 0, 1, 0 });
+        Canvas::XLight* pLight = AddLight(desc, "Sun", FloatVector4(0, 0, 0, 1), q, "SunNode");
         pLight->SetShadowResolution(2048);
         pLight->SetShadowDepthBias(1e-4f, 2.0f, 0.5f);
-        const FloatQuaternion q = QuaternionLookingAlong(photonDir, { 0, 0, 1, 0 });
-        AttachLight(pLight, FloatVector4(0, 0, 0, 1), q, "SunNode");
     }
 
     void AddPointLight(const FloatVector4& position,
@@ -450,17 +448,18 @@ private:
                        float intensity, float range,
                        bool wantShadows)
     {
-        Gem::TGemPtr<Canvas::XLight> pLight;
-        Gem::ThrowGemError(m_pEngine->CreateLight(Canvas::LightType::Point, &pLight, "PointLight"));
-        pLight->SetColor(color);
-        pLight->SetIntensity(intensity);
-        pLight->SetRange(range);
+        Canvas::LightDesc desc;
+        desc.Type      = Canvas::LightType::Point;
+        desc.Color     = color;
+        desc.Intensity = intensity;
+        desc.Range     = range;
         // Physically-loose inverse-square falloff.
-        pLight->SetAttenuation(1.0f, 0.0f, 1.0f / (0.25f * range * range));
-        Canvas::LightFlags flags = Canvas::LightFlags::Enabled;
-        if (wantShadows) flags |= Canvas::LightFlags::CastsShadows;
-        pLight->SetFlags(flags);
-        AttachLight(pLight, position, FloatQuaternion{}, "PointNode");
+        desc.AttenuationConstant  = 1.0f;
+        desc.AttenuationLinear    = 0.0f;
+        desc.AttenuationQuadratic = 1.0f / (0.25f * range * range);
+        desc.Flags = Canvas::LightFlags::Enabled;
+        if (wantShadows) desc.Flags |= Canvas::LightFlags::CastsShadows;
+        AddLight(desc, "PointLight", position, FloatQuaternion{}, "PointNode");
         ++Stats.PointLights;
     }
 
@@ -471,34 +470,39 @@ private:
                       float innerAngleDeg, float outerAngleDeg,
                       bool wantShadows)
     {
-        Gem::TGemPtr<Canvas::XLight> pLight;
-        Gem::ThrowGemError(m_pEngine->CreateLight(Canvas::LightType::Spot, &pLight, "SpotLight"));
-        pLight->SetColor(color);
-        pLight->SetIntensity(intensity);
-        pLight->SetRange(range);
-        pLight->SetAttenuation(1.0f, 0.0f, 1.0f / (0.25f * range * range));
+        Canvas::LightDesc desc;
+        desc.Type      = Canvas::LightType::Spot;
+        desc.Color     = color;
+        desc.Intensity = intensity;
+        desc.Range     = range;
+        desc.AttenuationConstant  = 1.0f;
+        desc.AttenuationLinear    = 0.0f;
+        desc.AttenuationQuadratic = 1.0f / (0.25f * range * range);
         constexpr float kDegToRad = 3.14159265f / 180.0f;
-        pLight->SetSpotAngles(innerAngleDeg * kDegToRad, outerAngleDeg * kDegToRad);
-        Canvas::LightFlags flags = Canvas::LightFlags::Enabled;
-        if (wantShadows) flags |= Canvas::LightFlags::CastsShadows;
-        pLight->SetFlags(flags);
+        desc.SpotInnerAngle = innerAngleDeg * kDegToRad;
+        desc.SpotOuterAngle = outerAngleDeg * kDegToRad;
+        desc.Flags = Canvas::LightFlags::Enabled;
+        if (wantShadows) desc.Flags |= Canvas::LightFlags::CastsShadows;
         const FloatQuaternion q = QuaternionLookingAlong(direction, { 0, 0, 1, 0 });
-        AttachLight(pLight, position, q, "SpotNode");
+        AddLight(desc, "SpotLight", position, q, "SpotNode");
         ++Stats.SpotLights;
     }
 
-    void AttachLight(Gem::TGemPtr<Canvas::XLight>& pLight,
-                     const FloatVector4& position,
-                     const FloatQuaternion& rotation,
-                     const char* nodeName)
+    Canvas::XLight* AddLight(const Canvas::LightDesc& desc,
+                             const char* lightName,
+                             const FloatVector4& position,
+                             const FloatQuaternion& rotation,
+                             const char* nodeName)
     {
         Gem::TGemPtr<Canvas::XSceneNode> pNode;
         Gem::ThrowGemError(m_pWorld->GetRootNode()->EmplaceChildNode(nodeName, &pNode));
         pNode->SetLocalTranslation(position);
         pNode->SetLocalRotation(rotation);
-        pNode->BindElement(pLight);
+        Gem::TGemPtr<Canvas::XLight> pLight;
+        Gem::ThrowGemError(pNode->EmplaceLight(desc, lightName, &pLight));
         m_Lights.emplace_back(std::move(pLight));
         m_Nodes .emplace_back(std::move(pNode));
+        return m_Lights.back().Get();
     }
 };
 
@@ -711,13 +715,13 @@ private:
 
     void CreateCamera()
     {
-        Gem::ThrowGemError(m_pEngine->CreateCamera(&m_pCamera, "MainCamera"));
-        m_pCamera->SetNearClip(0.2f);
-        m_pCamera->SetFarClip(500.0f);
-        m_pCamera->SetFovAngle(static_cast<float>(Canvas::Math::Pi / 4.0));
+        Canvas::CameraDesc desc;
+        desc.NearClip = 0.2f;
+        desc.FarClip  = 500.0f;
+        desc.FovAngle = static_cast<float>(Canvas::Math::Pi / 4.0);
 
         Gem::ThrowGemError(m_pWorld->GetRootNode()->EmplaceChildNode("MainCameraNode", &m_pCameraNode));
-        m_pCameraNode->BindElement(m_pCamera);
+        Gem::ThrowGemError(m_pCameraNode->EmplaceCamera(desc, "MainCamera", &m_pCamera));
 
         // Spawn well outside the grid for a wide opening view.
         const float W = m_GardenConfig.CellMeters * m_GardenConfig.GridSize;
