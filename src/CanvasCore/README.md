@@ -1,6 +1,6 @@
 # CanvasCore
 
-CanvasCore is the Canvas engine core: the [engine](#the-engine), which runs an app's [game session](#game-sessions), [worlds and world objects](#worlds-and-world-objects), the scene graph, models, cameras, lights, UI graphs, and the **game runtime**, which runs the [worlds](#game-worlds) of a game session, including those of a built [project](../CanvasProject/README.md). It takes no dependency on a graphics API; a graphics backend is loaded at runtime as a [plugin](#plugin-architecture). Its public interface is `src/Inc/CanvasCore.h`.
+CanvasCore is the Canvas engine core: the [engine](#the-engine), which runs an app's [game session](#game-sessions), [worlds and world objects](#worlds-and-world-objects), the scene graph, templates, cameras, lights, UI graphs, and the **game runtime**, which runs the [worlds](#game-worlds) of a game session, including those of a built [project](../CanvasProject/README.md). It takes no dependency on a graphics API; a graphics backend is loaded at runtime as a [plugin](#plugin-architecture). Its public interface is `src/Inc/CanvasCore.h`.
 
 This spec is the **Canvas engine spec** that the [CanvasPkg](../CanvasPkg/README.md) and [CanvasProject](../CanvasProject/README.md) specs refer to: it defines how a game session activates a built project's worlds, resolves path references, and instantiates package content.
 
@@ -10,9 +10,9 @@ CanvasCore's API has three layers:
 
 | Layer | Holds | Used by |
 |---|---|---|
-| **Engine** | `XEngine`: plugins, type registrations, its [graphics device and renderer](#graphics-device-and-renderer), its game sessions, their [update](#the-engine), and their [clocks](#clocks) | Every app |
+| **Engine** | `XEngine`: plugins, type registrations, its [graphics device and renderer](#graphics-device-and-renderer), its [asset library](#assets), its game sessions, their [update](#the-engine), and their [clocks](#clocks) | Every app |
 | **Game runtime** | `XGameSession`, `XWorldRequest`, and the [streaming](#streaming) of package content | Every app, to run its worlds |
-| **World API** | `XWorld`, `XWorldObject`, scene nodes and their elements (`XMeshInstance`, `XMeshField`, `XCamera`, `XLight`, ...), `XModel`, `XUIGraph` | An app that builds and renders its own worlds, such as a model viewer, and the game runtime |
+| **World API** | `XWorld`, `XWorldObject`, scene nodes and their elements (`XMeshInstance`, `XMeshField`, `XCamera`, `XLight`, ...), `XWorldObjectTemplate`, `XUIGraph` | An app that builds and renders its own worlds, such as a model viewer, and the game runtime |
 
 Every world belongs to a game session, so an app that builds its own worlds creates a game session to run them, and a game session that runs a built project's content holds the worlds its packages define. Each world the game runtime runs is an `XWorld`, and each instance of package content is a world object.
 
@@ -30,7 +30,7 @@ Every method that begins something has one opposite, and an interface uses the p
 
 | Pair | Means |
 |---|---|
-| `Create`, `Load` / `Release` | The caller receives a strong reference to a new GEM object, such as its `XEngine`, a model, or a font, and retains or releases it (see [Live Objects](#live-objects)) |
+| `Create`, `Load` / `Release` | The caller receives a strong reference to a new GEM object, such as its `XEngine`, a template, or a font, and retains or releases it (see [Live Objects](#live-objects)) |
 | `Create` / `Destroy` | The caller makes something that is not reference counted, and ends it |
 | `AddRef` / `Release` | A reference, as GEM counts them |
 | `Emplace` / `Remove` | `Emplace` makes an object from a description in a collection, which retains it, such as the engine's game sessions, a world's world objects, or a node's children and elements. `Remove` takes it out and releases the collection's strong reference to it |
@@ -80,7 +80,7 @@ A **live object** is an object that changes as its game session runs: a game ses
 - **Behaviors finish at the next update.** A world object or a UI graph node with behavior bindings that leaves its world or UI graph stays whole, retained by it, until the next update delivers its behaviors' callbacks (see [Worlds and World Objects](#worlds-and-world-objects)).
 - **The engine is the root.** The app creates its `XEngine` with `CreateEngine`, and releases its references to live objects before the engine's last reference. Releasing the engine's last reference releases the contents of its game sessions, and then the game sessions, its renderer, and its graphics device, and Debug builds log each of the engine's objects still alive then. A live object the app retains beyond its engine exists without being valid.
 
-Objects that do not change as a game session runs, such as models, fonts, plugins, the engine's graphics device and renderer, and the graphics backend's resources, are not live objects, and each exists while any strong reference to it does.
+Objects that do not change as a game session runs, such as assets, fonts, plugins, the engine's graphics device and renderer, and the graphics backend's resources, are not live objects, and each exists while any strong reference to it does.
 
 ## Threads
 
@@ -97,10 +97,10 @@ The app runs the engine with `XEngine::Update`, once per frame on the update thr
 These calls may be made from any thread, concurrently:
 
 - `AddRef`, `Release`, and `QueryInterface`, on every object.
-- `LoadPluginLibrary`, and the `XEngine` methods that register types and create objects other than live objects, such as `RegisterEventType`, `RegisterBehaviorType`, `CreateFont`, and `CreateModelBuilder`.
-- The methods of an `XModel` that read it. A model is immutable once built, and the world objects of every game session may instantiate it.
+- `LoadPluginLibrary`, and the `XEngine` methods that register types, create objects other than live objects, or return the asset library, such as `RegisterEventType`, `RegisterBehaviorType`, `CreateFont`, and `GetAssetLibrary`.
+- The methods of the asset library and of its assets (see [Assets](#assets)). An asset is immutable once created, and the world objects of every game session may instantiate a template.
 
-An `XModelBuilder` is called by one thread at a time, which may be any thread, so a worker thread builds a model, and the graphics backend's creation calls build GPU resources on worker threads under the backend's own rules.
+So a worker thread creates a template, and the graphics backend's creation calls build GPU resources on worker threads under the backend's own rules.
 
 **Final release.** Releasing the last reference to an object destroys it on the thread that releases it. A live object destroyed on another thread than its engine's update thread races with the engine, so an app releases the last reference to a live object on the update thread, and takes care that a reference it releases on another thread is not the last. Debug builds log a live object destroyed on another thread than its engine's update thread. The engine's last reference is released on its update thread, since releasing it releases its renderer.
 
@@ -110,14 +110,14 @@ Canvas calls app code, such as behaviors, behavior factories, event handlers, an
 
 ### Worker Threads
 
-- **Worker threads call no app code, and report later.** Worker threads, Canvas's own and the app's, build immutable content, such as models and their GPU resources, and the update thread puts it to use. Canvas reports the results of its own work as events raised from a later `XEngine::Update`.
+- **Worker threads call no app code, and report later.** Worker threads, Canvas's own and the app's, build immutable content, such as templates and their GPU resources, and the update thread puts it to use. Canvas reports the results of its own work as events raised from a later `XEngine::Update`.
 - **The update thread waits only for work within a frame.** Canvas may split the work of an update across worker threads and wait for it within that update, such as for culling or animation. Long-running work, such as loading, reports its results at a later update, and the update thread waits for none of it.
 - **Teardown delivers no callbacks.** Releasing the last reference to an object cancels its pending work and delivers no callback to the behaviors and handlers it holds. Worker threads the object uses stop before it is destroyed.
 - **Log sinks are called from any thread.** The `XLogger` an app passes to `CreateEngine` may be called from any thread, concurrently. It and an `XGfxBackend` the app implements, with the devices and resources the backend creates, are the app-supplied interfaces Canvas calls from its own threads; a backend's calls follow the thread rules of the graphics device interfaces.
 
 ### Loading on Several Threads
 
-Content is loaded in two steps: worker threads build immutable content, such as models with `XModelBuilder` and their GPU resources, and the update thread instantiates it into a game session's worlds. A game session loads its packages' content the same way (see [Streaming](#streaming)). An app that saves a world on another thread copies the state it saves on the update thread, and serializes the copy on the other thread.
+Content is loaded in two steps: worker threads build immutable content, such as templates, which the asset library creates, and their GPU resources, and the update thread instantiates it into a game session's worlds. A game session loads its packages' content the same way (see [Streaming](#streaming)). An app that saves a world on another thread copies the state it saves on the update thread, and serializes the copy on the other thread.
 
 ## The Engine
 
@@ -159,9 +159,22 @@ XGfxDevice *XEngine::GetGfxDevice();
 XRenderer *XEngine::GetRenderer();
 ```
 
-The worlds and UI graphs of every game session of the engine, and the content they show, use the engine's graphics device, and its renderer draws them with the device's render queue. The app creates its swap chains and other device resources, such as models, with the engine's device. The renderer is called on the engine's [update thread](#the-update-thread).
+The worlds and UI graphs of every game session of the engine, and the content they show, use the engine's graphics device, and its renderer draws them with the device's render queue. The app creates its swap chains and other device resources, such as mesh data and textures, with the engine's device. The renderer is called on the engine's [update thread](#the-update-thread).
 
 An engine created with no `pGraphicsBackend` has no graphics device or renderer, and `GetGfxDevice` and `GetRenderer` return `nullptr`. Its game sessions have no worlds or UI graphs: adding one fails with `Gem::Result::Unavailable`.
+
+### Assets
+
+An **asset** is content that does not change once created, such as a world object template, and that every game session of the engine may use. An engine has one **asset library**, which creates assets from descriptions, and which the engine holds for its whole life:
+
+```cpp
+XAssetLibrary *XEngine::GetAssetLibrary();
+Gem::Result XAssetLibrary::CreateWorldObjectTemplate(const WorldObjectTemplateDesc &desc, const char *name, XWorldObjectTemplate **ppTemplate);
+```
+
+- **Descriptions.** Each `Create` method of the asset library creates an asset from a plain description, which it copies, and the caller receives a strong reference to the asset. A description holds tables of entries that refer to one another by index, so an app that writes one in code and a loader that reads one from a package create the same asset.
+- **Shared and immutable.** An asset exists while any strong reference to it does. Its methods read it, and may be called from any thread, as the asset library's may.
+- **Templates.** A **template** is an asset that instantiating turns into live objects. An `XWorldObjectTemplate` holds a world object's nodes, the elements on them as their descriptions, its skeletons and sockets, and its animation clips, and `XWorld::EmplaceWorldObject` instantiates it (see [Instantiation](#instantiation)). A template retains the device resources its description refers to, such as mesh data and materials, which belong to the engine's graphics device.
 
 ### Clocks
 
@@ -189,9 +202,9 @@ A **world** (`XWorld`) is everything that exists in one place, such as a game le
 
 A world holds a scene graph, a set of **world objects** (`XWorldObject`), and the **UI graphs** of its screen-space UI, such as its HUD and menus, drawn over the rendered world. A UI graph shown independently of every world, such as a console, is one of the game session's own UI graphs.
 
-A world object holds the state of something in a world: an instance of a model, with its nodes, skeleton instances, and animation controller, or state with no nodes at all, such as a computer opponent in a strategy game. A world object made from a model has a scene node as its **root node**, the top of the nodes it is made of, and a world object with no model has no root node and no nodes. `XWorld::EmplaceWorldObject` makes a world object in the world, not yet placed: an [instance](#instantiation) of a model, whose root node is the instance root, or, given no model, a world object with no nodes. `XWorld::RemoveWorldObject` takes it out of its world (see Removal below). A world object is in the world that made it until it is removed, and joins no other world.
+A world object holds the state of something in a world: an instance of a world object template, with its nodes, skeleton instances, and animation controller, content the app builds from nodes and elements, or state alone, such as a computer opponent in a strategy game. Every world object has a scene node as its **root node**, the top of the nodes it is made of, which it keeps for its whole life. `XWorld::EmplaceWorldObject` makes a world object in the world, not yet placed, with a new root node: given a template, an [instance](#instantiation) of it, whose root node is the instance root, or, given none, a world object whose root node has no children and no elements, under which the app builds with `XSceneNode::EmplaceChildNode` and the element kinds' `Emplace` methods. `XWorld::RemoveWorldObject` takes it out of its world (see Removal below). A world object is in the world that made it until it is removed, and joins no other world.
 
-**References.** A world holds a strong reference to each of its world objects, and a world object holds a strong reference to its root node, if it has one. The graph holds every other node, through each node's references to its children. A world object holds a weak reference to the world it is in, and a root node holds a weak reference back to its world object.
+**References.** A world holds a strong reference to each of its world objects, and a world object holds a strong reference to its root node. The graph holds every other node, through each node's references to its children. A world object holds a weak reference to the world it is in, and a root node holds a weak reference back to its world object.
 
 In this world, a windmill has an arrow stuck in one of its blades, and an elevator carries a car and its driver:
 
@@ -218,7 +231,7 @@ In this world, a windmill has an arrow stuck in one of its blades, and an elevat
 
 **World object nodes.** A world object's nodes, its root node included, are ordinary scene nodes. A world object's root node **belongs to** it, and every other node inherits the world object of its parent. The world's root node belongs to no world object, so a node the app adds under it inherits none. In the example, `(Windmill)` through `(Blade 2)` belong to the windmill, and `(Scene root)` and `(Ground)` belong to no world object.
 
-**Placement.** A world object in a world is **placed** when its root node is in its world's scene graph. It is placed by **attaching** it to a node, with `XWorldObject::Attach`: its root node, with the root node's subtree, becomes the last child of that node, keeping either its local transform or its world transform, as the caller chooses. The world object is then **attached to** that node. In the example, the arrow is attached to `(Blade 2)`, the car to `(Platform)`, and the driver to `(Seat)`. A world object attached to a node that belongs to no world object, such as the windmill or the elevator, is a **top-level** world object. A world object is attached only to a node outside its root node's subtree, and the world objects attached to its nodes, directly or in turn, move with it. Detaching a world object, with `XWorldObject::Detach`, takes its root node's subtree off the node it is attached to and out of the graph, with the world objects attached to its nodes, so that it can be placed again later, as when a pooled projectile waits for its next shot. A world object is not placed when it has no root node, such as a computer opponent in a strategy game, or when its root node is not in its world's scene graph, such as an instance the app has not yet placed, or one that is detached. Every world object in a world, placed or not, is held by the world, updated while it is active, and keeps its unique name, and the world draws no nodes of a world object that is not placed. Attachment also says how long a world object stays in its world: removing a world object removes the world objects attached to its nodes, unless the app moves them first (see Removal below).
+**Placement.** A world object in a world is **placed** when its root node is in its world's scene graph. It is placed by **attaching** it to a node, with `XWorldObject::Attach`: its root node, with the root node's subtree, becomes the last child of that node, keeping either its local transform or its world transform, as the caller chooses. The world object is then **attached to** that node. In the example, the arrow is attached to `(Blade 2)`, the car to `(Platform)`, and the driver to `(Seat)`. A world object attached to a node that belongs to no world object, such as the windmill or the elevator, is a **top-level** world object. A world object is attached only to a node outside its root node's subtree, and the world objects attached to its nodes, directly or in turn, move with it. Detaching a world object, with `XWorldObject::Detach`, takes its root node's subtree off the node it is attached to and out of the graph, with the world objects attached to its nodes, so that it can be placed again later, as when a pooled projectile waits for its next shot. A world object is not placed when its root node is not in its world's scene graph, such as an instance the app has not yet placed, one that is detached, or state alone that the app never attaches, such as a computer opponent in a strategy game. Every world object in a world, placed or not, is held by the world, updated while it is active, and keeps its unique name, and the world draws no nodes of a world object that is not placed. Attachment also says how long a world object stays in its world: removing a world object removes the world objects attached to its nodes, unless the app moves them first (see Removal below).
 
 **Active world objects.** Each world object is **active** or **inactive**, and starts active. `XWorld::Update` updates the world's active world objects, placed or not, and leaves its inactive ones as they are. Updating a world object updates each of its nodes: the node's animation controller, if it holds one, then the node's elements, such as its skeleton instances, which move their sockets. A world object attached to a node of an inactive world object is updated when it is active itself. The elements of nodes that belong to no world object are not updated. `XWorld::DeactivateObject` and `XWorld::ActivateObject` change which world objects are active, such as a pool deactivating the projectiles it holds until their next shot. A change made from a handler of a [world event](#world-events) applies to the `XWorld::Update` that raises the event, which updates the world objects after it raises its events.
 
@@ -322,11 +335,11 @@ A path that does not resolve, or resolves to an asset of another type, fails the
 
 **Bone names** resolve when the engine loads the asset that holds them, within the skeleton that asset references (see CanvasPkg's [Package Data Types](../CanvasPkg/README.md#package-data-types)): a skin's bones and a socket's parent bone become bone indices of that skeleton, as does each bone track's bone. A skin or socket whose bone name does not resolve fails the load of the content that holds it, as a path does. A bone track whose bone name does not resolve is left out of its animation, and the load logs it, so the animation plays on the bones it does resolve. As with paths, a project build validates every bone name.
 
-**Shared assets are loaded once per game session.** A shared asset that several instances or worlds use, such as a texture, is loaded once and kept while any loaded content uses it.
+**Shared assets are loaded once per engine.** A shared asset that several instances, worlds, or game sessions use, such as a texture, is loaded once, into the engine's [asset library](#assets), and kept while any loaded content uses it.
 
 ## Instantiation
 
-Package content becomes engine objects through `XModel`. A bundle that the engine instantiates loads into an `XModel`, which serves as its **template**: the bundle's local assets become the model's node hierarchy and elements, and the shared assets they reference become the GPU resources the model shares across its instances. Each [instance](../CanvasPkg/README.md#instances) of the bundle is a [world object](#worlds-and-world-objects), created by instantiating the model into a world. The world object's nodes are a clone of the template's hierarchy.
+Package content becomes engine objects through [templates](#assets). A bundle that the engine instantiates loads into an `XWorldObjectTemplate`, its **template**: the bundle's local assets become the template's node hierarchy and elements, and the shared assets they reference become the GPU resources the template shares across its instances. Each [instance](../CanvasPkg/README.md#instances) of the bundle is a [world object](#worlds-and-world-objects), created by instantiating the template into a world. The world object's nodes are a clone of the template's hierarchy.
 
 | Package asset | Engine object |
 |---|---|
@@ -335,24 +348,24 @@ Package content becomes engine objects through `XModel`. A bundle that the engin
 | `Camera`, `Light` | `XCamera`, `XLight` on their nodes |
 | `Material`, `Image` | `XGfxMaterial`, `XGfxSurface` |
 | `MeshField` | `XMeshField` on its node, drawing the `MeshData`'s `XGfxMeshData` at each of its transforms |
-| `Placement` | A world object, a nested instance of the placed bundle's model, attached to the placement's node |
-| `SkeletonInstance`, with its `Skeleton` | A model skeleton, and in each instance an `XSkeletonInstance` on its node that holds the instance's pose |
-| A socket: a `TransformNode` whose parent is a bone | A model socket: an `XSceneNode` that follows its bone |
+| `Placement` | A world object, a nested instance of the placed bundle's template, attached to the placement's node |
+| `SkeletonInstance`, with its `Skeleton` | A template skeleton, and in each instance an `XSkeletonInstance` on its node that holds the instance's pose |
+| A socket: a `TransformNode` whose parent is a bone | A template socket: an `XSceneNode` that follows its bone |
 | `MeshSkin` | The skin binding of each `XMeshInstance` that draws with it |
 | `AnimationClip`, with the `SkeletalAnimation` assets it binds | An animation clip, played through each instance's `XAnimationController` |
 | `WorldSettings` | The world's settings: its background and skyboxes, and the camera that first shows it |
 
-`XWorld::EmplaceWorldObject` instantiates the model it is given, making the instance's world object in the world, whose root node is a new **instance root** node with no parent. The instance root holds the instance's animation controller when the model has animation clips. The app places the world object.
+`XWorld::EmplaceWorldObject` instantiates the template it is given, making the instance's world object in the world, whose new root node, the **instance root**, has no parent, and holds the template's top-level nodes as its children. The instance root holds the instance's animation controller when the template has animation clips. The app places the world object.
 
 An instance root's local transform is the instance's instance transform, and the bundle's nodes and attachments that are relative to the instance transform are on the instance root. A nested instance's world object is attached to its placement's node, with the placement's `Transform`. A world bundle's or world region's root node is a child of the world's root node, with the identity transform, so its world object is top-level.
 
-`XModel` covers a bundle's node hierarchy, meshes, materials, textures, cameras, lights, skeletons with their sockets and skins, and animation clips. A skeleton's bones are not scene nodes: each instance's `XSkeletonInstance` holds their pose. A bundle's other structure extends it:
+`XWorldObjectTemplate` covers a bundle's node hierarchy, meshes, materials, textures, cameras, lights, skeletons with their sockets and skins, and animation clips. A skeleton's bones are not scene nodes: each instance's `XSkeletonInstance` holds their pose. A bundle's other structure extends it:
 
 - **Placements**: nested instances, instantiated with the instance that holds them, each as its own world object.
 - **Exports and import nodes**: an import node resolves to the exported node of its placement's nested instance.
 - **Mesh fields**: an `XMeshField` groups its transforms into spatial clusters, each with its own bounds, so the world culls a field cluster by cluster and the renderer draws the visible clusters with GPU instancing. Entries beyond the field's cull distance from the camera are not drawn.
 - **Mobility**: each node's effective [mobility](../CanvasPkg/README.md#mobility), which the world uses to treat static content as fixed.
-- **Shared assets across bundles**: an `XModel` holds the GPU resources of its own bundle, where a shared asset may be referenced from any bundle of any package in the project.
+- **Shared assets across bundles**: an `XWorldObjectTemplate` holds the GPU resources of its own bundle, where a shared asset may be referenced from any bundle of any package in the project.
 
 **Runtime instances.** Content requested at runtime, such as a spawned character, is an instance of a bundle with an instance transform and a mobility that the requester supplies. The interface that requests one is defined with the [streaming](#streaming) model, since its bundle may need loading first.
 
@@ -394,6 +407,7 @@ Directions the current design leaves room for. None are committed plans:
 - **Overlay content**: UI content types in packages, so a world declares its overlays, and an interface for pushing an overlay over the active world.
 - **Content-driven requests**: content that requests worlds and instances, such as a menu button bound to a world or a script on a portal, through the same operations the app uses.
 - **Game session frames**: a game session holds the composition of its frames, its [frame sequence](../../docs/Rendering.md#frame-sequence), the views it draws and the graphs rendered into each, built through public `XGameSession` methods as its worlds are. `XEngine::Update` renders each game session's frames with the engine's renderer after updating it, and the app keeps its loop, the message pump, and the wall clock.
+- **Assets with GPU resources**: mesh, texture, and material assets, which the asset library creates from descriptions that hold their data, making their GPU resources with the engine's graphics device, so that apps and loaders create content without calling the device.
 - **Worlds without a device**: worlds and their content free of any graphics device, which the renderer makes resident on its device when it draws them, so that a server or a tool runs a game session with no renderer.
 - **Counted pauses**: a clock's pause counted per request, as a streaming unit's pins are, so that two pauses, such as a pause menu's and a cutscene's, do not end each other's.
 - **Deferred calls**: a call, made from any thread, that queues work to run on an engine's update thread at its next `XEngine::Update`, so that a loading thread hands its results to a game session through Canvas instead of through a queue of the app's own. It relates to deferred event delivery ([Events Open Issue 2](../../docs/Events.md#open-issues)).
