@@ -27,14 +27,14 @@ Returns a weak pointer to the graphics device the world was created with, its en
 ### EmplaceWorldObject
 
 ```cpp
-Gem::Result EmplaceWorldObject(XModel *pModel, const char *name, XWorldObject **ppObject);
+Gem::Result EmplaceWorldObject(XWorldObjectTemplate *pTemplate, const char *name, XWorldObject **ppObject);
 ```
 
-Makes a [world object](XWorldObject.md) in this world, which retains it until [`RemoveWorldObject`](#removeworldobject). When `pModel` is not `nullptr`, the world object is an [instance](../../src/CanvasCore/README.md#instantiation) of it: its root node is a new instance root with no parent, under which the instance has one scene node per model node with its elements, and the instance root holds the instance's [animation controller](XAnimationController.md) when the model has animation clips. When `pModel` is `nullptr`, the world object has no root node and no nodes. The world object is named `name`, or takes `pModel`'s name when `name` is `nullptr`. It starts active and not [placed](../../src/CanvasCore/README.md#worlds-and-world-objects), and is in this world until it is removed. `ppObject`, which may be `nullptr`, receives a strong reference to it.
+Makes a [world object](XWorldObject.md) in this world, which retains it until [`RemoveWorldObject`](#removeworldobject). When `pTemplate` is not `nullptr`, the world object is an [instance](../../src/CanvasCore/README.md#instantiation) of the [template](XWorldObjectTemplate.md): its root node is a new instance root with no parent, under which the instance has one scene node per template node with its elements, and the instance root holds the instance's [animation controller](XAnimationController.md) when the template has animation clips. When `pTemplate` is `nullptr`, the world object has no root node and no nodes. The world object is named `name`, or takes `pTemplate`'s name when `name` is `nullptr`. It starts active and not [placed](../../src/CanvasCore/README.md#worlds-and-world-objects), and is in this world until it is removed. `ppObject`, which may be `nullptr`, receives a strong reference to it.
 
 | Result        | When                                                                                       |
 |---------------|--------------------------------------------------------------------------------------------|
-| `InvalidArg`  | `pModel` was created by another engine, or its GPU resources are on another device than this world's |
+| `InvalidArg`  | `pTemplate` was created by another engine                                                  |
 | `OutOfMemory` | The world object cannot be made                                                            |
 
 On failure, `*ppObject` is `nullptr` when `ppObject` is not `nullptr`.

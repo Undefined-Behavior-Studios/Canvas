@@ -207,17 +207,17 @@ void CAnimationController::ApplyBlendedPose(float weight)
 }
 
 //================================================================================================
-// BuildFromModel
+// BuildFromTemplate
 //================================================================================================
 
-void CAnimationController::BuildFromModel(
-    XModel* pModel,
+void CAnimationController::BuildFromTemplate(
+    XWorldObjectTemplate* pTemplate,
     const std::vector<AnimTarget>& targets,
     const std::vector<CAnimationClip>& clipDefs,
     const std::vector<XSceneNode*>& nodes,
     const std::vector<CSkeletonInstance*>& skeletons)
 {
-    m_pModel    = pModel;       // keep the shared clip data alive for the controller's lifetime
+    m_pTemplate = pTemplate;     // keep the shared clip data alive for the controller's lifetime
     m_pClipDefs = &clipDefs;
     m_Transforms.clear();
     m_Targets.clear();
@@ -225,7 +225,7 @@ void CAnimationController::BuildFromModel(
     m_BlendFromPose.clear();
 
     // One bound transform per transform any target writes, keyed by (skeleton + 1, index);
-    // 0 in the high half of the key stands for model nodes.
+    // 0 in the high half of the key stands for template nodes.
     std::unordered_map<uint64_t, uint32_t> transformSlots;
 
     m_Targets.reserve(targets.size());

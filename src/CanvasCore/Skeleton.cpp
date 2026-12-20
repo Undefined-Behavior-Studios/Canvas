@@ -12,7 +12,7 @@ namespace Canvas
 // SkeletonPose
 //================================================================================================
 
-void SkeletonPose::Compute(const ModelSkeletonData &skeleton, const Transform *pLocalTransforms)
+void SkeletonPose::Compute(const TemplateSkeletonData &skeleton, const Transform *pLocalTransforms)
 {
     const size_t count = skeleton.Bones.size();
     Matrices.resize(count);
@@ -55,13 +55,13 @@ Transform SkeletonPose::SocketTransform(uint32_t boneIndex, const Transform &loc
 // CSkeletonInstance
 //================================================================================================
 
-void CSkeletonInstance::Bind(XModel *pModel, const ModelSkeletonData *pData)
+void CSkeletonInstance::Bind(XWorldObjectTemplate *pTemplate, const TemplateSkeletonData *pData)
 {
-    m_pModel = pModel;      // keep the shared skeleton data alive for the instance's lifetime
+    m_pTemplate = pTemplate;  // keep the shared skeleton data alive for the instance's lifetime
     m_pData  = pData;
     m_LocalTransforms.clear();
     m_LocalTransforms.reserve(pData->Bones.size());
-    for (const ModelBoneData &bone : pData->Bones)
+    for (const TemplateBoneData &bone : pData->Bones)
         m_LocalTransforms.push_back(bone.RestTransform);
     m_Sockets.clear();
 

@@ -36,6 +36,9 @@ class CEngine :
     Gem::TGemPtr<XGfxDevice> m_pDevice;
     Gem::TGemPtr<XRenderer> m_pRenderer;
 
+    // The engine's asset library, created with the engine and held for its whole life.
+    Gem::TGemPtr<XAssetLibrary> m_pAssetLibrary;
+
     // The engine's game session, or sessions in the order they were emplaced, which it retains
     // until RemoveGameSession or its release.
     std::vector<Gem::TGemPtr<XGameSession>> m_Sessions;
@@ -74,7 +77,7 @@ public:
     GEMMETHOD(EmplaceGameSession)(const char *name, XGameSession **ppSession) final;
     GEMMETHOD(RemoveGameSession)(XGameSession *pSession) final;
     GEMMETHOD(Update)(float dtime) final;
-    GEMMETHOD(CreateModelBuilder)(XGfxDevice *pDevice, XModelBuilder **ppBuilder, const char * name = nullptr) final;
+    GEMMETHOD_(XAssetLibrary *, GetAssetLibrary)() final { return m_pAssetLibrary.Get(); }
 
     // Text/UI factory methods
     GEMMETHOD(CreateFont)(const uint8_t* pTTFData, size_t dataSize, const char * name, XFont** ppFont) final;

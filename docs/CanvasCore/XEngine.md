@@ -1,6 +1,6 @@
 # XEngine
 
-The object that holds an app's graphics device, [renderer](XRenderer.md), and [game session](XGameSession.md), updates the game session, and logs. It makes its game session, and creates the objects its game session does not make. Each object it or its game session makes is registered with it, and holds a weak pointer to it, which `XObject::GetEngine` returns.
+The object that holds an app's graphics device, [renderer](XRenderer.md), [asset library](XAssetLibrary.md), and [game session](XGameSession.md), updates the game session, and logs. It makes its game session, and creates the objects its game session does not make. Each object it or its game session makes is registered with it, and holds a weak pointer to it, which `XObject::GetEngine` returns.
 
 Inherits `Gem::XGeneric`. Created by [`CreateEngine`](CanvasCore.md#createengine).
 
@@ -14,6 +14,16 @@ XRenderer *GetRenderer();
 ```
 
 `GetGfxDevice` returns a weak pointer to the engine's graphics device, which [`CreateEngine`](CanvasCore.md#createengine) created with the engine's graphics backend, and which the worlds and UI graphs of the engine's game session use. `GetRenderer` returns a weak pointer to the engine's [renderer](XRenderer.md), named `Renderer`, which `CreateEngine` created on that device. Both return `nullptr` for an engine created with no graphics backend. The engine holds both until its release.
+
+## Assets
+
+### GetAssetLibrary
+
+```cpp
+XAssetLibrary *GetAssetLibrary();
+```
+
+Returns a weak pointer to the engine's [asset library](XAssetLibrary.md), named `AssetLibrary`, which `CreateEngine` created, and which creates the [assets](../../src/CanvasCore/README.md#assets) every game session of the engine may use. The engine holds it until its release. Any thread may call this method.
 
 ## Game Sessions
 
@@ -52,14 +62,6 @@ Updates the engine's game session, as [Game Session Update](../../src/CanvasCore
 ## Creating Objects
 
 Each method below creates an object, registers it with the engine, and gives it the name `name`, for logs and debugging. `*ppObject`, or the method's other `X**` parameter, receives the object. Each returns `BadPointer` when that parameter is `nullptr`, and `OutOfMemory` when the object cannot be created.
-
-### CreateModelBuilder
-
-```cpp
-Gem::Result CreateModelBuilder(XGfxDevice *pDevice, XModelBuilder **ppBuilder, const char *name = nullptr);
-```
-
-Creates a builder that produces [models](XModel.md) whose GPU resources are on `pDevice`. Returns `BadPointer` when `pDevice` is `nullptr`.
 
 ### CreateFont
 

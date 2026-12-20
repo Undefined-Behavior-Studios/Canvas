@@ -35,16 +35,14 @@ void CWorldObject::Uninitialize()
     if (m_pRootNode && m_pRootNode->GetRootedObject() == this)
         m_pRootNode->SetRootedObject(nullptr);
     m_pRootNode = nullptr;
-    m_pDevice = nullptr;
     m_EventSource.ClearHandlers();
 }
 
 //------------------------------------------------------------------------------------------------
-void CWorldObject::SetInstance(CSceneNode *pRootNode, XGfxDevice *pDevice)
+void CWorldObject::SetInstance(CSceneNode *pRootNode)
 {
     m_pRootNode = pRootNode;
     m_pRootNode->SetRootedObject(this);
-    m_pDevice = pDevice;
 }
 
 //------------------------------------------------------------------------------------------------

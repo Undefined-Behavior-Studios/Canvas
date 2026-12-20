@@ -1,8 +1,8 @@
 # XAnimationController
 
-The playback of a model's animation clips in one instance of the model. A controller animates its instance's nodes and skeleton instances, its **targets**, and holds its own playback state: the active clip, the time in it, and any cross-fade. The clips' keyframes are shared by every instance of the model, so instances of one model animate independently, each at its own point in its own clip. A controller is not a scene element: it has no bounds and is on no node.
+The playback of a [world object template](XWorldObjectTemplate.md)'s animation clips in one instance of the template. A controller animates its instance's nodes and skeleton instances, its **targets**, and holds its own playback state: the active clip, the time in it, and any cross-fade. The clips' keyframes are shared by every instance of the template, so instances of one template animate independently, each at its own point in its own clip. A controller is not a scene element: it has no bounds and is on no node.
 
-Inherits `XObject`. Created by [`XWorld::EmplaceWorldObject`](XWorld.md#emplaceworldobject) for an instance of a model that has animation clips, and held by the instance root, whose [`XSceneNode::GetAnimationController`](XSceneNode.md#getanimationcontroller) returns it. The controller animates the nodes of that instance, wherever the instance root is.
+Inherits `XObject`. Created by [`XWorld::EmplaceWorldObject`](XWorld.md#emplaceworldobject) for an instance of a template that has animation clips, and held by the instance root, whose [`XSceneNode::GetAnimationController`](XSceneNode.md#getanimationcontroller) returns it. The controller animates the nodes of that instance, wherever the instance root is.
 
 ## Clips
 
@@ -14,7 +14,7 @@ const char *GetClipName(uint32_t index);
 uint32_t FindClip(const char *name);
 ```
 
-`GetClipCount` returns the number of the model's clips, indexed from 0. `GetClipName` returns the name of the clip at `index`, or `nullptr` when `index` is out of range. `FindClip` returns the index of the first clip named `name`, or `InvalidClipIndex` when there is none.
+`GetClipCount` returns the number of the template's clips, indexed from 0. `GetClipName` returns the name of the clip at `index`, or `nullptr` when `index` is out of range. `FindClip` returns the index of the first clip named `name`, or `InvalidClipIndex` when there is none.
 
 ## Playback
 
@@ -76,7 +76,7 @@ uint32_t GetTargetCount();
 Gem::Result GetTargetValue(uint32_t targetIndex, float *pValue, uint32_t count);
 ```
 
-`GetTargetCount` returns the number of the model's animation targets, indexed from 0. `GetTargetValue` writes the value of the target at `targetIndex` to `pValue`: the value the controller last applied, or the target's value at instantiation before then, as `count` floats, as many as the target's value type has.
+`GetTargetCount` returns the number of the template's animation targets, indexed from 0. `GetTargetValue` writes the value of the target at `targetIndex` to `pValue`: the value the controller last applied, or the target's value at instantiation before then, as `count` floats, as many as the target's value type has.
 
 | Result       | When                                                            |
 |--------------|-----------------------------------------------------------------|

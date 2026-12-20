@@ -20,6 +20,7 @@
 #include "CanvasMath.hpp"
 
 #include <filesystem>
+#include <deque>
 #include <vector>
 #include <string>
 #include <cstdint>

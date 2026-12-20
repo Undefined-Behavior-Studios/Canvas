@@ -6,7 +6,7 @@ The reference for the Canvas public API, one page per public header. Each header
 
 | Header                                        | Reference                              | Description                                                    |
 |-----------------------------------------------|----------------------------------------|----------------------------------------------------------------|
-| [`CanvasCore.h`](../src/Inc/CanvasCore.h)     | [CanvasCore](CanvasCore/CanvasCore.md) | Worlds, the scene graph, models, animation, UI graphs, logging |
+| [`CanvasCore.h`](../src/Inc/CanvasCore.h)     | [CanvasCore](CanvasCore/CanvasCore.md) | Worlds, the scene graph, assets, animation, UI graphs, logging |
 
 ## Conventions
 

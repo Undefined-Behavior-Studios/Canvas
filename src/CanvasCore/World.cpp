@@ -5,7 +5,7 @@
 #include "pch.h"
 
 #include "World.h"
-#include "Model.h"
+#include "WorldObjectTemplate.h"
 #include "UIGraph.h"
 
 namespace Canvas
@@ -56,37 +56,32 @@ GEMMETHODIMP_(XSceneNode *) CWorld::GetRootNode()
 }
 
 //------------------------------------------------------------------------------------------------
-GEMMETHODIMP CWorld::EmplaceWorldObject(XModel *pModel, const char *name, XWorldObject **ppObject)
+GEMMETHODIMP CWorld::EmplaceWorldObject(XWorldObjectTemplate *pTemplate, const char *name, XWorldObject **ppObject)
 {
     CFunctionSentinel sentinel("XWorld::EmplaceWorldObject", m_pEngine->GetLogger());
 
     if (ppObject)
         *ppObject = nullptr;
 
-    const char *problem = nullptr;
-    if (pModel && pModel->GetEngine() != m_pEngine)
-        problem = "was created by another engine";
-    else if (pModel && pModel->GetDevice() != m_pDevice.Get())
-        problem = "has its GPU resources on another device than the world's";
-    if (problem)
+    if (pTemplate && pTemplate->GetEngine() != m_pEngine)
     {
-        Canvas::LogError(m_pEngine->GetLogger(), "XWorld::EmplaceWorldObject: the model %s", problem);
+        Canvas::LogError(m_pEngine->GetLogger(), "XWorld::EmplaceWorldObject: the template was created by another engine");
         return Gem::Result::InvalidArg;
     }
 
-    // A world object is named after the model it instantiates unless a name is given
-    if (!name && pModel)
-        name = pModel->GetName();
+    // A world object is named after the template it instantiates unless a name is given
+    if (!name && pTemplate)
+        name = pTemplate->GetName();
 
     try
     {
         Gem::TGemPtr<CWorldObject> pObject;
         Gem::ThrowGemError(TObject<XWorldObject>::CreateAndRegister(&pObject, m_pEngine, name));
-        if (pModel)
+        if (pTemplate)
         {
             Gem::TGemPtr<XSceneNode> pInstanceRoot;
-            Gem::ThrowGemError(static_cast<CModel *>(pModel)->CreateInstance(GetNodeScope(), &pInstanceRoot));
-            pObject->SetInstance(static_cast<CSceneNode *>(pInstanceRoot.Get()), pModel->GetDevice());
+            Gem::ThrowGemError(static_cast<CWorldObjectTemplate *>(pTemplate)->CreateInstance(GetNodeScope(), &pInstanceRoot));
+            pObject->SetInstance(static_cast<CSceneNode *>(pInstanceRoot.Get()));
         }
 
         // A world object starts active
