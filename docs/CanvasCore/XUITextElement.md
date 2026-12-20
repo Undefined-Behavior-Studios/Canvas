@@ -2,7 +2,7 @@
 
 A [UI element](XUIElement.md) that draws a string of text in one font, size, and color. The text is laid out from the element's position: each line starts at its left edge, and each line is below the one before.
 
-Inherits [`XUIElement`](XUIElement.md). Created by [`XEngine::CreateUITextElement`](XEngine.md#createuitextelement), with no text and no font.
+Inherits [`XUIElement`](XUIElement.md). Made on a node by [`XUINode::EmplaceUITextElement`](XUINode.md#emplaceuitextelement), with no text and no font.
 
 ## Text
 
@@ -55,7 +55,7 @@ Set and get the element's layout. Each takes effect at the next [`XUIGraph::Upda
 
 ## Layout and Drawing
 
-The [`XUIGraph::Update`](XUIGraph.md#update) of the graph whose node the element is bound to lays out the text's glyphs when the text, the font, or the layout's size or line height has changed since the last layout, or when the element was last laid out by another graph. The graph adds each glyph not yet in its glyph atlas to it. Text with no visible glyph draws nothing.
+The [`XUIGraph::Update`](XUIGraph.md#update) of the graph whose node the element is on lays out the text's glyphs when the text, the font, or the layout's size or line height has changed since the last layout, or when the element was last laid out by another graph. The graph adds each glyph not yet in its glyph atlas to it. Text with no visible glyph draws nothing.
 
 When the layout fails, `XUIGraph::Update` returns one of these results:
 

@@ -4,6 +4,7 @@
 
 #include "pch.h"
 #include "UIElement.h"
+#include "UITextElement.h"
 
 namespace Canvas
 {
@@ -36,11 +37,8 @@ CUINodeImpl::~CUINodeImpl()
     m_pLastChild = nullptr;
 
     // An element held elsewhere outlives this node, so its pointer to this node is cleared
-    for (BoundElement &bound : m_Elements)
-    {
-        if (bound.pInternal->GetNode() == this)
-            bound.pInternal->SetNode(nullptr);
-    }
+    for (ElementEntry &entry : m_Elements)
+        entry.pInternal->SetNode(nullptr);
 }
 
 void CUINodeImpl::SetCallbackThread(std::thread::id callbackThread)
@@ -206,51 +204,44 @@ GEMMETHODIMP_(Math::FloatVector2) CUINodeImpl::GetGlobalPosition()
     return m_LocalPosition;
 }
 
-GEMMETHODIMP CUINodeImpl::BindElement(_In_ XUIElement* pElement)
+GEMMETHODIMP CUINodeImpl::EmplaceUITextElement(const char* name, XUITextElement** ppElement)
 {
-    if (!pElement)
-        return Gem::Result::BadPointer;
+    CFunctionSentinel sentinel("XUINode::EmplaceUITextElement", m_pEngine->GetLogger());
 
-    // Only CanvasCore's elements have an XUIElementInternal.  The element holds it, so the node
-    // keeps a weak pointer to it beside its strong pointer to the element.
-    Gem::TGemPtr<XUIElementInternal> pInternal;
-    if (Gem::Failed(pElement->QueryInterface(&pInternal)))
-    {
-        Canvas::LogError(GetEngine()->GetLogger(), "XUINode::BindElement: the element was not created by XEngine");
-        return Gem::Result::InvalidArg;
-    }
+    if (ppElement)
+        *ppElement = nullptr;
 
-    XUINode* pCurrentNode = pInternal->GetNode();
-    if (pCurrentNode == this)
-        return Gem::Result::Success;
+    Gem::TGemPtr<CUITextElement> pElement;
+    Gem::Result result = CreateAndRegister(&pElement, m_pEngine, name);
+    if (Gem::Failed(result))
+        return result;
 
-    // This node takes its reference before the previous node releases its own, which may be
-    // the last.
+    // The element holds its XUIElementInternal, so the node keeps a weak pointer to it beside
+    // its strong pointer to the element.
     try
     {
-        m_Elements.push_back({ pElement, pInternal.Get() });
+        m_Elements.push_back({ pElement.Get(), pElement->GetInternal() });
     }
     catch (const std::bad_alloc &)
     {
         return Gem::Result::OutOfMemory;
     }
+    pElement->GetInternal()->SetNode(this);
 
-    if (pCurrentNode)
-        pCurrentNode->UnbindElement(pElement);
-
-    pInternal->SetNode(this);
+    if (ppElement)
+        *ppElement = pElement.Detach();
     return Gem::Result::Success;
 }
 
-GEMMETHODIMP CUINodeImpl::UnbindElement(_In_ XUIElement* pElement)
+GEMMETHODIMP CUINodeImpl::RemoveUIElement(_In_ XUIElement* pElement)
 {
-    if (!pElement)
-        return Gem::Result::BadPointer;
-
     auto it = std::find_if(m_Elements.begin(), m_Elements.end(),
-        [pElement](const BoundElement &bound) { return bound.pElement.Get() == pElement; });
-    if (it == m_Elements.end())
+        [pElement](const ElementEntry &entry) { return entry.pElement.Get() == pElement; });
+    if (!pElement || it == m_Elements.end())
+    {
+        Canvas::LogError(m_pEngine->GetLogger(), "XUINode::RemoveUIElement: the element is not on this node");
         return Gem::Result::InvalidArg;
+    }
 
     // Releasing this node's reference may destroy the element, so its node is cleared first.
     it->pInternal->SetNode(nullptr);

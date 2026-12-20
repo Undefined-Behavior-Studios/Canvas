@@ -25,11 +25,12 @@ struct XUIElementInternal : public Gem::XGeneric
 {
     GEM_INTERFACE_DECLARE(XUIElementInternal, 0xC3DB00C50A517B00);
 
-    // The node the element is bound to, kept by XUINode::BindElement and UnbindElement
+    // The node the element is on, set by the node that makes it and cleared by
+    // XUINode::RemoveUIElement
     GEMMETHOD_(XUINode*, GetNode)() = 0;
     GEMMETHOD_(void, SetNode)(XUINode* pNode) = 0;
 
-    // Adds the primitives that draw the element, bound to a node at nodePosition, in pixels from
+    // Adds the primitives that draw the element, on a node at nodePosition, in pixels from
     // the graph's origin, to builder.
     GEMMETHOD(AddToDrawList)(CUIDrawBuilder &builder, const Math::FloatVector2 &nodePosition) = 0;
 };
@@ -62,8 +63,6 @@ class TUIElement : public TObject<TInterface>
     bool m_Visible = true;
 
 protected:
-    XUIElementInternal *GetInternal() { return &m_Internal; }
-
     // Adds the primitives that draw the element at position, its node's global position plus
     // its local offset, in pixels from the graph's origin, to builder.  The element's own
     // lengths are UI units, builder.GetScale() pixels each.
@@ -72,17 +71,11 @@ protected:
 public:
     TUIElement(XEngine* pEngine) : TObject<TInterface>(pEngine), m_Internal(this, this) {}
 
+    XUIElementInternal *GetInternal() { return &m_Internal; }
+
     GEMMETHOD_(bool, IsVisible)() const final { return m_Visible; }
     GEMMETHOD_(void, SetVisible)(bool visible) final { m_Visible = visible; }
     GEMMETHOD_(XUINode*, GetAttachedNode)() final { return m_pNode; }
-    GEMMETHOD(Detach)() final
-    {
-        if (!m_pNode)
-            return Gem::Result::Success;
-        // The node may hold the last reference to this element.
-        Gem::TGemPtr<XUIElement> pKeepAlive(this);
-        return m_pNode->UnbindElement(this);
-    }
     GEMMETHOD_(const Math::FloatVector2&, GetLocalOffset)() const final { return m_LocalOffset; }
     GEMMETHOD_(void, SetLocalOffset)(const Math::FloatVector2& offset) final { m_LocalOffset = offset; }
 };
@@ -124,13 +117,13 @@ protected:
     bool m_HitTestable = true;
     int32_t m_Layer = 0;
 
-    // A bound element, and its XUIElementInternal, which the element holds
-    struct BoundElement
+    // An element on this node, and its XUIElementInternal, which the element holds
+    struct ElementEntry
     {
         Gem::TGemPtr<XUIElement> pElement;
         XUIElementInternal *pInternal;
     };
-    std::vector<BoundElement> m_Elements;
+    std::vector<ElementEntry> m_Elements;
 
     // The callback thread of the UI graph whose tree the node is in, or was last in.
     std::thread::id m_CallbackThread = std::this_thread::get_id();
@@ -203,13 +196,13 @@ public:
     GEMMETHOD_(int32_t, GetLayer)() const final { return m_Layer; }
     GEMMETHOD_(void, SetLayer)(int32_t layer) final { m_Layer = layer; }
 
-    GEMMETHOD(BindElement)(_In_ XUIElement* pElement) final;
-    GEMMETHOD(UnbindElement)(_In_ XUIElement* pElement) final;
-    GEMMETHOD_(uint32_t, GetBoundElementCount)() final { return static_cast<uint32_t>(m_Elements.size()); }
-    GEMMETHOD_(XUIElement*, GetBoundElement)(uint32_t index) final { return m_Elements[index].pElement.Get(); }
+    GEMMETHOD(EmplaceUITextElement)(_In_opt_z_ const char* name, _Out_opt_ XUITextElement** ppElement) final;
+    GEMMETHOD(RemoveUIElement)(_In_ XUIElement* pElement) final;
+    GEMMETHOD_(uint32_t, GetElementCount)() final { return static_cast<uint32_t>(m_Elements.size()); }
+    GEMMETHOD_(XUIElement*, GetElement)(uint32_t index) final { return m_Elements[index].pElement.Get(); }
 
     // The XUIElementInternal of the element at index
-    XUIElementInternal *GetBoundElementInternal(uint32_t index) { return m_Elements[index].pInternal; }
+    XUIElementInternal *GetElementInternal(uint32_t index) { return m_Elements[index].pInternal; }
 
 private:
     static CUINodeImpl* GetImpl(XUINode* pNode);

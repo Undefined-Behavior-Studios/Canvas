@@ -16,7 +16,7 @@ CanvasUI is part of the Canvas engine core. [CanvasCore](../src/CanvasCore/READM
 | **Control** | `XUIButtonElement`, `XUISliderElement`, ... | An element that gives its node interaction, such as a button or a list, and raises control events |
 | **Item source** | `XUIItemSource` | An interface the app implements to supply the items of a list or tree |
 
-A UI graph has a **root node**, which fills the graph's bounds, and a **popup root**, whose subtree draws over the root node's subtree and receives input first (see [Popups](#popups)). The graph holds both roots, and each node holds its children and its bound elements.
+A UI graph has a **root node**, which fills the graph's bounds, and a **popup root**, whose subtree draws over the root node's subtree and receives input first (see [Popups](#popups)). The graph holds both roots, and each node retains its children and the elements on it.
 
 A node is an [event source](Events.md#event-sources), which raises the [input and control events](#events) of its subtree, and a [behavior host](Behaviors.md#ui-graph-nodes), which holds the game's behavior bindings for it. Elements, controls included, do their own work: a button raises `Clicked` with no handler or behavior on its node. Handlers and behaviors add what the game does with it.
 
@@ -48,7 +48,7 @@ A node has:
 - **Visibility.** A hidden node, with its subtree, takes no space in layout, draws nothing, and receives no input.
 - **Clipping.** A node that clips its contents draws its elements and its descendants only inside its padding box. Its own box draws whole.
 - **Hit testing.** A node that is not hit-testable is skipped by hit testing, and its children are still tested, so a decorative label over a button lets the button receive the click.
-- **Draw order.** A node draws its box, then its elements in the order they were bound, then its children in order. A child's **layer**, a signed integer, reorders it among its siblings: siblings draw in increasing layer, and in child order within a layer.
+- **Draw order.** A node draws its box, then its elements in the order they were made, then its children in order. A child's **layer**, a signed integer, reorders it among its siblings: siblings draw in increasing layer, and in child order within a layer.
 
 A property set on a node with `XUINode::Set...` is the node's **own value**, which wins over every style sheet. `XUINode::ClearProperty` removes it.
 

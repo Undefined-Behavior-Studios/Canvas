@@ -41,7 +41,7 @@ Set and get the properties above.
 Math::FloatMatrix4x4 GetViewMatrix();
 ```
 
-Returns the matrix that maps world space to the camera's view space, which puts the camera at the origin with +X to its right, +Y up, and +Z forward. View space is left-handed, unlike world space; the view matrix is the one place where the handedness changes. The view uses the node's global position and its axes made orthonormal, without its scale, so a scaled node gives a rigid view. A camera bound to no node returns the identity.
+Returns the matrix that maps world space to the camera's view space, which puts the camera at the origin with +X to its right, +Y up, and +Z forward. View space is left-handed, unlike world space; the view matrix is the one place where the handedness changes. The view uses the node's global position and its axes made orthonormal, without its scale, so a scaled node gives a rigid view. A camera on no node returns the identity.
 
 ### GetProjectionMatrix
 

@@ -1597,10 +1597,10 @@ Gem::TGemPtr<Canvas::XModel> BuildModel(Canvas::XModelBuilder *pBuilder)
 template<class T>
 T *FindElement(Canvas::XSceneNode *pNode)
 {
-    for (uint32_t i = 0; i < pNode->GetBoundElementCount(); ++i)
+    for (uint32_t i = 0; i < pNode->GetElementCount(); ++i)
     {
         Gem::TGemPtr<T> p;
-        if (Succeeded(pNode->GetBoundElement(i)->QueryInterface(&p)))
+        if (Succeeded(pNode->GetElement(i)->QueryInterface(&p)))
             return p.Get();
     }
     return nullptr;
@@ -1873,13 +1873,13 @@ TEST(CanvasInterfacesTest, ModelAuthoringAndInstantiation)
     EXPECT_TRUE(AlmostEqual(pNodeC->GetLocalTranslation(), FloatVector4(0.0f, 0.0f, 3.0f, 1.0f)));
 
     // Mesh instances share the model's GPU mesh data
-    EXPECT_EQ(1u, pNodeA->GetBoundElementCount());
+    EXPECT_EQ(1u, pNodeA->GetElementCount());
     Canvas::XMeshInstance *pMeshA = FindElement<Canvas::XMeshInstance>(pNodeA);
     ASSERT_NE(pMeshA, nullptr);
     EXPECT_STREQ("MeshA", pMeshA->GetName());
     EXPECT_TRUE(pMeshA->GetMeshData() == pMesh.Get());
 
-    EXPECT_EQ(1u, pNodeC->GetBoundElementCount());
+    EXPECT_EQ(1u, pNodeC->GetElementCount());
     Canvas::XMeshInstance *pMeshC = FindElement<Canvas::XMeshInstance>(pNodeC);
     ASSERT_NE(pMeshC, nullptr);
     EXPECT_TRUE(pMeshC->GetMeshData() == pMesh.Get());
@@ -2037,7 +2037,7 @@ TEST(CanvasInterfacesTest, ModelLightInstantiation)
 
     Canvas::XSceneNode *pLightNode = pInstance->GetRootNode()->GetFirstChild();
     ASSERT_NE(pLightNode, nullptr);
-    EXPECT_EQ(1u, pLightNode->GetBoundElementCount());
+    EXPECT_EQ(1u, pLightNode->GetElementCount());
 
     Canvas::XLight *pLight = FindElement<Canvas::XLight>(pLightNode);
     ASSERT_NE(pLight, nullptr);
@@ -3051,26 +3051,26 @@ TEST(CanvasInterfacesTest, SceneElementEmplaceAndRemove)
     pLight->GetSpotAngles(&inner, &outer);
     EXPECT_EQ(0.2f, inner);
     EXPECT_EQ(0.4f, outer);
-    EXPECT_EQ(2u, pA->GetBoundElementCount());
+    EXPECT_EQ(2u, pA->GetElementCount());
 
     // An element emplaced with no output pointer is retained by its node alone
     ASSERT_TRUE(Succeeded(pB->EmplaceMeshInstance(nullptr, "Mesh", nullptr)));
-    ASSERT_EQ(1u, pB->GetBoundElementCount());
-    EXPECT_EQ(pB.Get(), pB->GetBoundElement(0)->GetAttachedNode());
-    EXPECT_STREQ("Mesh", pB->GetBoundElement(0)->GetName());
+    ASSERT_EQ(1u, pB->GetElementCount());
+    EXPECT_EQ(pB.Get(), pB->GetElement(0)->GetAttachedNode());
+    EXPECT_STREQ("Mesh", pB->GetElement(0)->GetName());
 
     // Removing takes an element off its node, and only an element on that node
     EXPECT_EQ(Gem::Result::InvalidArg, pB->RemoveSceneElement(pLight));
     ASSERT_TRUE(Succeeded(pA->RemoveSceneElement(pLight)));
-    ASSERT_EQ(1u, pA->GetBoundElementCount());
-    EXPECT_EQ(pCamera.Get(), pA->GetBoundElement(0));
+    ASSERT_EQ(1u, pA->GetElementCount());
+    EXPECT_EQ(pCamera.Get(), pA->GetElement(0));
     EXPECT_EQ(nullptr, pLight->GetAttachedNode());
     EXPECT_EQ(Gem::Result::InvalidArg, pA->RemoveSceneElement(pLight));
     EXPECT_STREQ("Light", pLight->GetName());
 
     // Removing an element that only its node retains destroys it
-    ASSERT_TRUE(Succeeded(pB->RemoveSceneElement(pB->GetBoundElement(0))));
-    EXPECT_EQ(0u, pB->GetBoundElementCount());
+    ASSERT_TRUE(Succeeded(pB->RemoveSceneElement(pB->GetElement(0))));
+    EXPECT_EQ(0u, pB->GetElementCount());
 }
 
 TEST(CanvasInterfacesTest, FontIsRegisteredWithItsEngine)
@@ -3105,7 +3105,7 @@ TEST(CanvasInterfacesTest, FontIsRegisteredWithItsEngine)
     EXPECT_EQ(nullptr, pBad);
 }
 
-TEST(CanvasInterfacesTest, UIElementBindAndDetach)
+TEST(CanvasInterfacesTest, UIElementEmplaceAndRemove)
 {
     Gem::TGemPtr<XEngine> pEngine;
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
@@ -3118,53 +3118,41 @@ TEST(CanvasInterfacesTest, UIElementBindAndDetach)
     ASSERT_TRUE(Succeeded(pGraph->GetRootNode()->EmplaceChildNode(nullptr, &pA)));
     ASSERT_TRUE(Succeeded(pGraph->GetRootNode()->EmplaceChildNode(nullptr, &pB)));
 
-    Gem::TGemPtr<Canvas::XUITextElement> pMoving;
+    // A text element is made on its node, named, with no text, after the elements already on it
+    Gem::TGemPtr<Canvas::XUITextElement> pFirst;
     Gem::TGemPtr<Canvas::XUITextElement> pText;
-    ASSERT_TRUE(Succeeded(pEngine->CreateUITextElement(&pMoving)));
-    ASSERT_TRUE(Succeeded(pEngine->CreateUITextElement(&pText)));
+    ASSERT_TRUE(Succeeded(pA->EmplaceUITextElement("First", &pFirst)));
+    ASSERT_TRUE(Succeeded(pA->EmplaceUITextElement("Text", &pText)));
+    EXPECT_STREQ("Text", pText->GetName());
+    EXPECT_STREQ("", pText->GetText());
+    EXPECT_EQ(pA.Get(), pText->GetAttachedNode());
+    ASSERT_EQ(2u, pA->GetElementCount());
+    EXPECT_EQ(pFirst.Get(), pA->GetElement(0));
+    EXPECT_EQ(pText.Get(), pA->GetElement(1));
 
-    // Binding to a second node moves the element; binding it again where it is changes nothing
-    ASSERT_TRUE(Succeeded(pA->BindElement(pMoving)));
-    EXPECT_EQ(pA.Get(), pMoving->GetAttachedNode());
-    ASSERT_TRUE(Succeeded(pB->BindElement(pMoving)));
-    ASSERT_TRUE(Succeeded(pB->BindElement(pMoving)));
-    EXPECT_EQ(0u, pA->GetBoundElementCount());
-    ASSERT_EQ(1u, pB->GetBoundElementCount());
-    EXPECT_EQ(pB.Get(), pMoving->GetAttachedNode());
+    // An element made without an out pointer is on its node, which retains it
+    ASSERT_TRUE(Succeeded(pB->EmplaceUITextElement("Unreferenced", nullptr)));
+    ASSERT_EQ(1u, pB->GetElementCount());
+    EXPECT_EQ(pB.Get(), pB->GetElement(0)->GetAttachedNode());
+    EXPECT_STREQ("Unreferenced", pB->GetElement(0)->GetName());
 
-    // Detach unbinds the element from its node; detaching an unbound element does nothing
-    ASSERT_TRUE(Succeeded(pMoving->Detach()));
-    EXPECT_EQ(0u, pB->GetBoundElementCount());
-    EXPECT_EQ(nullptr, pMoving->GetAttachedNode());
-    EXPECT_TRUE(Succeeded(pMoving->Detach()));
-
-    // UnbindElement unbinds only an element bound to the node
-    ASSERT_TRUE(Succeeded(pA->BindElement(pText)));
-    EXPECT_EQ(Gem::Result::InvalidArg, pB->UnbindElement(pText));
-    ASSERT_TRUE(Succeeded(pA->UnbindElement(pText)));
-    EXPECT_EQ(0u, pA->GetBoundElementCount());
+    // RemoveUIElement takes off only an element on the node
+    EXPECT_EQ(Gem::Result::InvalidArg, pB->RemoveUIElement(nullptr));
+    EXPECT_EQ(Gem::Result::InvalidArg, pB->RemoveUIElement(pText));
+    ASSERT_TRUE(Succeeded(pA->RemoveUIElement(pText)));
+    ASSERT_EQ(1u, pA->GetElementCount());
+    EXPECT_EQ(pFirst.Get(), pA->GetElement(0));
     EXPECT_EQ(nullptr, pText->GetAttachedNode());
+    EXPECT_EQ(Gem::Result::InvalidArg, pA->RemoveUIElement(pText));
 
-    // XUIGraph::RemoveElement unbinds the element
-    ASSERT_TRUE(Succeeded(pA->BindElement(pText)));
-    ASSERT_TRUE(Succeeded(pGraph->RemoveElement(pText)));
-    EXPECT_EQ(0u, pA->GetBoundElementCount());
-    EXPECT_EQ(nullptr, pText->GetAttachedNode());
+    // Removing an element that only its node retains destroys it
+    ASSERT_TRUE(Succeeded(pB->RemoveUIElement(pB->GetElement(0))));
+    EXPECT_EQ(0u, pB->GetElementCount());
 
     // An element outlives a destroyed node
-    ASSERT_TRUE(Succeeded(pB->BindElement(pText)));
-    ASSERT_TRUE(Succeeded(pB->Move(nullptr)));
-    pB = nullptr;
-    EXPECT_EQ(nullptr, pText->GetAttachedNode());
-
-    // An element that only its node holds can detach itself
-    {
-        Gem::TGemPtr<Canvas::XUITextElement> pHeldByNode;
-        ASSERT_TRUE(Succeeded(pEngine->CreateUITextElement(&pHeldByNode)));
-        ASSERT_TRUE(Succeeded(pA->BindElement(pHeldByNode)));
-    }
-    ASSERT_TRUE(Succeeded(pA->GetBoundElement(0)->Detach()));
-    EXPECT_EQ(0u, pA->GetBoundElementCount());
+    ASSERT_TRUE(Succeeded(pA->Move(nullptr)));
+    pA = nullptr;
+    EXPECT_EQ(nullptr, pFirst->GetAttachedNode());
 }
 
 TEST(CanvasInterfacesTest, UINodeMoves)
@@ -3247,11 +3235,10 @@ TEST(CanvasInterfacesTest, UINodeMoves)
 
     // Taking a node that nothing else retains out of its tree destroys it
     Gem::TGemPtr<Canvas::XUITextElement> pText;
-    ASSERT_TRUE(Succeeded(pEngine->CreateUITextElement(&pText)));
     ASSERT_TRUE(Succeeded(pA->EmplaceChildNode("Doomed", nullptr)));
     Canvas::XUINode *pDoomed = pChild->GetNextSibling();
     ASSERT_NE(nullptr, pDoomed);
-    ASSERT_TRUE(Succeeded(pDoomed->BindElement(pText)));
+    ASSERT_TRUE(Succeeded(pDoomed->EmplaceUITextElement("Text", &pText)));
     ASSERT_TRUE(Succeeded(pDoomed->Move(nullptr)));
     EXPECT_EQ(nullptr, pChild->GetNextSibling());
     EXPECT_EQ(nullptr, pText->GetAttachedNode());
@@ -3305,57 +3292,6 @@ TEST(CanvasInterfacesTest, UINodeBoxProperties)
     EXPECT_EQ(0.0f, pNode->GetOpacity());
     pNode->SetOpacity(std::numeric_limits<float>::quiet_NaN());
     EXPECT_EQ(0.0f, pNode->GetOpacity());
-}
-
-// An XUIElement that CanvasCore does not implement
-class ForeignUIElement : public Gem::TGeneric<Canvas::XUIElement>
-{
-    Canvas::Math::FloatVector2 m_Vector2 = {};
-
-public:
-    BEGIN_GEM_INTERFACE_MAP()
-        GEM_INTERFACE_ENTRY(Canvas::XUIElement)
-        GEM_INTERFACE_ENTRY(Canvas::XObject)
-    END_GEM_INTERFACE_MAP()
-
-    void Initialize() {}
-
-    GEMMETHOD_(const char *, GetName)() final { return "ForeignUIElement"; }
-    GEMMETHOD_(void, SetName)(const char *) final {}
-    GEMMETHOD_(Canvas::XEngine *, GetEngine)() final { return nullptr; }
-    GEMMETHOD_(const char *, GetTypeName)() final { return "ForeignUIElement"; }
-    GEMMETHOD(Register)(Canvas::XEngine *) final { return Gem::Result::NotImplemented; }
-    GEMMETHOD(Unregister)() final { return Gem::Result::NotImplemented; }
-
-    GEMMETHOD_(Canvas::UIElementType, GetType)() const final { return Canvas::UIElementType::Text; }
-    GEMMETHOD_(bool, IsVisible)() const final { return true; }
-    GEMMETHOD_(void, SetVisible)(bool) final {}
-    GEMMETHOD_(Canvas::XUINode *, GetAttachedNode)() final { return nullptr; }
-    GEMMETHOD(Detach)() final { return Gem::Result::Success; }
-    GEMMETHOD_(const Canvas::Math::FloatVector2 &, GetLocalOffset)() const final { return m_Vector2; }
-    GEMMETHOD_(void, SetLocalOffset)(const Canvas::Math::FloatVector2 &) final {}
-};
-
-TEST(CanvasInterfacesTest, UINodeRejectsForeignElement)
-{
-    Gem::TGemPtr<XEngine> pEngine;
-    Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
-    CreateTestEngineAndDevice(pEngine, pDevice);
-
-    Gem::TGemPtr<Canvas::XUIGraph> pGraph;
-    ASSERT_TRUE(Succeeded(CreateTestUIGraph(pEngine, &pGraph)));
-    Gem::TGemPtr<Canvas::XUINode> pNode;
-    ASSERT_TRUE(Succeeded(pGraph->GetRootNode()->EmplaceChildNode(nullptr, &pNode)));
-
-    Gem::TGemPtr<ForeignUIElement> pForeign;
-    ASSERT_TRUE(Succeeded(Gem::TGenericImpl<ForeignUIElement>::Create(&pForeign)));
-    EXPECT_EQ(Gem::Result::InvalidArg, pNode->BindElement(pForeign));
-    EXPECT_EQ(0u, pNode->GetBoundElementCount());
-
-    Gem::TGemPtr<Canvas::XUITextElement> pText;
-    ASSERT_TRUE(Succeeded(pEngine->CreateUITextElement(&pText)));
-    EXPECT_TRUE(Succeeded(pNode->BindElement(pText)));
-    EXPECT_EQ(1u, pNode->GetBoundElementCount());
 }
 
 TEST(CanvasInterfacesTest, DeviceHoldsItsRenderQueue)
@@ -4037,8 +3973,7 @@ TEST(CanvasInterfacesTest, UIGraphClipping)
     pP->SetBorderWidths({ 1.0f, 2.0f, 3.0f, 4.0f });
     pP->SetClipsContents(true);
     Gem::TGemPtr<Canvas::XUITextElement> pText;
-    ASSERT_TRUE(Succeeded(f.pEngine->CreateUITextElement(&pText)));
-    ASSERT_TRUE(Succeeded(pP->BindElement(pText)));
+    ASSERT_TRUE(Succeeded(pP->EmplaceUITextElement("Text", &pText)));
     pText->SetFont(pFont);
     pText->SetText("Hi");
 
@@ -4104,8 +4039,7 @@ TEST(CanvasInterfacesTest, UIGraphTextDrawList)
     pNode->SetOpacity(0.5f);
 
     Gem::TGemPtr<Canvas::XUITextElement> pText;
-    ASSERT_TRUE(Succeeded(f.pEngine->CreateUITextElement(&pText)));
-    ASSERT_TRUE(Succeeded(pNode->BindElement(pText)));
+    ASSERT_TRUE(Succeeded(pNode->EmplaceUITextElement("Text", &pText)));
     pText->SetText("Hi");
 
     // Text with no font fails the update
@@ -4536,7 +4470,7 @@ TEST(CanvasInterfacesTest, AnimationControllerCrossFadeBlend)
 }
 
 // A bone track drives the bone in each instance's skeleton instance.  XWorld::Update runs the
-// world object's controller before the elements bound to its nodes, so the socket follows the
+// world object's controller before the elements on its nodes, so the socket follows the
 // animated bone in the same update.
 TEST(CanvasInterfacesTest, AnimationControllerDrivesBones)
 {

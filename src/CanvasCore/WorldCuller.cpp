@@ -193,10 +193,10 @@ void CWorldCuller::ApplyChanges()
 
         for (XSceneNode* pNode : m_ChangeTracker.GetChangedNodes())
         {
-            const uint32_t elementCount = pNode->GetBoundElementCount();
+            const uint32_t elementCount = pNode->GetElementCount();
             for (uint32_t i = 0; i < elementCount; ++i)
             {
-                auto it = m_EntryByElement.find(pNode->GetBoundElement(i));
+                auto it = m_EntryByElement.find(pNode->GetElement(i));
                 if (it != m_EntryByElement.end())
                     MarkDirty(it->second);
             }
@@ -287,10 +287,10 @@ void CWorldCuller::QueryDirectionalCasters(const Math::Frustum& frustum,
 //------------------------------------------------------------------------------------------------
 bool CWorldCuller::IsRenderableNode(XSceneNode* pNode) const
 {
-    const uint32_t elementCount = pNode->GetBoundElementCount();
+    const uint32_t elementCount = pNode->GetElementCount();
     for (uint32_t i = 0; i < elementCount; ++i)
     {
-        auto it = m_EntryByElement.find(pNode->GetBoundElement(i));
+        auto it = m_EntryByElement.find(pNode->GetElement(i));
         if (it == m_EntryByElement.end())
             continue;
         const Entry& entry = m_Entries[it->second];
@@ -343,9 +343,9 @@ void CWorldCuller::AddSubtree(XSceneNode* pNode)
 {
     ForEachNode(pNode, [this](XSceneNode* pVisited)
     {
-        const uint32_t elementCount = pVisited->GetBoundElementCount();
+        const uint32_t elementCount = pVisited->GetElementCount();
         for (uint32_t i = 0; i < elementCount; ++i)
-            AddElement(pVisited, pVisited->GetBoundElement(i)); // throw(std::bad_alloc)
+            AddElement(pVisited, pVisited->GetElement(i)); // throw(std::bad_alloc)
     });
 }
 
@@ -422,9 +422,9 @@ void CWorldCuller::RemoveSubtree(XSceneNode* pNode) noexcept
 {
     ForEachNode(pNode, [this](XSceneNode* pVisited)
     {
-        const uint32_t elementCount = pVisited->GetBoundElementCount();
+        const uint32_t elementCount = pVisited->GetElementCount();
         for (uint32_t i = 0; i < elementCount; ++i)
-            RemoveElement(pVisited->GetBoundElement(i));
+            RemoveElement(pVisited->GetElement(i));
     });
 }
 

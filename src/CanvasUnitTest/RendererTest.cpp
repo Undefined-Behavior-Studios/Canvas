@@ -376,10 +376,9 @@ TEST(RendererTest, DrawsThroughTheDeviceQueue)
     ASSERT_TRUE(Succeeded(pWorld->EmplaceUIGraph(&pGraph)));
     ASSERT_TRUE(Succeeded(pGraph->SetBounds({ 64, 0, 128, 64 })));
     Gem::TGemPtr<XUITextElement> pText;
-    ASSERT_TRUE(Succeeded(f.pEngine->CreateUITextElement(&pText)));
+    ASSERT_TRUE(Succeeded(pGraph->GetRootNode()->EmplaceUITextElement("Text", &pText)));
     pText->SetFont(pFont);
     pText->SetText("Hi");
-    ASSERT_TRUE(Succeeded(pGraph->GetRootNode()->BindElement(pText)));
     ASSERT_TRUE(Succeeded(pWorld->Update(0.0f)));
 
     for (int frame = 0; frame < 4; ++frame)
@@ -427,10 +426,9 @@ TEST(RendererTest, GlyphWritesSurviveAFailedFrame)
     ASSERT_TRUE(Succeeded(CreateTestUIGraph(f.pEngine, &pGraph)));
     ASSERT_TRUE(Succeeded(pGraph->SetBounds({ 0, 0, 320, 240 })));
     Gem::TGemPtr<XUITextElement> pText;
-    ASSERT_TRUE(Succeeded(f.pEngine->CreateUITextElement(&pText)));
+    ASSERT_TRUE(Succeeded(pGraph->GetRootNode()->EmplaceUITextElement("Text", &pText)));
     pText->SetFont(pFont);
     pText->SetText("Hi");
-    ASSERT_TRUE(Succeeded(pGraph->GetRootNode()->BindElement(pText)));
     ASSERT_TRUE(Succeeded(pGraph->Update()));
 
     auto RenderFrame = [&]()

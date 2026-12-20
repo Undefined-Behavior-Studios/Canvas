@@ -69,14 +69,6 @@ Gem::Result CreateFont(const uint8_t *pTTFData, size_t dataSize, const char *nam
 
 Creates a [font](XFont.md) from the `dataSize` bytes of TrueType data at `pTTFData`, named `name`. Returns `BadPointer` when `pTTFData` or `ppFont` is `nullptr`, and the failure from creating the font or reading its data. On failure, `*ppFont` is `nullptr`.
 
-### CreateUITextElement
-
-```cpp
-Gem::Result CreateUITextElement(XUITextElement **ppElement, const char *name = nullptr);
-```
-
-Creates a [text element](XUITextElement.md), named `name`, or `UITextElement` when `name` is `nullptr`, bound to no node until [`XUINode::BindElement`](XUINode.md#bindelement) binds it. Returns `BadPointer` when `ppElement` is `nullptr`, and `OutOfMemory` when the element cannot be created. On failure, `*ppElement` is `nullptr`.
-
 ## Event Types
 
 ### RegisterEventType, FindEventType

@@ -778,8 +778,7 @@ private:
         hudBorder.Top = hudBorder.Right = hudBorder.Bottom = Canvas::UIColor{ 0.6f, 0.6f, 0.65f, 0.6f };
         pHud->SetBorderColors(hudBorder);
 
-        Gem::ThrowGemError(m_pEngine->CreateUITextElement(&m_pTitleText));
-        pHud->BindElement(m_pTitleText);
+        Gem::ThrowGemError(pHud->EmplaceUITextElement("TitleText", &m_pTitleText));
         m_pTitleText->SetLocalOffset(FloatVector2(12.0f, 4.0f));
         m_pTitleText->SetFont(m_pFont);
         Canvas::TextLayoutConfig titleCfg;
@@ -788,8 +787,7 @@ private:
         m_pTitleText->SetLayoutConfig(titleCfg);
         m_pTitleText->SetText("Canvas Light Garden");
 
-        Gem::ThrowGemError(m_pEngine->CreateUITextElement(&m_pStatsText));
-        pHud->BindElement(m_pStatsText);
+        Gem::ThrowGemError(pHud->EmplaceUITextElement("StatsText", &m_pStatsText));
         m_pStatsText->SetLocalOffset(FloatVector2(12.0f, 38.0f));
         m_pStatsText->SetFont(m_pFontMono);
         Canvas::TextLayoutConfig monoCfg;
@@ -804,8 +802,7 @@ private:
                  s.MeshInstances, s.PointLights, s.SpotLights);
         m_pStatsText->SetText(buf);
 
-        Gem::ThrowGemError(m_pEngine->CreateUITextElement(&m_pFpsText));
-        pHud->BindElement(m_pFpsText);
+        Gem::ThrowGemError(pHud->EmplaceUITextElement("FpsText", &m_pFpsText));
         m_pFpsText->SetLocalOffset(FloatVector2(12.0f, 62.0f));
         m_pFpsText->SetFont(m_pFontMono);
         monoCfg.Color = Canvas::UIColor{ 0.5f, 1.0f, 0.5f, 1 };

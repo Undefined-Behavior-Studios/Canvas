@@ -183,16 +183,6 @@ void CUIGraph::Initialize()
 }
 
 //------------------------------------------------------------------------------------------------
-Gem::Result CUIGraph::RemoveElement(XUIElement* pElement)
-{
-    if (!pElement)
-        return Gem::Result::BadPointer;
-
-    // Unbind from node - vertex allocation stays with the element
-    return pElement->Detach();
-}
-
-//------------------------------------------------------------------------------------------------
 Gem::Result CUIGraph::SetBounds(const UIPixelRect &bounds)
 {
     if (bounds.Right < bounds.Left || bounds.Bottom < bounds.Top)
@@ -297,12 +287,12 @@ Gem::Result CUIGraph::UpdateNodes(CExpiredHandlerRelease &release)
                     builder.SetClipRect(entry.ContentClip);
                 }
 
-                for (uint32_t i = 0; entry.ContentDraws && i < pVisited->GetBoundElementCount(); ++i)
+                for (uint32_t i = 0; entry.ContentDraws && i < pVisited->GetElementCount(); ++i)
                 {
-                    if (!pVisited->GetBoundElement(i)->IsVisible())
+                    if (!pVisited->GetElement(i)->IsVisible())
                         continue;
 
-                    result = pVisited->GetBoundElementInternal(i)->AddToDrawList(builder,
+                    result = pVisited->GetElementInternal(i)->AddToDrawList(builder,
                         Math::FloatVector2(rect.Left, rect.Top));
                     if (Gem::Failed(result))
                         return result;

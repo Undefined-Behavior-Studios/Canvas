@@ -1029,8 +1029,7 @@ public:
             hudBorder.Top = hudBorder.Right = hudBorder.Bottom = Canvas::UIColor{ 0.6f, 0.6f, 0.65f, 0.6f };
             pHudNode->SetBorderColors(hudBorder);
 
-            Gem::ThrowGemError(pEngine->CreateUITextElement(&m_pTitleText));
-            pHudNode->BindElement(m_pTitleText);
+            Gem::ThrowGemError(pHudNode->EmplaceUITextElement("TitleText", &m_pTitleText));
             m_pTitleText->SetLocalOffset(Canvas::Math::FloatVector2(12.0f, 6.0f));
             m_pTitleText->SetFont(m_pFont);
             {
@@ -1041,8 +1040,7 @@ public:
             }
             m_pTitleText->SetText("Canvas Terrain Viewer");
 
-            Gem::ThrowGemError(pEngine->CreateUITextElement(&m_pStatusText));
-            pHudNode->BindElement(m_pStatusText);
+            Gem::ThrowGemError(pHudNode->EmplaceUITextElement("StatusText", &m_pStatusText));
             m_pStatusText->SetLocalOffset(Canvas::Math::FloatVector2(12.0f, 42.0f));
             m_pStatusText->SetFont(m_pFontMono);
             {
@@ -1053,8 +1051,7 @@ public:
             }
             m_pStatusText->SetText("loading...");
 
-            Gem::ThrowGemError(pEngine->CreateUITextElement(&m_pModeText));
-            pHudNode->BindElement(m_pModeText);
+            Gem::ThrowGemError(pHudNode->EmplaceUITextElement("ModeText", &m_pModeText));
             m_pModeText->SetLocalOffset(Canvas::Math::FloatVector2(12.0f, 66.0f));
             m_pModeText->SetFont(m_pFontMono);
             {

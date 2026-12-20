@@ -50,7 +50,6 @@ public:
     }
 
     GEMMETHOD_(XGfxDevice*, GetDevice)() override { return m_pDevice.Get(); }
-    GEMMETHOD(RemoveElement)(XUIElement* pElement) override;
     GEMMETHOD_(XUINode*, GetRootNode)() override { return m_pRootNode.Get(); }
     GEMMETHOD_(UIPixelRect, GetBounds)() override { return m_Bounds; }
     GEMMETHOD(SetBounds)(const UIPixelRect &bounds) override;

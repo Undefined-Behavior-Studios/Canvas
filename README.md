@@ -30,14 +30,14 @@ Key concepts:
 
 | Concept                             | Description                                                                                                                                                        |
 |-------------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| **XEngine**                         | Root object and factory.  Creates worlds, cameras, lights, meshes, fonts, and UI graphs.                                                                           |
+| **XEngine**                         | Root object.  Makes game sessions, and creates fonts and model builders.                                                                                           |
 | **XWorld / XSceneNode**             | A world and its scene graph, a hierarchical transform graph.  Nodes carry local rotation (quaternion), translation, and scale; global transforms are lazily computed with dirty-flag propagation. |
 | **XWorldObject**                    | The identity and state of something in a world, such as a model instance.  Made of the scene nodes under its root node.                                            |
 | **XCamera**                         | Perspective camera (FOV, near/far clip, aspect ratio, exposure compensation).  Attaches to a scene node for positioning.                                           |
 | **XLight**                          | Point, directional, spot, ambient, and area light types with attenuation and spot-angle parameters.                                                                |
-| **XMeshInstance**                   | Binds GPU mesh data to a scene node for rendering.                                                                                                                 |
+| **XMeshInstance**                   | Draws GPU mesh data on a scene node.                                                                                                                               |
 | **XUIGraph / XUINode**              | 2-D UI overlay graph with position inheritance.  Each node draws a box: a background, a border per edge, and rounded corners, anti-aliased.                        |
-| **XUITextElement**                  | Text (SDF-rendered) bound to a UI node.  Created via `XEngine`.                                                                                                    |
+| **XUITextElement**                  | Text (SDF-rendered) on a UI node.  Made by `XUINode::EmplaceUITextElement`.                                                                                        |
 | **XFont**                           | TrueType font resource providing metric access (ascender, descender, units-per-em).                                                                                |
 
 All interfaces use the **GEM** object model, a lightweight COM-style system with reference counting, `QueryInterface`, and 64-bit interface IDs. This gives Canvas a stable ABI boundary between core and backend without pulling in COM infrastructure.

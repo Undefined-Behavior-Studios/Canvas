@@ -60,7 +60,7 @@ const Math::FloatMatrix4x4 *GetSkinInvBindPose(uint32_t index) const;
 Gem::Result ComputeSkinMatrices(Math::FloatMatrix4x4 *pMatrices, uint32_t count);
 ```
 
-Writes the skin palette to `pMatrices`: for each skin bone, the matrix that maps the mesh's geometry space to world space in the skeleton's current pose. It is the skin bone's inverse bind pose, times its bone's [bone matrix](XSkeletonInstance.md#getbonematrix), times the global matrix of the skeleton instance's node, or the identity when the skeleton instance is bound to no node.
+Writes the skin palette to `pMatrices`: for each skin bone, the matrix that maps the mesh's geometry space to world space in the skeleton's current pose. It is the skin bone's inverse bind pose, times its bone's [bone matrix](XSkeletonInstance.md#getbonematrix), times the global matrix of the skeleton instance's node, or the identity when the skeleton instance is on no node.
 
 | Result       | When                                                   |
 |--------------|--------------------------------------------------------|

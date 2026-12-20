@@ -132,7 +132,7 @@ struct XEventSource : public Gem::XGeneric
 - **`RemoveHandler`** removes it, and returns `Gem::Result::NotFound` for a handler that was not added.
 - **`RaiseEvent`** raises an event of `type` with the arguments in the order the type declares them, and fails with `Gem::Result::InvalidArg` for arguments that do not match. Canvas raises its own event types from the sources they belong to, and the game raises any event type from any source.
 
-Each source's spec lists the event types it raises. A control raises its events from the node it is bound to, so a button's `Clicked` has the button's node as its source.
+Each source's spec lists the event types it raises. A control raises its events from its node, so a button's `Clicked` has the button's node as its source.
 
 ## Delivery
 
