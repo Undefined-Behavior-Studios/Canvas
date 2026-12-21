@@ -6,6 +6,7 @@
 #include "WorldCuller.h"
 #include "CanvasGfx.h"
 #include "SceneGraph.h"
+#include "WorldObject.h"
 
 namespace Canvas
 {
@@ -137,6 +138,14 @@ void ForEachNode(XSceneNode* pRoot, Visit&& visit)
     }
 }
 
+// Whether the content on pNode is drawn: the world object the node belongs to is active and not
+// queued for deletion.  The world objects attached to its nodes are drawn by their own activity.
+bool IsDrawn(XSceneNode* pNode)
+{
+    const CWorldObject* pObject = static_cast<CSceneNode*>(pNode)->GetWorldObjectImpl();
+    return !pObject || pObject->IsActive();
+}
+
 } // anonymous namespace
 
 //------------------------------------------------------------------------------------------------
@@ -234,7 +243,7 @@ void CWorldCuller::QueryFrustum(const Math::Frustum& frustum,
     m_MeshTree.Query(intersects, [&](uint32_t index)
     {
         const Entry& entry = m_Entries[index];
-        if (intersects(entry.Bounds))
+        if (intersects(entry.Bounds) && IsDrawn(entry.pNode))
             outMeshes.push_back(entry.pMesh);
     });
 
@@ -242,11 +251,14 @@ void CWorldCuller::QueryFrustum(const Math::Frustum& frustum,
     m_LightTree.Query(intersects, [&](uint32_t index)
     {
         const Entry& entry = m_Entries[index];
-        if (intersects(entry.Bounds))
+        if (intersects(entry.Bounds) && IsDrawn(entry.pNode))
             outLights.push_back(entry.pLight);
     });
     for (uint32_t index : m_UnboundedLights)
-        outLights.push_back(m_Entries[index].pLight);
+    {
+        if (IsDrawn(m_Entries[index].pNode))
+            outLights.push_back(m_Entries[index].pLight);
+    }
 }
 
 //------------------------------------------------------------------------------------------------
@@ -279,7 +291,7 @@ void CWorldCuller::QueryDirectionalCasters(const Math::Frustum& frustum,
     m_MeshTree.Query(intersects, [&](uint32_t index)
     {
         const Entry& entry = m_Entries[index];
-        if (intersects(entry.Bounds))
+        if (intersects(entry.Bounds) && IsDrawn(entry.pNode))
             outMeshes.push_back(entry.pMesh);
     });
 }

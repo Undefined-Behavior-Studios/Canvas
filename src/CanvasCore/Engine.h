@@ -51,6 +51,7 @@ public:
     struct EventTypeIds
     {
         EventTypeId ParentRemoved = 0;
+        EventTypeId ObjectRemoved = 0;
     };
 
 private:

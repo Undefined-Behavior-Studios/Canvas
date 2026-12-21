@@ -40,12 +40,12 @@ Gem::Result RaiseEvent(EventTypeId type, uint32_t argCount, const Value *pArgs);
 
 Raises an event of `type` from this source, with the `argCount` values at `pArgs` as its arguments, in the order the type declares them, and delivers it before it returns, as [Delivery](../Events.md#delivery) and [Routing](../Events.md#routing) describe. A handler may raise events, which are delivered inside the delivery of the event that raised them.
 
-`RaiseEvent` is bound to the source's [callback thread](../../src/CanvasCore/README.md#callback-threads): its world's for a world, a world object in a world, or a node of a world's UI graph, and its UI graph's for a node of one of a game session's own UI graphs, made with `XGameSession::EmplaceUIGraph`. A world object raises events only while it is active in a world.
+`RaiseEvent` is called on the engine's [update thread](../../src/CanvasCore/README.md#the-update-thread). A world object raises events only while it is active and not queued for deletion.
 
 | Result        | When                                                                                   |
 |---------------|----------------------------------------------------------------------------------------|
 | `NotFound`    | The engine did not assign `type`                                                       |
 | `InvalidArg`  | The arguments do not match the type: their count, a value type, an `Enum` value name that the type does not list, or a `String`, `AssetPath`, or `Enum` value with no text |
-| `WrongThread` | `RaiseEvent` is called from a thread other than the source's callback thread; it changes nothing |
-| `Unavailable` | The source is a world object in no world, or an inactive world object; it changes nothing |
+| `WrongThread` | `RaiseEvent` is called from a thread other than the engine's update thread; it changes nothing |
+| `Unavailable` | The source is an inactive world object or one queued for deletion; it changes nothing |
 | `OutOfMemory` | The event's route cannot be built                                                      |

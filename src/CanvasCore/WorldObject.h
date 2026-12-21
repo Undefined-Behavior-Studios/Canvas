@@ -17,11 +17,12 @@ class CWorld;
 class CWorldObject :
     public TObject<XWorldObject>
 {
-    CWorld *m_pWorld = nullptr;                     // Weak pointer; set and cleared by the world
+    CWorld *m_pWorld = nullptr;                     // Weak pointer; set by the world, cleared by Delete
     Gem::TGemPtr<CSceneNode> m_pRootNode;           // The root node refers back to this object weakly
     size_t m_WorldIndex = 0;
     const std::string *m_pUniqueName = nullptr;     // Points at its world's copy, in the world's unique-name map
     bool m_RemovalPending = false;
+    bool m_Queued = false;
     Gem::TAggregate<TEventSource<CWorldObject>, CWorldObject> m_EventSource;
 
 public:
@@ -38,17 +39,28 @@ public:
     void Initialize() {}
     void Uninitialize();
 
-    // The object's event source, and what it asks of the object.  A world object in a world has
-    // its world's callback thread, and raises events while it is active.
+    // The object's event source, and what it asks of the object.  A world object has its world's
+    // callback thread, and raises events while it is active.
     TEventSource<CWorldObject> &GetEventSource() { return m_EventSource; }
     bool HasCallbackThread() const { return m_pWorld != nullptr; }
     bool IsOnCallbackThread() const;
     bool CanRaiseEvents() const;
 
-    // Set by the world that makes the object, and cleared when it leaves that world, by
-    // RemoveWorldObject or the world's destruction.
+    // Set by the world that makes the object.
     void SetWorld(CWorld *pWorld) { m_pWorld = pWorld; }
-    void ClearWorld() { m_pWorld = nullptr; m_pUniqueName = nullptr; m_RemovalPending = false; }
+
+    // Deletes the object's contents, for its world's deletion point or the world's destruction:
+    // releases its root node, and with it the object's nodes, and drops its world and unique
+    // name.  Using the object afterward is undefined.
+    void Delete();
+
+    // Whether the object is active in its world: active, and not queued for deletion.  An
+    // inactive object is not updated, not drawn, and raises no events.
+    bool IsActive() const;
+
+    // Whether the object is in its world's deletion queue.  Set by the world, and never cleared.
+    bool IsQueued() const { return m_Queued; }
+    void SetQueued() { m_Queued = true; }
 
     // Whether the object is due for removal: the world object it was attached to was removed,
     // and its world removes it at its next Update unless the object is moved first.

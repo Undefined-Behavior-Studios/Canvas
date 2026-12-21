@@ -35,15 +35,16 @@ void CWorld::Uninitialize()
     if (m_pRoot)
         m_pRoot->ClearRootWorld();
 
-    // Teardown raises no events
-    m_PendingEvents.clear();
+    // Teardown deletes the world's contents and raises no events
+    m_DeletionQueue.clear();
     m_EventSource.ClearHandlers();
+    while (!m_WorldObjects.empty())
+    {
+        Gem::TGemPtr<CWorldObject> pObject = m_WorldObjects.back();
+        pObject->GetRoot()->Unlink();
+        DeleteObject(std::move(pObject));
+    }
     m_UniqueNames.clear();
-
-    // A world object the app still holds outlives its world.
-    for (auto &pObject : m_WorldObjects)
-        pObject->ClearWorld();
-    m_WorldObjects.clear();
     m_ActiveObjectCount = 0;
 }
 
@@ -166,7 +167,6 @@ void CWorld::EraseObject(size_t index)
     }
     SwapObjects(index, m_WorldObjects.size() - 1);
     ReleaseUniqueName(m_WorldObjects.back());
-    m_WorldObjects.back()->ClearWorld();
     m_WorldObjects.pop_back();
 }
 
@@ -269,62 +269,94 @@ GEMMETHODIMP CWorld::RemoveWorldObject(XWorldObject *pObject)
     CWorldObject *pImpl = FindObject(pObject);
     if (!pImpl)
         return Gem::Result::NotFound;
+    if (pImpl->IsQueued())
+        return Gem::Result::Success;
 
     try
     {
-        // Find the world objects attached to the removed world object's nodes, which are its root
-        // node and the nodes below it down to other root nodes.  Their world matrices are taken
-        // before any node moves.
-        struct Attached { Gem::TGemPtr<CWorldObject> pObject; Math::FloatMatrix4x4 world; bool wasPending; };
-        std::vector<Attached> attached;
-        std::vector<XSceneNode *> stack;
-
-        stack.push_back(pImpl->GetRoot());
-        while (!stack.empty())
-        {
-            XSceneNode *pNode = stack.back();
-            stack.pop_back();
-            for (XSceneNode *pChild = pNode->GetFirstChild(); pChild; pChild = pNode->GetNextChild(pChild))
-            {
-                CSceneNode *pChildNode = static_cast<CSceneNode *>(pChild);
-                CWorldObject *pAttached = pChildNode->IsObjectRoot() ? pChildNode->GetWorldObjectImpl() : nullptr;
-                if (pAttached && pAttached->GetWorld() == this)
-                    attached.push_back({ pAttached, pChild->GetGlobalMatrix(), pAttached->IsRemovalPending() });
-                else
-                    stack.push_back(pChild);
-            }
-        }
-
-        // Take the removed world object's root node out of the graph, then attach each attached
-        // world object to the node the removal detached from, due for removal.  Moving its root
-        // node clears the flag, so it is set after the move.  A world object already due for
-        // removal has its event queued already.
-        CSceneNode *pObjectRoot = pImpl->GetRoot();
-        CSceneNode *pDetachedFrom = pObjectRoot->GetParentNode();
-        if (!pDetachedFrom)
-            pDetachedFrom = m_pRoot;
-        pObjectRoot->Unlink();
-
-        for (Attached &entry : attached)
-        {
-            Gem::ThrowGemError(ReparentKeepingWorld(entry.pObject->GetRoot(), pDetachedFrom, entry.world));
-            entry.pObject->SetRemovalPending(true);
-            if (!entry.wasPending)
-                m_PendingEvents.push_back({ PendingEventType::ParentRemoved, entry.pObject });
-        }
-
-        EraseObject(pImpl->GetWorldIndex());
-    }
-    catch (const Gem::GemError &e)
-    {
-        return e.Result();
+        m_DeletionQueue.push_back(pImpl);
     }
     catch (const std::bad_alloc &)
     {
         return Gem::Result::OutOfMemory;
     }
-
+    pImpl->SetQueued();
     return Gem::Result::Success;
+}
+
+//------------------------------------------------------------------------------------------------
+// Adds to attached the world objects attached to pObject's nodes: the world objects whose root
+// nodes are children of pObject's root node or of the nodes below it down to other root nodes.
+static void CollectAttachedObjects(CWorldObject *pObject, std::vector<Gem::TGemPtr<CWorldObject>> &attached)
+{
+    std::vector<XSceneNode *> stack;
+    stack.push_back(pObject->GetRoot()); // throw(std::bad_alloc)
+    while (!stack.empty())
+    {
+        XSceneNode *pNode = stack.back();
+        stack.pop_back();
+        for (XSceneNode *pChild = pNode->GetFirstChild(); pChild; pChild = pNode->GetNextChild(pChild))
+        {
+            CSceneNode *pChildNode = static_cast<CSceneNode *>(pChild);
+            if (pChildNode->IsObjectRoot())
+                attached.push_back(pChildNode->GetWorldObjectImpl()); // throw(std::bad_alloc)
+            else
+                stack.push_back(pChild); // throw(std::bad_alloc)
+        }
+    }
+}
+
+//------------------------------------------------------------------------------------------------
+// The number of strong references to pObject beyond the expected ones.
+static unsigned long OtherReferences(Gem::XGeneric *pObject, unsigned long expected)
+{
+    const unsigned long count = pObject->AddRef() - 1;
+    pObject->Release();
+    return count > expected ? count - expected : 0;
+}
+
+//------------------------------------------------------------------------------------------------
+// Logs each of pObject's nodes that a reference other than its parent's, or, for the root node,
+// pObject's, still retains.  The root node has left the graph.
+static void LogRetainedNodes(XLogger *pLogger, CWorldObject *pObject)
+{
+    const char *objectName = pObject->GetName() ? pObject->GetName() : "";
+    std::vector<XSceneNode *> stack;
+    stack.push_back(pObject->GetRoot()); // throw(std::bad_alloc)
+    while (!stack.empty())
+    {
+        XSceneNode *pNode = stack.back();
+        stack.pop_back();
+        if (const unsigned long others = OtherReferences(pNode, 1))
+            Canvas::LogWarn(pLogger, "XWorld: scene node '%s' of world object '%s' is deleted while %lu other references retain it; using it is undefined",
+                pNode->GetName() ? pNode->GetName() : "", objectName, others);
+        for (XSceneNode *pChild = pNode->GetFirstChild(); pChild; pChild = pNode->GetNextChild(pChild))
+        {
+            if (!static_cast<CSceneNode *>(pChild)->IsObjectRoot())
+                stack.push_back(pChild); // throw(std::bad_alloc)
+        }
+    }
+}
+
+//------------------------------------------------------------------------------------------------
+void CWorld::DeleteObject(Gem::TGemPtr<CWorldObject> pObject)
+{
+    EraseObject(pObject->GetWorldIndex());
+
+#ifndef NDEBUG
+    try
+    {
+        LogRetainedNodes(m_pEngine->GetLogger(), pObject);
+    }
+    catch (const std::bad_alloc &)
+    {
+    }
+    if (const unsigned long others = OtherReferences(pObject, 1))
+        Canvas::LogWarn(m_pEngine->GetLogger(), "XWorld: world object '%s' is deleted while %lu other references retain it; using it is undefined",
+            pObject->GetName() ? pObject->GetName() : "", others);
+#endif
+
+    pObject->Delete();
 }
 
 //------------------------------------------------------------------------------------------------
@@ -446,44 +478,107 @@ GEMMETHODIMP CWorld::RemoveUIGraph(XUIGraph *pGraph)
 }
 
 //------------------------------------------------------------------------------------------------
-// Raises each pending event, in order.  Events that handlers cause are queued behind the rest
-// and raised in the same pass.  A world object due for removal that is no longer in this world
-// has no event, and one still due for removal after its handlers return is removed.
-Gem::Result CWorld::RaiseEvents()
+Gem::Result CWorld::DeleteQueuedObjects()
 {
-    const CEngine::EventTypeIds &ids = static_cast<CEngine *>(m_pEngine)->GetEventTypeIds();
-    Gem::Result result = Gem::Result::Success;
-    for (size_t e = 0; Gem::Succeeded(result) && e < m_PendingEvents.size(); ++e)
-    {
-        PendingEvent event = m_PendingEvents[e];  // A copy, since handlers may queue events
-        switch (event.type)
-        {
-        case PendingEventType::ParentRemoved:
-        {
-            if (!FindObject(event.pObject.Get()))
-                continue;
-            Value object = {};
-            object.Type = ValueType::ObjectReference;
-            object.pObject = event.pObject.Get();
-            result = m_EventSource.Raise(ids.ParentRemoved, 1, &object);
-            break;
-        }
-        }
-        if (Gem::Failed(result))
-            break;
+    if (m_DeletionQueue.empty())
+        return Gem::Result::Success;
 
-        // A world object the handlers did not move, and that is still in this world,
-        // is removed, and the world objects attached to it are due for removal in turn
-        if (event.type == PendingEventType::ParentRemoved && event.pObject->IsRemovalPending() &&
-            FindObject(event.pObject.Get()))
+    const CEngine::EventTypeIds &ids = static_cast<CEngine *>(m_pEngine)->GetEventTypeIds();
+    auto raise = [&](EventTypeId type, CWorldObject *pObject)
+    {
+        Value object = {};
+        object.Type = ValueType::ObjectReference;
+        object.pObject = pObject;
+        return m_EventSource.Raise(type, 1, &object);
+    };
+
+    try
+    {
+        // What the handlers queue goes through the same steps, so the steps repeat until a pass
+        // finds nothing new.  due holds the world objects ParentRemoved was raised for.
+        std::vector<Gem::TGemPtr<CWorldObject>> due;
+        size_t announced = 0;
+        for (;;)
         {
-            result = RemoveWorldObject(event.pObject.Get());
-            if (Gem::Failed(result))
+            // 1. Attachment.  A world object attached to a queued one is due for removal, and
+            // one its handlers leave attached to a queued one is queued, which makes the world
+            // objects attached to it due in turn.
+            bool attaching = false;
+            for (;;)
+            {
+                std::vector<Gem::TGemPtr<CWorldObject>> attached;
+                for (size_t q = 0; q < m_DeletionQueue.size(); ++q)
+                    CollectAttachedObjects(m_DeletionQueue[q], attached);
+
+                std::vector<Gem::TGemPtr<CWorldObject>> newlyDue;
+                bool queuedLeftover = false;
+                for (const Gem::TGemPtr<CWorldObject> &pAttached : attached)
+                {
+                    if (pAttached->IsQueued())
+                        continue;
+                    if (std::find(due.begin(), due.end(), pAttached) != due.end())
+                    {
+                        Gem::ThrowGemError(RemoveWorldObject(pAttached));
+                        queuedLeftover = true;
+                    }
+                    else if (std::find(newlyDue.begin(), newlyDue.end(), pAttached) == newlyDue.end())
+                        newlyDue.push_back(pAttached);
+                }
+                if (newlyDue.empty() && !queuedLeftover)
+                    break;
+                attaching = true;
+
+                due.reserve(due.size() + newlyDue.size());
+                for (const Gem::TGemPtr<CWorldObject> &pDue : newlyDue)
+                {
+                    pDue->SetRemovalPending(true);
+                    due.push_back(pDue);
+                }
+                for (const Gem::TGemPtr<CWorldObject> &pDue : newlyDue)
+                {
+                    if (pDue->IsQueued())
+                        continue;
+                    Gem::ThrowGemError(raise(ids.ParentRemoved, pDue));
+
+                    // Moving its root node clears the flag
+                    if (pDue->IsRemovalPending() && !pDue->IsQueued())
+                        Gem::ThrowGemError(RemoveWorldObject(pDue));
+                }
+            }
+
+            // 2. Announcement, in the order the world objects were queued.  What its handlers
+            // queue goes through attachment first.
+            if (!attaching && announced == m_DeletionQueue.size())
                 break;
+            const size_t queued = m_DeletionQueue.size();
+            while (announced < queued)
+            {
+                Gem::TGemPtr<CWorldObject> pQueued = m_DeletionQueue[announced++];
+                Gem::ThrowGemError(raise(ids.ObjectRemoved, pQueued));
+            }
         }
+
+        // 3. Deletion.  Each root node leaves the graph first, so that deleting one world object
+        // releases no node of another.  The world objects due that were moved stay.
+        std::vector<Gem::TGemPtr<CWorldObject>> queue;
+        queue.swap(m_DeletionQueue);
+        for (const Gem::TGemPtr<CWorldObject> &pQueued : queue)
+            pQueued->GetRoot()->Unlink();
+        for (Gem::TGemPtr<CWorldObject> &pQueued : queue)
+            DeleteObject(std::move(pQueued));
+        for (const Gem::TGemPtr<CWorldObject> &pDue : due)
+            pDue->SetRemovalPending(false);
     }
-    m_PendingEvents.clear();
-    return result;
+    catch (const Gem::GemError &e)
+    {
+        return e.Result();
+    }
+    catch (const std::bad_alloc &)
+    {
+        return Gem::Result::OutOfMemory;
+    }
+
+    return Gem::Result::Success;
 }
 
 //------------------------------------------------------------------------------------------------
@@ -512,14 +607,17 @@ GEMMETHODIMP CWorld::Update(float dtime)
 //------------------------------------------------------------------------------------------------
 Gem::Result CWorld::UpdateContents(float dtime)
 {
-    Gem::Result result = RaiseEvents();
+    Gem::Result result = DeleteQueuedObjects();
     if (Gem::Failed(result))
         return result;
 
-    // Releasing expired handlers runs app code, so it waits until the walks are done
+    // Releasing expired handlers runs app code, so it waits until the walks are done.  A world
+    // object queued during the update is left as it is.
     CExpiredHandlerRelease release;
     for (size_t i = 0; Gem::Succeeded(result) && i < m_ActiveObjectCount; ++i)
     {
+        if (m_WorldObjects[i]->IsQueued())
+            continue;
         m_WorldObjects[i]->GetEventSource().CollectExpiredHandlers(release);
         result = m_WorldObjects[i]->Update(dtime);
     }

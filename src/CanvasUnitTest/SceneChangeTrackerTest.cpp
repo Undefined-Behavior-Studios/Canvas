@@ -234,7 +234,12 @@ TEST(SceneStructureListenerTest, ReportsStructureChanges)
     EXPECT_TRUE(Succeeded(pLeafB->RemoveSceneElement(pMesh)));
     EXPECT_EQ(listener.Take(), Calls{ "Unbinding from LeafB" });
 
+    // A world object leaves the graph when the world deletes it, at its next update
     EXPECT_TRUE(Succeeded(pWorld->RemoveWorldObject(pObject)));
+    EXPECT_EQ(listener.Take(), Calls{});
+    pObject = nullptr;
+    pBranch = pLeafA = pLeafB = nullptr;
+    EXPECT_TRUE(Succeeded(pWorld->Update(0.0f)));
     EXPECT_EQ(listener.Take(), Calls{ "Removing Object" });
 
     pWorldRoot->SetStructureListener(nullptr);

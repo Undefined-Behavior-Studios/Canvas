@@ -39,7 +39,7 @@ private:
 
     // The world's world objects, active ones first: [0, m_ActiveObjectCount) are active and the
     // rest inactive.  Each object stores its index here, so activating or deactivating one is a
-    // swap across the boundary.  Each refers back to the world weakly, cleared in Uninitialize.
+    // swap across the boundary.  Each refers back to the world weakly until it is deleted.
     std::vector<Gem::TGemPtr<CWorldObject>> m_WorldObjects;
     size_t m_ActiveObjectCount = 0;
 
@@ -60,20 +60,22 @@ private:
     void SwapObjects(size_t a, size_t b);
     void EraseObject(size_t index);
 
-    // The events for the next Update to raise, in the order they happened.
-    enum class PendingEventType
-    {
-        ParentRemoved,      // pObject is the world object due for removal
-    };
-    struct PendingEvent
-    {
-        PendingEventType type;
-        Gem::TGemPtr<CWorldObject> pObject;
-    };
-    std::vector<PendingEvent> m_PendingEvents;
-    Gem::Result RaiseEvents();
+    // The world objects queued for deletion, in the order they were queued.  Each stays in
+    // m_WorldObjects until the deletion point deletes it.
+    std::vector<Gem::TGemPtr<CWorldObject>> m_DeletionQueue;
 
-    // Raises the pending events, then updates the world objects and UI graphs.
+    // Empties the deletion queue at the deletion point, the start of Update: raises
+    // ParentRemoved for each world object attached to a queued one and queues each one its
+    // handlers leave, raises ObjectRemoved for each queued world object, and, once nothing more
+    // is queued, deletes them.
+    Gem::Result DeleteQueuedObjects();
+
+    // Deletes pObject, whose root node has left the scene graph: erases it from the world,
+    // which frees its unique name, and releases its nodes.  pObject is the last strong
+    // reference the world holds besides its own collection.
+    void DeleteObject(Gem::TGemPtr<CWorldObject> pObject);
+
+    // Deletes the queued world objects, then updates the world objects and UI graphs.
     Gem::Result UpdateContents(float dtime);
 
     // Whether Update is running, which a handler or other code Update calls may not call again.
@@ -106,8 +108,11 @@ public:
     // nullptr, for XWorldObject::Attach and AttachToWorld.
     Gem::Result AttachObject(CWorldObject *pObject, XSceneNode *pParent, bool keepWorldTransform);
 
-    // Whether pObject, one of this world's world objects, is active.
-    bool IsObjectActive(const CWorldObject *pObject) const { return pObject->GetWorldIndex() < m_ActiveObjectCount; }
+    // Whether pObject, one of this world's world objects, is active and not queued for deletion.
+    bool IsObjectActive(const CWorldObject *pObject) const
+    {
+        return pObject->GetWorldIndex() < m_ActiveObjectCount && !pObject->IsQueued();
+    }
 
     // The culler of the world's scene graph, which renderers query
     CWorldCuller &GetCuller() { return m_Culler; }

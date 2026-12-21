@@ -21,6 +21,7 @@ namespace Canvas
 void CEngine::Initialize()
 {
     Gem::ThrowGemError(Canvas::RegisterEventType<ParentRemovedEvent>(this, &m_EventTypeIds.ParentRemoved)); // throw(Gem::GemError)
+    Gem::ThrowGemError(Canvas::RegisterEventType<ObjectRemovedEvent>(this, &m_EventTypeIds.ObjectRemoved)); // throw(Gem::GemError)
     Gem::ThrowGemError(CreateObject<CAssetLibrary>(&m_pAssetLibrary, "AssetLibrary")); // throw(Gem::GemError)
 }
 

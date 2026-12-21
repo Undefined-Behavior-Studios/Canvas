@@ -2,7 +2,7 @@
 
 The identity and state of something in a world, such as an instance of a [world object template](XWorldObjectTemplate.md). A world object has a scene node as its root node for its whole life, the top of the nodes that [belong to](../../src/CanvasCore/README.md#worlds-and-world-objects) it. The app builds under the root node with [`XSceneNode::EmplaceChildNode`](XSceneNode.md) and the element kinds' `Emplace` methods. The world it is in retains it, and it retains its root node; the root node refers back to it weakly.
 
-Inherits `XObject`. Made in a world by [`XWorld::EmplaceWorldObject`](XWorld.md#emplaceworldobject), and in that world until [`XWorld::RemoveWorldObject`](XWorld.md#removeworldobject). A world object attaches itself, and its world activates, names, and removes it. A world object is an [event source](XEventSource.md), which `QueryInterface` returns; its callback thread is its world's. A world object raises events only while it is active in a world, and holds the handlers added to it at any time.
+Inherits `XObject`. Made in a world by [`XWorld::EmplaceWorldObject`](XWorld.md#emplaceworldobject), and in that world until the world deletes it, after [`XWorld::RemoveWorldObject`](XWorld.md#removeworldobject) or when the world is destroyed. A world object attaches itself, and its world activates, names, and removes it. A world object is an [event source](XEventSource.md), which `QueryInterface` returns; its callback thread is its world's. A world object raises events only while it is active and not queued for deletion, and holds the handlers added to it at any time.
 
 ## Methods
 
@@ -12,7 +12,7 @@ Inherits `XObject`. Made in a world by [`XWorld::EmplaceWorldObject`](XWorld.md#
 XWorld *GetWorld();
 ```
 
-Returns a weak pointer to the world the world object is in, or `nullptr` when it is in none.
+Returns a weak pointer to the world the world object is in.
 
 ### GetRootNode
 
@@ -29,12 +29,11 @@ Gem::Result Attach(XSceneNode *pParent, bool keepWorldTransform);
 Gem::Result AttachToWorld(bool keepWorldTransform);
 ```
 
-`Attach` [attaches](../../src/CanvasCore/README.md#worlds-and-world-objects) the world object to `pParent`, a node of another world object in its world: its root node, with the root node's subtree, becomes the last child of `pParent`, in one step. `AttachToWorld` returns the world object to the top level of its world the same way: its root node becomes the last child of the world's root. When `keepWorldTransform` is true, the root node's local transform changes so that its global matrix stays the same, except for any shear, which a `Transform` cannot hold; otherwise its local transform stays the same. The world objects attached to the world object's nodes move with it. Activation is unchanged, and a world object due for removal that either method moves stays in its world.
+`Attach` [attaches](../../src/CanvasCore/README.md#worlds-and-world-objects) the world object to `pParent`, a node of another world object in its world: its root node, with the root node's subtree, becomes the last child of `pParent`, in one step. `AttachToWorld` returns the world object to the top level of its world the same way: its root node becomes the last child of the world's root. When `keepWorldTransform` is true, the root node's local transform changes so that its global matrix stays the same, except for any shear, which a `Transform` cannot hold; otherwise its local transform stays the same. The world objects attached to the world object's nodes move with it. Activation is unchanged. A world object due for removal that either method moves, such as from a handler of its [`ParentRemoved`](XWorld.md#events) event, is not queued, and a queued world object that either method moves stays queued.
 
 | Result        | When                                                                                                     |
 |---------------|----------------------------------------------------------------------------------------------------------|
 | `InvalidArg`  | `Attach`: `pParent` is `nullptr`, `pParent` was created by another engine or is a node of another world, or `pParent` is in the root node's subtree |
-| `Unavailable` | The world object is in no world                                                                          |
 
 ### FindNode
 
@@ -50,4 +49,4 @@ Returns a weak pointer to the first of the world object's nodes whose name is `n
 const char *GetUniqueName();
 ```
 
-Returns the world object's [unique name](../../src/CanvasCore/README.md#worlds-and-world-objects), or `nullptr` when it has none. A world object has no unique name once it is removed from its world or the world is destroyed. The string is valid until the world object's unique name changes or is freed.
+Returns the world object's [unique name](../../src/CanvasCore/README.md#worlds-and-world-objects), or `nullptr` when it has none. A world object keeps its unique name while it is queued for deletion, and deleting it frees the name. The string is valid until the world object's unique name changes or is freed.

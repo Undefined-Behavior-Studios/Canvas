@@ -222,10 +222,13 @@ TEST(RendererTest, SceneGraphFollowsTheView)
     ASSERT_TRUE(Succeeded(r->EndFrame()));
     EXPECT_TRUE(f.Recorder().Frames[1].Worlds[0].LightItems.empty());
 
-    // A camera whose node has left the scene graph, or that has no node, renders nothing
+    // A camera whose node the world deleted, or that has no node, renders nothing
+    ASSERT_TRUE(Succeeded(pWorld->RemoveWorldObject(pCameraObject)));
+    pCameraObject = nullptr;
+    pCameraNode = nullptr;
+    ASSERT_TRUE(Succeeded(pWorld->Update(0.0f)));
     ASSERT_TRUE(Succeeded(r->BeginFrame()));
     ASSERT_TRUE(Succeeded(r->BeginView({ pTarget, {} })));
-    ASSERT_TRUE(Succeeded(pWorld->RemoveWorldObject(pCameraObject)));
     EXPECT_EQ(Gem::Result::Unavailable, r->RenderSceneGraph(pCamera));
     Gem::TGemPtr<XCamera> pLoose;
     ASSERT_TRUE(Succeeded(pRoot->EmplaceCamera(CameraDesc{}, "Loose", &pLoose)));

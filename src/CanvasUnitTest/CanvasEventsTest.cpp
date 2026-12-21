@@ -623,17 +623,16 @@ TEST(CanvasEventsTest, Threads)
     EXPECT_TRUE(Succeeded(Canvas::RaiseEvent(pLever.Get(), PingEvent{})));
     EXPECT_EQ(4, pHandler->Calls);
 
-    // A world object removed from its world has no callback thread, so it raises no events; its
-    // handlers are added and removed on any thread
+    // A world object queued for deletion raises no events, as an inactive one; its handlers are
+    // added and removed as before
     ASSERT_TRUE(Succeeded(pWorld->RemoveWorldObject(pLever)));
     EXPECT_EQ(Gem::Result::Unavailable, Canvas::RaiseEvent(pLever.Get(), PingEvent{}));
     std::thread([&] { result = Canvas::RaiseEvent(pLever.Get(), PingEvent{}); }).join();
-    EXPECT_EQ(Gem::Result::Unavailable, result);
-    std::thread([&] { result = GetSource(pLever)->AddHandler(ping, pOther); }).join();
-    EXPECT_TRUE(Succeeded(result));
-    std::thread([&] { result = GetSource(pLever)->RemoveHandler(ping, pOther); }).join();
-    EXPECT_TRUE(Succeeded(result));
+    EXPECT_EQ(Gem::Result::WrongThread, result);
+    ASSERT_TRUE(Succeeded(GetSource(pLever)->AddHandler(ping, pOther)));
+    ASSERT_TRUE(Succeeded(GetSource(pLever)->RemoveHandler(ping, pOther)));
     EXPECT_EQ(4, pHandler->Calls);
+    pLever = nullptr;
 
     // A node of a UI graph created on its own raises its events on the thread that created it
     Gem::TGemPtr<Canvas::XUIGraph> pConsole;

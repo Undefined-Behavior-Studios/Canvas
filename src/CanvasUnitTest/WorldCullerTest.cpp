@@ -1,7 +1,7 @@
 //================================================================================================
 // WorldCullerTest -- CWorldCuller finds the mesh instances and lights a frustum reaches, as the
-// scene graph changes: nodes moving, world objects leaving, elements bound and unbound, and
-// bounds changing.
+// scene graph changes: nodes moving, world objects deactivated and deleted, elements bound and
+// unbound, and bounds changing.
 //
 // Uses the real CanvasCore factory and debug mesh data from the CanvasGfx12 device.  No GPU
 // work is dispatched.  Each test queries the culler of a world of its own, which culls the
@@ -210,32 +210,52 @@ TEST(WorldCullerTest, MeshesGainingAndLosingBounds)
     EXPECT_EQ(f.pCuller->GetMeshCount(), 2u);
 }
 
-// A world object's nodes are found where they are; when the world object is removed they leave
-// the culler at once, so its nodes and elements can be destroyed before the next query.
-TEST(WorldCullerTest, WorldObjectsLeaving)
+// The content of an active world object is found where it is.  The content of an inactive or
+// queued world object is left out of queries, and that of a world object attached to it is
+// found while that world object is active itself.  Deleting world objects takes their content
+// out of the culler, so their nodes and elements can be destroyed before the next query.
+TEST(WorldCullerTest, WorldObjectsInactiveQueuedAndDeleted)
 {
     CullerFixture f;
     auto pTriangle = MakeTriangle(f.pDevice, kOrigin);
 
-    Gem::TGemPtr<XWorldObject> pObject;
-    EXPECT_TRUE(Succeeded(f.pWorld->EmplaceWorldObject(nullptr, "Leaving", &pObject)));
+    Gem::TGemPtr<XWorldObject> pObject, pRider;
+    EXPECT_TRUE(Succeeded(f.pWorld->EmplaceWorldObject(nullptr, "Platform", &pObject)));
     XSceneNode* pParent = pObject->GetRootNode();
     pParent->SetLocalTranslation(kInView);
     MakeMesh(pParent, pTriangle);
     auto pChildMesh = MakeMesh(MakeNode(pParent, FloatVector4(5.0f, 0.0f, 0.0f, 1.0f)), pTriangle);
     MakeLight(MakeNode(pParent, kOrigin), LightType::Point, 1.0f);
-    EXPECT_EQ(f.pCuller->GetMeshCount(), 2u);
+    EXPECT_TRUE(Succeeded(f.pWorld->EmplaceWorldObject(nullptr, "Rider", &pRider)));
+    auto pRiderMesh = MakeMesh(pRider->GetRootNode(), pTriangle);
+    EXPECT_TRUE(Succeeded(pRider->Attach(pParent, false)));
+    EXPECT_EQ(f.pCuller->GetMeshCount(), 3u);
     EXPECT_EQ(f.pCuller->GetLightCount(), 1u);
     Found found = Query(*f.pCuller);
-    EXPECT_EQ(found.Meshes.size(), 2u);
+    EXPECT_EQ(found.Meshes.size(), 3u);
     EXPECT_EQ(found.Lights.size(), 1u);
 
-    // Removed, and released by everything else, before any query
+    // Inactive: left out, with the active rider found
+    EXPECT_TRUE(Succeeded(f.pWorld->DeactivateObject(pObject)));
+    found = Query(*f.pCuller);
+    EXPECT_EQ(found.Meshes, std::vector<XMeshInstance*>{ pRiderMesh.Get() });
+    EXPECT_TRUE(found.Lights.empty());
+    EXPECT_EQ(f.pCuller->GetMeshCount(), 3u);
+    EXPECT_TRUE(Succeeded(f.pWorld->ActivateObject(pObject)));
+    EXPECT_EQ(Query(*f.pCuller).Meshes.size(), 3u);
+
+    // Queued: left out until the next update deletes it, with the rider that no handler moves
     EXPECT_TRUE(Succeeded(f.pWorld->RemoveWorldObject(pObject)));
+    found = Query(*f.pCuller);
+    EXPECT_EQ(found.Meshes, std::vector<XMeshInstance*>{ pRiderMesh.Get() });
+    EXPECT_TRUE(found.Lights.empty());
+    pObject = nullptr;
+    pRider = nullptr;
+    pChildMesh = nullptr;
+    pRiderMesh = nullptr;
+    EXPECT_TRUE(Succeeded(f.pWorld->Update(0.0f)));
     EXPECT_EQ(f.pCuller->GetMeshCount(), 0u);
     EXPECT_EQ(f.pCuller->GetLightCount(), 0u);
-    pObject = nullptr;
-    pChildMesh = nullptr;
     found = Query(*f.pCuller);
     EXPECT_TRUE(found.Meshes.empty());
     EXPECT_TRUE(found.Lights.empty());
