@@ -621,8 +621,8 @@ public:
 };
 } // anonymous namespace
 
-// A debug build warns of each world object and node that a reference retains when its world
-// deletes it.
+// A debug build warns of each world object, scene node, and UI node that a reference retains
+// when its world or UI graph deletes it.
 TEST(CanvasInterfacesTest, WorldObjectDeletionWarnsOfRetainedReferences)
 {
     Gem::TGemPtr<WarningRecorder> pLogger;
@@ -650,12 +650,23 @@ TEST(CanvasInterfacesTest, WorldObjectDeletionWarnsOfRetainedReferences)
     pLogger->Warnings.clear();
     ASSERT_TRUE(Succeeded(pWorld->Update(0.0f)));
 
+
+    Gem::TGemPtr<Canvas::XUIGraph> pGraph;
+    ASSERT_TRUE(Succeeded(CreateTestUIGraph(pEngine, &pGraph)));
+    Gem::TGemPtr<Canvas::XUINode> pPanel, pButton;
+    ASSERT_TRUE(Succeeded(pGraph->GetRootNode()->EmplaceChildNode("Panel", &pPanel)));
+    ASSERT_TRUE(Succeeded(pPanel->EmplaceChildNode("Button", &pButton)));
+    ASSERT_TRUE(Succeeded(pPanel->Remove()));
+    pPanel = nullptr;
+    ASSERT_TRUE(Succeeded(pGraph->Update()));
+
 #ifdef NDEBUG
     EXPECT_TRUE(pLogger->Warnings.empty());
 #else
     EXPECT_EQ(std::vector<std::string>({
         "XWorld: scene node 'Branch' of world object 'Kept' is deleted while 1 other references retain it; using it is undefined",
-        "XWorld: world object 'Kept' is deleted while 1 other references retain it; using it is undefined" }),
+        "XWorld: world object 'Kept' is deleted while 1 other references retain it; using it is undefined",
+        "XUIGraph: UI node 'Button' is deleted while 1 other references retain it; using it is undefined" }),
         pLogger->Warnings);
 #endif
 }
@@ -3332,9 +3343,10 @@ TEST(CanvasInterfacesTest, UIElementEmplaceAndRemove)
     ASSERT_TRUE(Succeeded(pB->RemoveUIElement(pB->GetElement(0))));
     EXPECT_EQ(0u, pB->GetElementCount());
 
-    // An element outlives a destroyed node
-    ASSERT_TRUE(Succeeded(pA->Move(nullptr)));
+    // An element outlives a deleted node
+    ASSERT_TRUE(Succeeded(pA->Remove()));
     pA = nullptr;
+    ASSERT_TRUE(Succeeded(pGraph->Update()));
     EXPECT_EQ(nullptr, pFirst->GetAttachedNode());
 }
 
@@ -3406,25 +3418,176 @@ TEST(CanvasInterfacesTest, UINodeMoves)
     EXPECT_EQ(Gem::Result::InvalidArg, pX->Move(pOtherGraph->GetRootNode(), pOther));
     EXPECT_EQ(pOtherGraph->GetRootNode(), pOther->GetParent());
 
-    // A node out of its tree stays in its UI graph, and moves back
-    ASSERT_TRUE(Succeeded(pChild->Move(nullptr)));
-    EXPECT_EQ(nullptr, pChild->GetParent());
-    EXPECT_EQ(nullptr, pChild->GetNextSibling());
-    EXPECT_EQ(std::vector<std::string>({ "Last", "Y", "X" }), childNames(pB));
-    EXPECT_TRUE(Succeeded(pChild->Move(nullptr)));
-    EXPECT_EQ(Gem::Result::InvalidArg, pChild->Move(pOther));
-    ASSERT_TRUE(Succeeded(pChild->Move(pA)));
-    EXPECT_EQ(pA.Get(), pChild->GetParent());
+    // A node stays in a tree of its UI graph
+    EXPECT_EQ(Gem::Result::InvalidArg, pChild->Move(nullptr));
+    EXPECT_EQ(pB.Get(), pChild->GetParent());
+}
 
-    // Taking a node that nothing else retains out of its tree destroys it
-    Gem::TGemPtr<Canvas::XUITextElement> pText;
-    ASSERT_TRUE(Succeeded(pA->EmplaceChildNode("Doomed", nullptr)));
-    Canvas::XUINode *pDoomed = pChild->GetNextSibling();
-    ASSERT_NE(nullptr, pDoomed);
-    ASSERT_TRUE(Succeeded(pDoomed->EmplaceUITextElement("Text", &pText)));
-    ASSERT_TRUE(Succeeded(pDoomed->Move(nullptr)));
-    EXPECT_EQ(nullptr, pChild->GetNextSibling());
+namespace
+{
+// A handler on a UI node that records the name of each node a Removed event that reaches it is
+// raised on, and runs onRemoved after recording it.
+struct UIRemovalRecorder
+{
+    std::vector<std::string> removed;
+    std::function<void()> onRemoved;
+    Gem::TGemPtr<Canvas::XEventHandler> pHandler;
+
+    Gem::Result Listen(Canvas::XUINode *pNode)
+    {
+        return Canvas::AddHandler<Canvas::RemovedEvent>(pNode,
+            [this](const Canvas::Event &event, Canvas::EventState &, const Canvas::RemovedEvent &)
+            {
+                Gem::TGemPtr<Canvas::XUINode> pSource;
+                EXPECT_TRUE(Succeeded(event.pSource->QueryInterface(&pSource)));
+                removed.push_back(pSource ? pSource->GetName() : "");
+                if (onRemoved)
+                    onRemoved();
+            }, &pHandler);
+    }
+};
+
+// Makes a node named name as the last child of pParent, which retains it, and returns a weak
+// pointer to it.
+Canvas::XUINode *EmplaceUINode(Canvas::XUINode *pParent, const char *name)
+{
+    Gem::TGemPtr<Canvas::XUINode> pNode;
+    EXPECT_TRUE(Succeeded(pParent->EmplaceChildNode(name, &pNode)));
+    return pNode;
+}
+} // anonymous namespace
+
+// Removing a UI node queues it, with its subtree: it stays in its place until the next update
+// raises Removed on it, which bubbles, and deletes it.
+TEST(CanvasInterfacesTest, UINodeRemoval)
+{
+    Gem::TGemPtr<XEngine> pEngine;
+    Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
+    CreateTestEngineAndDevice(pEngine, pDevice);
+    Gem::TGemPtr<Canvas::XUIGraph> pGraph;
+    ASSERT_TRUE(Succeeded(CreateTestUIGraph(pEngine, &pGraph)));
+    Canvas::XUINode *pRoot = pGraph->GetRootNode();
+    UIRemovalRecorder listener;
+    ASSERT_TRUE(Succeeded(listener.Listen(pRoot)));
+
+    // The app keeps weak pointers to the nodes, valid until the graph deletes them
+    Canvas::XUINode *pMenu = EmplaceUINode(pRoot, "Menu");
+    Canvas::XUINode *pButton = EmplaceUINode(pMenu, "Button");
+    Canvas::XUINode *pStatus = EmplaceUINode(pRoot, "Status");
+    Gem::TGemPtr<Canvas::XUITextElement> pLabel;
+    ASSERT_TRUE(Succeeded(pButton->EmplaceUITextElement("Label", &pLabel)));
+
+    // A graph's root node is not removed
+    EXPECT_EQ(Gem::Result::InvalidArg, pRoot->Remove());
+
+    // A queued node stays in its place, and removing it, or a node in its subtree, again
+    // changes nothing
+    ASSERT_TRUE(Succeeded(pMenu->Remove()));
+    EXPECT_EQ(pRoot, pMenu->GetParent());
+    EXPECT_EQ(pMenu, pButton->GetParent());
+    EXPECT_EQ(pButton, pLabel->GetAttachedNode());
+    EXPECT_TRUE(Succeeded(pMenu->Remove()));
+    EXPECT_TRUE(Succeeded(pButton->Remove()));
+    EXPECT_TRUE(listener.removed.empty());
+
+    // The next update announces the top of what is deleted, and deletes it with its subtree
+    ASSERT_TRUE(Succeeded(pGraph->Update()));
+    EXPECT_EQ(std::vector<std::string>({ "Menu" }), listener.removed);
+    pMenu = pButton = nullptr;
+    EXPECT_EQ(pStatus, pRoot->GetFirstChild());
+    EXPECT_EQ(nullptr, pStatus->GetNextSibling());
+    EXPECT_EQ(nullptr, pLabel->GetAttachedNode());
+    ASSERT_TRUE(Succeeded(pGraph->Update()));
+    EXPECT_EQ(1u, listener.removed.size());
+}
+
+// What a Removed handler queues is announced and deleted by the same update, and the handler
+// may not update the graph.
+TEST(CanvasInterfacesTest, UINodeRemovalFromHandlers)
+{
+    Gem::TGemPtr<XEngine> pEngine;
+    Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
+    CreateTestEngineAndDevice(pEngine, pDevice);
+    Gem::TGemPtr<Canvas::XUIGraph> pGraph;
+    ASSERT_TRUE(Succeeded(CreateTestUIGraph(pEngine, &pGraph)));
+    Canvas::XUINode *pRoot = pGraph->GetRootNode();
+    UIRemovalRecorder listener;
+    ASSERT_TRUE(Succeeded(listener.Listen(pRoot)));
+
+    Canvas::XUINode *pDialog = EmplaceUINode(pRoot, "Dialog");
+    Canvas::XUINode *pTooltip = EmplaceUINode(pRoot, "Tooltip");
+
+    Gem::Result nested = Gem::Result::Success;
+    listener.onRemoved = [&]
+    {
+        if (listener.removed.back() == "Dialog")
+        {
+            nested = pGraph->Update();
+            EXPECT_TRUE(Succeeded(pTooltip->Remove()));
+        }
+    };
+    ASSERT_TRUE(Succeeded(pDialog->Remove()));
+    ASSERT_TRUE(Succeeded(pGraph->Update()));
+    EXPECT_EQ(Gem::Result::Unavailable, nested);
+    EXPECT_EQ(std::vector<std::string>({ "Dialog", "Tooltip" }), listener.removed);
+    EXPECT_EQ(nullptr, pRoot->GetFirstChild());
+}
+
+// A node moved out of a queued subtree stays queued, and is announced as the top of what is
+// deleted; a node moved into a queued subtree is deleted with it.
+TEST(CanvasInterfacesTest, UINodeRemovalAndMoves)
+{
+    Gem::TGemPtr<XEngine> pEngine;
+    Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
+    CreateTestEngineAndDevice(pEngine, pDevice);
+    Gem::TGemPtr<Canvas::XUIGraph> pGraph;
+    ASSERT_TRUE(Succeeded(CreateTestUIGraph(pEngine, &pGraph)));
+    Canvas::XUINode *pRoot = pGraph->GetRootNode();
+    UIRemovalRecorder listener;
+    ASSERT_TRUE(Succeeded(listener.Listen(pRoot)));
+
+    Canvas::XUINode *pPanel = EmplaceUINode(pRoot, "Panel");
+    Canvas::XUINode *pKeeper = EmplaceUINode(pPanel, "Keeper");
+    Canvas::XUINode *pJoiner = EmplaceUINode(pRoot, "Joiner");
+    Canvas::XUINode *pStayer = EmplaceUINode(pRoot, "Stayer");
+
+    ASSERT_TRUE(Succeeded(pPanel->Remove()));
+    ASSERT_TRUE(Succeeded(pKeeper->Move(pStayer)));
+    EXPECT_TRUE(Succeeded(pKeeper->Remove()));
+    ASSERT_TRUE(Succeeded(pJoiner->Move(pPanel)));
+    ASSERT_TRUE(Succeeded(pGraph->Update()));
+    EXPECT_EQ(std::vector<std::string>({ "Panel", "Keeper" }), listener.removed);
+    EXPECT_EQ(pStayer, pRoot->GetFirstChild());
+    EXPECT_EQ(nullptr, pStayer->GetFirstChild());
+    EXPECT_EQ(nullptr, pStayer->GetNextSibling());
+}
+
+// Destroying a UI graph deletes its nodes, queued or not, and raises no events.
+TEST(CanvasInterfacesTest, UIGraphDestructionDeletesNodes)
+{
+    Gem::TGemPtr<XEngine> pEngine;
+    Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
+    CreateTestEngineAndDevice(pEngine, pDevice);
+
+    UIRemovalRecorder listener;
+    Gem::TGemPtr<Canvas::XUITextElement> pText, pQueuedText;
+    {
+        Gem::TGemPtr<Canvas::XGameSession> pSession;
+        ASSERT_TRUE(Succeeded(pEngine->EmplaceGameSession("Game", &pSession)));
+        Gem::TGemPtr<Canvas::XUIGraph> pGraph;
+        ASSERT_TRUE(Succeeded(pSession->EmplaceUIGraph(&pGraph)));
+        ASSERT_TRUE(Succeeded(listener.Listen(pGraph->GetRootNode())));
+        Canvas::XUINode *pNode = EmplaceUINode(pGraph->GetRootNode(), "Node");
+        ASSERT_TRUE(Succeeded(pNode->EmplaceUITextElement("Text", &pText)));
+        Canvas::XUINode *pQueued = EmplaceUINode(pGraph->GetRootNode(), "Queued");
+        ASSERT_TRUE(Succeeded(pQueued->EmplaceUITextElement("Text", &pQueuedText)));
+        ASSERT_TRUE(Succeeded(pQueued->Remove()));
+        ASSERT_TRUE(Succeeded(pSession->RemoveUIGraph(pGraph)));
+    }
+
+    EXPECT_TRUE(listener.removed.empty());
     EXPECT_EQ(nullptr, pText->GetAttachedNode());
+    EXPECT_EQ(nullptr, pQueuedText->GetAttachedNode());
 }
 
 TEST(CanvasInterfacesTest, UINodeBoxProperties)
@@ -4326,6 +4489,42 @@ TEST(CanvasInterfacesTest, UIGraphTextDrawList)
         EXPECT_FLOAT_EQ(unscaled[i].Rect.Right * 2.0f, scaled[i].Rect.Right);
         EXPECT_FLOAT_EQ(unscaled[i].Rect.Bottom * 2.0f, scaled[i].Rect.Bottom);
     }
+}
+
+// A queued node and its subtree are not drawn.
+TEST(CanvasInterfacesTest, UINodeRemovalIsNotDrawn)
+{
+    RendererFixture f;
+    f.Create();
+    auto pTarget = f.MakeTarget(100, 100);
+
+    Gem::TGemPtr<Canvas::XUIGraph> pGraph;
+    ASSERT_TRUE(Succeeded(CreateTestUIGraph(f.pEngine, &pGraph)));
+    ASSERT_TRUE(Succeeded(pGraph->SetBounds({ 0, 0, 100, 100 })));
+    auto makeBox = [](Canvas::XUINode *pParent, float x)
+    {
+        Gem::TGemPtr<Canvas::XUINode> pBox;
+        EXPECT_TRUE(Succeeded(pParent->EmplaceChildNode(nullptr, &pBox)));
+        pBox->SetLocalPosition(Canvas::Math::FloatVector2(x, 0.0f));
+        pBox->SetSize(Canvas::Math::FloatVector2(10.0f, 10.0f));
+        pBox->SetBackgroundColor(Canvas::UIColor{ 1.0f, 1.0f, 1.0f, 1.0f });
+        return pBox;
+    };
+    auto pKept = makeBox(pGraph->GetRootNode(), 0.0f);
+    auto pRemoved = makeBox(pGraph->GetRootNode(), 20.0f);
+    makeBox(pRemoved, 5.0f);
+
+    ASSERT_TRUE(Succeeded(pGraph->Update()));
+    ASSERT_TRUE(Succeeded(RenderUIGraphFrame(f, pGraph, pTarget)));
+    EXPECT_EQ(3u, LastDrawList(f).Boxes.size());
+
+    // The update that deletes the node draws without it
+    ASSERT_TRUE(Succeeded(pRemoved->Remove()));
+    pRemoved = nullptr;
+    ASSERT_TRUE(Succeeded(pGraph->Update()));
+    ASSERT_TRUE(Succeeded(RenderUIGraphFrame(f, pGraph, pTarget)));
+    ASSERT_EQ(1u, LastDrawList(f).Boxes.size());
+    EXPECT_EQ(0.0f, LastDrawList(f).Boxes[0].Rect.Left);
 }
 
 TEST(CanvasInterfacesTest, UIGraphScale)

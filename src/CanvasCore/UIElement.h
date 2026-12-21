@@ -80,6 +80,8 @@ public:
     GEMMETHOD_(void, SetLocalOffset)(const Math::FloatVector2& offset) final { m_LocalOffset = offset; }
 };
 
+class CUIGraph;
+
 //================================================================================================
 // CUINodeImpl - XUINode implementation
 //================================================================================================
@@ -96,8 +98,14 @@ public:
 
 protected:
     CUINodeImpl* m_pParent = nullptr;
-    std::shared_ptr<NodeScope> m_pScope;
+
+    // The UI graph that made the node, for the node's whole life; a weak pointer, cleared when
+    // the graph is destroyed.
+    CUIGraph* m_pGraph = nullptr;
     bool m_IsGraphRoot = false;
+
+    // Whether the node is an entry in its UI graph's deletion queue
+    bool m_Queued = false;
     ChildNode* m_pFirstChild = nullptr;
     ChildNode* m_pLastChild = nullptr;
     ChildNode* m_pMyEntry = nullptr;
@@ -137,8 +145,8 @@ public:
         GEM_INTERFACE_ENTRY_AGGREGATE(XEventSource, &m_EventSource)
     END_GEM_INTERFACE_MAP()
 
-    CUINodeImpl(XEngine* pEngine, std::shared_ptr<NodeScope> pScope) :
-        TObject(pEngine), m_pScope(std::move(pScope)), m_EventSource(this, this, pEngine) {}
+    CUINodeImpl(XEngine* pEngine, CUIGraph* pGraph) :
+        TObject(pEngine), m_pGraph(pGraph), m_EventSource(this, this, pEngine) {}
     ~CUINodeImpl();
 
     void Initialize() {}
@@ -147,13 +155,24 @@ public:
     // The node's event source, and what it asks of the node.
     TEventSource<CUINodeImpl> &GetEventSource() { return m_EventSource; }
     bool HasCallbackThread() const { return true; }
-    bool CanRaiseEvents() const { return true; }
+    bool CanRaiseEvents() const { return !IsQueued(); }
     bool IsOnCallbackThread() const { return std::this_thread::get_id() == m_CallbackThread; }
 
     CUINodeImpl *GetParentImpl() { return m_pParent; }
 
-    // The scope this node moves in, which it shares with the nodes of its UI graph.
-    const std::shared_ptr<NodeScope> &GetScope() const { return m_pScope; }
+    // Whether the node is queued for deletion: it or one of its ancestors is an entry in its
+    // UI graph's deletion queue.
+    bool IsQueued() const;
+
+    // Makes the node an entry in its UI graph's deletion queue.  Set by the graph.
+    void SetQueued() { m_Queued = true; }
+    bool IsQueueEntry() const { return m_Queued; }
+
+    // Takes the node out of its parent's children, which releases the parent's reference to it.
+    void Unlink();
+
+    // Clears the UI graph pointer of the node and its subtree, as the graph is destroyed.
+    void ClearGraph();
 
     // Makes this node its UI graph's root node, which does not move.  Set by the graph that
     // creates it.
@@ -164,7 +183,8 @@ public:
 
     // XUINode interface
     GEMMETHOD(EmplaceChildNode)(_In_opt_z_ const char* name, _Out_opt_ XUINode** ppNode) final;
-    GEMMETHOD(Move)(_In_opt_ XUINode* pNewParent, _In_opt_ XUINode* pBefore = nullptr) final;
+    GEMMETHOD(Move)(_In_ XUINode* pNewParent, _In_opt_ XUINode* pBefore = nullptr) final;
+    GEMMETHOD(Remove)() final;
     GEMMETHOD_(XUINode*, GetParent)() final { return m_pParent; }
     GEMMETHOD_(XUINode*, GetFirstChild)() final;
     GEMMETHOD_(XUINode*, GetNextSibling)() final;

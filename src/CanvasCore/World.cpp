@@ -307,15 +307,6 @@ static void CollectAttachedObjects(CWorldObject *pObject, std::vector<Gem::TGemP
 }
 
 //------------------------------------------------------------------------------------------------
-// The number of strong references to pObject beyond the expected ones.
-static unsigned long OtherReferences(Gem::XGeneric *pObject, unsigned long expected)
-{
-    const unsigned long count = pObject->AddRef() - 1;
-    pObject->Release();
-    return count > expected ? count - expected : 0;
-}
-
-//------------------------------------------------------------------------------------------------
 // Logs each of pObject's nodes that a reference other than its parent's, or, for the root node,
 // pObject's, still retains.  The root node has left the graph.
 static void LogRetainedNodes(XLogger *pLogger, CWorldObject *pObject)
@@ -607,7 +598,10 @@ GEMMETHODIMP CWorld::Update(float dtime)
 //------------------------------------------------------------------------------------------------
 Gem::Result CWorld::UpdateContents(float dtime)
 {
+    // The deletion points of the world and of its UI graphs
     Gem::Result result = DeleteQueuedObjects();
+    for (size_t i = 0; Gem::Succeeded(result) && i < m_UIGraphs.size(); ++i)
+        result = static_cast<CUIGraph *>(m_UIGraphs[i].Get())->DeleteQueuedNodes();
     if (Gem::Failed(result))
         return result;
 

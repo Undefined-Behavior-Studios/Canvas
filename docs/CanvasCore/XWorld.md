@@ -133,7 +133,7 @@ Gem::Result Update(float dtime);
 
 Advances the world by `dtime` seconds:
 
-1. Deletes the world objects in its deletion queue, at the deletion point that [`RemoveWorldObject`](#removeworldobject) describes, which raises the world's [events](#events).
+1. Deletes the world objects in its deletion queue, at the deletion point that [`RemoveWorldObject`](#removeworldobject) describes, which raises the world's [events](#events), then the nodes in its UI graphs' deletion queues, as [`XUINode::Remove`](XUINode.md#remove) describes.
 2. Updates each active world object that is not queued, wherever it is in the graph, by updating each of its nodes: the node's [animation controller](XAnimationController.md), if it holds one, then the elements on the node, such as its skeleton instances, which move their sockets.
 3. Updates the world's UI graphs.
 

@@ -116,6 +116,26 @@ Gem::Result AddNodeBox(CUIDrawBuilder &builder, XUINode &node, const GfxUIRect &
     return builder.AddBox(box);
 }
 
+#ifndef NDEBUG
+// Logs each node of pTop's subtree that a reference other than its parent's, or, for pTop,
+// other than one, still retains as its UI graph deletes it.
+void LogRetainedNodes(XLogger *pLogger, CUINodeImpl *pTop)
+{
+    std::vector<CUINodeImpl *> stack;
+    stack.push_back(pTop); // throw(std::bad_alloc)
+    while (!stack.empty())
+    {
+        CUINodeImpl *pNode = stack.back();
+        stack.pop_back();
+        if (const unsigned long others = OtherReferences(pNode, 1))
+            Canvas::LogWarn(pLogger, "XUIGraph: UI node '%s' is deleted while %lu other references retain it; using it is undefined",
+                pNode->GetName() ? pNode->GetName() : "", others);
+        for (XUINode *pChild = pNode->GetFirstChild(); pChild; pChild = pChild->GetNextSibling())
+            stack.push_back(static_cast<CUINodeImpl *>(pChild)); // throw(std::bad_alloc)
+    }
+}
+#endif
+
 } // anonymous namespace
 
 //------------------------------------------------------------------------------------------------
@@ -177,9 +197,88 @@ Gem::Result CUIDrawBuilder::AddGlyphRun(uint32_t glyphCount, GfxUIGlyph **ppGlyp
 //------------------------------------------------------------------------------------------------
 void CUIGraph::Initialize()
 {
-    Gem::ThrowGemError(CreateAndRegister(&m_pRootNode, m_pEngine, "UIRoot", std::make_shared<NodeScope>())); // throw(Gem::GemError, std::bad_alloc)
+    Gem::ThrowGemError(CreateAndRegister(&m_pRootNode, m_pEngine, "UIRoot", this)); // throw(Gem::GemError, std::bad_alloc)
     m_pRootNode->SetGraphRoot();
     m_GlyphAtlas.CacheId = s_NextGlyphCacheId++;
+}
+
+//------------------------------------------------------------------------------------------------
+// Teardown deletes the graph's nodes and raises no events
+void CUIGraph::Uninitialize()
+{
+    m_DeletionQueue.clear();
+    if (!m_pRootNode)
+        return;
+#ifndef NDEBUG
+    try
+    {
+        LogRetainedNodes(m_pEngine->GetLogger(), m_pRootNode);
+    }
+    catch (const std::bad_alloc &)
+    {
+    }
+#endif
+    m_pRootNode->ClearGraph();
+    m_pRootNode = nullptr;
+}
+
+//------------------------------------------------------------------------------------------------
+Gem::Result CUIGraph::QueueNode(CUINodeImpl *pNode)
+{
+    try
+    {
+        m_DeletionQueue.push_back(pNode);
+    }
+    catch (const std::bad_alloc &)
+    {
+        return Gem::Result::OutOfMemory;
+    }
+    pNode->SetQueued();
+    return Gem::Result::Success;
+}
+
+//------------------------------------------------------------------------------------------------
+Gem::Result CUIGraph::DeleteQueuedNodes()
+{
+    if (m_DeletionQueue.empty())
+        return Gem::Result::Success;
+
+    Gem::TGemPtr<XUIGraph> pThis = this;
+    const EventTypeId removed = static_cast<CEngine *>(m_pEngine)->GetEventTypeIds().Removed;
+    m_Deleting = true;
+    Gem::Result result = Gem::Result::Success;
+    for (size_t announced = 0; Gem::Succeeded(result) && announced < m_DeletionQueue.size(); ++announced)
+    {
+        // A node in another queued node's subtree goes with it, and that node's announcement
+        // names it
+        Gem::TGemPtr<CUINodeImpl> pNode = m_DeletionQueue[announced];
+        CUINodeImpl *pParent = pNode->GetParentImpl();
+        if (!pParent || !pParent->IsQueued())
+            result = pNode->GetEventSource().Raise(removed, 0, nullptr);
+    }
+    m_Deleting = false;
+    if (Gem::Failed(result))
+        return result;
+
+    // Each queued node leaves its parent first, so that the queue holds the last of the graph's
+    // references to it, then the queue releases them
+    std::vector<Gem::TGemPtr<CUINodeImpl>> queue;
+    queue.swap(m_DeletionQueue);
+    for (const Gem::TGemPtr<CUINodeImpl> &pNode : queue)
+        pNode->Unlink();
+#ifndef NDEBUG
+    try
+    {
+        for (const Gem::TGemPtr<CUINodeImpl> &pNode : queue)
+            LogRetainedNodes(m_pEngine->GetLogger(), pNode);
+    }
+    catch (const std::bad_alloc &)
+    {
+    }
+#endif
+    for (const Gem::TGemPtr<CUINodeImpl> &pNode : queue)
+        pNode->ClearGraph();
+    return Gem::Result::Success;
 }
 
 //------------------------------------------------------------------------------------------------
@@ -210,10 +309,19 @@ Gem::Result CUIGraph::Update()
         Canvas::LogError(m_pEngine->GetLogger(), "XUIGraph::Update: called from a thread other than the UI graph's callback thread");
         return Gem::Result::WrongThread;
     }
+    if (m_Deleting)
+    {
+        Canvas::LogError(m_pEngine->GetLogger(), "XUIGraph::Update: called from inside the UI graph's update");
+        return Gem::Result::Unavailable;
+    }
+
+    Gem::Result result = DeleteQueuedNodes();
+    if (Gem::Failed(result))
+        return result;
 
     // Releasing expired handlers runs app code, so it waits until the walk is done
     CExpiredHandlerRelease release;
-    Gem::Result result = UpdateNodes(release);
+    result = UpdateNodes(release);
     release.Release();
     return result;
 }
@@ -306,7 +414,12 @@ Gem::Result CUIGraph::UpdateNodes(CExpiredHandlerRelease &release)
             std::vector<CUINodeImpl*> &children = m_DrawOrderChildren[depth];
             children.clear();
             for (XUINode *pChild = pVisited->GetFirstChild(); pChild; pChild = pChild->GetNextSibling())
-                children.push_back(static_cast<CUINodeImpl*>(pChild));
+            {
+                // A queued node and its subtree are not updated or drawn
+                CUINodeImpl *pChildImpl = static_cast<CUINodeImpl*>(pChild);
+                if (!pChildImpl->IsQueueEntry())
+                    children.push_back(pChildImpl);
+            }
             auto ByLayer = [](const CUINodeImpl *pA, const CUINodeImpl *pB) { return pA->GetLayer() < pB->GetLayer(); };
             if (!std::is_sorted(children.begin(), children.end(), ByLayer))
                 std::stable_sort(children.begin(), children.end(), ByLayer);

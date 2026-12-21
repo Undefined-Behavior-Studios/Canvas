@@ -5,6 +5,7 @@
 #include "pch.h"
 #include "UIElement.h"
 #include "UITextElement.h"
+#include "UIGraph.h"
 
 namespace Canvas
 {
@@ -39,6 +40,29 @@ CUINodeImpl::~CUINodeImpl()
     // An element held elsewhere outlives this node, so its pointer to this node is cleared
     for (ElementEntry &entry : m_Elements)
         entry.pInternal->SetNode(nullptr);
+}
+
+bool CUINodeImpl::IsQueued() const
+{
+    for (const CUINodeImpl* pNode = this; pNode; pNode = pNode->m_pParent)
+    {
+        if (pNode->m_Queued)
+            return true;
+    }
+    return false;
+}
+
+void CUINodeImpl::Unlink()
+{
+    if (m_pParent)
+        m_pParent->UnlinkChild(m_pMyEntry);
+}
+
+void CUINodeImpl::ClearGraph()
+{
+    m_pGraph = nullptr;
+    for (ChildNode* pChild = m_pFirstChild; pChild; pChild = pChild->pNext)
+        GetImpl(pChild->pNode)->ClearGraph();
 }
 
 void CUINodeImpl::SetCallbackThread(std::thread::id callbackThread)
@@ -101,7 +125,7 @@ GEMMETHODIMP CUINodeImpl::EmplaceChildNode(const char* name, XUINode** ppNode)
         *ppNode = nullptr;
 
     Gem::TGemPtr<CUINodeImpl> pNode;
-    Gem::Result result = CreateAndRegister(&pNode, m_pEngine, name, m_pScope);
+    Gem::Result result = CreateAndRegister(&pNode, m_pEngine, name, m_pGraph);
     if (Gem::Succeeded(result))
         result = LinkChild(pNode, nullptr);
     if (Gem::Failed(result))
@@ -114,14 +138,19 @@ GEMMETHODIMP CUINodeImpl::EmplaceChildNode(const char* name, XUINode** ppNode)
 
 GEMMETHODIMP CUINodeImpl::Move(XUINode* pNewParent, XUINode* pBefore)
 {
-    if ((pNewParent && pNewParent->GetEngine() != m_pEngine) || (pBefore && pBefore->GetEngine() != m_pEngine))
+    if (!pNewParent)
+    {
+        Canvas::LogError(m_pEngine->GetLogger(), "XUINode::Move: the new parent is nullptr");
+        return Gem::Result::InvalidArg;
+    }
+    if (pNewParent->GetEngine() != m_pEngine || (pBefore && pBefore->GetEngine() != m_pEngine))
     {
         Canvas::LogError(m_pEngine->GetLogger(), "XUINode::Move: the new parent or pBefore was created by another engine");
         return Gem::Result::InvalidArg;
     }
     CUINodeImpl* pParent = GetImpl(pNewParent);
     CUINodeImpl* pBeforeImpl = GetImpl(pBefore);
-    if (pBeforeImpl && (!pParent || pBeforeImpl->m_pParent != pParent))
+    if (pBeforeImpl && pBeforeImpl->m_pParent != pParent)
     {
         Canvas::LogError(m_pEngine->GetLogger(), "XUINode::Move: pBefore is not a child of the new parent");
         return Gem::Result::InvalidArg;
@@ -137,18 +166,7 @@ GEMMETHODIMP CUINodeImpl::Move(XUINode* pNewParent, XUINode* pBefore)
         return Gem::Result::InvalidArg;
     }
 
-    if (!pParent)
-    {
-        if (m_pParent)
-        {
-            // The parent may hold the last reference to this node
-            Gem::TGemPtr<XUINode> pKeepAlive(this);
-            m_pParent->UnlinkChild(m_pMyEntry);
-        }
-        return Gem::Result::Success;
-    }
-
-    if (pParent->m_pScope != m_pScope)
+    if (pParent->m_pGraph != m_pGraph)
     {
         Canvas::LogError(m_pEngine->GetLogger(), "XUINode::Move: the new parent is in another UI graph");
         return Gem::Result::InvalidArg;
@@ -164,7 +182,27 @@ GEMMETHODIMP CUINodeImpl::Move(XUINode* pNewParent, XUINode* pBefore)
         }
     }
 
+    // A node in a queued subtree that leaves it stays queued, as an entry of its own
+    if (!m_Queued && IsQueued() && !pParent->IsQueued())
+    {
+        Gem::Result result = m_pGraph->QueueNode(this);
+        if (Gem::Failed(result))
+            return result;
+    }
+
     return pParent->LinkChild(this, pBeforeImpl ? pBeforeImpl->m_pMyEntry : nullptr);
+}
+
+GEMMETHODIMP CUINodeImpl::Remove()
+{
+    if (m_IsGraphRoot)
+    {
+        Canvas::LogError(m_pEngine->GetLogger(), "XUINode::Remove: a UI graph's root node is not removed");
+        return Gem::Result::InvalidArg;
+    }
+    if (IsQueued())
+        return Gem::Result::Success;
+    return m_pGraph->QueueNode(this);
 }
 
 GEMMETHODIMP_(XUINode*) CUINodeImpl::GetFirstChild()

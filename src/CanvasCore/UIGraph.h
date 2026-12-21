@@ -27,6 +27,13 @@ class CUIGraph : public TObject<XUIGraph>
     CUIDrawList m_DrawList;
     CUIDrawList m_NextDrawList;
 
+    // The nodes XUINode::Remove queued, in the order they were queued, which the start of the next
+    // update announces and deletes
+    std::vector<Gem::TGemPtr<CUINodeImpl>> m_DeletionQueue;
+
+    // Whether the graph is announcing its queued nodes, when its Update is not called again
+    bool m_Deleting = false;
+
     // For each depth of an update's walk, the children of the node being walked at that depth,
     // in draw order.  Kept between updates so a walk reuses their storage.
     std::vector<std::vector<CUINodeImpl*>> m_DrawOrderChildren;
@@ -41,7 +48,7 @@ public:
     CUIGraph(XEngine* pEngine, XGfxDevice* pDevice) : TObject(pEngine), m_pDevice(pDevice) {}
 
     void Initialize();
-    void Uninitialize() {}
+    void Uninitialize();
 
     void SetCallbackThread(std::thread::id callbackThread)
     {
@@ -56,6 +63,15 @@ public:
     GEMMETHOD_(float, GetScale)() override { return m_Scale; }
     GEMMETHOD(SetScale)(float scale) override;
     GEMMETHOD(Update)() override;
+
+    // Puts pNode, with its subtree, in the deletion queue.
+    Gem::Result QueueNode(CUINodeImpl *pNode);
+
+    // The deletion point, at the start of an update: raises RemovedEvent on each queued node
+    // that is the top of what is deleted, in the order they were queued, then deletes the
+    // queued nodes.  What the event's handlers queue is deleted the same way, once nothing more
+    // is queued.  Called by Update, and by the Update of the world that holds the graph.
+    Gem::Result DeleteQueuedNodes();
 
     // Builds the graph's draw list, which runs no app code, and adds the nodes' expired handlers
     // to release.  Called by Update, and by the Update of the world that holds the graph.

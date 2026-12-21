@@ -1450,7 +1450,7 @@ struct XUITextElement : public XUIElement
 //------------------------------------------------------------------------------------------------
 struct XUINode : public XObject
 {
-    GEM_INTERFACE_DECLARE(XUINode, 0x4CD8489D413764C9);
+    GEM_INTERFACE_DECLARE(XUINode, 0x7D83FD6DE119D561);
 
     // Makes a node in this node's UI graph as this node's last child, which retains it.  Sets
     // *ppNode, when ppNode is not nullptr, to a strong reference to the node, or to nullptr on
@@ -1459,11 +1459,18 @@ struct XUINode : public XObject
 
     // Moves this node, with its subtree, in one step, transferring its retention from its parent
     // to pNewParent.  Makes it a child of pNewParent, just before pBefore, or last when pBefore
-    // is nullptr.  When pNewParent is nullptr, takes it out of its tree, which destroys it
-    // unless another strong reference retains it.  Returns Gem::Result::InvalidArg when pBefore
-    // is not a child of pNewParent, this node is its UI graph's root node, or the new parent is
-    // in another UI graph or in this node's subtree.
-    GEMMETHOD(Move)(_In_opt_ XUINode* pNewParent, _In_opt_ XUINode* pBefore = nullptr) = 0;
+    // is nullptr.  A queued node stays queued.  Returns Gem::Result::InvalidArg when pNewParent
+    // is nullptr, pBefore is not a child of pNewParent, this node is its UI graph's root node,
+    // or the new parent is in another UI graph or in this node's subtree.
+    GEMMETHOD(Move)(_In_ XUINode* pNewParent, _In_opt_ XUINode* pBefore = nullptr) = 0;
+
+    // Puts this node, with its subtree, in its UI graph's deletion queue.  The node stays in
+    // its place, is not drawn, and handles no events.  At the start of the UI graph's next
+    // update, the graph raises RemovedEvent on it, then deletes it; using it after that is
+    // undefined.  Removing a queued node, or a node in a queued node's subtree, changes nothing.
+    // Returns Gem::Result::InvalidArg when this node is its UI graph's root node, and
+    // Gem::Result::OutOfMemory when it cannot be queued.
+    GEMMETHOD(Remove)() = 0;
     GEMMETHOD_(XUINode*, GetParent)() = 0;
     GEMMETHOD_(XUINode*, GetFirstChild)() = 0;
     GEMMETHOD_(XUINode*, GetNextSibling)() = 0;
@@ -1923,6 +1930,19 @@ struct ObjectRemovedEvent
     {
         type.Name("ObjectRemoved")
             .Arg("Object", &ObjectRemovedEvent::Object);
+    }
+};
+
+//------------------------------------------------------------------------------------------------
+// UI node events (see the Events section of the CanvasUI spec)
+
+// A UI node queued by XUINode::Remove is about to be deleted.  Raised on the node, and bubbles.
+struct RemovedEvent
+{
+    static void Describe(EventTypeBuilder<RemovedEvent> &type)
+    {
+        type.Name("Removed")
+            .Bubbles();
     }
 };
 

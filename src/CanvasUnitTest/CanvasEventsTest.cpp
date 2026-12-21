@@ -485,11 +485,12 @@ TEST(CanvasEventsTest, ReleasingExpiredHandlersMayChangeWhatUpdateWalks)
         bool destroyed = false;
         Canvas::XUINode *pRemoved = pNode;
         addExpiring(pNode, &destroyed,
-            [&]() { EXPECT_TRUE(Succeeded(pRemoved->Move(nullptr))); });
+            [&]() { EXPECT_TRUE(Succeeded(pRemoved->Remove())); });
         pNode = nullptr;
         pChild = nullptr;
         ASSERT_TRUE(Succeeded(pGraph->Update()));
         EXPECT_TRUE(destroyed);
+        ASSERT_TRUE(Succeeded(pGraph->Update()));
         EXPECT_EQ(nullptr, pGraph->GetRootNode()->GetFirstChild());
     }
 
@@ -708,11 +709,11 @@ TEST(CanvasEventsTest, Routing)
     ASSERT_TRUE(Succeeded(Canvas::RaiseEvent(pButton.Get(), PingEvent{})));
     EXPECT_EQ(std::vector<std::string>({ "button target", "button target" }), calls);
 
-    // A node removed from its parent no longer routes to it
+    // A queued node raises no events
     calls.clear();
-    ASSERT_TRUE(Succeeded(pButton->Move(nullptr)));
-    ASSERT_TRUE(Succeeded(Canvas::RaiseEvent(pButton.Get(), PressedEvent{})));
-    EXPECT_EQ(std::vector<std::string>({ "button target", "button target" }), calls);
+    ASSERT_TRUE(Succeeded(pButton->Remove()));
+    EXPECT_EQ(Gem::Result::Unavailable, Canvas::RaiseEvent(pButton.Get(), PressedEvent{}));
+    EXPECT_TRUE(calls.empty());
 }
 
 }

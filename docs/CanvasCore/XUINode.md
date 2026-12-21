@@ -1,8 +1,8 @@
 # XUINode
 
-A node in a UI graph, the screen-space UI drawn over a [world](../../src/CanvasCore/README.md#worlds-and-world-objects) or shown on its own. A node has a position, a [box](#box), an ordered list of children, and the UI elements on it, such as text. A node retains its children and the elements on it, and refers to its parent weakly. A node belongs to one UI graph, whether it is in the graph's tree or out of it. [CanvasUI](../CanvasUI.md) describes how UI graphs, nodes, and elements fit together.
+A node in a UI graph, the screen-space UI drawn over a [world](../../src/CanvasCore/README.md#worlds-and-world-objects) or shown on its own. A node has a position, a [box](#box), an ordered list of children, and the UI elements on it, such as text. A node retains its children and the elements on it, and refers to its parent weakly. A node is in the UI graph that made it for its whole life, until the graph deletes it. [CanvasUI](../CanvasUI.md) describes how UI graphs, nodes, and elements fit together.
 
-Inherits `XObject`. Made in a UI graph by [`EmplaceChildNode`](#emplacechildnode) of a node of that graph; each UI graph makes its own root node. A node is an [event source](XEventSource.md), which `QueryInterface` returns. Its callback thread is its UI graph's, and an event of a type that bubbles reaches its ancestors, as [Routing](../Events.md#routing) describes.
+Inherits `XObject`. Made in a UI graph by [`EmplaceChildNode`](#emplacechildnode) of a node of that graph; each UI graph makes its own root node. A node is an [event source](XEventSource.md), which `QueryInterface` returns. An event of a type that bubbles reaches its ancestors, as [Routing](../Events.md#routing) describes. A node queued for deletion raises no events, except the `Removed` event its UI graph raises on it (see [Remove](#remove)).
 
 ## Positions
 
@@ -155,14 +155,31 @@ Gem::Result Move(XUINode *pNewParent, XUINode *pBefore = nullptr);
 
 Moves this node, with its subtree, in one step, and transfers its [retention](../../src/CanvasCore/README.md#live-objects) from its parent to its new parent; other strong references to it stay as they are. It becomes a child of `pNewParent`, just before `pBefore`, which is one of `pNewParent`'s children, or last when `pBefore` is `nullptr`; it may move among its own siblings. A node placed before itself stays where it is. A node keeps its local position when it moves.
 
-`Move(nullptr)` takes this node, with its subtree, out of its tree, and releases its parent's reference to it, which destroys it unless another strong reference retains it. The node then has no parent. A node out of its tree stays in its UI graph, and moves back under a node of its graph. `Move(nullptr)` on a node with no parent changes nothing.
-
-A node moves only within its own UI graph, and never into its own subtree. A UI graph's root node has no parent and does not move.
+A node moves only under a node of its own UI graph, and never into its own subtree. A UI graph's root node has no parent and does not move. A queued node stays queued: a node that leaves a queued node's subtree is queued itself, and a node moved into a queued node's subtree is deleted with it.
 
 | Result        | When                                                                                                                       |
 |---------------|----------------------------------------------------------------------------------------------------------------------------|
-| `InvalidArg`  | This node is its UI graph's root node; the new parent was created by another engine, is in another UI graph, or is in this node's subtree; or `pBefore` was created by another engine, or is not a child of `pNewParent`, including when `pNewParent` is `nullptr`. The node is unchanged |
-| `OutOfMemory` | The new parent's child list cannot grow; the node is unchanged                                                              |
+| `InvalidArg`  | `pNewParent` is `nullptr`; this node is its UI graph's root node; the new parent was created by another engine, is in another UI graph, or is in this node's subtree; or `pBefore` was created by another engine, or is not a child of `pNewParent`. The node is unchanged |
+| `OutOfMemory` | The new parent's child list cannot grow, or the node cannot be queued; the node is not moved                                |
+
+### Remove
+
+```cpp
+Gem::Result Remove();
+```
+
+Puts this node, with its subtree, in its UI graph's [deletion queue](../CanvasUI.md#removal). The node stays in its place, is not drawn, and raises no events, and every reference to it and its subtree stays valid until the graph deletes it. Removing a queued node, or a node in a queued node's subtree, changes nothing, and nothing takes a node out of the queue.
+
+At the start of its next [`Update`](XUIGraph.md#update), the UI graph raises `Removed` on each queued node that is the top of what is deleted, in the order they were queued. The event bubbles, so a handler on any ancestor, such as the root node, hears every removal below it. Then the graph deletes the queued nodes, which releases their subtrees. What a handler queues is deleted by the same update. Using a node after its deletion is undefined; a debug build logs a warning for each node that a strong reference still retains when it is deleted. Canvas declares the event as a struct for [`AddHandler`](CanvasCore.md#addhandler):
+
+| Event type | Struct | Bubbles | Arguments | Raised when |
+|---|---|---|---|---|
+| `Removed` | `RemovedEvent` | Yes | | The node, queued by `Remove`, is about to be deleted |
+
+| Result        | When                                         |
+|---------------|----------------------------------------------|
+| `InvalidArg`  | This node is its UI graph's root node        |
+| `OutOfMemory` | The node cannot be queued; it is unchanged   |
 
 ### GetParent
 
@@ -183,7 +200,7 @@ XUINode *GetNextSibling();
 
 ## Elements
 
-An element is on the node that made it, which its `XUIElement::GetAttachedNode` returns, until `RemoveUIElement` takes it off. When a node is destroyed, the elements on it that another strong reference retains are on no node.
+An element is on the node that made it, which its `XUIElement::GetAttachedNode` returns, until `RemoveUIElement` takes it off. When a node is deleted, the elements on it that another strong reference retains are on no node.
 
 ### EmplaceUITextElement
 
