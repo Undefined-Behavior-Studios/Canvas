@@ -209,7 +209,7 @@ A handler that holds a strong pointer to its own source, or to an ancestor of it
 
 ## Threads
 
-Every source is a [live object](../src/CanvasCore/README.md#live-objects) of a game session, and is called on its engine's [update thread](../src/CanvasCore/README.md#the-update-thread): `RaiseEvent`, `AddHandler`, and `RemoveHandler` are called on it, and every handler is called on it. `RaiseEvent` called from another thread changes nothing and returns `Gem::Result::WrongThread`. A world object raises events only while it is active in a world: `RaiseEvent` on an inactive world object or one of its bindings, or on a world object in no world, such as one removed from its world, changes nothing and returns `Gem::Result::Unavailable`.
+Every source is a [live object](../src/CanvasCore/README.md#live-objects) of a game session, and is called on its engine's [update thread](../src/CanvasCore/README.md#the-update-thread): `RaiseEvent`, `AddHandler`, and `RemoveHandler` are called on it, and every handler is called on it. `RaiseEvent` called from another thread changes nothing and returns `Gem::Result::WrongThread`. A world object raises events only while it is active: `RaiseEvent` on an inactive or queued world object, or on one of its bindings, changes nothing and returns `Gem::Result::Unavailable`.
 
 ## Events and Behaviors
 

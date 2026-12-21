@@ -16,7 +16,7 @@ CanvasUI is part of the Canvas engine core. [CanvasCore](../src/CanvasCore/READM
 | **Control** | `XUIButtonElement`, `XUISliderElement`, ... | An element that gives its node interaction, such as a button or a list, and raises control events |
 | **Item source** | `XUIItemSource` | An interface the app implements to supply the items of a list or tree |
 
-A UI graph has a **root node**, which fills the graph's bounds, and a **popup root**, whose subtree draws over the root node's subtree and receives input first (see [Popups](#popups)). The graph holds both roots, and each node retains its children and the elements on it.
+A UI graph has a **root node**, which fills the graph's bounds, and a **popup root**, whose subtree draws over the root node's subtree and receives input first (see [Popups](#popups)). The graph holds both roots, and each node retains its children and the elements on it. A node is in the UI graph that made it for its whole life.
 
 A node is an [event source](Events.md#event-sources), which raises the [input and control events](#events) of its subtree, and a [behavior host](Behaviors.md#ui-graph-nodes), which holds the game's behavior bindings for it. Elements, controls included, do their own work: a button raises `Clicked` with no handler or behavior on its node. Handlers and behaviors add what the game does with it.
 
@@ -39,7 +39,7 @@ A node's **border box** is the rectangle layout gives it. Its **padding box** li
 
 A node has:
 
-- **Children**, in order. `XUINode::EmplaceChildNode` makes a node as the node's last child. `XUINode::Move(pNewParent, pBefore)` moves a node, with its subtree, to a child of `pNewParent`, just before its child `pBefore`, or last when `pBefore` is `nullptr`, and `Move(nullptr)` takes it out of the tree, which releases its parent's reference to it, so that the app may move it back. A node moves only within its own UI graph, and its graph's root node and popup root do not move. Moving a node into its own subtree fails with `Gem::Result::InvalidArg` and changes nothing.
+- **Children**, in order. `XUINode::EmplaceChildNode` makes a node as the node's last child. `XUINode::Move(pNewParent, pBefore)` moves a node, with its subtree, to a child of `pNewParent`, just before its child `pBefore`, or last when `pBefore` is `nullptr`. A node moves only under a node of its own UI graph, and its graph's root node and popup root do not move. Moving a node into its own subtree fails with `Gem::Result::InvalidArg` and changes nothing. `XUINode::Remove` queues a node for deletion (see [Removal](#removal)).
 - **Layout properties**, which [layout](#layout) uses to size and place it and its children.
 - **Box properties**: background color, border width and color per edge, corner radius per corner, and opacity, which multiplies the opacity of the node's subtree.
 - **Text properties**, which its text elements use and which its descendants inherit (see [Text](#text)).
@@ -51,6 +51,12 @@ A node has:
 - **Draw order.** A node draws its box, then its elements in the order they were made, then its children in order. A child's **layer**, a signed integer, reorders it among its siblings: siblings draw in increasing layer, and in child order within a layer.
 
 A property set on a node with `XUINode::Set...` is the node's **own value**, which wins over every style sheet. `XUINode::ClearProperty` removes it.
+
+### Removal
+
+`XUINode::Remove` puts a node, with its subtree, in its UI graph's **deletion queue**: any node other than the graph's root node and popup root. A queued node stays in its place, takes no part in layout, is not drawn, hit tested, or given focus, handles no events, and stays queued, and every reference to it stays valid until it is deleted. At the start of its next `XUIGraph::Update`, the UI graph raises `Removed` on each queued node, in the order they were queued, so that every context that refers to it addresses its deletion, then delivers the [behavior callbacks](Behaviors.md#ui-graph-nodes) of the queued nodes' bindings, and deletes the queued nodes, releasing their subtrees. `Removed` names the top of what is deleted, a node with its subtree, and bubbles, so a handler on any ancestor, such as the root node, hears every removal below it. What a handler queues then is deleted by the same update, once nothing more is queued. `XUINode::SetVisible` hides a node that stays.
+
+Using a node after its deletion, or after its UI graph is destroyed, is undefined, as for the contents of a world (see CanvasCore's [Live Objects](../src/CanvasCore/README.md#live-objects)). Destroying a UI graph deletes its nodes, delivering no callbacks.
 
 ## Elements
 
@@ -181,6 +187,12 @@ Canvas registers CanvasUI's event types when the engine is created, and nodes ra
 | `Text` | `String` | UTF-8 text |
 | `Caret` | `Int` | The caret's byte offset in the composed text |
 | Modifiers: `Shift`, `Ctrl`, `Alt` | `Bool` | Whether either key of the modifier is held |
+
+**Lifecycle events.** A node raises this as its UI graph deletes it:
+
+| Event type | Bubbles | Arguments | Raised when |
+|---|---|---|---|
+| `Removed` | Yes | | The node, queued by `XUINode::Remove`, is about to be deleted, at the start of its UI graph's update (see [Removal](#removal)) |
 
 **Control events.** A control raises its events from its node, and they bubble. The [Controls](#controls) table lists each control's events.
 
