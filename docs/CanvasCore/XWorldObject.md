@@ -1,6 +1,6 @@
 # XWorldObject
 
-The identity and state of something in a world, such as an instance of a [world object template](XWorldObjectTemplate.md). A world object has a scene node as its root node, the top of the nodes that [belong to](../../src/CanvasCore/README.md#worlds-and-world-objects) it, or has no root node and no nodes. The world it is in retains it, and it retains its root node; the root node refers back to it weakly.
+The identity and state of something in a world, such as an instance of a [world object template](XWorldObjectTemplate.md). A world object has a scene node as its root node for its whole life, the top of the nodes that [belong to](../../src/CanvasCore/README.md#worlds-and-world-objects) it. The app builds under the root node with [`XSceneNode::EmplaceChildNode`](XSceneNode.md) and the element kinds' `Emplace` methods. The world it is in retains it, and it retains its root node; the root node refers back to it weakly.
 
 Inherits `XObject`. Made in a world by [`XWorld::EmplaceWorldObject`](XWorld.md#emplaceworldobject), and in that world until [`XWorld::RemoveWorldObject`](XWorld.md#removeworldobject). A world object attaches and detaches itself, and its world activates, names, and removes it. A world object is an [event source](XEventSource.md), which `QueryInterface` returns; its callback thread is its world's. A world object raises events only while it is active in a world, and holds the handlers added to it at any time.
 
@@ -14,20 +14,13 @@ XWorld *GetWorld();
 
 Returns a weak pointer to the world the world object is in, or `nullptr` when it is in none.
 
-### GetRootNode, SetRootNode
+### GetRootNode
 
 ```cpp
 XSceneNode *GetRootNode();
-Gem::Result SetRootNode(XSceneNode *pNode);
 ```
 
-`GetRootNode` returns a weak pointer to the world object's root node, or `nullptr` when it has none.
-
-`SetRootNode` makes `pNode` the world object's root node, and holds it, or clears the root node when `pNode` is `nullptr`, and releases the previous root node. When the previous root node has a parent, `pNode` takes its place among its siblings, and the previous root node leaves the graph with its subtree. The world objects whose root nodes are in the previous root node's subtree stay in it. Replacing or clearing a root node is logged. Setting the root node the world object has changes nothing.
-
-| Result       | When                                                                                                         |
-|--------------|--------------------------------------------------------------------------------------------------------------|
-| `InvalidArg` | `pNode` has a parent, is another world object's root node, is a world's root node, is a node of another world than the world object's, or was created by another engine |
+Returns a weak pointer to the world object's root node, which [`XWorld::EmplaceWorldObject`](XWorld.md#emplaceworldobject) made with the world object and named after it: a template's instance root, or a node with no children and no elements.
 
 ### Attach, Detach
 
@@ -42,7 +35,7 @@ Gem::Result Detach();
 
 | Result        | When                                                                                                     |
 |---------------|----------------------------------------------------------------------------------------------------------|
-| `InvalidArg`  | `Attach`: the world object has no root node, `pParent` is `nullptr`, `pParent` was created by another engine or is a node of another world, or `pParent` is in the root node's subtree |
+| `InvalidArg`  | `Attach`: `pParent` is `nullptr`, `pParent` was created by another engine or is a node of another world, or `pParent` is in the root node's subtree |
 | `Unavailable` | The world object is in no world                                                                          |
 
 ### FindNode
@@ -51,7 +44,7 @@ Gem::Result Detach();
 XSceneNode *FindNode(const char *name);
 ```
 
-Returns a weak pointer to the first of the world object's nodes whose name is `name`, compared exactly, or `nullptr` when there is none, `name` is `nullptr`, or the world object has no root node. The nodes are searched in pre-order from the root node: each node, then its children in order. The search leaves out the nodes of world objects attached to the world object's nodes, since those nodes belong to the attached world objects. Node names are usually unique within a world object, but some authoring tools allow repeats, and then the first match is returned.
+Returns a weak pointer to the first of the world object's nodes whose name is `name`, compared exactly, or `nullptr` when there is none or `name` is `nullptr`. The nodes are searched in pre-order from the root node: each node, then its children in order. The search leaves out the nodes of world objects attached to the world object's nodes, since those nodes belong to the attached world objects. Node names are usually unique within a world object, but some authoring tools allow repeats, and then the first match is returned.
 
 ### GetUniqueName
 

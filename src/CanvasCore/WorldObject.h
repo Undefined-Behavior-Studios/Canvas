@@ -31,7 +31,9 @@ public:
         GEM_INTERFACE_ENTRY_AGGREGATE(XEventSource, &m_EventSource)
     END_GEM_INTERFACE_MAP()
 
-    explicit CWorldObject(XEngine *pEngine);
+    // Makes the object with its root node: a node in pScope, the scope of its world's nodes,
+    // named rootName, with no parent, no children, and no elements, which it keeps for its whole life.
+    CWorldObject(XEngine *pEngine, const std::shared_ptr<NodeScope> &pScope, _In_opt_z_ const char *rootName);
 
     void Initialize() {}
     void Uninitialize();
@@ -62,9 +64,6 @@ public:
     size_t GetWorldIndex() const { return m_WorldIndex; }
     void SetWorldIndex(size_t index) { m_WorldIndex = index; }
 
-    // The instance of a world object template the object is created as: its root node.
-    void SetInstance(CSceneNode *pRootNode);
-
     // Updates the object's nodes: each node's animation controller, then the elements on it.
     // Called by the world for each of its active world objects.
     Gem::Result Update(float dtime);
@@ -72,13 +71,12 @@ public:
 public: // XWorldObject methods
     GEMMETHOD_(XWorld *, GetWorld)() final;
     GEMMETHOD_(XSceneNode *, GetRootNode)() final { return m_pRootNode.Get(); }
-    GEMMETHOD(SetRootNode)(_In_opt_ XSceneNode *pNode) final;
     GEMMETHOD_(XSceneNode *, FindNode)(_In_opt_z_ const char *name) final;
     GEMMETHOD(Attach)(_In_ XSceneNode *pParent, bool keepWorldTransform) final;
     GEMMETHOD(Detach)() final;
     GEMMETHOD_(const char *, GetUniqueName)() final { return m_pUniqueName ? m_pUniqueName->c_str() : nullptr; }
 
-    // The root node as its implementation type, or nullptr when there is none.
+    // The root node as its implementation type.
     CSceneNode *GetRoot() const { return m_pRootNode.Get(); }
 };
 
