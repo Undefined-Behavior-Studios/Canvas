@@ -52,6 +52,7 @@ public:
     {
         EventTypeId ParentRemoved = 0;
         EventTypeId ObjectRemoved = 0;
+        EventTypeId Removed = 0;
     };
 
 private:

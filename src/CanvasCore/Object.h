@@ -11,13 +11,14 @@ namespace Canvas
 {
 
 //------------------------------------------------------------------------------------------------
-// The scope a node moves in: the nodes of one world, of one UI graph, or of a scene graph outside
-// any world.  Each node shares its scope with the nodes it moves among, and a node moves only
-// under a node of its own scope.  Shared, so a scope outlives its world or UI graph while the app
-// holds its nodes.
-struct NodeScope
+// The number of strong references to pObject beyond the expected ones.  Used by debug builds to
+// warn of contents that references retain when their container deletes them.
+inline unsigned long OtherReferences(Gem::XGeneric *pObject, unsigned long expected)
 {
-};
+    const unsigned long count = pObject->AddRef() - 1;
+    pObject->Release();
+    return count > expected ? count - expected : 0;
+}
 
 //------------------------------------------------------------------------------------------------
 template<class _Base>
