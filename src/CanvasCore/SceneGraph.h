@@ -110,18 +110,18 @@ public:
         GEM_INTERFACE_ENTRY(XSceneNode)
     END_GEM_INTERFACE_MAP()
 
-    CSceneNode(XEngine *pEngine, std::shared_ptr<NodeScope> pScope);
+    CSceneNode(XEngine *pEngine, CWorldObject *pWorldObject);
 
-    // Makes a node with no parent in pScope, or, when pScope is null, in a new scope of its own,
-    // as the root node of a graph outside any world.  Sets *ppNode to nullptr on failure.
-    static Gem::Result Create(XEngine *pEngine, std::shared_ptr<NodeScope> pScope, _In_opt_z_ const char *name, CSceneNode **ppNode);
+    // Makes a node with no parent that belongs to pWorldObject for its whole life, or, when
+    // pWorldObject is null, a world's root node.  Sets *ppNode to nullptr on failure.
+    static Gem::Result Create(XEngine *pEngine, CWorldObject *pWorldObject, _In_opt_z_ const char *name, CSceneNode **ppNode);
 
     void Initialize();
     void Uninitialize();    
 
 public: // XSceneNode methods
     GEMMETHOD(EmplaceChildNode)(_In_opt_z_ const char *name, _Out_opt_ XSceneNode **ppNode) final;
-    GEMMETHOD(Move)(_In_opt_ XSceneNode *pNewParent, _In_opt_ XSceneNode *pBefore = nullptr) final;
+    GEMMETHOD(Move)(_In_ XSceneNode *pNewParent, _In_opt_ XSceneNode *pBefore = nullptr) final;
     GEMMETHOD(EmplaceCamera)(const CameraDesc &desc, _In_opt_z_ const char *name, _Out_opt_ XCamera **ppCamera) final;
     GEMMETHOD(EmplaceLight)(const LightDesc &desc, _In_opt_z_ const char *name, _Out_opt_ XLight **ppLight) final;
     GEMMETHOD(EmplaceMeshInstance)(_In_opt_ XGfxMeshData *pMeshData, _In_opt_z_ const char *name, _Out_opt_ XMeshInstance **ppMeshInstance) final;
@@ -246,10 +246,9 @@ public: // XSceneNode methods
 
 
     // Updates this node's animation controller, then the elements bound to this node, in binding
-    // order, then each child in order, leaving out the children that are world objects' root
-    // nodes and their subtrees: the nodes that belong to the same world object as this node, when
-    // this node is a world object's root node.  Returns the first failure, and updates nothing
-    // after it.
+    // order, then each child in order, leaving out the children that belong to another world
+    // object, with their subtrees: the nodes that belong to this node's world object.  Returns
+    // the first failure, and updates nothing after it.
     Gem::Result UpdateObjectNodes(float dtime);
 
     // The controller that instantiation puts on an instance root.
@@ -257,15 +256,24 @@ public: // XSceneNode methods
 
     GEMMETHOD_(XWorldObject *, GetWorldObject)() final;
 
-    // The world object whose root node this node is, or nullptr when it is none's.  Set by the
-    // world object, which clears it when the node stops being its root node.
-    CWorldObject *GetRootedObject() const { return m_pRootedObject; }
-    void SetRootedObject(CWorldObject *pObject) { m_pRootedObject = pObject; }
+    // The world object this node belongs to, or nullptr for a world's root node.  Cleared by the
+    // world object when it is destroyed.
+    CWorldObject *GetWorldObjectImpl() const { return m_pWorldObject; }
+    void ClearWorldObject() { m_pWorldObject = nullptr; }
 
+    // Whether this node is its world object's root node.
+    bool IsObjectRoot() const;
+
+    // The parent, including a world's root node, which GetParent leaves out.
     CSceneNode *GetParentNode() const { return m_pParent; }
 
-    // The scope this node moves in, which it shares with the nodes of its world.
-    const std::shared_ptr<NodeScope> &GetScope() const { return m_pScope; }
+    // Moves this node, with its subtree, to be the last child of pParent, for the world, which
+    // checks the move first.
+    Gem::Result MoveUnder(CSceneNode *pParent) { return pParent->MoveChild(this, nullptr); }
+
+    // Takes this node, with its subtree, out of its parent, which may hold its last reference, for
+    // the world.
+    void Unlink();
 
     // Whether this node is a world's root node.  Set by the world that creates it.
     bool IsWorldRoot() const { return m_IsWorldRoot; }
@@ -302,8 +310,7 @@ private:
     friend class SceneChangeTracker;
     static constexpr uint32_t kNotChanged = UINT32_MAX;
 
-    std::shared_ptr<NodeScope> m_pScope;
-    CWorldObject *m_pRootedObject = nullptr; // Weak pointer
+    CWorldObject *m_pWorldObject = nullptr; // Weak pointer
     bool m_IsWorldRoot = false;
     CWorld *m_pRootWorld = nullptr; // Weak pointer
 

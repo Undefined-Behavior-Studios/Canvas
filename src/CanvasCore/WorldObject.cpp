@@ -11,12 +11,11 @@ namespace Canvas
 {
 
 //------------------------------------------------------------------------------------------------
-CWorldObject::CWorldObject(XEngine *pEngine, const std::shared_ptr<NodeScope> &pScope, const char *rootName) :
+CWorldObject::CWorldObject(XEngine *pEngine, const char *rootName) :
     TObject(pEngine),
     m_EventSource(this, this, pEngine)
 {
-    Gem::ThrowGemError(CSceneNode::Create(pEngine, pScope, rootName, &m_pRootNode));
-    m_pRootNode->SetRootedObject(this);
+    Gem::ThrowGemError(CSceneNode::Create(pEngine, this, rootName, &m_pRootNode));
 }
 
 //------------------------------------------------------------------------------------------------
@@ -32,10 +31,25 @@ bool CWorldObject::CanRaiseEvents() const
 }
 
 //------------------------------------------------------------------------------------------------
+// Clears the world object of pNode and of the nodes below it that belong to the same world
+// object.
+static void ClearNodeWorldObjects(CSceneNode *pNode)
+{
+    CWorldObject *pWorldObject = pNode->GetWorldObjectImpl();
+    pNode->ClearWorldObject();
+    for (XSceneNode *pChild = pNode->GetFirstChild(); pChild; pChild = pNode->GetNextChild(pChild))
+    {
+        CSceneNode *pChildNode = static_cast<CSceneNode *>(pChild);
+        if (pChildNode->GetWorldObjectImpl() == pWorldObject)
+            ClearNodeWorldObjects(pChildNode);
+    }
+}
+
+//------------------------------------------------------------------------------------------------
 void CWorldObject::Uninitialize()
 {
-    if (m_pRootNode && m_pRootNode->GetRootedObject() == this)
-        m_pRootNode->SetRootedObject(nullptr);
+    if (m_pRootNode)
+        ClearNodeWorldObjects(m_pRootNode);
     m_pRootNode = nullptr;
     m_EventSource.ClearHandlers();
 }
@@ -57,7 +71,7 @@ GEMMETHODIMP_(XSceneNode *) CWorldObject::FindNode(const char *name)
     // sibling links, so it allocates nothing.
     auto ownChildFrom = [](XSceneNode *pParent, XSceneNode *pChild)
     {
-        while (pChild && static_cast<CSceneNode *>(pChild)->GetRootedObject())
+        while (pChild && static_cast<CSceneNode *>(pChild)->IsObjectRoot())
             pChild = pParent->GetNextChild(pChild);
         return pChild;
     };
@@ -90,18 +104,23 @@ GEMMETHODIMP CWorldObject::Attach(XSceneNode *pParent, bool keepWorldTransform)
         Canvas::LogError(m_pEngine->GetLogger(), "XWorldObject::Attach: the world object is in no world");
         return Gem::Result::Unavailable;
     }
+    if (!pParent)
+    {
+        Canvas::LogError(m_pEngine->GetLogger(), "XWorldObject::Attach: no parent node; AttachToWorld returns a world object to the top level");
+        return Gem::Result::InvalidArg;
+    }
     return m_pWorld->AttachObject(this, pParent, keepWorldTransform);
 }
 
 //------------------------------------------------------------------------------------------------
-GEMMETHODIMP CWorldObject::Detach()
+GEMMETHODIMP CWorldObject::AttachToWorld(bool keepWorldTransform)
 {
     if (!m_pWorld)
     {
-        Canvas::LogError(m_pEngine->GetLogger(), "XWorldObject::Detach: the world object is in no world");
+        Canvas::LogError(m_pEngine->GetLogger(), "XWorldObject::AttachToWorld: the world object is in no world");
         return Gem::Result::Unavailable;
     }
-    return m_pWorld->DetachObject(this);
+    return m_pWorld->AttachObject(this, nullptr, keepWorldTransform);
 }
 
 //------------------------------------------------------------------------------------------------

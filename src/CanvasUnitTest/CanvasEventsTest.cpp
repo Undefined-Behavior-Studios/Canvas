@@ -190,7 +190,7 @@ TEST(CanvasEventsTest, HandlerRules)
 
     // An object that is not an event source
     Gem::TGemPtr<Canvas::XCamera> pCamera;
-    ASSERT_TRUE(Succeeded(pWorld->GetRootNode()->EmplaceCamera(Canvas::CameraDesc{}, "Camera", &pCamera)));
+    ASSERT_TRUE(Succeeded(EmplaceSceneRoot(pWorld)->EmplaceCamera(Canvas::CameraDesc{}, "Camera", &pCamera)));
     EXPECT_EQ(Gem::Result::NoInterface, Canvas::AddHandler<PingEvent>(pCamera, handler));
 
     // Adding and removing
@@ -250,7 +250,7 @@ TEST(CanvasEventsTest, Arguments)
     Gem::TGemPtr<Canvas::XWorldObject> pDoor;
     ASSERT_TRUE(Succeeded(pWorld->EmplaceWorldObject(nullptr, "Door", &pDoor)));
     Gem::TGemPtr<Canvas::XSceneNode> pHinge;
-    ASSERT_TRUE(Succeeded(pWorld->GetRootNode()->EmplaceChildNode("Hinge", &pHinge)));
+    ASSERT_TRUE(Succeeded(EmplaceSceneRoot(pWorld)->EmplaceChildNode("Hinge", &pHinge)));
     Gem::TGemPtr<Canvas::XEventSource> pSource = GetSource(pDoor);
 
     // A handler receives the struct's members, the event, and its state

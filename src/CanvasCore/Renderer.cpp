@@ -45,9 +45,10 @@ namespace
     {
         if (!pNode)
             return nullptr;
-        while (XSceneNode *pParent = pNode->GetParent())
-            pNode = pParent;
-        return static_cast<CSceneNode *>(pNode)->GetRootWorld();
+        CSceneNode *pTop = static_cast<CSceneNode *>(pNode);
+        while (CSceneNode *pParent = pTop->GetParentNode())
+            pTop = pParent;
+        return pTop->GetRootWorld();
     }
 }
 

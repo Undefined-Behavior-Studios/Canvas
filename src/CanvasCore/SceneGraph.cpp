@@ -14,9 +14,9 @@ namespace Canvas
 {
 
 //------------------------------------------------------------------------------------------------
-CSceneNode::CSceneNode(XEngine *pEngine, std::shared_ptr<NodeScope> pScope) :
+CSceneNode::CSceneNode(XEngine *pEngine, CWorldObject *pWorldObject) :
     TObject(pEngine),
-    m_pScope(std::move(pScope))
+    m_pWorldObject(pWorldObject)
 {
     // Initialize cached matrices/quaternions
     m_LocalMatrix = Canvas::Math::IdentityMatrix<float, 4, 4>();
@@ -27,23 +27,24 @@ CSceneNode::CSceneNode(XEngine *pEngine, std::shared_ptr<NodeScope> pScope) :
 }
 
 //------------------------------------------------------------------------------------------------
-Gem::Result CSceneNode::Create(XEngine *pEngine, std::shared_ptr<NodeScope> pScope, const char *name, CSceneNode **ppNode)
+Gem::Result CSceneNode::Create(XEngine *pEngine, CWorldObject *pWorldObject, const char *name, CSceneNode **ppNode)
 {
-    if (!ppNode)
-        return Gem::Result::BadPointer;
-    *ppNode = nullptr;
+    return TObject<XSceneNode>::CreateAndRegister<CSceneNode>(ppNode, pEngine, name, pWorldObject);
+}
 
-    try
-    {
-        if (!pScope)
-            pScope = std::make_shared<NodeScope>();
-    }
-    catch (const std::bad_alloc &)
-    {
-        return Gem::Result::OutOfMemory;
-    }
+//------------------------------------------------------------------------------------------------
+bool CSceneNode::IsObjectRoot() const
+{
+    return m_pWorldObject && m_pWorldObject->GetRoot() == this;
+}
 
-    return TObject<XSceneNode>::CreateAndRegister<CSceneNode>(ppNode, pEngine, name, std::move(pScope));
+//------------------------------------------------------------------------------------------------
+void CSceneNode::Unlink()
+{
+    if (!m_pParent)
+        return;
+    Gem::TGemPtr<XSceneNode> pKeepAlive(this);
+    m_pParent->ReleaseChild(this, m_pParent->FindStructureListener());
 }
 
 //------------------------------------------------------------------------------------------------
@@ -82,12 +83,7 @@ void CSceneNode::Uninitialize()
 //------------------------------------------------------------------------------------------------
 GEMMETHODIMP_(XWorldObject *) CSceneNode::GetWorldObject()
 {
-    for (CSceneNode *pNode = this; pNode; pNode = pNode->m_pParent)
-    {
-        if (pNode->m_pRootedObject)
-            return pNode->m_pRootedObject;
-    }
-    return nullptr;
+    return m_pWorldObject;
 }
 
 //------------------------------------------------------------------------------------------------
@@ -111,7 +107,7 @@ Gem::Result CSceneNode::UpdateObjectNodes(float dtime)
     for (ChildNode *pChild = m_pFirstChild; pChild; pChild = pChild->m_pNext)
     {
         CSceneNode *pNode = static_cast<CSceneNode *>(pChild->m_pNode.Get());
-        if (pNode->m_pRootedObject)
+        if (pNode->m_pWorldObject != m_pWorldObject)
             continue;
         Gem::Result result = pNode->UpdateObjectNodes(dtime);
         if (Gem::Failed(result))
@@ -149,8 +145,8 @@ Gem::Result CSceneNode::MoveChild(CSceneNode *pChildNode, ChildNode *pBefore)
     XSceneNode *pChild = pChildNode;
 
     // A world object whose root node moves is no longer due for removal
-    if (pChildNode->m_pRootedObject)
-        pChildNode->m_pRootedObject->SetRemovalPending(false);
+    if (pChildNode->IsObjectRoot())
+        pChildNode->m_pWorldObject->SetRemovalPending(false);
 
     // A child that moves between graphs leaves the one it was in and joins this one.  A move
     // within one graph is no structure change: the transform change reaches the change tracker.
@@ -226,8 +222,8 @@ void CSceneNode::ReleaseChild(CSceneNode *pChild, SceneStructureListener *pListe
 
     pChild->m_pParent = nullptr;
     pChild->InvalidateTransforms(TransformDirtyFlags::GlobalMatrix | TransformDirtyFlags::GlobalRotation);
-    if (pChild->m_pRootedObject)
-        pChild->m_pRootedObject->SetRemovalPending(false);
+    if (pChild->IsObjectRoot())
+        pChild->m_pWorldObject->SetRemovalPending(false);
     delete pWrapper;
 }
 
@@ -239,8 +235,15 @@ GEMMETHODIMP CSceneNode::EmplaceChildNode(const char *name, XSceneNode **ppNode)
     if (ppNode)
         *ppNode = nullptr;
 
+    // A world's root node is internal to its world, which puts only root nodes under it
+    if (!m_pWorldObject)
+    {
+        Canvas::LogError(m_pEngine->GetLogger(), "XSceneNode::EmplaceChildNode: the node belongs to no world object");
+        return Gem::Result::InvalidArg;
+    }
+
     Gem::TGemPtr<CSceneNode> pNode;
-    Gem::Result result = Create(m_pEngine, m_pScope, name, &pNode);
+    Gem::Result result = Create(m_pEngine, m_pWorldObject, name, &pNode);
     if (Gem::Succeeded(result))
         result = MoveChild(pNode, nullptr);
     if (Gem::Failed(result))
@@ -254,13 +257,18 @@ GEMMETHODIMP CSceneNode::EmplaceChildNode(const char *name, XSceneNode **ppNode)
 //------------------------------------------------------------------------------------------------
 GEMMETHODIMP CSceneNode::Move(XSceneNode *pNewParent, XSceneNode *pBefore)
 {
-    if ((pNewParent && pNewParent->GetEngine() != m_pEngine) || (pBefore && pBefore->GetEngine() != m_pEngine))
+    if (!pNewParent)
+    {
+        Canvas::LogError(m_pEngine->GetLogger(), "XSceneNode::Move: the new parent is nullptr");
+        return Gem::Result::InvalidArg;
+    }
+    if (pNewParent->GetEngine() != m_pEngine || (pBefore && pBefore->GetEngine() != m_pEngine))
     {
         Canvas::LogError(m_pEngine->GetLogger(), "XSceneNode::Move: the new parent or pBefore was created by another engine");
         return Gem::Result::InvalidArg;
     }
     CSceneNode *pParent = static_cast<CSceneNode *>(pNewParent);
-    if (pBefore && (!pParent || static_cast<CSceneNode *>(pBefore)->m_pParent != pParent))
+    if (pBefore && static_cast<CSceneNode *>(pBefore)->m_pParent != pParent)
     {
         Canvas::LogError(m_pEngine->GetLogger(), "XSceneNode::Move: pBefore is not a child of the new parent");
         return Gem::Result::InvalidArg;
@@ -270,27 +278,16 @@ GEMMETHODIMP CSceneNode::Move(XSceneNode *pNewParent, XSceneNode *pBefore)
     if (pBefore == this)
         return Gem::Result::Success;
 
-    // A world's root node has no parent, so each scene graph is one world's
-    if (IsWorldRoot())
+    // A root node moves with its world object, and a world's root node does not move
+    if (!m_pWorldObject || IsObjectRoot())
     {
-        Canvas::LogError(m_pEngine->GetLogger(), "XSceneNode::Move: a world's root node does not move");
+        Canvas::LogError(m_pEngine->GetLogger(), "XSceneNode::Move: a root node moves only with XWorldObject::Attach and AttachToWorld");
         return Gem::Result::InvalidArg;
     }
 
-    if (!pParent)
+    if (pParent->m_pWorldObject != m_pWorldObject)
     {
-        if (m_pParent)
-        {
-            // The parent may hold the last reference to this node
-            Gem::TGemPtr<XSceneNode> pKeepAlive(this);
-            m_pParent->ReleaseChild(this, m_pParent->FindStructureListener());
-        }
-        return Gem::Result::Success;
-    }
-
-    if (pParent->m_pScope != m_pScope)
-    {
-        Canvas::LogError(m_pEngine->GetLogger(), "XSceneNode::Move: the new parent is in another world");
+        Canvas::LogError(m_pEngine->GetLogger(), "XSceneNode::Move: the new parent belongs to another world object");
         return Gem::Result::InvalidArg;
     }
 
@@ -310,7 +307,10 @@ GEMMETHODIMP CSceneNode::Move(XSceneNode *pNewParent, XSceneNode *pBefore)
 //------------------------------------------------------------------------------------------------
 GEMMETHODIMP_(XSceneNode *) CSceneNode::GetParent()
 {
-    return this->m_pParent;
+    // A world's root node is internal to its world
+    if (m_pParent && m_pParent->IsWorldRoot())
+        return nullptr;
+    return m_pParent;
 }
 
 //------------------------------------------------------------------------------------------------

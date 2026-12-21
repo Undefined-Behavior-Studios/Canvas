@@ -245,6 +245,9 @@ class GardenBuilder
     Gem::TGemPtr<Canvas::XGfxMeshData> m_pFloorMesh;
     Gem::TGemPtr<Canvas::XGfxMeshData> m_pCubeMesh;
 
+    // The garden's floor, cubes, and lights are the nodes of one world object
+    Gem::TGemPtr<Canvas::XWorldObject> m_pGarden;
+
     // Keep all instances alive for the lifetime of the world.
     std::vector<Gem::TGemPtr<Canvas::XMeshInstance>> m_Instances;
     std::vector<Gem::TGemPtr<Canvas::XSceneNode>> m_Nodes;
@@ -262,6 +265,8 @@ public:
 
     void Build(const GardenConfig& cfg)
     {
+        Gem::ThrowGemError(m_pWorld->EmplaceWorldObject(nullptr, "Garden", &m_pGarden));
+
         // ---- Shared meshes (one of each, instanced many times) -----
         Gem::ThrowGemError(CreateMeshFromCpu(m_pDevice, BuildUnitPlane(), "FloorPlane", &m_pFloorMesh));
         Gem::ThrowGemError(CreateMeshFromCpu(m_pDevice, BuildUnitCube(),  "UnitCube",   &m_pCubeMesh));
@@ -405,7 +410,7 @@ private:
                      const char* nameHint)
     {
         Gem::TGemPtr<Canvas::XSceneNode> pNode;
-        Gem::ThrowGemError(m_pWorld->GetRootNode()->EmplaceChildNode(nameHint, &pNode));
+        Gem::ThrowGemError(m_pGarden->GetRootNode()->EmplaceChildNode(nameHint, &pNode));
         pNode->SetLocalTranslation(translation);
         pNode->SetLocalScale(scale);
         pNode->SetLocalRotation(rotation);
@@ -495,7 +500,7 @@ private:
                              const char* nodeName)
     {
         Gem::TGemPtr<Canvas::XSceneNode> pNode;
-        Gem::ThrowGemError(m_pWorld->GetRootNode()->EmplaceChildNode(nodeName, &pNode));
+        Gem::ThrowGemError(m_pGarden->GetRootNode()->EmplaceChildNode(nodeName, &pNode));
         pNode->SetLocalTranslation(position);
         pNode->SetLocalRotation(rotation);
         Gem::TGemPtr<Canvas::XLight> pLight;
@@ -720,7 +725,10 @@ private:
         desc.FarClip  = 500.0f;
         desc.FovAngle = static_cast<float>(Canvas::Math::Pi / 4.0);
 
-        Gem::ThrowGemError(m_pWorld->GetRootNode()->EmplaceChildNode("MainCameraNode", &m_pCameraNode));
+        // The camera is a world object of its own, which the camera controls move by its root node
+        Gem::TGemPtr<Canvas::XWorldObject> pCameraObject;
+        Gem::ThrowGemError(m_pWorld->EmplaceWorldObject(nullptr, "MainCameraNode", &pCameraObject));
+        m_pCameraNode = pCameraObject->GetRootNode();
         Gem::ThrowGemError(m_pCameraNode->EmplaceCamera(desc, "MainCamera", &m_pCamera));
 
         // Spawn well outside the grid for a wide opening view.

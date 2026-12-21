@@ -103,7 +103,7 @@ TEST(RendererTest, FrameSequenceErrors)
 
     Gem::TGemPtr<XWorld> pWorld;
     ASSERT_TRUE(Succeeded(CreateTestWorld(f.pEngine, &pWorld, "World")));
-    auto pCamera = AddCamera(pWorld->GetRootNode());
+    auto pCamera = AddCamera(EmplaceSceneRoot(pWorld));
     Gem::TGemPtr<XUIGraph> pGraph;
     ASSERT_TRUE(Succeeded(CreateTestUIGraph(f.pEngine, &pGraph)));
 
@@ -162,9 +162,11 @@ TEST(RendererTest, SceneGraphFollowsTheView)
 
     Gem::TGemPtr<XWorld> pWorld;
     ASSERT_TRUE(Succeeded(CreateTestWorld(f.pEngine, &pWorld, "World")));
-    XSceneNode *pRoot = pWorld->GetRootNode();
+    XSceneNode *pRoot = EmplaceSceneRoot(pWorld);
+    Gem::TGemPtr<XWorldObject> pCameraObject;
+    ASSERT_TRUE(Succeeded(pWorld->EmplaceWorldObject(nullptr, "CameraRig", &pCameraObject)));
     Gem::TGemPtr<XSceneNode> pCameraNode;
-    auto pCamera = AddCamera(pRoot, pCameraNode);
+    auto pCamera = AddCamera(pCameraObject->GetRootNode(), pCameraNode);
     auto pAhead = AddTriangle(f, pRoot, FloatVector4(10.0f, 0.0f, 0.0f, 1.0f));
     auto pBehind = AddTriangle(f, pRoot, FloatVector4(-20.0f, 0.0f, 0.0f, 1.0f));
     Gem::TGemPtr<XLight> pPoint;
@@ -223,7 +225,7 @@ TEST(RendererTest, SceneGraphFollowsTheView)
     // A camera whose node has left the scene graph, or that has no node, renders nothing
     ASSERT_TRUE(Succeeded(r->BeginFrame()));
     ASSERT_TRUE(Succeeded(r->BeginView({ pTarget, {} })));
-    ASSERT_TRUE(Succeeded(pCameraNode->Move(nullptr)));
+    ASSERT_TRUE(Succeeded(pWorld->RemoveWorldObject(pCameraObject)));
     EXPECT_EQ(Gem::Result::Unavailable, r->RenderSceneGraph(pCamera));
     Gem::TGemPtr<XCamera> pLoose;
     ASSERT_TRUE(Succeeded(pRoot->EmplaceCamera(CameraDesc{}, "Loose", &pLoose)));
@@ -236,7 +238,7 @@ TEST(RendererTest, SceneGraphFollowsTheView)
     CreateTestEngineAndDevice(pOtherEngine, pOtherDevice);
     Gem::TGemPtr<XWorld> pOther;
     ASSERT_TRUE(Succeeded(CreateTestWorld(pOtherEngine, &pOther, "Other")));
-    auto pOtherCamera = AddCamera(pOther->GetRootNode());
+    auto pOtherCamera = AddCamera(EmplaceSceneRoot(pOther));
     EXPECT_EQ(Gem::Result::InvalidArg, r->RenderSceneGraph(pOtherCamera));
     ASSERT_TRUE(Succeeded(r->EndView()));
     ASSERT_TRUE(Succeeded(r->EndFrame()));
@@ -254,7 +256,7 @@ TEST(RendererTest, ShadowCastersOutsideTheView)
 
     Gem::TGemPtr<XWorld> pWorld;
     ASSERT_TRUE(Succeeded(CreateTestWorld(f.pEngine, &pWorld, "World")));
-    XSceneNode *pRoot = pWorld->GetRootNode();
+    XSceneNode *pRoot = EmplaceSceneRoot(pWorld);
     auto pCamera = AddCamera(pRoot);
     auto pAhead = AddTriangle(f, pRoot, FloatVector4(10.0f, 0.0f, 0.0f, 1.0f));
     auto pBehind = AddTriangle(f, pRoot, FloatVector4(-20.0f, 0.0f, 0.0f, 1.0f));
@@ -359,7 +361,7 @@ TEST(RendererTest, DrawsThroughTheDeviceQueue)
 
     Gem::TGemPtr<XWorld> pWorld;
     ASSERT_TRUE(Succeeded(CreateTestWorld(f.pEngine, &pWorld, "World")));
-    XSceneNode *pRoot = pWorld->GetRootNode();
+    XSceneNode *pRoot = EmplaceSceneRoot(pWorld);
     auto pCamera = AddCamera(pRoot);
     AddTriangle(f, pRoot, FloatVector4(10.0f, 0.0f, 0.0f, 1.0f));
     AddTriangle(f, pRoot, FloatVector4(-20.0f, 0.0f, 0.0f, 1.0f));

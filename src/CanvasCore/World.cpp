@@ -23,19 +23,17 @@ CWorld::CWorld(XEngine *pEngine, XGfxDevice *pDevice) :
 //------------------------------------------------------------------------------------------------
 void CWorld::Initialize()
 {
-    Gem::TGemPtr<CSceneNode> pRoot;
-    Gem::ThrowGemError(CSceneNode::Create(m_pEngine, nullptr, "SceneRoot", &pRoot)); // throw(Gem::GemError)
-    m_pRoot = pRoot;
-    pRoot->SetWorldRoot(this);
-    m_Culler.Initialize(pRoot);
+    Gem::ThrowGemError(CSceneNode::Create(m_pEngine, nullptr, "WorldRoot", &m_pRoot)); // throw(Gem::GemError)
+    m_pRoot->SetWorldRoot(this);
+    m_Culler.Initialize(m_pRoot);
 }
 
 //------------------------------------------------------------------------------------------------
 void CWorld::Uninitialize()
 {
-    // A root node the app still holds outlives its world
+    // Nodes the app still holds reach no world through the world root
     if (m_pRoot)
-        static_cast<CSceneNode *>(m_pRoot.Get())->ClearRootWorld();
+        m_pRoot->ClearRootWorld();
 
     // Teardown raises no events
     m_PendingEvents.clear();
@@ -47,12 +45,6 @@ void CWorld::Uninitialize()
         pObject->ClearWorld();
     m_WorldObjects.clear();
     m_ActiveObjectCount = 0;
-}
-
-//------------------------------------------------------------------------------------------------
-GEMMETHODIMP_(XSceneNode *) CWorld::GetRootNode()
-{
-    return m_pRoot.Get();
 }
 
 //------------------------------------------------------------------------------------------------
@@ -76,14 +68,17 @@ GEMMETHODIMP CWorld::EmplaceWorldObject(XWorldObjectTemplate *pTemplate, const c
     try
     {
         Gem::TGemPtr<CWorldObject> pObject;
-        Gem::ThrowGemError(TObject<XWorldObject>::CreateAndRegister(&pObject, m_pEngine, name, GetNodeScope(), name));
+        Gem::ThrowGemError(TObject<XWorldObject>::CreateAndRegister(&pObject, m_pEngine, name, name));
         // A template instance's nodes go under the world object's root node, its instance root
         if (pTemplate)
             Gem::ThrowGemError(static_cast<CWorldObjectTemplate *>(pTemplate)->Instantiate(pObject->GetRoot()));
 
-        // A world object starts active
+        // A world object starts at the top level, and active.  Nothing fails once its root node
+        // is in the graph.
+        m_WorldObjects.reserve(m_WorldObjects.size() + 1); // throw(std::bad_alloc)
+        Gem::ThrowGemError(pObject->GetRoot()->MoveUnder(m_pRoot));
         const size_t index = m_WorldObjects.size();
-        m_WorldObjects.push_back(pObject); // throw(std::bad_alloc)
+        m_WorldObjects.push_back(pObject);
         pObject->SetWorldIndex(index);
         pObject->SetWorld(this);
         SwapObjects(index, m_ActiveObjectCount);
@@ -205,16 +200,14 @@ static Transform TransformFromMatrix(const Math::FloatMatrix4x4 &m)
 }
 
 //------------------------------------------------------------------------------------------------
-// Moves pNode to be the last child of pParent, or out of its graph when pParent is nullptr, with
-// the local transform that keeps the given world matrix.  The caller keeps pNode retained.
-static Gem::Result ReparentKeepingWorld(XSceneNode *pNode, XSceneNode *pParent,
+// Moves pNode to be the last child of pParent, with the local transform that keeps the given
+// world matrix.
+static Gem::Result ReparentKeepingWorld(CSceneNode *pNode, CSceneNode *pParent,
                                         const Math::FloatMatrix4x4 &world)
 {
-    Math::FloatMatrix4x4 local = world;
-    if (pParent)
-        local = world * Math::AffineInverse(pParent->GetGlobalMatrix());
+    const Math::FloatMatrix4x4 local = world * Math::AffineInverse(pParent->GetGlobalMatrix());
 
-    Gem::Result result = pNode->Move(pParent);
+    Gem::Result result = pNode->MoveUnder(pParent);
     if (Gem::Failed(result))
         return result;
 
@@ -223,26 +216,29 @@ static Gem::Result ReparentKeepingWorld(XSceneNode *pNode, XSceneNode *pParent,
 }
 
 //------------------------------------------------------------------------------------------------
-Gem::Result CWorld::AttachObject(CWorldObject *pObject, XSceneNode *pParent, bool keepWorldTransform)
+Gem::Result CWorld::AttachObject(CWorldObject *pObject, XSceneNode *pParentNode, bool keepWorldTransform)
 {
     CSceneNode *pObjectRoot = pObject->GetRoot();
-    if (!pParent)
-        return Gem::Result::InvalidArg;
-
-    if (pParent->GetEngine() != m_pEngine)
+    CSceneNode *pParent = m_pRoot;
+    if (pParentNode)
     {
-        Canvas::LogError(m_pEngine->GetLogger(), "XWorldObject::Attach: the parent node was created by another engine");
-        return Gem::Result::InvalidArg;
-    }
+        if (pParentNode->GetEngine() != m_pEngine)
+        {
+            Canvas::LogError(m_pEngine->GetLogger(), "XWorldObject::Attach: the parent node was created by another engine");
+            return Gem::Result::InvalidArg;
+        }
 
-    if (static_cast<CSceneNode *>(pParent)->GetScope() != GetNodeScope())
-    {
-        Canvas::LogError(m_pEngine->GetLogger(), "XWorldObject::Attach: the parent node is in another world");
-        return Gem::Result::InvalidArg;
+        pParent = static_cast<CSceneNode *>(pParentNode);
+        CWorldObject *pParentObject = pParent->GetWorldObjectImpl();
+        if (!pParentObject || pParentObject->GetWorld() != this)
+        {
+            Canvas::LogError(m_pEngine->GetLogger(), "XWorldObject::Attach: the parent node is in another world");
+            return Gem::Result::InvalidArg;
+        }
     }
 
     // The new parent must be outside the root node's subtree
-    for (XSceneNode *pNode = pParent; pNode; pNode = pNode->GetParent())
+    for (CSceneNode *pNode = pParent; pNode; pNode = pNode->GetParentNode())
     {
         if (pNode == pObjectRoot)
         {
@@ -257,29 +253,12 @@ Gem::Result CWorld::AttachObject(CWorldObject *pObject, XSceneNode *pParent, boo
         if (keepWorldTransform)
             Gem::ThrowGemError(ReparentKeepingWorld(pObjectRoot, pParent, pObjectRoot->GetGlobalMatrix()));
         else
-            Gem::ThrowGemError(pObjectRoot->Move(pParent));
+            Gem::ThrowGemError(pObjectRoot->MoveUnder(pParent));
     }
     catch (const Gem::GemError &e)
     {
         return e.Result();
     }
-
-    return Gem::Result::Success;
-}
-
-//------------------------------------------------------------------------------------------------
-Gem::Result CWorld::DetachObject(CWorldObject *pObject)
-{
-    CSceneNode *pObjectRoot = pObject->GetRoot();
-    if (pObjectRoot->GetParent())
-    {
-        Gem::Result result = pObjectRoot->Move(nullptr);
-        if (Gem::Failed(result))
-            return result;
-    }
-
-    // A world object due for removal stays in the world, as does one that is not placed
-    pObject->SetRemovalPending(false);
 
     return Gem::Result::Success;
 }
@@ -307,7 +286,8 @@ GEMMETHODIMP CWorld::RemoveWorldObject(XWorldObject *pObject)
             stack.pop_back();
             for (XSceneNode *pChild = pNode->GetFirstChild(); pChild; pChild = pNode->GetNextChild(pChild))
             {
-                CWorldObject *pAttached = static_cast<CSceneNode *>(pChild)->GetRootedObject();
+                CSceneNode *pChildNode = static_cast<CSceneNode *>(pChild);
+                CWorldObject *pAttached = pChildNode->IsObjectRoot() ? pChildNode->GetWorldObjectImpl() : nullptr;
                 if (pAttached && pAttached->GetWorld() == this)
                     attached.push_back({ pAttached, pChild->GetGlobalMatrix(), pAttached->IsRemovalPending() });
                 else
@@ -320,9 +300,10 @@ GEMMETHODIMP CWorld::RemoveWorldObject(XWorldObject *pObject)
         // node clears the flag, so it is set after the move.  A world object already due for
         // removal has its event queued already.
         CSceneNode *pObjectRoot = pImpl->GetRoot();
-        XSceneNode *pDetachedFrom = pObjectRoot->GetParent();
-        if (pDetachedFrom)
-            Gem::ThrowGemError(pObjectRoot->Move(nullptr));
+        CSceneNode *pDetachedFrom = pObjectRoot->GetParentNode();
+        if (!pDetachedFrom)
+            pDetachedFrom = m_pRoot;
+        pObjectRoot->Unlink();
 
         for (Attached &entry : attached)
         {
@@ -491,7 +472,7 @@ Gem::Result CWorld::RaiseEvents()
         if (Gem::Failed(result))
             break;
 
-        // A world object the handlers did not move or detach, and that is still in this world,
+        // A world object the handlers did not move, and that is still in this world,
         // is removed, and the world objects attached to it are due for removal in turn
         if (event.type == PendingEventType::ParentRemoved && event.pObject->IsRemovalPending() &&
             FindObject(event.pObject.Get()))
