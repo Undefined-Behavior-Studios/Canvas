@@ -22,7 +22,7 @@ Returns a weak pointer to the graphics device the world was created with, its en
 Gem::Result EmplaceWorldObject(XWorldObjectTemplate *pTemplate, const char *name, XWorldObject **ppObject);
 ```
 
-Makes a [world object](XWorldObject.md) in this world, which retains it until [`RemoveWorldObject`](#removeworldobject), with a new root node at the top level of the world's scene graph, named after the world object. When `pTemplate` is not `nullptr`, the world object is an [instance](../../src/CanvasCore/README.md#instantiation) of the [template](XWorldObjectTemplate.md): its root node is the instance root, under which the instance has one scene node per template node with its elements, and the instance root holds the instance's [animation controller](XAnimationController.md) when the template has animation clips. When `pTemplate` is `nullptr`, its root node has no children and no elements, and the app builds under it. The world object is named `name`, or takes `pTemplate`'s name when `name` is `nullptr`. It starts active and [top-level](../../src/CanvasCore/README.md#worlds-and-world-objects), and is in this world until it is removed. `ppObject`, which may be `nullptr`, receives a strong reference to it.
+Makes a [world object](XWorldObject.md) in this world, which retains it until it deletes it, with a new root node at the top level of the world's scene graph, named after the world object. When `pTemplate` is not `nullptr`, the world object is an [instance](../../src/CanvasCore/README.md#instantiation) of the [template](XWorldObjectTemplate.md): its root node is the instance root, under which the instance has one scene node per template node with its elements, and the instance root holds the instance's [animation controller](XAnimationController.md) when the template has animation clips. When `pTemplate` is `nullptr`, its root node has no children and no elements, and the app builds under it. The world object is named `name`, or takes `pTemplate`'s name when `name` is `nullptr`. It starts active and [top-level](../../src/CanvasCore/README.md#worlds-and-world-objects), and is in this world until the world deletes it. `ppObject`, which may be `nullptr`, receives a strong reference to it.
 
 | Result        | When                                                                                       |
 |---------------|--------------------------------------------------------------------------------------------|
@@ -50,7 +50,15 @@ Make `pObject` active or inactive. `Update` updates the active world objects and
 Gem::Result RemoveWorldObject(XWorldObject *pObject);
 ```
 
-Takes `pObject` out of this world. Its root node's subtree leaves the graph, and each world object attached to one of `pObject`'s nodes is [due for removal](../../src/CanvasCore/README.md#worlds-and-world-objects): it is attached to the node `pObject` was attached to, or returned to the top level when `pObject` was top-level, keeping its world transform, and the next `Update` raises [`ParentRemoved`](#events) for it, and then removes it unless it was moved first. The world frees `pObject`'s unique name, then releases its strong reference to `pObject`, which destroys it unless another strong reference retains it. A world object the app retains keeps its root node, its `GetWorld` returns `nullptr`, and it joins no other world.
+Puts `pObject` in this world's [deletion queue](../../src/CanvasCore/README.md#worlds-and-world-objects). `pObject` stays in its place, with its unique name, and is not updated or drawn and raises no events, and every reference to it and its nodes stays valid until the world deletes it. Removing a queued world object again changes nothing, and nothing takes it out of the queue.
+
+The world deletes it at its next [`Update`](#update), at the deletion point:
+
+1. Each world object attached to one of `pObject`'s nodes is due for removal: the world raises [`ParentRemoved`](#events) for it, and queues it unless a handler moved it, which makes the world objects attached to its nodes due in turn.
+2. The world raises [`ObjectRemoved`](#events) for `pObject` and each other queued world object, in the order they were queued.
+3. The world deletes them, which frees their unique names and releases their nodes.
+
+What a handler queues during these steps goes through them at the same deletion point. Using a world object or node after the world deletes it is undefined; a debug build logs a warning for each one that a strong reference still retains when it is deleted.
 
 | Result     | When                                               |
 |------------|----------------------------------------------------|
@@ -81,11 +89,12 @@ Returns a weak pointer to the world object in this world whose unique name is `u
 
 ## Events
 
-A world raises one event, `ParentRemoved`, from inside `Update`, on its callback thread. The [World Events](../../src/CanvasCore/README.md#world-events) section of the spec describes it. Canvas declares it as a struct for [`AddHandler`](CanvasCore.md#addhandler):
+A world raises its removal events from inside `Update`, at the deletion point, on its callback thread. The [World Events](../../src/CanvasCore/README.md#world-events) section of the spec describes them. Canvas declares each as a struct for [`AddHandler`](CanvasCore.md#addhandler):
 
 | Event type | Struct | Arguments | Raised when |
 |---|---|---|---|
-| `ParentRemoved` | `ParentRemovedEvent` | `Object`: the world object | A world object is due for removal. After the event's handlers return, the world removes the world object unless a handler moved it, with [`XWorldObject::Attach` or `AttachToWorld`](XWorldObject.md#attach-attachtoworld). A world object removed before its event is due has none. |
+| `ParentRemoved` | `ParentRemovedEvent` | `Object`: the world object | A world object is due for removal: it is attached to a node of a queued world object. After the event's handlers return, the world queues the world object unless a handler moved it, with [`XWorldObject::Attach` or `AttachToWorld`](XWorldObject.md#attach-attachtoworld). A world object queued before its event is due has none. |
+| `ObjectRemoved` | `ObjectRemovedEvent` | `Object`: the world object | A queued world object is about to be deleted. Its handlers drop their references to it and its nodes, and may still read it, such as its final position. |
 
 ## Background
 
@@ -124,8 +133,8 @@ Gem::Result Update(float dtime);
 
 Advances the world by `dtime` seconds:
 
-1. Raises the world's [events](#events) since the previous `Update`.
-2. Updates each active world object, wherever it is in the graph, by updating each of its nodes: the node's [animation controller](XAnimationController.md), if it holds one, then the elements on the node, such as its skeleton instances, which move their sockets.
+1. Deletes the world objects in its deletion queue, at the deletion point that [`RemoveWorldObject`](#removeworldobject) describes, which raises the world's [events](#events).
+2. Updates each active world object that is not queued, wherever it is in the graph, by updating each of its nodes: the node's [animation controller](XAnimationController.md), if it holds one, then the elements on the node, such as its skeleton instances, which move their sockets.
 3. Updates the world's UI graphs.
 
 `Update` also releases the expired handlers of the world and of each world object and UI node it updates, as [Handlers](../Events.md#handlers) describes.

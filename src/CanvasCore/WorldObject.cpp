@@ -27,6 +27,12 @@ bool CWorldObject::IsOnCallbackThread() const
 //------------------------------------------------------------------------------------------------
 bool CWorldObject::CanRaiseEvents() const
 {
+    return IsActive();
+}
+
+//------------------------------------------------------------------------------------------------
+bool CWorldObject::IsActive() const
+{
     return m_pWorld && m_pWorld->IsObjectActive(this);
 }
 
@@ -46,11 +52,20 @@ static void ClearNodeWorldObjects(CSceneNode *pNode)
 }
 
 //------------------------------------------------------------------------------------------------
-void CWorldObject::Uninitialize()
+void CWorldObject::Delete()
 {
     if (m_pRootNode)
         ClearNodeWorldObjects(m_pRootNode);
     m_pRootNode = nullptr;
+    m_pWorld = nullptr;
+    m_pUniqueName = nullptr;
+    m_RemovalPending = false;
+}
+
+//------------------------------------------------------------------------------------------------
+void CWorldObject::Uninitialize()
+{
+    Delete();
     m_EventSource.ClearHandlers();
 }
 
@@ -99,11 +114,6 @@ GEMMETHODIMP_(XSceneNode *) CWorldObject::FindNode(const char *name)
 //------------------------------------------------------------------------------------------------
 GEMMETHODIMP CWorldObject::Attach(XSceneNode *pParent, bool keepWorldTransform)
 {
-    if (!m_pWorld)
-    {
-        Canvas::LogError(m_pEngine->GetLogger(), "XWorldObject::Attach: the world object is in no world");
-        return Gem::Result::Unavailable;
-    }
     if (!pParent)
     {
         Canvas::LogError(m_pEngine->GetLogger(), "XWorldObject::Attach: no parent node; AttachToWorld returns a world object to the top level");
@@ -115,11 +125,6 @@ GEMMETHODIMP CWorldObject::Attach(XSceneNode *pParent, bool keepWorldTransform)
 //------------------------------------------------------------------------------------------------
 GEMMETHODIMP CWorldObject::AttachToWorld(bool keepWorldTransform)
 {
-    if (!m_pWorld)
-    {
-        Canvas::LogError(m_pEngine->GetLogger(), "XWorldObject::AttachToWorld: the world object is in no world");
-        return Gem::Result::Unavailable;
-    }
     return m_pWorld->AttachObject(this, nullptr, keepWorldTransform);
 }
 

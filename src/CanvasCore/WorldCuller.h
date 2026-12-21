@@ -47,16 +47,17 @@ public:
     // rebuilds every entry.
     CANVAS_API void ApplyChanges();
 
-    // Applies the pending changes, then finds what `frustum` reaches: in outMeshes, the mesh
-    // instances whose bounds intersect it, and in outLights, the lights whose volumes intersect
-    // it and the lights that reach everywhere.  Both are cleared first, and are in no particular
-    // order.  Throws as ApplyChanges does.
+    // Applies the pending changes, then finds what `frustum` reaches among the content that is
+    // drawn, on the nodes of active world objects: in outMeshes, the mesh instances whose bounds
+    // intersect it, and in outLights, the lights whose volumes intersect it and the lights that
+    // reach everywhere.  Both are cleared first, and are in no particular order.  Throws as
+    // ApplyChanges does.
     CANVAS_API void QueryFrustum(const Math::Frustum& frustum,
                                  std::vector<XMeshInstance*>& outMeshes,
                                  std::vector<XLight*>& outLights);
 
-    // Applies the pending changes, then finds in outMeshes the mesh instances that can cast a
-    // shadow into `frustum` from a light whose rays travel along the unit vector `direction`:
+    // Applies the pending changes, then finds in outMeshes the drawn mesh instances that can cast
+    // a shadow into `frustum` from a light whose rays travel along the unit vector `direction`:
     // those whose bounds, swept along `direction` as far as every mesh instance's bounds
     // reach, intersect it.  outMeshes is cleared first, and is in no particular order.  Throws
     // as ApplyChanges does.
