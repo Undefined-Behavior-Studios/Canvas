@@ -193,10 +193,10 @@ public: // XWorldObjectTemplate methods
         return m_Content.Bounds;
     }
 
-    // Creates the nodes and elements of an instance under a new instance root in pScope, the
-    // scope of a world's nodes, which has no parent and holds the instance's animation controller
-    // when the template has clips.
-    Gem::Result CreateInstance(const std::shared_ptr<NodeScope> &pScope, XSceneNode **ppInstanceRoot);
+    // Makes an instance under pInstanceRoot, a node with no children and no elements: the nodes
+    // and elements of the template, and, when the template has clips, the instance's animation
+    // controller, which pInstanceRoot holds.
+    Gem::Result Instantiate(CSceneNode *pInstanceRoot);
 };
 
 }

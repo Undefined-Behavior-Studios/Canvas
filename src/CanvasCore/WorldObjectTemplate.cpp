@@ -474,19 +474,10 @@ Gem::Result CWorldObjectTemplate::Create(XEngine *pEngine, const WorldObjectTemp
 }
 
 //------------------------------------------------------------------------------------------------
-Gem::Result CWorldObjectTemplate::CreateInstance(const std::shared_ptr<NodeScope> &pScope, XSceneNode **ppInstanceRoot)
+Gem::Result CWorldObjectTemplate::Instantiate(CSceneNode *pInstanceRoot)
 {
-    *ppInstanceRoot = nullptr;
-
     try
     {
-        // Instance root
-        Gem::TGemPtr<CSceneNode> pInstanceRoot;
-        {
-            std::string instanceName = std::string(GetName() ? GetName() : "Template") + "_Instance";
-            Gem::ThrowGemError(CSceneNode::Create(m_pEngine, pScope, instanceName.c_str(), &pInstanceRoot));
-        }
-
         // One scene node per template node.  Nodes are listed parents first, and are made under
         // their parents in index order, so siblings keep the template's order.  Each node's
         // parent retains it; the vector holds weak pointers.
@@ -494,7 +485,7 @@ Gem::Result CWorldObjectTemplate::CreateInstance(const std::shared_ptr<NodeScope
         for (size_t i = 0; i < m_Content.Nodes.size(); ++i)
         {
             const TemplateNodeData &src = m_Content.Nodes[i];
-            XSceneNode *pParent = src.ParentIndex == InvalidIndex ? pInstanceRoot.Get() : nodes[src.ParentIndex];
+            XSceneNode *pParent = src.ParentIndex == InvalidIndex ? pInstanceRoot : nodes[src.ParentIndex];
             Gem::TGemPtr<XSceneNode> pNode;
             Gem::ThrowGemError(pParent->EmplaceChildNode(src.Name.c_str(), &pNode));
             pNode->SetLocalTransform(src.LocalTransform);
@@ -514,7 +505,7 @@ Gem::Result CWorldObjectTemplate::CreateInstance(const std::shared_ptr<NodeScope
             pSkeleton.Attach(pRaw);
             pSkeleton->Bind(this, &src);
 
-            XSceneNode *pNode = src.NodeIndex == InvalidIndex ? pInstanceRoot.Get() : nodes[src.NodeIndex];
+            XSceneNode *pNode = src.NodeIndex == InvalidIndex ? pInstanceRoot : nodes[src.NodeIndex];
             Gem::ThrowGemError(static_cast<CSceneNode *>(pNode)->AddElement(pSkeleton));
             skeletons[s] = pSkeleton.Get();
         }
@@ -554,14 +545,12 @@ Gem::Result CWorldObjectTemplate::CreateInstance(const std::shared_ptr<NodeScope
             pCtrl.Attach(pRaw);
 
             pCtrl->BuildFromTemplate(this, m_Content.AnimTargets, m_Content.AnimClips, nodes, skeletons);
-            static_cast<CSceneNode *>(pInstanceRoot.Get())->SetAnimationController(pCtrl.Get());
+            pInstanceRoot->SetAnimationController(pCtrl.Get());
         }
 
         // Place sockets at their bones' rest pose before the first update.
         for (CSkeletonInstance *pSkeleton : skeletons)
             Gem::ThrowGemError(pSkeleton->Update(0.0f));
-
-        *ppInstanceRoot = pInstanceRoot.Detach();
     }
     catch (const Gem::GemError &e)
     {

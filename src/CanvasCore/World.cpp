@@ -76,13 +76,10 @@ GEMMETHODIMP CWorld::EmplaceWorldObject(XWorldObjectTemplate *pTemplate, const c
     try
     {
         Gem::TGemPtr<CWorldObject> pObject;
-        Gem::ThrowGemError(TObject<XWorldObject>::CreateAndRegister(&pObject, m_pEngine, name));
+        Gem::ThrowGemError(TObject<XWorldObject>::CreateAndRegister(&pObject, m_pEngine, name, GetNodeScope(), name));
+        // A template instance's nodes go under the world object's root node, its instance root
         if (pTemplate)
-        {
-            Gem::TGemPtr<XSceneNode> pInstanceRoot;
-            Gem::ThrowGemError(static_cast<CWorldObjectTemplate *>(pTemplate)->CreateInstance(GetNodeScope(), &pInstanceRoot));
-            pObject->SetInstance(static_cast<CSceneNode *>(pInstanceRoot.Get()));
-        }
+            Gem::ThrowGemError(static_cast<CWorldObjectTemplate *>(pTemplate)->Instantiate(pObject->GetRoot()));
 
         // A world object starts active
         const size_t index = m_WorldObjects.size();
@@ -229,7 +226,7 @@ static Gem::Result ReparentKeepingWorld(XSceneNode *pNode, XSceneNode *pParent,
 Gem::Result CWorld::AttachObject(CWorldObject *pObject, XSceneNode *pParent, bool keepWorldTransform)
 {
     CSceneNode *pObjectRoot = pObject->GetRoot();
-    if (!pObjectRoot || !pParent)
+    if (!pParent)
         return Gem::Result::InvalidArg;
 
     if (pParent->GetEngine() != m_pEngine)
@@ -274,7 +271,7 @@ Gem::Result CWorld::AttachObject(CWorldObject *pObject, XSceneNode *pParent, boo
 Gem::Result CWorld::DetachObject(CWorldObject *pObject)
 {
     CSceneNode *pObjectRoot = pObject->GetRoot();
-    if (pObjectRoot && pObjectRoot->GetParent())
+    if (pObjectRoot->GetParent())
     {
         Gem::Result result = pObjectRoot->Move(nullptr);
         if (Gem::Failed(result))
@@ -303,8 +300,7 @@ GEMMETHODIMP CWorld::RemoveWorldObject(XWorldObject *pObject)
         std::vector<Attached> attached;
         std::vector<XSceneNode *> stack;
 
-        if (pImpl->GetRoot())
-            stack.push_back(pImpl->GetRoot());
+        stack.push_back(pImpl->GetRoot());
         while (!stack.empty())
         {
             XSceneNode *pNode = stack.back();
@@ -324,7 +320,7 @@ GEMMETHODIMP CWorld::RemoveWorldObject(XWorldObject *pObject)
         // node clears the flag, so it is set after the move.  A world object already due for
         // removal has its event queued already.
         CSceneNode *pObjectRoot = pImpl->GetRoot();
-        XSceneNode *pDetachedFrom = pObjectRoot ? pObjectRoot->GetParent() : nullptr;
+        XSceneNode *pDetachedFrom = pObjectRoot->GetParent();
         if (pDetachedFrom)
             Gem::ThrowGemError(pObjectRoot->Move(nullptr));
 
