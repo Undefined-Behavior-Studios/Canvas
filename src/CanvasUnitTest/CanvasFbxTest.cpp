@@ -132,13 +132,15 @@ struct ImportedFixture
         if (!pNodeWorld)
             return false;
 
-        // Each node is made under the world's root node, whose transform is the identity, and
-        // then moved under its parent, which may come later in the list.
+        // Each node is made under the root node of a world object at the top level, whose
+        // transform is the identity, and then moved under its parent, which may come later in
+        // the list.
+        XSceneNode *pSceneRoot = EmplaceSceneRoot(pNodeWorld);
         Nodes.resize(Scene.Nodes.size());
         for (size_t i = 0; i < Scene.Nodes.size(); ++i)
         {
             const Fbx::ImportedNode &src = Scene.Nodes[i];
-            EXPECT_TRUE(Succeeded(pNodeWorld->GetRootNode()->EmplaceChildNode(src.Name.c_str(), &Nodes[i])));
+            EXPECT_TRUE(Succeeded(pSceneRoot->EmplaceChildNode(src.Name.c_str(), &Nodes[i])));
             Nodes[i]->SetLocalTransform(src.LocalTransform);
         }
         for (size_t i = 0; i < Scene.Nodes.size(); ++i)
@@ -385,7 +387,6 @@ struct ImportedFixture
         ASSERT_TRUE(Succeeded(CreateTestWorld(pEngine, &pWorld, "BuiltTemplateWorld")));
         Gem::TGemPtr<XWorldObject> pInstance;
         ASSERT_TRUE(Succeeded(pWorld->EmplaceWorldObject(pTemplate, nullptr, &pInstance)));
-        ASSERT_TRUE(Succeeded(pInstance->Attach(pWorld->GetRootNode(), false)));
 
         std::unique_ptr<ufbx_scene, decltype(&ufbx_free_scene)> posed(nullptr, &ufbx_free_scene);
         if (!clipName.empty())

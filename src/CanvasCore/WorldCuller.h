@@ -71,6 +71,9 @@ public:
     size_t GetMeshCount() const { return m_MeshCount; }
     size_t GetLightCount() const { return m_LightCount; }
 
+    // The tracker of the nodes with elements in the culled graph, which reports them to the culler
+    SceneChangeTracker &GetChangeTracker() { return m_ChangeTracker; }
+
 private:
     enum class EntryType : uint8_t { Free, Mesh, Light };
 

@@ -128,8 +128,10 @@ cameraDesc.FovAngle = static_cast<float>(Canvas::Math::Pi / 4);
 cameraDesc.NearClip = 0.1f;
 cameraDesc.FarClip  = 1000.f;
 
-Gem::TGemPtr<Canvas::XSceneNode> pCameraNode;
-pWorld->GetRootNode()->EmplaceChildNode("CameraNode", &pCameraNode);
+// Every node belongs to a world object; this one's root node holds the camera
+Gem::TGemPtr<Canvas::XWorldObject> pViewer;
+pWorld->EmplaceWorldObject(nullptr, "Viewer", &pViewer);
+Canvas::XSceneNode *pCameraNode = pViewer->GetRootNode();
 pCameraNode->SetLocalTranslation({0.f, -5.f, 2.f, 0.f});
 Gem::TGemPtr<Canvas::XCamera> pCamera;
 pCameraNode->EmplaceCamera(cameraDesc, "MainCamera", &pCamera);
@@ -138,9 +140,9 @@ pCameraNode->EmplaceCamera(cameraDesc, "MainCamera", &pCamera);
 Gem::TGemPtr<Canvas::XGfxMeshData> pMeshData;
 pDevice->CreateMeshData(vertexCount, positions, normals, &pMeshData, "Cube");
 
-Gem::TGemPtr<Canvas::XSceneNode> pMeshNode;
-pWorld->GetRootNode()->EmplaceChildNode("CubeNode", &pMeshNode);
-pMeshNode->EmplaceMeshInstance(pMeshData, "CubeInstance", nullptr);
+Gem::TGemPtr<Canvas::XWorldObject> pCube;
+pWorld->EmplaceWorldObject(nullptr, "Cube", &pCube);
+pCube->GetRootNode()->EmplaceMeshInstance(pMeshData, "CubeInstance", nullptr);
 
 // 8. Render loop: one view of the whole back buffer, seen by the camera
 Gem::TGemPtr<Canvas::XGfxSurface> pBackBuffer;

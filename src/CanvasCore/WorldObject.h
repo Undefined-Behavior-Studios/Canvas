@@ -31,9 +31,9 @@ public:
         GEM_INTERFACE_ENTRY_AGGREGATE(XEventSource, &m_EventSource)
     END_GEM_INTERFACE_MAP()
 
-    // Makes the object with its root node: a node in pScope, the scope of its world's nodes,
-    // named rootName, with no parent, no children, and no elements, which it keeps for its whole life.
-    CWorldObject(XEngine *pEngine, const std::shared_ptr<NodeScope> &pScope, _In_opt_z_ const char *rootName);
+    // Makes the object with its root node, which it keeps for its whole life: a node named
+    // rootName, with no parent, no children, and no elements, that belongs to the object.
+    CWorldObject(XEngine *pEngine, _In_opt_z_ const char *rootName);
 
     void Initialize() {}
     void Uninitialize();
@@ -51,7 +51,7 @@ public:
     void ClearWorld() { m_pWorld = nullptr; m_pUniqueName = nullptr; m_RemovalPending = false; }
 
     // Whether the object is due for removal: the world object it was attached to was removed,
-    // and its world removes it at its next Update unless the object is moved or detached first.
+    // and its world removes it at its next Update unless the object is moved first.
     // Set by the world, and cleared by any move of the object's root node.
     bool IsRemovalPending() const { return m_RemovalPending; }
     void SetRemovalPending(bool pending) { m_RemovalPending = pending; }
@@ -73,7 +73,7 @@ public: // XWorldObject methods
     GEMMETHOD_(XSceneNode *, GetRootNode)() final { return m_pRootNode.Get(); }
     GEMMETHOD_(XSceneNode *, FindNode)(_In_opt_z_ const char *name) final;
     GEMMETHOD(Attach)(_In_ XSceneNode *pParent, bool keepWorldTransform) final;
-    GEMMETHOD(Detach)() final;
+    GEMMETHOD(AttachToWorld)(bool keepWorldTransform) final;
     GEMMETHOD_(const char *, GetUniqueName)() final { return m_pUniqueName ? m_pUniqueName->c_str() : nullptr; }
 
     // The root node as its implementation type.

@@ -110,7 +110,10 @@ public:
 
     void Initialize(Canvas::XWorld* pWorld)
     {
-        Canvas::XSceneNode* pRoot = pWorld->GetRootNode();
+        // The sun, moon, and ambient fill are the nodes of one world object
+        Gem::TGemPtr<Canvas::XWorldObject> pSky;
+        Gem::ThrowGemError(pWorld->EmplaceWorldObject(nullptr, "Sky", &pSky));
+        Canvas::XSceneNode* pRoot = pSky->GetRootNode();
         Gem::ThrowGemError(pRoot->EmplaceChildNode("SunNode", &m_pSunNode));
         Gem::ThrowGemError(pRoot->EmplaceChildNode("MoonNode", &m_pMoonNode));
         Gem::ThrowGemError(pRoot->EmplaceChildNode("AmbientNode", &m_pAmbientNode));
@@ -564,7 +567,10 @@ class CTerrainApp
             { 0.0f, 1.0f },
         };
 
-        Gem::ThrowGemError(m_pWorld->GetRootNode()->EmplaceChildNode("TerrainRoot", &m_pTerrainRootNode));
+        // The terrain is a world object, whose root node places it
+        Gem::TGemPtr<Canvas::XWorldObject> pTerrain;
+        Gem::ThrowGemError(m_pWorld->EmplaceWorldObject(nullptr, "TerrainRoot", &pTerrain));
+        m_pTerrainRootNode = pTerrain->GetRootNode();
         m_pTerrainRootNode->SetLocalTranslation(
             Canvas::Math::FloatVector4{ matOpts.OriginX, matOpts.OriginY, 0.0f, 1.0f });
 
@@ -959,8 +965,10 @@ public:
             cameraDesc.FarClip  = 4000.0f;
             cameraDesc.FovAngle = static_cast<float>(Canvas::Math::Pi / 3.0);
 
-            Gem::TGemPtr<Canvas::XSceneNode> pCameraNode;
-            Gem::ThrowGemError(pWorld->GetRootNode()->EmplaceChildNode("MainCameraNode", &pCameraNode));
+            // The camera is a world object of its own, which the camera controls move by its root node
+            Gem::TGemPtr<Canvas::XWorldObject> pCameraObject;
+            Gem::ThrowGemError(pWorld->EmplaceWorldObject(nullptr, "MainCameraNode", &pCameraObject));
+            Gem::TGemPtr<Canvas::XSceneNode> pCameraNode = pCameraObject->GetRootNode();
             Gem::TGemPtr<Canvas::XCamera> pCamera;
             Gem::ThrowGemError(pCameraNode->EmplaceCamera(cameraDesc, "MainCamera", &pCamera));
 

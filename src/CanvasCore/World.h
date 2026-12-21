@@ -19,7 +19,7 @@ class CWorld :
 {
 private:
     Gem::TGemPtr<XGfxDevice> m_pDevice;
-    Gem::TGemPtr<XSceneNode> m_pRoot;
+    Gem::TGemPtr<CSceneNode> m_pRoot;     // Internal: the root nodes of top-level world objects are its children
 
     // Render visibility for the scene graph, which XRenderer::RenderSceneGraph queries
     CWorldCuller m_Culler;
@@ -102,9 +102,9 @@ public:
     bool CanRaiseEvents() const { return true; }
     bool IsOnCallbackThread() const { return std::this_thread::get_id() == m_CallbackThread; }
 
-    // Attach and detach one of this world's world objects, for XWorldObject::Attach and Detach.
+    // Attaches one of this world's world objects to pParent, or to the top level when pParent is
+    // nullptr, for XWorldObject::Attach and AttachToWorld.
     Gem::Result AttachObject(CWorldObject *pObject, XSceneNode *pParent, bool keepWorldTransform);
-    Gem::Result DetachObject(CWorldObject *pObject);
 
     // Whether pObject, one of this world's world objects, is active.
     bool IsObjectActive(const CWorldObject *pObject) const { return pObject->GetWorldIndex() < m_ActiveObjectCount; }
@@ -112,16 +112,15 @@ public:
     // The culler of the world's scene graph, which renderers query
     CWorldCuller &GetCuller() { return m_Culler; }
 
-    // The scope of the world's nodes, which its root node makes and its nodes share.
-    const std::shared_ptr<NodeScope> &GetNodeScope() const { return static_cast<CSceneNode *>(m_pRoot.Get())->GetScope(); }
-    
+    // The internal root node of the world's scene graph
+    CSceneNode *GetWorldRoot() { return m_pRoot; }
+
+ 
 public: // XWorld methods
     GEMMETHOD_(XGfxDevice *, GetDevice)() final
     {
         return m_pDevice.Get();
     }
-
-    GEMMETHOD_(XSceneNode *, GetRootNode)();
 
     GEMMETHOD(EmplaceWorldObject)(_In_opt_ XWorldObjectTemplate *pTemplate, _In_opt_z_ const char *name, _Out_opt_ XWorldObject **ppObject) final;
     GEMMETHOD(ActivateObject)(_In_ XWorldObject *pObject) final;

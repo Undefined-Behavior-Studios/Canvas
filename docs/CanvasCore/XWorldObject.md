@@ -2,7 +2,7 @@
 
 The identity and state of something in a world, such as an instance of a [world object template](XWorldObjectTemplate.md). A world object has a scene node as its root node for its whole life, the top of the nodes that [belong to](../../src/CanvasCore/README.md#worlds-and-world-objects) it. The app builds under the root node with [`XSceneNode::EmplaceChildNode`](XSceneNode.md) and the element kinds' `Emplace` methods. The world it is in retains it, and it retains its root node; the root node refers back to it weakly.
 
-Inherits `XObject`. Made in a world by [`XWorld::EmplaceWorldObject`](XWorld.md#emplaceworldobject), and in that world until [`XWorld::RemoveWorldObject`](XWorld.md#removeworldobject). A world object attaches and detaches itself, and its world activates, names, and removes it. A world object is an [event source](XEventSource.md), which `QueryInterface` returns; its callback thread is its world's. A world object raises events only while it is active in a world, and holds the handlers added to it at any time.
+Inherits `XObject`. Made in a world by [`XWorld::EmplaceWorldObject`](XWorld.md#emplaceworldobject), and in that world until [`XWorld::RemoveWorldObject`](XWorld.md#removeworldobject). A world object attaches itself, and its world activates, names, and removes it. A world object is an [event source](XEventSource.md), which `QueryInterface` returns; its callback thread is its world's. A world object raises events only while it is active in a world, and holds the handlers added to it at any time.
 
 ## Methods
 
@@ -22,16 +22,14 @@ XSceneNode *GetRootNode();
 
 Returns a weak pointer to the world object's root node, which [`XWorld::EmplaceWorldObject`](XWorld.md#emplaceworldobject) made with the world object and named after it: a template's instance root, or a node with no children and no elements.
 
-### Attach, Detach
+### Attach, AttachToWorld
 
 ```cpp
 Gem::Result Attach(XSceneNode *pParent, bool keepWorldTransform);
-Gem::Result Detach();
+Gem::Result AttachToWorld(bool keepWorldTransform);
 ```
 
-`Attach` places the world object by [attaching](../../src/CanvasCore/README.md#worlds-and-world-objects) it to `pParent`: its root node, with the root node's subtree, becomes the last child of `pParent`, in one step. When `keepWorldTransform` is true, the root node's local transform changes so that its global matrix stays the same, except for any shear, which a `Transform` cannot hold; otherwise its local transform stays the same. The world objects attached to the world object's nodes move with it. Activation is unchanged.
-
-`Detach` takes the world object's root node, with the root node's subtree, out of its parent, keeping its local transform. The world objects attached to its nodes are detached with it. The world object stays in its world, and its activation is unchanged. Detaching a world object that is not placed changes nothing, except that a world object due for removal stays in its world.
+`Attach` [attaches](../../src/CanvasCore/README.md#worlds-and-world-objects) the world object to `pParent`, a node of another world object in its world: its root node, with the root node's subtree, becomes the last child of `pParent`, in one step. `AttachToWorld` returns the world object to the top level of its world the same way: its root node becomes the last child of the world's root. When `keepWorldTransform` is true, the root node's local transform changes so that its global matrix stays the same, except for any shear, which a `Transform` cannot hold; otherwise its local transform stays the same. The world objects attached to the world object's nodes move with it. Activation is unchanged, and a world object due for removal that either method moves stays in its world.
 
 | Result        | When                                                                                                     |
 |---------------|----------------------------------------------------------------------------------------------------------|
