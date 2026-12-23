@@ -44,7 +44,7 @@ A schema's parameters each have one of the [value types](Events.md#values) event
 | Value type | In a parameter | Examples |
 |---|---|---|
 | `Bool`, `Int`, `Float`, `Vector2`, `Vector3`, `Vector4`, `Color`, `String`, `Enum`, `AssetPath` | A value of the type | `Locked`, `OpenAngle`, `Tint`, `DisplayName` |
-| `NodeReference` | A scene node of the binding's world object | A door's hinge |
+| `NodeReference` | A node of the binding's world object, by its index | A door's hinge |
 | `BindingReference` | Another binding of the binding's world object, or of a world object its instantiation created | The switch that opens a door |
 
 A parameter is a single value or an **array** of values of its parameter type, as its schema declares, such as waypoints or a spawn list.
@@ -137,7 +137,7 @@ struct XBehaviorBinding : public XObject
     GEMMETHOD(GetEnumParam)(const char *name, uint32_t index, uint32_t *pValueIndex) = 0;
     GEMMETHOD(GetEnumParamName)(const char *name, uint32_t index, const char **ppValue) = 0;
     GEMMETHOD(GetAssetPathParam)(const char *name, uint32_t index, const char **ppPath) = 0;
-    GEMMETHOD(GetNodeParam)(const char *name, uint32_t index, XSceneNode **ppNode) = 0;              // weak pointer
+    GEMMETHOD(GetNodeParam)(const char *name, uint32_t index, uint32_t *pNode) = 0;                  // a node index of the binding's world object
     GEMMETHOD(GetBindingParam)(const char *name, uint32_t index, XBehaviorBinding **ppBinding) = 0;  // weak pointer
 
     GEMMETHOD_(bool, IsEnabled)() = 0;
@@ -324,9 +324,9 @@ public:
 
     void OnUpdate(float dtime) override
     {
-        XSceneNode *pHinge = nullptr;
-        GetBinding()->GetNodeParam("Hinge", 0, &pHinge);
-        // Turns pHinge toward m_OpenAngle
+        uint32_t hinge = 0;
+        GetBinding()->GetNodeParam("Hinge", 0, &hinge);
+        // Turns node hinge of the binding's world object toward m_OpenAngle
     }
 
     GEMMETHOD_(void, Open)() override;      // XDoor

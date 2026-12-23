@@ -38,7 +38,7 @@ A value has one of these value types:
 | `String` | UTF-8 text | `DisplayName` |
 | `Enum` | One of the value names its declaration lists, in order | `Inward` or `Outward` |
 | `AssetPath` | An asset path, as UTF-8 text | An `Image`, or a bundle to spawn |
-| `NodeReference` | A scene node | A door's hinge |
+| `NodeReference` | A node: a world object and the index of one of its nodes | A door's hinge |
 | `BindingReference` | A behavior binding | The switch that opens a door |
 | `ObjectReference` | A Canvas object, such as a world object, a world, or a world request, which its user queries for the interface it needs | The world object a world released |
 
@@ -54,7 +54,11 @@ struct Value
         float               Float;
         float               Vector[4];  // Vector2, Vector3, Vector4, Color
         const char         *Text;       // String, AssetPath, and Enum, by value name
-        XSceneNode         *pNode;      // NodeReference
+        struct
+        {
+            XWorldObject   *pObject;
+            uint32_t        Index;
+        }                   Node;       // NodeReference
         XBehaviorBinding   *pBinding;   // BindingReference
         XObject      *pObject;    // ObjectReference
     };
