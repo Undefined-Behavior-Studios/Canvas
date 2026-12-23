@@ -239,7 +239,7 @@ Canvas calls a behavior's lifecycle callbacks on its engine's [update thread](..
 1. **OnCreate**, with the behavior's binding, once the binding's world object is in a world and the instantiation that created the world object, including the world objects of its nested instances, is complete. For a binding whose behavior comes from its type's factory, Canvas calls `CreateBehavior` immediately before OnCreate. A factory whose `CreateBehavior` fails, or a behavior whose `OnCreate` fails, has its failure logged, and the binding has no behavior and receives no further callback.
 2. **OnActivate**, after OnCreate when its world object is active, and when its world object becomes active; **OnDeactivate** when its world object becomes inactive.
 3. **OnUpdate**, with the step of its world's [clock](../src/CanvasCore/README.md#clocks), while its world object is active and its binding is enabled.
-4. **OnDestroy**, when its binding is removed, or its world object is removed from its world, with `XWorld::RemoveWorldObject` or as a world object due for removal. A behavior whose world object is active receives OnDeactivate first. The binding then releases the behavior.
+4. **OnDestroy**, when its binding is removed, or its world object is removed from its world, with `XSceneGraph::RemoveWorldObject` or as a world object due for removal. A behavior whose world object is active receives OnDeactivate first. The binding then releases the behavior.
 
 A disabled binding's behavior receives OnActivate and OnDeactivate like any other, and no OnUpdate.
 
