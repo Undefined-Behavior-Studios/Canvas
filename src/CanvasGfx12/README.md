@@ -654,7 +654,7 @@ CanvasCore owns the scene graph and UI graph; CanvasGfx12 consumes them during r
 
 ### Scene Graph
 
-An `XWorld` holds a scene graph, a hierarchical transform graph. Each `XSceneNode` carries a local rotation (quaternion), translation, and scale. Global transforms are computed lazily with dirty-flag propagation, avoiding redundant matrix recomputation when only a few nodes change.
+An `XWorld` holds a scene graph, a hierarchy of world objects, each holding an array of nodes. Each node carries a local rotation (quaternion), translation, and scale. Global transforms are computed lazily with dirty-flag propagation, avoiding redundant matrix recomputation when only a few nodes change.
 
 During `Update`, the scene graph marks dirty transforms and propagates them down the hierarchy. `XRenderer::RenderSceneGraph` then culls the scene graph to a camera's frustum and describes what it reaches as a world of the frame description: a mesh item of each material group of each mesh instance, and a light item of each enabled light.
 

@@ -106,7 +106,7 @@ Between `BeginFrame` and `EndFrame`, the renderer builds the frame's description
 
 Each world has a culler. It keeps the world-space bounds of the renderable elements of the world's scene graph, and of the volume each light reaches, in dynamic bounding volume trees: an element or light enters its tree when it is added to the scene graph and leaves when it is removed, and each holds bounds enlarged slightly beyond its own, so small moves leave the tree as it is. Lights that reach everywhere, such as directional and ambient lights, reach every query.
 
-The scene graph reports its changes to the culler as they happen, as nodes move, nodes and elements are added and removed, and meshes and lights change. The culler applies them when it is next queried, so each query sees the scene graph as it stands, including changes made after `XWorld::Update`, such as a camera that follows its target.
+The scene graph reports its changes to the culler as they happen, as nodes move, world objects and scene elements are added and removed, and meshes and lights change. The culler applies them when it is next queried, so each query sees the scene graph as it stands, including changes made after `XWorld::Update`, such as a camera that follows its target.
 
 A culler answers queries by shape. It keeps its bounds between queries, and hands each query's caller the renderable elements and lights that the shape intersects:
 
@@ -150,7 +150,7 @@ Drawing a view is the same for every view, whatever is drawn into it: the target
 | `XRenderer::BeginView` | `Unavailable` | Called outside a frame, or a view has begun and has yet to end |
 | `XRenderer::EndView`, `RenderSceneGraph`, `RenderUIGraph` | `Unavailable` | Called between views |
 | `XRenderer::RenderSceneGraph`, `RenderUIGraph` | `BadPointer` | The camera or UI graph is `nullptr` |
-| `XRenderer::RenderSceneGraph` | `Unavailable` | The camera's node is outside its world's scene graph; the view is unchanged |
+| `XRenderer::RenderSceneGraph` | `Unavailable` | The camera is off its world object, after `XWorldObject::RemoveSceneElement`; the view is unchanged |
 | `XRenderer::RenderSceneGraph`, `RenderUIGraph` | `InvalidArg` | The camera's world or the UI graph belongs to another engine, and so another device; the view is unchanged |
 | `XRenderer::EndFrame` | `Unavailable` | Called outside a frame, or a view has begun and has yet to end |
 | `XRenderer::EndFrame`, `XRenderer::Present` | Other | The render queue's failure |
