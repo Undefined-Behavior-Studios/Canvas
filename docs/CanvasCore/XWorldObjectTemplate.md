@@ -1,6 +1,6 @@
 # XWorldObjectTemplate
 
-An [asset](../../src/CanvasCore/README.md#assets) that [`XWorld::EmplaceWorldObject`](XWorld.md#emplaceworldobject) instantiates as a world object. A template holds tables, each indexed from 0: template nodes, listed parents first, among them its sockets, and the meshes, cameras, and lights on them, skeletons, animation targets, and animation clips. It also retains the device resources its meshes draw with, its mesh data, materials, and textures, which every instance shares. A template does not change once created, and any thread may call its methods.
+An [asset](../../src/CanvasCore/README.md#assets) that [`XSceneGraph::EmplaceWorldObject`](XSceneGraph.md#emplaceworldobject) instantiates as a world object. A template holds tables, each indexed from 0: template nodes, listed parents first, among them its sockets, and the meshes, cameras, and lights on them, skeletons, animation targets, and animation clips. It also retains the device resources its meshes draw with, its mesh data, materials, and textures, which every instance shares. A template does not change once created, and any thread may call its methods.
 
 Inherits [`XObject`](XObject.md). Created by [`XAssetLibrary::CreateWorldObjectTemplate`](XAssetLibrary.md#createworldobjecttemplate).
 

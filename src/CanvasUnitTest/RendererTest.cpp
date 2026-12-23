@@ -164,7 +164,7 @@ TEST(RendererTest, SceneGraphFollowsTheView)
     ASSERT_TRUE(Succeeded(CreateTestWorld(f.pEngine, &pWorld, "World")));
     XSceneNode *pRoot = EmplaceSceneRoot(pWorld);
     Gem::TGemPtr<XWorldObject> pCameraObject;
-    ASSERT_TRUE(Succeeded(pWorld->EmplaceWorldObject(nullptr, "CameraRig", &pCameraObject)));
+    ASSERT_TRUE(Succeeded(pWorld->GetSceneGraph()->EmplaceWorldObject(nullptr, "CameraRig", &pCameraObject)));
     Gem::TGemPtr<XSceneNode> pCameraNode;
     auto pCamera = AddCamera(pCameraObject->GetRootNode(), pCameraNode);
     auto pAhead = AddTriangle(f, pRoot, FloatVector4(10.0f, 0.0f, 0.0f, 1.0f));
@@ -223,7 +223,7 @@ TEST(RendererTest, SceneGraphFollowsTheView)
     EXPECT_TRUE(f.Recorder().Frames[1].Worlds[0].LightItems.empty());
 
     // A camera whose node the world deleted, or that has no node, renders nothing
-    ASSERT_TRUE(Succeeded(pWorld->RemoveWorldObject(pCameraObject)));
+    ASSERT_TRUE(Succeeded(pWorld->GetSceneGraph()->RemoveWorldObject(pCameraObject)));
     pCameraObject = nullptr;
     pCameraNode = nullptr;
     ASSERT_TRUE(Succeeded(pWorld->Update(0.0f)));

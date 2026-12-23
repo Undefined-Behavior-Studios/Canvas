@@ -139,7 +139,7 @@ struct CullerFixture
         CreateTestEngineAndDevice(pEngine, pDevice);
         EXPECT_TRUE(Succeeded(CreateTestWorld(pEngine, &pWorld)));
         pRoot = EmplaceSceneRoot(pWorld);
-        pCuller = &static_cast<CWorld*>(pWorld.Get())->GetCuller();
+        pCuller = &static_cast<CSceneGraph*>(pWorld->GetSceneGraph())->GetCuller();
     }
 };
 
@@ -220,13 +220,13 @@ TEST(WorldCullerTest, WorldObjectsInactiveQueuedAndDeleted)
     auto pTriangle = MakeTriangle(f.pDevice, kOrigin);
 
     Gem::TGemPtr<XWorldObject> pObject, pRider;
-    EXPECT_TRUE(Succeeded(f.pWorld->EmplaceWorldObject(nullptr, "Platform", &pObject)));
+    EXPECT_TRUE(Succeeded(f.pWorld->GetSceneGraph()->EmplaceWorldObject(nullptr, "Platform", &pObject)));
     XSceneNode* pParent = pObject->GetRootNode();
     pParent->SetLocalTranslation(kInView);
     MakeMesh(pParent, pTriangle);
     auto pChildMesh = MakeMesh(MakeNode(pParent, FloatVector4(5.0f, 0.0f, 0.0f, 1.0f)), pTriangle);
     MakeLight(MakeNode(pParent, kOrigin), LightType::Point, 1.0f);
-    EXPECT_TRUE(Succeeded(f.pWorld->EmplaceWorldObject(nullptr, "Rider", &pRider)));
+    EXPECT_TRUE(Succeeded(f.pWorld->GetSceneGraph()->EmplaceWorldObject(nullptr, "Rider", &pRider)));
     auto pRiderMesh = MakeMesh(pRider->GetRootNode(), pTriangle);
     EXPECT_TRUE(Succeeded(pRider->Attach(pParent, false)));
     EXPECT_EQ(f.pCuller->GetMeshCount(), 3u);
@@ -236,16 +236,16 @@ TEST(WorldCullerTest, WorldObjectsInactiveQueuedAndDeleted)
     EXPECT_EQ(found.Lights.size(), 1u);
 
     // Inactive: left out, with the active rider found
-    EXPECT_TRUE(Succeeded(f.pWorld->DeactivateObject(pObject)));
+    EXPECT_TRUE(Succeeded(f.pWorld->GetSceneGraph()->DeactivateObject(pObject)));
     found = Query(*f.pCuller);
     EXPECT_EQ(found.Meshes, std::vector<XMeshInstance*>{ pRiderMesh.Get() });
     EXPECT_TRUE(found.Lights.empty());
     EXPECT_EQ(f.pCuller->GetMeshCount(), 3u);
-    EXPECT_TRUE(Succeeded(f.pWorld->ActivateObject(pObject)));
+    EXPECT_TRUE(Succeeded(f.pWorld->GetSceneGraph()->ActivateObject(pObject)));
     EXPECT_EQ(Query(*f.pCuller).Meshes.size(), 3u);
 
     // Queued: left out until the next update deletes it, with the rider that no handler moves
-    EXPECT_TRUE(Succeeded(f.pWorld->RemoveWorldObject(pObject)));
+    EXPECT_TRUE(Succeeded(f.pWorld->GetSceneGraph()->RemoveWorldObject(pObject)));
     found = Query(*f.pCuller);
     EXPECT_EQ(found.Meshes, std::vector<XMeshInstance*>{ pRiderMesh.Get() });
     EXPECT_TRUE(found.Lights.empty());

@@ -126,7 +126,7 @@ TEST(SceneChangeTrackerTest, ReportsElementChanges)
     Gem::TGemPtr<XLight> pLight;
     Gem::TGemPtr<XMeshInstance> pMesh;
 
-    SceneChangeTracker& tracker = static_cast<CWorld*>(pWorld.Get())->GetCuller().GetChangeTracker();
+    SceneChangeTracker& tracker = static_cast<CSceneGraph*>(pWorld->GetSceneGraph())->GetCuller().GetChangeTracker();
     pNode->GetGlobalMatrix();
 
     EXPECT_TRUE(Succeeded(pNode->EmplaceLight(LightDesc{ LightType::Spot }, nullptr, &pLight)));
@@ -205,12 +205,12 @@ TEST(SceneStructureListenerTest, ReportsStructureChanges)
     Gem::TGemPtr<XWorld> pWorld;
     EXPECT_TRUE(Succeeded(CreateTestWorld(pEngine, &pWorld)));
 
-    CSceneNode* pWorldRoot = static_cast<CWorld*>(pWorld.Get())->GetWorldRoot();
+    CSceneNode* pWorldRoot = static_cast<CSceneGraph*>(pWorld->GetSceneGraph())->GetWorldRoot();
     RecordingListener listener;
     pWorldRoot->SetStructureListener(&listener);
 
     Gem::TGemPtr<XWorldObject> pObject;
-    EXPECT_TRUE(Succeeded(pWorld->EmplaceWorldObject(nullptr, "Object", &pObject)));
+    EXPECT_TRUE(Succeeded(pWorld->GetSceneGraph()->EmplaceWorldObject(nullptr, "Object", &pObject)));
     EXPECT_EQ(listener.Take(), Calls{ "Added Object" });
 
     auto pBranch = MakeNamedChild(pObject->GetRootNode(), "Branch");
@@ -235,7 +235,7 @@ TEST(SceneStructureListenerTest, ReportsStructureChanges)
     EXPECT_EQ(listener.Take(), Calls{ "Unbinding from LeafB" });
 
     // A world object leaves the graph when the world deletes it, at its next update
-    EXPECT_TRUE(Succeeded(pWorld->RemoveWorldObject(pObject)));
+    EXPECT_TRUE(Succeeded(pWorld->GetSceneGraph()->RemoveWorldObject(pObject)));
     EXPECT_EQ(listener.Take(), Calls{});
     pObject = nullptr;
     pBranch = pLeafA = pLeafB = nullptr;

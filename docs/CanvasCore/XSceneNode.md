@@ -2,7 +2,7 @@
 
 A node in a scene graph. A node has a local transform, an ordered list of children, and the scene elements on it, such as meshes, lights, and cameras. A node retains its children and its elements, and refers to its parent weakly. A node [belongs to](../../src/CanvasCore/README.md#worlds-and-world-objects) one [world object](XWorldObject.md) for its whole life, and is in the scene graph of that world object's [world](XWorld.md). A node can be a world object's root node.
 
-Inherits `XObject`. Made in a world object by [`EmplaceChildNode`](#emplacechildnode) of one of its nodes, and by [`XWorld::EmplaceWorldObject`](XWorld.md#emplaceworldobject), which makes the world object's root node and an instance's nodes.
+Inherits `XObject`. Made in a world object by [`EmplaceChildNode`](#emplacechildnode) of one of its nodes, and by [`XSceneGraph::EmplaceWorldObject`](XSceneGraph.md#emplaceworldobject), which makes the world object's root node and an instance's nodes.
 
 ## Transforms
 

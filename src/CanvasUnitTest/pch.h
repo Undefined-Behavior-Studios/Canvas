@@ -91,7 +91,7 @@ inline Gem::Result CreateTestWorld(Canvas::XEngine *pEngine, Canvas::XWorld **pp
 inline Canvas::XSceneNode *EmplaceSceneRoot(Canvas::XWorld *pWorld, const char *name = "Scene")
 {
     Gem::TGemPtr<Canvas::XWorldObject> pObject;
-    EXPECT_TRUE(Gem::Succeeded(pWorld->EmplaceWorldObject(nullptr, name, &pObject)));
+    EXPECT_TRUE(Gem::Succeeded(pWorld->GetSceneGraph()->EmplaceWorldObject(nullptr, name, &pObject)));
     return pObject ? pObject->GetRootNode() : nullptr;
 }
 

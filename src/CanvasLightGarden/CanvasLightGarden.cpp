@@ -265,7 +265,7 @@ public:
 
     void Build(const GardenConfig& cfg)
     {
-        Gem::ThrowGemError(m_pWorld->EmplaceWorldObject(nullptr, "Garden", &m_pGarden));
+        Gem::ThrowGemError(m_pWorld->GetSceneGraph()->EmplaceWorldObject(nullptr, "Garden", &m_pGarden));
 
         // ---- Shared meshes (one of each, instanced many times) -----
         Gem::ThrowGemError(CreateMeshFromCpu(m_pDevice, BuildUnitPlane(), "FloorPlane", &m_pFloorMesh));
@@ -727,7 +727,7 @@ private:
 
         // The camera is a world object of its own, which the camera controls move by its root node
         Gem::TGemPtr<Canvas::XWorldObject> pCameraObject;
-        Gem::ThrowGemError(m_pWorld->EmplaceWorldObject(nullptr, "MainCameraNode", &pCameraObject));
+        Gem::ThrowGemError(m_pWorld->GetSceneGraph()->EmplaceWorldObject(nullptr, "MainCameraNode", &pCameraObject));
         m_pCameraNode = pCameraObject->GetRootNode();
         Gem::ThrowGemError(m_pCameraNode->EmplaceCamera(desc, "MainCamera", &m_pCamera));
 

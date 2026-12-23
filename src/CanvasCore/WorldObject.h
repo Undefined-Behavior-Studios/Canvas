@@ -11,16 +11,16 @@
 namespace Canvas
 {
 
-class CWorld;
+class CSceneGraph;
 
 //------------------------------------------------------------------------------------------------
 class CWorldObject :
     public TObject<XWorldObject>
 {
-    CWorld *m_pWorld = nullptr;                     // Weak pointer; set by the world, cleared by Delete
+    CSceneGraph *m_pSceneGraph = nullptr;           // Weak pointer; set by the scene graph, cleared by Delete
     Gem::TGemPtr<CSceneNode> m_pRootNode;           // The root node refers back to this object weakly
     size_t m_WorldIndex = 0;
-    const std::string *m_pUniqueName = nullptr;     // Points at its world's copy, in the world's unique-name map
+    const std::string *m_pUniqueName = nullptr;     // Points at its scene graph's copy, in its unique-name map
     bool m_RemovalPending = false;
     bool m_Queued = false;
     Gem::TAggregate<TEventSource<CWorldObject>, CWorldObject> m_EventSource;
@@ -39,19 +39,20 @@ public:
     void Initialize() {}
     void Uninitialize();
 
-    // The object's event source, and what it asks of the object.  A world object has its world's
-    // callback thread, and raises events while it is active.
+    // The object's event source, and what it asks of the object.  A world object has its scene
+    // graph's callback thread, and raises events while it is active.
     TEventSource<CWorldObject> &GetEventSource() { return m_EventSource; }
-    bool HasCallbackThread() const { return m_pWorld != nullptr; }
+    bool HasCallbackThread() const { return m_pSceneGraph != nullptr; }
     bool IsOnCallbackThread() const;
     bool CanRaiseEvents() const;
 
-    // Set by the world that makes the object.
-    void SetWorld(CWorld *pWorld) { m_pWorld = pWorld; }
+    // Set by the scene graph that makes the object.
+    void SetSceneGraph(CSceneGraph *pSceneGraph) { m_pSceneGraph = pSceneGraph; }
+    CSceneGraph *GetSceneGraphImpl() const { return m_pSceneGraph; }
 
-    // Deletes the object's contents, for its world's deletion point or the world's destruction:
-    // releases its root node, and with it the object's nodes, and drops its world and unique
-    // name.  Using the object afterward is undefined.
+    // Deletes the object's contents, for its scene graph's deletion point or its world's
+    // destruction: releases its root node, and with it the object's nodes, and drops its scene
+    // graph and unique name.  Using the object afterward is undefined.
     void Delete();
 
     // Whether the object is active in its world: active, and not queued for deletion.  An

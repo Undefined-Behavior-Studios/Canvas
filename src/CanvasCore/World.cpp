@@ -12,7 +12,7 @@ namespace Canvas
 {
 
 //------------------------------------------------------------------------------------------------
-CWorld::CWorld(XEngine *pEngine, XGfxDevice *pDevice) :
+CSceneGraph::CSceneGraph(XEngine *pEngine, XGfxDevice *pDevice) :
     TObject(pEngine),
     m_pDevice(pDevice),
     m_Culler(pDevice),
@@ -21,19 +21,25 @@ CWorld::CWorld(XEngine *pEngine, XGfxDevice *pDevice) :
 }
 
 //------------------------------------------------------------------------------------------------
-void CWorld::Initialize()
+void CSceneGraph::Initialize()
 {
     Gem::ThrowGemError(CSceneNode::Create(m_pEngine, nullptr, "WorldRoot", &m_pRoot)); // throw(Gem::GemError)
-    m_pRoot->SetWorldRoot(this);
+    m_pRoot->SetRootSceneGraph(this);
     m_Culler.Initialize(m_pRoot);
 }
 
 //------------------------------------------------------------------------------------------------
-void CWorld::Uninitialize()
+void CSceneGraph::Uninitialize()
 {
-    // Nodes the app still holds reach no world through the world root
+    DeleteContents();
+}
+
+//------------------------------------------------------------------------------------------------
+void CSceneGraph::DeleteContents()
+{
+    // Nodes the app still holds reach no scene graph through the world root
     if (m_pRoot)
-        m_pRoot->ClearRootWorld();
+        m_pRoot->ClearRootSceneGraph();
 
     // Teardown deletes the world's contents and raises no events
     m_DeletionQueue.clear();
@@ -49,16 +55,22 @@ void CWorld::Uninitialize()
 }
 
 //------------------------------------------------------------------------------------------------
-GEMMETHODIMP CWorld::EmplaceWorldObject(XWorldObjectTemplate *pTemplate, const char *name, XWorldObject **ppObject)
+GEMMETHODIMP_(XWorld *) CSceneGraph::GetWorld()
 {
-    CFunctionSentinel sentinel("XWorld::EmplaceWorldObject", m_pEngine->GetLogger());
+    return m_pWorld;
+}
+
+//------------------------------------------------------------------------------------------------
+GEMMETHODIMP CSceneGraph::EmplaceWorldObject(XWorldObjectTemplate *pTemplate, const char *name, XWorldObject **ppObject)
+{
+    CFunctionSentinel sentinel("XSceneGraph::EmplaceWorldObject", m_pEngine->GetLogger());
 
     if (ppObject)
         *ppObject = nullptr;
 
     if (pTemplate && pTemplate->GetEngine() != m_pEngine)
     {
-        Canvas::LogError(m_pEngine->GetLogger(), "XWorld::EmplaceWorldObject: the template was created by another engine");
+        Canvas::LogError(m_pEngine->GetLogger(), "XSceneGraph::EmplaceWorldObject: the template was created by another engine");
         return Gem::Result::InvalidArg;
     }
 
@@ -81,7 +93,7 @@ GEMMETHODIMP CWorld::EmplaceWorldObject(XWorldObjectTemplate *pTemplate, const c
         const size_t index = m_WorldObjects.size();
         m_WorldObjects.push_back(pObject);
         pObject->SetWorldIndex(index);
-        pObject->SetWorld(this);
+        pObject->SetSceneGraph(this);
         SwapObjects(index, m_ActiveObjectCount);
         ++m_ActiveObjectCount;
 
@@ -101,7 +113,7 @@ GEMMETHODIMP CWorld::EmplaceWorldObject(XWorldObjectTemplate *pTemplate, const c
 }
 
 //------------------------------------------------------------------------------------------------
-CWorldObject *CWorld::FindObject(XWorldObject *pObject) const
+CWorldObject *CSceneGraph::FindObject(XWorldObject *pObject) const
 {
     if (!pObject)
         return nullptr;
@@ -113,7 +125,7 @@ CWorldObject *CWorld::FindObject(XWorldObject *pObject) const
 }
 
 //------------------------------------------------------------------------------------------------
-void CWorld::SwapObjects(size_t a, size_t b)
+void CSceneGraph::SwapObjects(size_t a, size_t b)
 {
     if (a == b)
         return;
@@ -123,7 +135,7 @@ void CWorld::SwapObjects(size_t a, size_t b)
 }
 
 //------------------------------------------------------------------------------------------------
-GEMMETHODIMP CWorld::ActivateObject(XWorldObject *pObject)
+GEMMETHODIMP CSceneGraph::ActivateObject(XWorldObject *pObject)
 {
     CWorldObject *pImpl = FindObject(pObject);
     if (!pImpl)
@@ -140,7 +152,7 @@ GEMMETHODIMP CWorld::ActivateObject(XWorldObject *pObject)
 }
 
 //------------------------------------------------------------------------------------------------
-GEMMETHODIMP CWorld::DeactivateObject(XWorldObject *pObject)
+GEMMETHODIMP CSceneGraph::DeactivateObject(XWorldObject *pObject)
 {
     CWorldObject *pImpl = FindObject(pObject);
     if (!pImpl)
@@ -157,7 +169,7 @@ GEMMETHODIMP CWorld::DeactivateObject(XWorldObject *pObject)
 }
 
 //------------------------------------------------------------------------------------------------
-void CWorld::EraseObject(size_t index)
+void CSceneGraph::EraseObject(size_t index)
 {
     // Keep the active range contiguous, then move the object to the end and drop it
     if (index < m_ActiveObjectCount)
@@ -216,7 +228,7 @@ static Gem::Result ReparentKeepingWorld(CSceneNode *pNode, CSceneNode *pParent,
 }
 
 //------------------------------------------------------------------------------------------------
-Gem::Result CWorld::AttachObject(CWorldObject *pObject, XSceneNode *pParentNode, bool keepWorldTransform)
+Gem::Result CSceneGraph::AttachObject(CWorldObject *pObject, XSceneNode *pParentNode, bool keepWorldTransform)
 {
     CSceneNode *pObjectRoot = pObject->GetRoot();
     CSceneNode *pParent = m_pRoot;
@@ -230,9 +242,9 @@ Gem::Result CWorld::AttachObject(CWorldObject *pObject, XSceneNode *pParentNode,
 
         pParent = static_cast<CSceneNode *>(pParentNode);
         CWorldObject *pParentObject = pParent->GetWorldObjectImpl();
-        if (!pParentObject || pParentObject->GetWorld() != this)
+        if (!pParentObject || pParentObject->GetSceneGraphImpl() != this)
         {
-            Canvas::LogError(m_pEngine->GetLogger(), "XWorldObject::Attach: the parent node is in another world");
+            Canvas::LogError(m_pEngine->GetLogger(), "XWorldObject::Attach: the parent node is in another scene graph");
             return Gem::Result::InvalidArg;
         }
     }
@@ -264,7 +276,7 @@ Gem::Result CWorld::AttachObject(CWorldObject *pObject, XSceneNode *pParentNode,
 }
 
 //------------------------------------------------------------------------------------------------
-GEMMETHODIMP CWorld::RemoveWorldObject(XWorldObject *pObject)
+GEMMETHODIMP CSceneGraph::RemoveWorldObject(XWorldObject *pObject)
 {
     CWorldObject *pImpl = FindObject(pObject);
     if (!pImpl)
@@ -319,7 +331,7 @@ static void LogRetainedNodes(XLogger *pLogger, CWorldObject *pObject)
         XSceneNode *pNode = stack.back();
         stack.pop_back();
         if (const unsigned long others = OtherReferences(pNode, 1))
-            Canvas::LogWarn(pLogger, "XWorld: scene node '%s' of world object '%s' is deleted while %lu other references retain it; using it is undefined",
+            Canvas::LogWarn(pLogger, "XSceneGraph: scene node '%s' of world object '%s' is deleted while %lu other references retain it; using it is undefined",
                 pNode->GetName() ? pNode->GetName() : "", objectName, others);
         for (XSceneNode *pChild = pNode->GetFirstChild(); pChild; pChild = pNode->GetNextChild(pChild))
         {
@@ -330,7 +342,7 @@ static void LogRetainedNodes(XLogger *pLogger, CWorldObject *pObject)
 }
 
 //------------------------------------------------------------------------------------------------
-void CWorld::DeleteObject(Gem::TGemPtr<CWorldObject> pObject)
+void CSceneGraph::DeleteObject(Gem::TGemPtr<CWorldObject> pObject)
 {
     EraseObject(pObject->GetWorldIndex());
 
@@ -343,7 +355,7 @@ void CWorld::DeleteObject(Gem::TGemPtr<CWorldObject> pObject)
     {
     }
     if (const unsigned long others = OtherReferences(pObject, 1))
-        Canvas::LogWarn(m_pEngine->GetLogger(), "XWorld: world object '%s' is deleted while %lu other references retain it; using it is undefined",
+        Canvas::LogWarn(m_pEngine->GetLogger(), "XSceneGraph: world object '%s' is deleted while %lu other references retain it; using it is undefined",
             pObject->GetName() ? pObject->GetName() : "", others);
 #endif
 
@@ -352,12 +364,12 @@ void CWorld::DeleteObject(Gem::TGemPtr<CWorldObject> pObject)
 
 //------------------------------------------------------------------------------------------------
 // Erases pObject's unique-name entry, if it has one, and clears its pointer to the entry's string.
-void CWorld::ReleaseUniqueName(CWorldObject *pObject)
+void CSceneGraph::ReleaseUniqueName(CWorldObject *pObject)
 {
     if (!FindObject(pObject))
     {
         Canvas::LogError(m_pEngine->GetLogger(),
-            "CWorld::ReleaseUniqueName: the world object is not one of this world's world objects");
+            "CSceneGraph::ReleaseUniqueName: the world object is not one of this scene graph's world objects");
         return;
     }
 
@@ -369,7 +381,7 @@ void CWorld::ReleaseUniqueName(CWorldObject *pObject)
     if (it == m_UniqueNames.end() || it->second != pObject)
     {
         Canvas::LogError(m_pEngine->GetLogger(),
-            "CWorld::ReleaseUniqueName: unique name '%s' is not this world object's entry", pName->c_str());
+            "CSceneGraph::ReleaseUniqueName: unique name '%s' is not this world object's entry", pName->c_str());
         return;
     }
 
@@ -378,7 +390,7 @@ void CWorld::ReleaseUniqueName(CWorldObject *pObject)
 }
 
 //------------------------------------------------------------------------------------------------
-GEMMETHODIMP CWorld::SetUniqueName(XWorldObject *pObject, const char *uniqueName)
+GEMMETHODIMP CSceneGraph::SetUniqueName(XWorldObject *pObject, const char *uniqueName)
 {
     CWorldObject *pImpl = FindObject(pObject);
     if (!pImpl)
@@ -399,7 +411,7 @@ GEMMETHODIMP CWorld::SetUniqueName(XWorldObject *pObject, const char *uniqueName
         {
             const char *name = pObject->GetName();
             Canvas::LogError(m_pEngine->GetLogger(),
-                "XWorld::SetUniqueName: '%s' is already the unique name of another world object; "
+                "XSceneGraph::SetUniqueName: '%s' is already the unique name of another world object; "
                 "world object '%s' keeps its unique name", uniqueName, name ? name : "");
             return Gem::Result::AlreadyExists;
         }
@@ -421,12 +433,38 @@ GEMMETHODIMP CWorld::SetUniqueName(XWorldObject *pObject, const char *uniqueName
 }
 
 //------------------------------------------------------------------------------------------------
-GEMMETHODIMP_(XWorldObject *) CWorld::FindObject(const char *uniqueName)
+GEMMETHODIMP_(XWorldObject *) CSceneGraph::FindObject(const char *uniqueName)
 {
     if (!uniqueName)
         return nullptr;
     auto it = m_UniqueNames.find(std::string_view(uniqueName));
     return it != m_UniqueNames.end() ? it->second : nullptr;
+}
+
+//------------------------------------------------------------------------------------------------
+CWorld::CWorld(XEngine *pEngine, XGfxDevice *pDevice) :
+    TObject(pEngine),
+    m_pDevice(pDevice)
+{
+}
+
+//------------------------------------------------------------------------------------------------
+void CWorld::Initialize()
+{
+    Gem::ThrowGemError(TObject<XSceneGraph>::CreateAndRegister(&m_pSceneGraph, m_pEngine, "SceneGraph", m_pDevice.Get())); // throw(Gem::GemError)
+    m_pSceneGraph->SetWorld(this);
+}
+
+//------------------------------------------------------------------------------------------------
+void CWorld::Uninitialize()
+{
+    // Teardown deletes the scene graph's contents and raises no events.  A scene graph the app
+    // still holds reaches no world.
+    if (m_pSceneGraph)
+    {
+        m_pSceneGraph->DeleteContents();
+        m_pSceneGraph->SetWorld(nullptr);
+    }
 }
 
 //------------------------------------------------------------------------------------------------
@@ -469,7 +507,7 @@ GEMMETHODIMP CWorld::RemoveUIGraph(XUIGraph *pGraph)
 }
 
 //------------------------------------------------------------------------------------------------
-Gem::Result CWorld::DeleteQueuedObjects()
+Gem::Result CSceneGraph::DeleteQueuedObjects()
 {
     if (m_DeletionQueue.empty())
         return Gem::Result::Success;
@@ -598,16 +636,28 @@ GEMMETHODIMP CWorld::Update(float dtime)
 //------------------------------------------------------------------------------------------------
 Gem::Result CWorld::UpdateContents(float dtime)
 {
-    // The deletion points of the world and of its UI graphs
-    Gem::Result result = DeleteQueuedObjects();
+    // The deletion points of the scene graph and of the UI graphs
+    Gem::Result result = m_pSceneGraph->DeleteQueuedObjects();
     for (size_t i = 0; Gem::Succeeded(result) && i < m_UIGraphs.size(); ++i)
         result = static_cast<CUIGraph *>(m_UIGraphs[i].Get())->DeleteQueuedNodes();
     if (Gem::Failed(result))
         return result;
 
-    // Releasing expired handlers runs app code, so it waits until the walks are done.  A world
-    // object queued during the update is left as it is.
+    // Releasing expired handlers runs app code, so it waits until the walks are done.
     CExpiredHandlerRelease release;
+    result = m_pSceneGraph->UpdateObjects(dtime, release);
+    for (size_t i = 0; Gem::Succeeded(result) && i < m_UIGraphs.size(); ++i)
+        result = static_cast<CUIGraph *>(m_UIGraphs[i].Get())->UpdateNodes(release);
+
+    release.Release();
+    return result;
+}
+
+//------------------------------------------------------------------------------------------------
+Gem::Result CSceneGraph::UpdateObjects(float dtime, CExpiredHandlerRelease &release)
+{
+    // A world object queued during the update is left as it is
+    Gem::Result result = Gem::Result::Success;
     for (size_t i = 0; Gem::Succeeded(result) && i < m_ActiveObjectCount; ++i)
     {
         if (m_WorldObjects[i]->IsQueued())
@@ -615,11 +665,7 @@ Gem::Result CWorld::UpdateContents(float dtime)
         m_WorldObjects[i]->GetEventSource().CollectExpiredHandlers(release);
         result = m_WorldObjects[i]->Update(dtime);
     }
-    for (size_t i = 0; Gem::Succeeded(result) && i < m_UIGraphs.size(); ++i)
-        result = static_cast<CUIGraph *>(m_UIGraphs[i].Get())->UpdateNodes(release);
     m_EventSource.CollectExpiredHandlers(release);
-
-    release.Release();
     return result;
 }
 

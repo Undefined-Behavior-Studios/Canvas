@@ -112,7 +112,7 @@ public:
     {
         // The sun, moon, and ambient fill are the nodes of one world object
         Gem::TGemPtr<Canvas::XWorldObject> pSky;
-        Gem::ThrowGemError(pWorld->EmplaceWorldObject(nullptr, "Sky", &pSky));
+        Gem::ThrowGemError(pWorld->GetSceneGraph()->EmplaceWorldObject(nullptr, "Sky", &pSky));
         Canvas::XSceneNode* pRoot = pSky->GetRootNode();
         Gem::ThrowGemError(pRoot->EmplaceChildNode("SunNode", &m_pSunNode));
         Gem::ThrowGemError(pRoot->EmplaceChildNode("MoonNode", &m_pMoonNode));
@@ -569,7 +569,7 @@ class CTerrainApp
 
         // The terrain is a world object, whose root node places it
         Gem::TGemPtr<Canvas::XWorldObject> pTerrain;
-        Gem::ThrowGemError(m_pWorld->EmplaceWorldObject(nullptr, "TerrainRoot", &pTerrain));
+        Gem::ThrowGemError(m_pWorld->GetSceneGraph()->EmplaceWorldObject(nullptr, "TerrainRoot", &pTerrain));
         m_pTerrainRootNode = pTerrain->GetRootNode();
         m_pTerrainRootNode->SetLocalTranslation(
             Canvas::Math::FloatVector4{ matOpts.OriginX, matOpts.OriginY, 0.0f, 1.0f });
@@ -849,7 +849,7 @@ class CTerrainApp
         bg.MoonColor         = moonColor;
         bg.MoonAngularRadius = 0.05f;    // ~3 deg
 
-        m_pWorld->SetBackground(&bg);
+        m_pWorld->GetSceneGraph()->SetBackground(&bg);
     }
 
 public:
@@ -967,7 +967,7 @@ public:
 
             // The camera is a world object of its own, which the camera controls move by its root node
             Gem::TGemPtr<Canvas::XWorldObject> pCameraObject;
-            Gem::ThrowGemError(pWorld->EmplaceWorldObject(nullptr, "MainCameraNode", &pCameraObject));
+            Gem::ThrowGemError(pWorld->GetSceneGraph()->EmplaceWorldObject(nullptr, "MainCameraNode", &pCameraObject));
             Gem::TGemPtr<Canvas::XSceneNode> pCameraNode = pCameraObject->GetRootNode();
             Gem::TGemPtr<Canvas::XCamera> pCamera;
             Gem::ThrowGemError(pCameraNode->EmplaceCamera(cameraDesc, "MainCamera", &pCamera));

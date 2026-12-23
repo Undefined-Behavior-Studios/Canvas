@@ -21,7 +21,7 @@ CWorldObject::CWorldObject(XEngine *pEngine, const char *rootName) :
 //------------------------------------------------------------------------------------------------
 bool CWorldObject::IsOnCallbackThread() const
 {
-    return m_pWorld && m_pWorld->IsOnCallbackThread();
+    return m_pSceneGraph && m_pSceneGraph->IsOnCallbackThread();
 }
 
 //------------------------------------------------------------------------------------------------
@@ -33,7 +33,7 @@ bool CWorldObject::CanRaiseEvents() const
 //------------------------------------------------------------------------------------------------
 bool CWorldObject::IsActive() const
 {
-    return m_pWorld && m_pWorld->IsObjectActive(this);
+    return m_pSceneGraph && m_pSceneGraph->IsObjectActive(this);
 }
 
 //------------------------------------------------------------------------------------------------
@@ -57,7 +57,7 @@ void CWorldObject::Delete()
     if (m_pRootNode)
         ClearNodeWorldObjects(m_pRootNode);
     m_pRootNode = nullptr;
-    m_pWorld = nullptr;
+    m_pSceneGraph = nullptr;
     m_pUniqueName = nullptr;
     m_RemovalPending = false;
 }
@@ -72,7 +72,7 @@ void CWorldObject::Uninitialize()
 //------------------------------------------------------------------------------------------------
 GEMMETHODIMP_(XWorld *) CWorldObject::GetWorld()
 {
-    return m_pWorld;
+    return m_pSceneGraph ? m_pSceneGraph->GetWorld() : nullptr;
 }
 
 //------------------------------------------------------------------------------------------------
@@ -119,13 +119,13 @@ GEMMETHODIMP CWorldObject::Attach(XSceneNode *pParent, bool keepWorldTransform)
         Canvas::LogError(m_pEngine->GetLogger(), "XWorldObject::Attach: no parent node; AttachToWorld returns a world object to the top level");
         return Gem::Result::InvalidArg;
     }
-    return m_pWorld->AttachObject(this, pParent, keepWorldTransform);
+    return m_pSceneGraph->AttachObject(this, pParent, keepWorldTransform);
 }
 
 //------------------------------------------------------------------------------------------------
 GEMMETHODIMP CWorldObject::AttachToWorld(bool keepWorldTransform)
 {
-    return m_pWorld->AttachObject(this, nullptr, keepWorldTransform);
+    return m_pSceneGraph->AttachObject(this, nullptr, keepWorldTransform);
 }
 
 //------------------------------------------------------------------------------------------------

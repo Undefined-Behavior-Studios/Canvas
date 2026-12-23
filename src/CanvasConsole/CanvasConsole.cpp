@@ -53,7 +53,7 @@ int main()
     result = pSession->EmplaceWorld(nullptr, &pWorld);
 
     Gem::TGemPtr<Canvas::XWorldObject> pObject;
-    result = pWorld->EmplaceWorldObject(nullptr, "Console", &pObject);
+    result = pWorld->GetSceneGraph()->EmplaceWorldObject(nullptr, "Console", &pObject);
 
     DumpNode(pObject->GetRootNode(), "");
 }

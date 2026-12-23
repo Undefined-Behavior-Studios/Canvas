@@ -23,13 +23,14 @@ Every interface follows the CanvasCore [thread rules](../../src/CanvasCore/READM
 | [`XPlugin`](XPlugin.md)                           | The entry point of a plugin module         |
 | [`XRenderer`](XRenderer.md)                       | Draws frames of views                      |
 | [`XSceneElement`](XSceneElement.md)               | Something a scene node places in a world   |
+| [`XSceneGraph`](XSceneGraph.md)                   | A world's world objects and background     |
 | [`XSceneNode`](XSceneNode.md)                     | A node in a scene graph                    |
 | [`XSkeletonInstance`](XSkeletonInstance.md)       | The pose of a skeleton in an instance      |
 | [`XUIElement`](XUIElement.md)                     | Something a UI node draws                  |
 | [`XUIGraph`](XUIGraph.md)                         | A tree of screen-space UI                  |
 | [`XUINode`](XUINode.md)                           | A node in a UI graph                       |
 | [`XUITextElement`](XUITextElement.md)             | Text in a UI graph                         |
-| [`XWorld`](XWorld.md)                             | A world and its world objects              |
+| [`XWorld`](XWorld.md)                             | A scene graph and its UI graphs            |
 | [`XWorldObject`](XWorldObject.md)                 | A world object                             |
 | [`XWorldObjectTemplate`](XWorldObjectTemplate.md) | A template for world objects               |
 
@@ -133,7 +134,7 @@ struct DoorOpenedEvent
 };
 ```
 
-Canvas declares its own event types this way, such as the [world event](XWorld.md#events) `ParentRemovedEvent`.
+Canvas declares its own event types this way, such as the [scene graph event](XSceneGraph.md#events) `ParentRemovedEvent`.
 
 ### RegisterEventType
 
