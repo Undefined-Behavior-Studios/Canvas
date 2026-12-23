@@ -460,7 +460,7 @@ class CApp
 
         // The default lights are the nodes of one world object
         Gem::TGemPtr<Canvas::XWorldObject> pLights;
-        Gem::ThrowGemError(pWorld->EmplaceWorldObject(nullptr, "DefaultLights", &pLights));
+        Gem::ThrowGemError(pWorld->GetSceneGraph()->EmplaceWorldObject(nullptr, "DefaultLights", &pLights));
 
         Gem::TGemPtr<Canvas::XSceneNode> pAmbientNode;
         Gem::ThrowGemError(pLights->GetRootNode()->EmplaceChildNode("DefaultAmbientLightNode", &pAmbientNode));
@@ -583,7 +583,7 @@ class CApp
         // Instantiate the template into the world
         // -----------------------------------------------------------------
         Gem::TGemPtr<Canvas::XWorldObject> pInstance;
-        Gem::ThrowGemError(pWorld->EmplaceWorldObject(pTemplate, nullptr, &pInstance));
+        Gem::ThrowGemError(pWorld->GetSceneGraph()->EmplaceWorldObject(pTemplate, nullptr, &pInstance));
 
         m_pTemplate = pTemplate;
         m_pInstance = pInstance;
@@ -792,7 +792,7 @@ public:
             cameraDesc.FovAngle = float(Canvas::Math::Pi / 4);
             // The camera is a world object of its own, which the camera controls move by its root node
             Gem::TGemPtr<Canvas::XWorldObject> pCameraObject;
-            Gem::ThrowGemError(pWorld->EmplaceWorldObject(nullptr, "MainCameraNode", &pCameraObject));
+            Gem::ThrowGemError(pWorld->GetSceneGraph()->EmplaceWorldObject(nullptr, "MainCameraNode", &pCameraObject));
             Gem::TGemPtr<Canvas::XSceneNode> pCameraNode = pCameraObject->GetRootNode();
             Gem::TGemPtr<Canvas::XCamera> pCamera;
             Gem::ThrowGemError(pCameraNode->EmplaceCamera(cameraDesc, "MainCamera", &pCamera));

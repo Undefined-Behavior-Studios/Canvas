@@ -2,7 +2,7 @@
 
 The playback of a [world object template](XWorldObjectTemplate.md)'s animation clips in one instance of the template. A controller animates its instance's nodes and skeleton instances, its **targets**, and holds its own playback state: the active clip, the time in it, and any cross-fade. The clips' keyframes are shared by every instance of the template, so instances of one template animate independently, each at its own point in its own clip. A controller is not a scene element: it has no bounds and is on no node.
 
-Inherits `XObject`. Created by [`XWorld::EmplaceWorldObject`](XWorld.md#emplaceworldobject) for an instance of a template that has animation clips, and held by the instance root, whose [`XSceneNode::GetAnimationController`](XSceneNode.md#getanimationcontroller) returns it. The controller animates the nodes of that instance, wherever the instance root is.
+Inherits `XObject`. Created by [`XSceneGraph::EmplaceWorldObject`](XSceneGraph.md#emplaceworldobject) for an instance of a template that has animation clips, and held by the instance root, whose [`XSceneNode::GetAnimationController`](XSceneNode.md#getanimationcontroller) returns it. The controller animates the nodes of that instance, wherever the instance root is.
 
 ## Clips
 

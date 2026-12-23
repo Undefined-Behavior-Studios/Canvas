@@ -59,6 +59,7 @@ namespace Canvas
 
 // Forward declarations
 struct XWorld;
+struct XSceneGraph;
 struct XWorldObject;
 struct XCamera;
 struct XLight;
@@ -485,7 +486,7 @@ constexpr uint32_t AnimationValueComponents(AnimationValueType type) noexcept
 }
 
 // What an animation target is, and the value type of every type but Value.  A scene node
-// target is the scene node that XWorld::EmplaceWorldObject makes for template node Index; a
+// target is the scene node that XSceneGraph::EmplaceWorldObject makes for template node Index; a
 // bone target is bone Index of the skeleton instance for skeleton SkeletonIndex.
 enum class AnimationTargetType : uint32_t
 {
@@ -894,17 +895,19 @@ XLight : public XSceneElement
 };
 
 //------------------------------------------------------------------------------------------------
-// XWorld - a scene graph, the world objects in it, and the state they share.  A world is an event
-// source, which QueryInterface reaches as XEventSource, and raises ParentRemovedEvent and
-// ObjectRemovedEvent from inside Update.
+// XSceneGraph - a world's scene graph: its world objects and its background.  The world creates
+// its scene graph with itself and holds it for its whole life (see XWorld::GetSceneGraph).  A
+// scene graph is an event source, which QueryInterface reaches as XEventSource, and raises
+// ParentRemovedEvent and ObjectRemovedEvent from inside its world's XWorld::Update.
 struct
-XWorld : public XObject
+XSceneGraph : public XObject
 {
-    GEM_INTERFACE_DECLARE(XWorld, 0x0645957A47DEB7B4);
+    GEM_INTERFACE_DECLARE(XSceneGraph, 0xD979B21EB86365D5);
 
-    GEMMETHOD_(XGfxDevice *, GetDevice)() = 0;
+    // Returns a weak pointer to the world that created the scene graph.
+    GEMMETHOD_(XWorld *, GetWorld)() = 0;
 
-    // Makes a world object in this world, which retains it until RemoveWorldObject, with a new
+    // Makes a world object in this scene graph, which retains it until RemoveWorldObject, with a new
     // root node named after the world object: an instance of pTemplate, whose root node is the
     // instance root, or, when pTemplate is nullptr, a world object whose root node has no
     // children and no elements, under which the app builds.  The world object starts active and
@@ -913,34 +916,48 @@ XWorld : public XObject
     // when pTemplate was created by another engine.
     GEMMETHOD(EmplaceWorldObject)(_In_opt_ XWorldObjectTemplate *pTemplate, _In_opt_z_ const char *name, _Out_opt_ XWorldObject **ppObject) = 0;
 
-    // A world object is active or inactive, and starts active.  Update updates the active world
-    // objects and leaves the inactive ones as they are.  Activating an active world object, or
-    // deactivating an inactive one, changes nothing.  Each returns Gem::Result::NotFound when
-    // pObject is not one of this world's world objects.
+    // A world object is active or inactive, and starts active.  XWorld::Update updates the active
+    // world objects and leaves the inactive ones as they are.  Activating an active world object,
+    // or deactivating an inactive one, changes nothing.  Each returns Gem::Result::NotFound when
+    // pObject is not one of this scene graph's world objects.
     GEMMETHOD(ActivateObject)(_In_ XWorldObject *pObject) = 0;
     GEMMETHOD(DeactivateObject)(_In_ XWorldObject *pObject) = 0;
 
-    // Puts pObject in this world's deletion queue.  A queued world object stays in its place,
-    // treated as inactive, and every reference to it stays valid until the start of the next
-    // Update, the deletion point, which deletes it: the world objects attached to its nodes are
-    // due for removal and queued unless moved (see ParentRemovedEvent), the world announces each
-    // queued world object (see ObjectRemovedEvent), and then deletes it, which frees its unique
-    // name and releases its nodes.  Using a world object after its deletion is undefined.
-    // Removing a queued world object changes nothing.  Returns Gem::Result::NotFound when
-    // pObject is not one of this world's world objects.
+    // Puts pObject in this scene graph's deletion queue.  A queued world object stays in its
+    // place, treated as inactive, and every reference to it stays valid until the start of the
+    // world's next XWorld::Update, the deletion point, which deletes it: the world objects
+    // attached to its nodes are due for removal and queued unless moved (see ParentRemovedEvent),
+    // the scene graph announces each queued world object (see ObjectRemovedEvent), and then
+    // deletes it, which frees its unique name and releases its nodes.  Using a world object after
+    // its deletion is undefined.  Removing a queued world object changes nothing.  Returns
+    // Gem::Result::NotFound when pObject is not one of this scene graph's world objects.
     GEMMETHOD(RemoveWorldObject)(_In_ XWorldObject *pObject) = 0;
 
     GEMMETHOD(SetUniqueName)(_In_ XWorldObject *pObject, _In_opt_z_ const char *uniqueName) = 0;
     GEMMETHOD_(XWorldObject *, FindObject)(_In_opt_z_ const char *uniqueName) = 0;
 
-    // World background (what fills G-buffer pixels with no geometry).
-    // Every world has a background; the default for a newly created
-    // world is opaque black.  Stored by value; any surface referenced
-    // by the desc (sky cubemaps) is held strongly for as long as the
-    // background references it.  Pass nullptr to reset to the default.
+    // The background (what fills G-buffer pixels with no geometry).
+    // Every scene graph has a background; the default for a newly created
+    // world's scene graph is opaque black.  Stored by value; any surface
+    // referenced by the desc (sky cubemaps) is held strongly for as long as
+    // the background references it.  Pass nullptr to reset to the default.
     GEMMETHOD_(void, SetBackground)(const GfxBackgroundDesc *pDesc) = 0;
     // Returns the current background (never nullptr).
     GEMMETHOD_(const GfxBackgroundDesc *, GetBackground)() const = 0;
+};
+
+//------------------------------------------------------------------------------------------------
+// XWorld - a scene graph, the UI graphs drawn over it, and the update that drives them.
+struct
+XWorld : public XObject
+{
+    GEM_INTERFACE_DECLARE(XWorld, 0x09490E88B825BF50);
+
+    GEMMETHOD_(XGfxDevice *, GetDevice)() = 0;
+
+    // Returns a weak pointer to the world's scene graph, which the world creates with itself and
+    // holds for its whole life; never nullptr.
+    GEMMETHOD_(XSceneGraph *, GetSceneGraph)() = 0;
 
     // Makes a UI graph of the world's screen-space UI, such as its HUD and menus, which the world
     // retains until RemoveUIGraph.  Update updates the world's UI graphs after the scene graph, in
@@ -952,11 +969,11 @@ XWorld : public XObject
     // UI graphs.
     GEMMETHOD(RemoveUIGraph)(XUIGraph *pGraph) = 0;
 
-    // Raises the world's events since the previous Update, then updates the active world
-    // objects, then updates the world's UI graphs.
+    // Raises the scene graph's events since the previous Update, then updates the scene graph's
+    // active world objects, then updates the world's UI graphs.
     // Returns Gem::Result::Unavailable when called from inside Update, such as from a handler of
-    // the world's events, and
-    // Gem::Result::WrongThread when called from a thread other than the world's callback thread.
+    // the scene graph's events, and
+    // Gem::Result::WrongThread when called from a thread other than the engine's update thread.
     GEMMETHOD(Update)(float dtime) = 0;
 };
 
@@ -1003,11 +1020,11 @@ XGameSession : public XObject
 // XWorldObject - the identity and state of something in a world, such as an instance of a
 // world object template.  A world object has a root node for its whole life, the top of the
 // scene nodes that belong to it (see XSceneNode::GetWorldObject), which is in its world's scene
-// graph: at the top level, or attached to a node of another world object.  A world retains each
-// of its world objects, and a world object retains its root node; its nodes refer back to it
-// weakly.  Made in a world by XWorld::EmplaceWorldObject, and in that world until the world
-// deletes it, after XWorld::RemoveWorldObject or when the world is destroyed.  A world object is
-// an event source, which QueryInterface reaches as XEventSource.
+// graph: at the top level, or attached to a node of another world object.  A scene graph retains
+// each of its world objects, and a world object retains its root node; its nodes refer back to it
+// weakly.  Made in a scene graph by XSceneGraph::EmplaceWorldObject, and in that scene graph until
+// it deletes it, after XSceneGraph::RemoveWorldObject or when its world is destroyed.  A world
+// object is an event source, which QueryInterface reaches as XEventSource.
 struct
 XWorldObject : public XObject
 {
@@ -1110,7 +1127,7 @@ XMeshInstance : public XSceneElement
 };
 
 //------------------------------------------------------------------------------------------------
-// XWorldObjectTemplate - an asset that XWorld::EmplaceWorldObject instantiates as a world object,
+// XWorldObjectTemplate - an asset that XSceneGraph::EmplaceWorldObject instantiates as a world object,
 // created by XAssetLibrary::CreateWorldObjectTemplate.
 //
 // A template holds tables, indexed from 0: template nodes, the meshes, cameras, and lights on
@@ -1907,7 +1924,7 @@ Gem::Result RaiseEvent(Gem::XGeneric *pSource, const TEvent &args)
 }
 
 //------------------------------------------------------------------------------------------------
-// World events (see the World Events section of the CanvasCore spec)
+// Scene graph events (see the Scene Graph Events section of the CanvasCore spec)
 
 // A world object is due for removal.  Object is the world object.
 struct ParentRemovedEvent

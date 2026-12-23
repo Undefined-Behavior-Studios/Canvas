@@ -555,7 +555,7 @@ Gem::Result CWorldObjectTemplate::Instantiate(CSceneNode *pInstanceRoot)
     catch (const Gem::GemError &e)
     {
         Canvas::LogError(m_pEngine->GetLogger(),
-            "XWorld::EmplaceWorldObject: instantiating the template failed: %s", GemResultString(e.Result()));
+            "XSceneGraph::EmplaceWorldObject: instantiating the template failed: %s", GemResultString(e.Result()));
         return e.Result();
     }
     catch (const std::bad_alloc &)

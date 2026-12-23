@@ -40,15 +40,15 @@ namespace
         return item;
     }
 
-    // The world whose scene graph holds pNode, or nullptr
-    CWorld *FindWorld(XSceneNode *pNode)
+    // The scene graph that holds pNode, or nullptr
+    CSceneGraph *FindSceneGraph(XSceneNode *pNode)
     {
         if (!pNode)
             return nullptr;
         CSceneNode *pTop = static_cast<CSceneNode *>(pNode);
         while (CSceneNode *pParent = pTop->GetParentNode())
             pTop = pParent;
-        return pTop->GetRootWorld();
+        return pTop->GetRootSceneGraph();
     }
 }
 
@@ -159,10 +159,10 @@ GEMMETHODIMP CRenderer::RenderSceneGraph(XCamera *pCamera)
         return Gem::Result::Unavailable;
     if (!pCamera)
         return Gem::Result::BadPointer;
-    CWorld *pWorld = FindWorld(pCamera->GetAttachedNode());
-    if (!pWorld)
+    CSceneGraph *pSceneGraph = FindSceneGraph(pCamera->GetAttachedNode());
+    if (!pSceneGraph)
         return Gem::Result::Unavailable;
-    if (pWorld->GetDevice() != m_pDevice.Get())
+    if (pSceneGraph->GetDevice() != m_pDevice.Get())
         return Gem::Result::InvalidArg;
 
     try
@@ -181,7 +181,7 @@ GEMMETHODIMP CRenderer::RenderSceneGraph(XCamera *pCamera)
             pCamera->GetFovAngle(), aspect, pCamera->GetNearClip(), pCamera->GetFarClip());
         const Math::Frustum frustum = Math::Frustum::FromViewProjection(viewMatrix * projection, /*reverseZ*/ true);
 
-        CWorldCuller &culler = pWorld->GetCuller();
+        CWorldCuller &culler = pSceneGraph->GetCuller();
         culler.QueryFrustum(frustum, m_VisibleMeshes, m_VisibleLights);
 
         // The mesh instances the frustum reaches draw in the view
@@ -224,7 +224,7 @@ GEMMETHODIMP CRenderer::RenderSceneGraph(XCamera *pCamera)
             shadowBounds.ExpandToInclude(item.Bounds);
         }
 
-        const GfxBackgroundDesc &background = *pWorld->GetBackground();
+        const GfxBackgroundDesc &background = *pSceneGraph->GetBackground();
         for (XGfxSurface *pSurface : { background.pSkyboxCubemapA, background.pSkyboxCubemapB, background.pStarsCubemap, background.pMoonTexture })
         {
             if (pSurface)

@@ -2,7 +2,7 @@
 
 The pose of one skeleton in one instance of a [world object template](XWorldObjectTemplate.md). A skeleton instance is a [scene element](XSceneElement.md) on the node whose space the skeleton is in, and its bones are not scene nodes. Each bone has a local transform relative to its parent bone, or, for a root bone, to the node: the position and rotation of its **joint**, the point it pivots about, and its scale. A skinned [mesh instance](XMeshInstance.md) deforms with the bones, and the bones' names and parents are shared by every instance of the template.
 
-Inherits [`XSceneElement`](XSceneElement.md). Created by [`XWorld::EmplaceWorldObject`](XWorld.md#emplaceworldobject), one for each skeleton of the template it instantiates, on the scene node of the skeleton's template node, or on the instance root. The skeleton instance takes the skeleton's name, and retains the template.
+Inherits [`XSceneElement`](XSceneElement.md). Created by [`XSceneGraph::EmplaceWorldObject`](XSceneGraph.md#emplaceworldobject), one for each skeleton of the template it instantiates, on the scene node of the skeleton's template node, or on the instance root. The skeleton instance takes the skeleton's name, and retains the template.
 
 ## Bones
 

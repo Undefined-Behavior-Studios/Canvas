@@ -15,7 +15,7 @@ namespace Canvas
 {
 
 class CWorldObject;
-class CWorld;
+class CSceneGraph;
 
 //------------------------------------------------------------------------------------------------
 template<class _Base>
@@ -275,13 +275,13 @@ public: // XSceneNode methods
     // the world.
     void Unlink();
 
-    // Whether this node is a world's root node.  Set by the world that creates it.
+    // Whether this node is a scene graph's root node.  Set by the scene graph that creates it.
     bool IsWorldRoot() const { return m_IsWorldRoot; }
-    void SetWorldRoot(CWorld *pWorld) { m_IsWorldRoot = true; m_pRootWorld = pWorld; }
+    void SetRootSceneGraph(CSceneGraph *pSceneGraph) { m_IsWorldRoot = true; m_pRootSceneGraph = pSceneGraph; }
 
-    // The world whose root node this node is, until the world is uninitialized, or nullptr.
-    CWorld *GetRootWorld() const { return m_pRootWorld; }
-    void ClearRootWorld() { m_pRootWorld = nullptr; }
+    // The scene graph whose root node this node is, until its contents are deleted, or nullptr.
+    CSceneGraph *GetRootSceneGraph() const { return m_pRootSceneGraph; }
+    void ClearRootSceneGraph() { m_pRootSceneGraph = nullptr; }
 
     // Reports this node to its change tracker, if it has one.  Called when its global matrix
     // goes stale, when an element is bound to it, and by its elements when their bounds change.
@@ -312,7 +312,7 @@ private:
 
     CWorldObject *m_pWorldObject = nullptr; // Weak pointer
     bool m_IsWorldRoot = false;
-    CWorld *m_pRootWorld = nullptr; // Weak pointer
+    CSceneGraph *m_pRootSceneGraph = nullptr; // Weak pointer
 
     // Change tracking, maintained by SceneChangeTracker: the tracker this node reports to, how
     // many of its consumers track this node, and this node's index in its changed list, or

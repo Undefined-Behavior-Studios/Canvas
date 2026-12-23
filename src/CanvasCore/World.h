@@ -13,18 +13,23 @@
 namespace Canvas
 {
 
+class CWorld;
+
 //------------------------------------------------------------------------------------------------
-class CWorld :
-    public TObject<XWorld>
+// A world's scene graph: its world objects and its background.  The world creates it with itself
+// and holds it for its whole life; the world's Update drives it.
+class CSceneGraph :
+    public TObject<XSceneGraph>
 {
 private:
+    CWorld *m_pWorld = nullptr;           // Weak pointer; cleared when the world is torn down
     Gem::TGemPtr<XGfxDevice> m_pDevice;
     Gem::TGemPtr<CSceneNode> m_pRoot;     // Internal: the root nodes of top-level world objects are its children
 
     // Render visibility for the scene graph, which XRenderer::RenderSceneGraph queries
     CWorldCuller m_Culler;
 
-    // Background storage.  Every world has a background; default-constructed
+    // Background storage.  Every scene graph has a background; default-constructed
     // GfxBackgroundDesc is opaque black with no cubemap.  The weak surface
     // pointers in m_Background are kept alive by the strong pointers below,
     // which the setter sets with them.
@@ -34,12 +39,9 @@ private:
     Gem::TGemPtr<XGfxSurface>         m_pStarsCubemap;
     Gem::TGemPtr<XGfxSurface>         m_pMoonTexture;
 
-    // The world's UI graphs, in creation order, which is their draw order.
-    std::vector<Gem::TGemPtr<XUIGraph>> m_UIGraphs;
-
-    // The world's world objects, active ones first: [0, m_ActiveObjectCount) are active and the
-    // rest inactive.  Each object stores its index here, so activating or deactivating one is a
-    // swap across the boundary.  Each refers back to the world weakly until it is deleted.
+    // The scene graph's world objects, active ones first: [0, m_ActiveObjectCount) are active and
+    // the rest inactive.  Each object stores its index here, so activating or deactivating one is
+    // a swap across the boundary.  Each refers back to the scene graph weakly until it is deleted.
     std::vector<Gem::TGemPtr<CWorldObject>> m_WorldObjects;
     size_t m_ActiveObjectCount = 0;
 
@@ -55,7 +57,7 @@ private:
     std::unordered_map<std::string, CWorldObject *, UniqueNameHash, std::equal_to<>> m_UniqueNames;
     void ReleaseUniqueName(CWorldObject *pObject);
 
-    // Finds pObject among this world's world objects, or returns nullptr.
+    // Finds pObject among this scene graph's world objects, or returns nullptr.
     CWorldObject *FindObject(XWorldObject *pObject) const;
     void SwapObjects(size_t a, size_t b);
     void EraseObject(size_t index);
@@ -64,68 +66,70 @@ private:
     // m_WorldObjects until the deletion point deletes it.
     std::vector<Gem::TGemPtr<CWorldObject>> m_DeletionQueue;
 
-    // Empties the deletion queue at the deletion point, the start of Update: raises
-    // ParentRemoved for each world object attached to a queued one and queues each one its
-    // handlers leave, raises ObjectRemoved for each queued world object, and, once nothing more
-    // is queued, deletes them.
-    Gem::Result DeleteQueuedObjects();
-
-    // Deletes pObject, whose root node has left the scene graph: erases it from the world,
-    // which frees its unique name, and releases its nodes.  pObject is the last strong
-    // reference the world holds besides its own collection.
+    // Deletes pObject, whose root node has left the scene graph: erases it from the scene graph,
+    // which frees its unique name, and releases its nodes.  pObject is the last strong reference
+    // the scene graph holds besides its own collection.
     void DeleteObject(Gem::TGemPtr<CWorldObject> pObject);
 
-    // Deletes the queued world objects, then updates the world objects and UI graphs.
-    Gem::Result UpdateContents(float dtime);
-
-    // Whether Update is running, which a handler or other code Update calls may not call again.
-    bool m_Updating = false;
-
-    // The thread that created the world.  Update is bound to it, and so are the world's UI graphs.
+    // The thread that created the scene graph, its world's callback thread.
     std::thread::id m_CallbackThread = std::this_thread::get_id();
 
-    Gem::TAggregate<TEventSource<CWorld>, CWorld> m_EventSource;
+    Gem::TAggregate<TEventSource<CSceneGraph>, CSceneGraph> m_EventSource;
 
 public:
     BEGIN_GEM_INTERFACE_MAP()
         GEM_INTERFACE_ENTRY(XObject)
-        GEM_INTERFACE_ENTRY(XWorld)
+        GEM_INTERFACE_ENTRY(XSceneGraph)
         GEM_INTERFACE_ENTRY_AGGREGATE(XEventSource, &m_EventSource)
     END_GEM_INTERFACE_MAP()
 
-    CWorld(XEngine *pEngine, XGfxDevice *pDevice);
+    CSceneGraph(XEngine *pEngine, XGfxDevice *pDevice);
 
     void Initialize();
     void Uninitialize();
 
-    // The world's event source, and what it asks of the world.
-    TEventSource<CWorld> &GetEventSource() { return m_EventSource; }
+    // Called by the world that creates the scene graph, and when it is torn down.
+    void SetWorld(CWorld *pWorld) { m_pWorld = pWorld; }
+
+    // Deletes the scene graph's contents and raises no events, for teardown.
+    void DeleteContents();
+
+    // The scene graph's event source, and what it asks of the scene graph.
+    TEventSource<CSceneGraph> &GetEventSource() { return m_EventSource; }
     bool HasCallbackThread() const { return true; }
     bool CanRaiseEvents() const { return true; }
     bool IsOnCallbackThread() const { return std::this_thread::get_id() == m_CallbackThread; }
 
-    // Attaches one of this world's world objects to pParent, or to the top level when pParent is
-    // nullptr, for XWorldObject::Attach and AttachToWorld.
+    XGfxDevice *GetDevice() const { return m_pDevice.Get(); }
+
+    // Attaches one of this scene graph's world objects to pParent, or to the top level when
+    // pParent is nullptr, for XWorldObject::Attach and AttachToWorld.
     Gem::Result AttachObject(CWorldObject *pObject, XSceneNode *pParent, bool keepWorldTransform);
 
-    // Whether pObject, one of this world's world objects, is active and not queued for deletion.
+    // Whether pObject, one of this scene graph's world objects, is active and not queued for deletion.
     bool IsObjectActive(const CWorldObject *pObject) const
     {
         return pObject->GetWorldIndex() < m_ActiveObjectCount && !pObject->IsQueued();
     }
 
-    // The culler of the world's scene graph, which renderers query
+    // The culler of the scene graph, which renderers query
     CWorldCuller &GetCuller() { return m_Culler; }
 
-    // The internal root node of the world's scene graph
+    // The internal root node of the scene graph
     CSceneNode *GetWorldRoot() { return m_pRoot; }
 
- 
-public: // XWorld methods
-    GEMMETHOD_(XGfxDevice *, GetDevice)() final
-    {
-        return m_pDevice.Get();
-    }
+    // Empties the deletion queue at the deletion point, the start of the world's Update: raises
+    // ParentRemoved for each world object attached to a queued one and queues each one its
+    // handlers leave, raises ObjectRemoved for each queued world object, and, once nothing more
+    // is queued, deletes them.
+    Gem::Result DeleteQueuedObjects();
+
+    // Updates the active world objects that are not queued, and collects the expired handlers of
+    // the scene graph and of the world objects it updates into release.
+    Gem::Result UpdateObjects(float dtime, CExpiredHandlerRelease &release);
+
+public: // XSceneGraph methods
+    GEMMETHOD_(XWorld *, GetWorld)() final;
 
     GEMMETHOD(EmplaceWorldObject)(_In_opt_ XWorldObjectTemplate *pTemplate, _In_opt_z_ const char *name, _Out_opt_ XWorldObject **ppObject) final;
     GEMMETHOD(ActivateObject)(_In_ XWorldObject *pObject) final;
@@ -158,12 +162,60 @@ public: // XWorld methods
     {
         return &m_Background;
     }
+};
+
+//------------------------------------------------------------------------------------------------
+class CWorld :
+    public TObject<XWorld>
+{
+private:
+    Gem::TGemPtr<XGfxDevice> m_pDevice;
+
+    // The world's scene graph, which it creates with itself and holds for its whole life
+    Gem::TGemPtr<CSceneGraph> m_pSceneGraph;
+
+    // The world's UI graphs, in creation order, which is their draw order.
+    std::vector<Gem::TGemPtr<XUIGraph>> m_UIGraphs;
+
+    // Deletes the scene graph's queued world objects and the UI graphs' queued nodes, then
+    // updates the world objects and UI graphs.
+    Gem::Result UpdateContents(float dtime);
+
+    // Whether Update is running, which a handler or other code Update calls may not call again.
+    bool m_Updating = false;
+
+    // The thread that created the world.  Update is bound to it, and so are the world's scene
+    // graph and UI graphs.
+    std::thread::id m_CallbackThread = std::this_thread::get_id();
+
+public:
+    BEGIN_GEM_INTERFACE_MAP()
+        GEM_INTERFACE_ENTRY(XObject)
+        GEM_INTERFACE_ENTRY(XWorld)
+    END_GEM_INTERFACE_MAP()
+
+    CWorld(XEngine *pEngine, XGfxDevice *pDevice);
+
+    void Initialize();
+    void Uninitialize();
+
+    CSceneGraph *GetSceneGraphImpl() const { return m_pSceneGraph.Get(); }
+
+public: // XWorld methods
+    GEMMETHOD_(XGfxDevice *, GetDevice)() final
+    {
+        return m_pDevice.Get();
+    }
+
+    GEMMETHOD_(XSceneGraph *, GetSceneGraph)() final
+    {
+        return m_pSceneGraph.Get();
+    }
 
     GEMMETHOD(EmplaceUIGraph)(_Out_opt_ XUIGraph **ppGraph) final;
     GEMMETHOD(RemoveUIGraph)(XUIGraph *pGraph) final;
 
     GEMMETHOD(Update)(float dtime) final;
-
 };
 
 }

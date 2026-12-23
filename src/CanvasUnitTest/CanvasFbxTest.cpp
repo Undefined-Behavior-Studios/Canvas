@@ -386,7 +386,7 @@ struct ImportedFixture
         Gem::TGemPtr<XWorld> pWorld;
         ASSERT_TRUE(Succeeded(CreateTestWorld(pEngine, &pWorld, "BuiltTemplateWorld")));
         Gem::TGemPtr<XWorldObject> pInstance;
-        ASSERT_TRUE(Succeeded(pWorld->EmplaceWorldObject(pTemplate, nullptr, &pInstance)));
+        ASSERT_TRUE(Succeeded(pWorld->GetSceneGraph()->EmplaceWorldObject(pTemplate, nullptr, &pInstance)));
 
         std::unique_ptr<ufbx_scene, decltype(&ufbx_free_scene)> posed(nullptr, &ufbx_free_scene);
         if (!clipName.empty())
