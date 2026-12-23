@@ -89,7 +89,7 @@ Returns a weak pointer to the world object in this world whose unique name is `u
 
 ## Events
 
-A world raises its removal events from inside `Update`, at the deletion point, on its callback thread. The [World Events](../../src/CanvasCore/README.md#world-events) section of the spec describes them. Canvas declares each as a struct for [`AddHandler`](CanvasCore.md#addhandler):
+A world raises its removal events from inside `Update`, at the deletion point, on its callback thread. The [Scene Graph Events](../../src/CanvasCore/README.md#scene-graph-events) section of the spec describes them. Canvas declares each as a struct for [`AddHandler`](CanvasCore.md#addhandler):
 
 | Event type | Struct | Arguments | Raised when |
 |---|---|---|---|

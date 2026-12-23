@@ -6,7 +6,7 @@ Rendering is split by responsibility:
 
 | Part | Responsibility |
 |---|---|
-| **World** | Content: its scene graph, its world objects, its background, and its UI graphs, kept up to date by `XWorld::Update` |
+| **World** | Content: its scene graph, which holds its world objects and its background, and its UI graphs, kept up to date by `XWorld::Update` |
 | **Frame sequence** | Composition: the views of a frame, in order, and the graphs rendered into each. Written by an app, or by a game session from its content. |
 | **Renderer** | What to draw: CanvasCore's `XRenderer` checks the frame sequence, culls each scene graph for its camera, and turns the graphs into plain data describing the frame |
 | **Culler** | Visibility: for each world, the bounds of the renderable elements and lights of its scene graph, and the ones a camera or light can reach. Internal to CanvasCore. |
