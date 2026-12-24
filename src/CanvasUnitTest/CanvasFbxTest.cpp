@@ -1,7 +1,7 @@
 //================================================================================================
 // CanvasFbxTest -- checks imported FBX transforms against ufbx's own evaluation.
 //
-// The imported node TRS values are loaded into Canvas scene nodes. As imported, every
+// The imported node TRS values are loaded into the nodes of a Canvas world object. As imported, every
 // global matrix must match ufbx's bind pose and the skin must leave the mesh undeformed.
 // Mid-animation, globals must match ufbx's node_to_world and skin palettes (InvBind *
 // boneGlobal) ufbx's per-cluster geometry_to_world.

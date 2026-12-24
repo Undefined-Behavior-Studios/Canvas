@@ -4,6 +4,7 @@
 
 #include "pch.h"
 #include "Animation.h"
+#include "WorldObject.h"
 
 #include <algorithm>
 #include <cmath>
@@ -115,7 +116,7 @@ Transform CAnimationController::BoundTransform::Get() const
     if (pSkeleton)
         return pSkeleton->LocalTransform(Bone);
 
-    return pNode->GetLocalTransform();
+    return pObject->GetNodeTransform(Node);
 }
 
 void CAnimationController::BoundTransform::Set(const Transform &transform) const
@@ -126,7 +127,7 @@ void CAnimationController::BoundTransform::Set(const Transform &transform) const
         return;
     }
 
-    pNode->SetLocalTransform(transform);
+    pObject->SetNodeTransform(Node, transform);
 }
 
 // The value of one property of a transform.
@@ -214,7 +215,7 @@ void CAnimationController::BuildFromTemplate(
     XWorldObjectTemplate* pTemplate,
     const std::vector<AnimTarget>& targets,
     const std::vector<CAnimationClip>& clipDefs,
-    const std::vector<XSceneNode*>& nodes,
+    CWorldObject* pObject,
     const std::vector<CSkeletonInstance*>& skeletons)
 {
     m_pTemplate = pTemplate;     // keep the shared clip data alive for the controller's lifetime
@@ -257,7 +258,8 @@ void CAnimationController::BuildFromTemplate(
             }
             else
             {
-                transform.pNode = nodes[def.Index];
+                transform.pObject = pObject;
+                transform.Node    = def.Index + 1;
             }
             m_Transforms.push_back(transform);
         }
@@ -365,7 +367,7 @@ GEMMETHODIMP CAnimationController::GetTargetValue(uint32_t targetIndex, _Out_ fl
 }
 
 //================================================================================================
-// Update - called each frame by CSceneNode::UpdateObjectNodes
+// Update - called each frame by its world object's Update
 //================================================================================================
 
 GEMMETHODIMP CAnimationController::Update(float dtime)

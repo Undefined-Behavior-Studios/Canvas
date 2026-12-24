@@ -2,7 +2,7 @@
 
 An object created by an [engine](XEngine.md), or by a plugin the engine loaded, and registered with it. The engine keeps a registry of its objects, and logs each object still registered when the engine is destroyed as leaked. An object refers to its engine weakly, so an app releases its objects before their engine.
 
-An object has a name, and several objects may share one. Logs name objects by it, and [`XSceneNode::FindChild`](XSceneNode.md#findchild) and [`XWorldObject::FindNode`](XWorldObject.md#findnode) find scene nodes by it. A [world object](XWorldObject.md)'s [unique name](../../src/CanvasCore/README.md#worlds-and-world-objects), which its world finds it by, is separate from its name.
+An object has a name, and several objects may share one. Logs name objects by it. A [world object](XWorldObject.md)'s [unique name](../../src/CanvasCore/README.md#worlds-and-world-objects), which its world finds it by, is separate from its name.
 
 Inherits `Gem::XGeneric`. Every CanvasCore object but `XEngine`, `XLogger`, and `XPlugin` is an `XObject`.
 
@@ -31,7 +31,7 @@ Returns a weak pointer to the engine the object is registered with, or `nullptr`
 const char *GetTypeName();
 ```
 
-Returns the name of the object's interface, such as `"XSceneNode"`, for logs. The string is valid while the program runs.
+Returns the name of the object's interface, such as `"XCamera"`, for logs. The string is valid while the program runs.
 
 ### Register, Unregister
 

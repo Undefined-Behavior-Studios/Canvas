@@ -418,7 +418,7 @@ class CApp
             return;
         }
 
-        const Canvas::Transform &local = pObject->GetNodeTransform(node);
+        const Canvas::Transform local = pObject->GetNodeTransform(node);
         const Canvas::Math::FloatVector4 localTranslation = local.Translation;
         const Canvas::Math::FloatVector4 localScale = local.Scale;
         const Canvas::Math::FloatMatrix4x4 world = pObject->GetNodeGlobalMatrix(node);

@@ -4,7 +4,7 @@
 
 #pragma once
 
-#include "SceneGraph.h"
+#include "SceneElement.h"
 
 #ifdef _MSC_VER
 #pragma warning(push)
@@ -70,12 +70,6 @@ public:
     
     // XSceneElement methods
     GEMMETHOD(Update)(float) final { return Gem::Result::Success; }
-
-    GEMMETHOD(NotifyNodeContextChanged)(_In_ XSceneNode *pNode) final 
-    { 
-        // Call base class to actually set m_pNode
-        return TSceneElement<XLight>::NotifyNodeContextChanged(pNode);
-    }
 
     // XLight methods - Immutable attributes
     GEMMETHOD_(LightType, GetType)() const final { return m_Type; }

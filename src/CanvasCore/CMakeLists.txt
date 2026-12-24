@@ -15,7 +15,7 @@ add_library(CanvasCore SHARED
     WorldObject.cpp
     WorldObjectTemplate.cpp
     Timer.cpp
-    SceneGraph.cpp
+    SceneElement.cpp
     SceneChangeTracker.cpp
     Skeleton.cpp
     UIElement.cpp
@@ -52,7 +52,7 @@ add_library(CanvasCore SHARED
     GameSession.h
     WorldObject.h
     WorldObjectTemplate.h
-    SceneGraph.h
+    SceneElement.h
     SceneChangeTracker.h
     Skeleton.h
     ScopedUtils.h

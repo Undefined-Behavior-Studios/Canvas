@@ -1,11 +1,11 @@
 //================================================================================================
 // SceneChangeTrackerTest -- a tracker reports each tracked node whose world-space extent may
-// have changed, once per ClearChanges, and nothing else.
+// have changed, once per ClearChanges, and nothing else.  Transform changes are reported when
+// the scene graph composes its transforms.
 //================================================================================================
 
 #include "pch.h"
 #include "SceneChangeTracker.h"
-#include "SceneGraph.h"
 #include "World.h"
 #include "WorldObject.h"
 
@@ -31,18 +31,32 @@ NodeReference MakeChild(const NodeReference& parent)
     return MakeNamedChild(parent, nullptr);
 }
 
-// The scene node that holds node, which a tracker tracks.
-XSceneNode* SceneNode(const NodeReference& node)
+CWorldObject* ObjectOf(const NodeReference& node)
 {
-    return static_cast<CWorldObject*>(node.pObject)->GetNodeImpl(node.Index, "SceneNode");
+    return static_cast<CWorldObject*>(node.pObject);
+}
+
+void Track(SceneChangeTracker& tracker, const NodeReference& node)
+{
+    tracker.Track(ObjectOf(node), node.Index);
+}
+
+void Untrack(SceneChangeTracker& tracker, const NodeReference& node)
+{
+    tracker.Untrack(ObjectOf(node), node.Index);
+}
+
+// Composes the transforms of the world's scene graph, which reports the changed matrices.
+void Compose(XWorld* pWorld)
+{
+    static_cast<CSceneGraph*>(pWorld->GetSceneGraph())->ComposeTransforms();
 }
 
 size_t ReportCount(const SceneChangeTracker& tracker, const NodeReference& node)
 {
     const auto& changed = tracker.GetChangedNodes();
-    XSceneNode* pNode = SceneNode(node);
-    return static_cast<size_t>(std::count_if(changed.begin(), changed.end(),
-        [pNode](XSceneNode* p) { return p == pNode; }));
+    const SceneNodeKey key{ ObjectOf(node), node.Index };
+    return static_cast<size_t>(std::count(changed.begin(), changed.end(), key));
 }
 
 const FloatVector4 kOffset(1.0f, 2.0f, 3.0f, 1.0f);
@@ -64,12 +78,14 @@ TEST(SceneChangeTrackerTest, ReportsTrackedNodesOnce)
     auto untracked = MakeChild(scene);
 
     SceneChangeTracker tracker;
-    tracker.Track(SceneNode(tracked));
+    Track(tracker, tracked);
     EXPECT_TRUE(tracker.GetChangedNodes().empty());
 
     SetNodeTranslation(tracked.pObject, tracked.Index, kOffset);
     SetNodeScale(tracked.pObject, tracked.Index, FloatVector4(2.0f, 2.0f, 2.0f, 0.0f));
     SetNodeTranslation(untracked.pObject, untracked.Index, kOffset);
+    EXPECT_TRUE(tracker.GetChangedNodes().empty()) << "Reported when composed";
+    Compose(pWorld);
     EXPECT_EQ(size_t(1), ReportCount(tracker, tracked));
     EXPECT_EQ(size_t(0), ReportCount(tracker, untracked));
 
@@ -77,14 +93,15 @@ TEST(SceneChangeTrackerTest, ReportsTrackedNodesOnce)
     EXPECT_TRUE(tracker.GetChangedNodes().empty());
 
     SetNodeTranslation(tracked.pObject, tracked.Index, kOffset);
+    Compose(pWorld);
     EXPECT_EQ(size_t(1), ReportCount(tracker, tracked));
 
-    tracker.Untrack(SceneNode(tracked));
+    Untrack(tracker, tracked);
     EXPECT_TRUE(tracker.GetChangedNodes().empty());
 }
 
-// Moving an ancestor reports tracked descendants, including after a ClearChanges that followed
-// an earlier ancestor move nobody read the descendants' matrices for.
+// Moving an ancestor reports tracked descendants once, and so does moving the node a world
+// object is attached to.
 TEST(SceneChangeTrackerTest, ReportsDescendantsOfMovedAncestors)
 {
     Gem::TGemPtr<XEngine> pEngine;
@@ -98,23 +115,36 @@ TEST(SceneChangeTrackerTest, ReportsDescendantsOfMovedAncestors)
     auto parent = MakeChild(grandparent);
     auto child = MakeChild(parent);
 
+    Gem::TGemPtr<XWorldObject> pPassenger;
+    EXPECT_TRUE(Succeeded(pWorld->GetSceneGraph()->EmplaceWorldObject(nullptr, "Passenger", &pPassenger)));
+    EXPECT_TRUE(Succeeded(pPassenger->Move(parent.pObject, parent.Index, false)));
+    const NodeReference passenger{ pPassenger, 0 };
+
     SceneChangeTracker tracker;
-    child.pObject->GetNodeGlobalMatrix(child.Index);
-    tracker.Track(SceneNode(child));
+    Compose(pWorld);
+    Track(tracker, child);
+    Track(tracker, passenger);
 
     SetNodeTranslation(parent.pObject, parent.Index, kOffset);
+    Compose(pWorld);
     EXPECT_EQ(size_t(1), ReportCount(tracker, child));
+    EXPECT_EQ(size_t(1), ReportCount(tracker, passenger)) << "Attached to the moved node";
     tracker.ClearChanges();
 
     SetNodeTranslation(grandparent.pObject, grandparent.Index, kOffset);
+    SetNodeTranslation(parent.pObject, parent.Index, FloatVector4(0.0f, 0.0f, 0.0f, 1.0f));
+    Compose(pWorld);
     EXPECT_EQ(size_t(1), ReportCount(tracker, child));
+    EXPECT_EQ(size_t(1), ReportCount(tracker, passenger));
     tracker.ClearChanges();
 
-    SetNodeTranslation(grandparent.pObject, grandparent.Index, FloatVector4(0.0f, 0.0f, 0.0f, 1.0f));
-    SetNodeTranslation(parent.pObject, parent.Index, FloatVector4(0.0f, 0.0f, 0.0f, 1.0f));
+    SetNodeTranslation(child.pObject, child.Index, kOffset);
+    Compose(pWorld);
     EXPECT_EQ(size_t(1), ReportCount(tracker, child));
+    EXPECT_EQ(size_t(0), ReportCount(tracker, passenger)) << "On a node the move does not reach";
 
-    tracker.Untrack(SceneNode(child));
+    Untrack(tracker, child);
+    Untrack(tracker, passenger);
 }
 
 // Changing an element's bounds reports its node to the tracker of its world's culler, which
@@ -170,16 +200,18 @@ TEST(SceneChangeTrackerTest, TrackNests)
 
     SceneChangeTracker tracker;
     node.pObject->GetNodeGlobalMatrix(node.Index);
-    tracker.Track(SceneNode(node));
-    tracker.Track(SceneNode(node));
+    Track(tracker, node);
+    Track(tracker, node);
 
-    tracker.Untrack(SceneNode(node));
+    Untrack(tracker, node);
     SetNodeTranslation(node.pObject, node.Index, kOffset);
+    Compose(pWorld);
     EXPECT_EQ(size_t(1), ReportCount(tracker, node));
 
-    tracker.Untrack(SceneNode(node));
+    Untrack(tracker, node);
     EXPECT_TRUE(tracker.GetChangedNodes().empty());
     SetNodeTranslation(node.pObject, node.Index, FloatVector4(0.0f, 0.0f, 0.0f, 1.0f));
+    Compose(pWorld);
     EXPECT_TRUE(tracker.GetChangedNodes().empty());
 }
 
@@ -189,20 +221,20 @@ class RecordingListener : public SceneStructureListener
 public:
     std::vector<std::string> Calls;
 
-    void OnSubtreeAdded(XSceneNode* pNode) noexcept override { Calls.push_back(std::string("Added ") + pNode->GetName()); }
-    void OnSubtreeRemoving(XSceneNode* pNode) noexcept override { Calls.push_back(std::string("Removing ") + pNode->GetName()); }
-    void OnElementBound(XSceneNode* pNode, XSceneElement*) noexcept override { Calls.push_back(std::string("Bound to ") + pNode->GetName()); }
-    void OnElementUnbinding(XSceneNode* pNode, XSceneElement*) noexcept override { Calls.push_back(std::string("Unbinding from ") + pNode->GetName()); }
+    void OnObjectAdded(CWorldObject* pObject) noexcept override { Calls.push_back(std::string("Added ") + pObject->GetName()); }
+    void OnObjectRemoving(CWorldObject* pObject) noexcept override { Calls.push_back(std::string("Removing ") + pObject->GetName()); }
+    void OnElementAdded(CWorldObject* pObject, uint32_t node, XSceneElement*) noexcept override { Calls.push_back(std::string("Added to ") + static_cast<XWorldObject*>(pObject)->GetNodeName(node)); }
+    void OnElementRemoving(CWorldObject* pObject, uint32_t node, XSceneElement*) noexcept override { Calls.push_back(std::string("Removing from ") + static_cast<XWorldObject*>(pObject)->GetNodeName(node)); }
 
     std::vector<std::string> Take() { return std::exchange(Calls, {}); }
 };
 
 using Calls = std::vector<std::string>;
 
-// A graph's listener hears of subtrees joining and leaving it, naming the subtree's top node,
-// and of elements bound and unbound anywhere in it.  Transform changes, moves, and reorders
-// within the graph it does not hear of.  The test's listener takes the place of the world's
-// culler, the listener of the world's graph, for the rest of the world's life.
+// A scene graph's listener hears of world objects joining and leaving it, and of elements put on
+// and taken off their nodes.  Nodes appended, transform changes, and moves it does not hear of.
+// The test's listener takes the place of the world's culler, the listener of the world's scene
+// graph, for the rest of the world's life.
 TEST(SceneStructureListenerTest, ReportsStructureChanges)
 {
     Gem::TGemPtr<XEngine> pEngine;
@@ -211,9 +243,9 @@ TEST(SceneStructureListenerTest, ReportsStructureChanges)
     Gem::TGemPtr<XWorld> pWorld;
     EXPECT_TRUE(Succeeded(CreateTestWorld(pEngine, &pWorld)));
 
-    CSceneNode* pWorldRoot = static_cast<CSceneGraph*>(pWorld->GetSceneGraph())->GetWorldRoot();
+    CSceneGraph* pSceneGraph = static_cast<CSceneGraph*>(pWorld->GetSceneGraph());
     RecordingListener listener;
-    pWorldRoot->SetStructureListener(&listener);
+    pSceneGraph->SetStructureListener(&listener);
 
     Gem::TGemPtr<XWorldObject> pObject;
     EXPECT_TRUE(Succeeded(pWorld->GetSceneGraph()->EmplaceWorldObject(nullptr, "Object", &pObject)));
@@ -222,30 +254,38 @@ TEST(SceneStructureListenerTest, ReportsStructureChanges)
     auto branch = MakeNamedChild(NodeReference{ pObject, 0 }, "Branch");
     auto leafA = MakeNamedChild(branch, "LeafA");
     auto leafB = MakeNamedChild(branch, "LeafB");
-    EXPECT_EQ(listener.Take(), (Calls{ "Added Branch", "Added LeafA", "Added LeafB" }));
+    EXPECT_EQ(listener.Take(), Calls{}) << "Nodes appended";
 
     Gem::TGemPtr<XLight> pLight;
     EXPECT_TRUE(Succeeded(leafA.pObject->EmplaceLight(LightDesc{ LightType::Point }, leafA.Index, nullptr, &pLight)));
-    EXPECT_EQ(listener.Take(), Calls{ "Bound to LeafA" });
+    EXPECT_EQ(listener.Take(), Calls{ "Added to LeafA" });
 
     SetNodeTranslation(leafA.pObject, leafA.Index, kOffset);
     EXPECT_EQ(listener.Take(), Calls{}) << "A transform change";
 
+    Gem::TGemPtr<XWorldObject> pOther;
+    EXPECT_TRUE(Succeeded(pWorld->GetSceneGraph()->EmplaceWorldObject(nullptr, "Other", &pOther)));
+    EXPECT_EQ(listener.Take(), Calls{ "Added Other" });
+    EXPECT_TRUE(Succeeded(pOther->Move(pObject, leafB.Index, false)));
+    EXPECT_EQ(listener.Take(), Calls{}) << "A move";
+
     Gem::TGemPtr<XMeshInstance> pMesh;
     EXPECT_TRUE(Succeeded(leafB.pObject->EmplaceMeshInstance(nullptr, leafB.Index, nullptr, &pMesh)));
-    EXPECT_EQ(listener.Take(), Calls{ "Bound to LeafB" });
+    EXPECT_EQ(listener.Take(), Calls{ "Added to LeafB" });
 
     EXPECT_TRUE(Succeeded(leafB.pObject->RemoveSceneElement(pMesh)));
-    EXPECT_EQ(listener.Take(), Calls{ "Unbinding from LeafB" });
+    EXPECT_EQ(listener.Take(), Calls{ "Removing from LeafB" });
 
     // A world object leaves the graph when the world deletes it, at its next update
+    EXPECT_TRUE(Succeeded(pWorld->GetSceneGraph()->RemoveWorldObject(pOther)));
     EXPECT_TRUE(Succeeded(pWorld->GetSceneGraph()->RemoveWorldObject(pObject)));
     EXPECT_EQ(listener.Take(), Calls{});
     pObject = nullptr;
+    pOther = nullptr;
     EXPECT_TRUE(Succeeded(pWorld->Update(0.0f)));
-    EXPECT_EQ(listener.Take(), Calls{ "Removing Object" });
+    EXPECT_EQ(listener.Take(), (Calls{ "Removing Other", "Removing Object" }));
 
-    pWorldRoot->SetStructureListener(nullptr);
+    pSceneGraph->SetStructureListener(nullptr);
 }
 
 } // namespace CanvasUnitTest

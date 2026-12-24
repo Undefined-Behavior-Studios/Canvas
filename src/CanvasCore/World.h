@@ -6,7 +6,6 @@
 
 #include "Engine.h"
 #include "EventSource.h"
-#include "SceneGraph.h"
 #include "WorldCuller.h"
 #include "WorldObject.h"
 
@@ -24,10 +23,12 @@ class CSceneGraph :
 private:
     CWorld *m_pWorld = nullptr;           // Weak pointer; cleared when the world is torn down
     Gem::TGemPtr<XGfxDevice> m_pDevice;
-    Gem::TGemPtr<CSceneNode> m_pRoot;     // Internal: the root nodes of top-level world objects are its children
-
     // Render visibility for the scene graph, which XRenderer::RenderSceneGraph queries
     CWorldCuller m_Culler;
+
+    // The listener receiving the scene graph's structure changes: its culler, unless a test
+    // replaces it (see SetStructureListener)
+    SceneStructureListener *m_pStructureListener = nullptr; // Weak pointer
 
     // Background storage.  Every scene graph has a background; default-constructed
     // GfxBackgroundDesc is opaque black with no cubemap.  The weak surface
@@ -66,9 +67,9 @@ private:
     // m_WorldObjects until the deletion point deletes it.
     std::vector<Gem::TGemPtr<CWorldObject>> m_DeletionQueue;
 
-    // Deletes pObject, whose root node has left the scene graph: erases it from the scene graph,
-    // which frees its unique name, and releases its nodes.  pObject is the last strong reference
-    // the scene graph holds besides its own collection.
+    // Deletes pObject, which has left the scene graph: erases it from the scene graph, which
+    // frees its unique name, and deletes its contents.  pObject is the last strong reference the
+    // scene graph holds besides its own collection.
     void DeleteObject(Gem::TGemPtr<CWorldObject> pObject);
 
     // The thread that created the scene graph, its world's callback thread.
@@ -112,11 +113,21 @@ public:
         return pObject->GetWorldIndex() < m_ActiveObjectCount && !pObject->IsQueued();
     }
 
+    // The scene graph's world objects, active ones first, for its culler
+    size_t GetObjectCount() const { return m_WorldObjects.size(); }
+    CWorldObject *GetObjectImpl(size_t index) const { return m_WorldObjects[index].Get(); }
+
     // The culler of the scene graph, which renderers query
     CWorldCuller &GetCuller() { return m_Culler; }
 
-    // The internal root node of the scene graph
-    CSceneNode *GetWorldRoot() { return m_pRoot; }
+    // Makes pListener, or nobody when it is null, receive the scene graph's structure changes.
+    // A scene graph has at most one listener.
+    void SetStructureListener(SceneStructureListener *pListener) { m_pStructureListener = pListener; }
+    SceneStructureListener *GetStructureListener() const { return m_pStructureListener; }
+
+    // Brings the global matrices of every world object's nodes up to date (see
+    // CWorldObject::ComposeTransforms).
+    CANVAS_API void ComposeTransforms();
 
     // Empties the deletion queue at the deletion point, the start of the world's Update: raises
     // ParentRemoved for each world object attached to a queued one and queues each one its

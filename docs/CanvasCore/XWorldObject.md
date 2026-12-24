@@ -4,15 +4,15 @@ The identity and state of something in a world, such as an instance of a [world 
 
 Inherits `XObject`. Made in a world's scene graph by [`XSceneGraph::EmplaceWorldObject`](XSceneGraph.md#emplaceworldobject), and in that scene graph until it deletes it, after [`XSceneGraph::RemoveWorldObject`](XSceneGraph.md#removeworldobject) or when its world is destroyed. A world object moves itself, and its scene graph activates, names, and removes it. A world object is an [event source](XEventSource.md), which `QueryInterface` returns; its callback thread is its world's. A world object raises events only while it is active and not queued for deletion, and holds the handlers added to it at any time.
 
-## World
+## Scene Graph
 
-### GetWorld
+### GetSceneGraph
 
 ```cpp
-XWorld *GetWorld();
+XSceneGraph *GetSceneGraph();
 ```
 
-Returns a weak pointer to the world the world object is in.
+Returns a weak pointer to the [scene graph](XSceneGraph.md) the world object is in, or `nullptr` once its scene graph has deleted it.
 
 ### Move
 
@@ -36,14 +36,6 @@ Gives where the world object is attached: `*ppObject` receives a weak pointer to
 
 ## Nodes
 
-### GetRootSceneNode
-
-```cpp
-XSceneNode *GetRootSceneNode();
-```
-
-Returns a weak pointer to the [scene node](XSceneNode.md) of the world object's root node, node 0, which [`XSceneGraph::EmplaceWorldObject`](XSceneGraph.md#emplaceworldobject) made with the world object and named after it: a template's instance root, or a node with no children and no elements.
-
 ### GetNodeCount, GetNodeName, GetNodeParent
 
 ```cpp
@@ -65,7 +57,7 @@ Returns the index of the first of the world object's nodes whose name is `name`,
 ### GetNodeTransform, SetNodeTransform, GetNodeGlobalMatrix
 
 ```cpp
-const Transform &GetNodeTransform(uint32_t node);
+Transform GetNodeTransform(uint32_t node);
 void SetNodeTransform(uint32_t node, const Transform &transform);
 const Math::FloatMatrix4x4 GetNodeGlobalMatrix(uint32_t node);
 ```

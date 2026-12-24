@@ -22,8 +22,6 @@
 namespace Canvas
 {
 
-struct XSceneNode;
-
 // Reserved for future use.  The current build produces and consumes
 // only None / Static.
 enum class BVHPrimitiveFlags : uint32_t
@@ -40,18 +38,14 @@ using BVHPrimitiveId = uint32_t;
 
 constexpr BVHPrimitiveId kInvalidBVHPrimitiveId = UINT32_MAX;
 
-// A BVHPrimitive is the BVH's user-level payload: pairs a world-space
-// AABB with a back-pointer to the XSceneNode that produced it.
+// A BVHPrimitive is the BVH's user-level payload: a world-space AABB
+// and the id of what produced it.
 // Primitives live in a flat array owned by WorldBVH.
 struct BVHPrimitive
 {
     // World-space AABB.  The owner keeps it current and refits the BVH
     // after changing it (see BVH::Refit).
     Math::AABB WorldBounds;
-
-    // Weak back-pointer to the producing node.  Lifetime is guaranteed
-    // by the scene graph holding a Gem reference to the node.
-    XSceneNode* Node = nullptr;
 
     BVHPrimitiveId Id = kInvalidBVHPrimitiveId;
     BVHPrimitiveFlags Flags = BVHPrimitiveFlags::None;

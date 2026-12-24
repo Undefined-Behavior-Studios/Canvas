@@ -22,7 +22,7 @@
 #include "pch.h"
 #include "Engine.h"
 #include "Object.h"
-#include "SceneGraph.h"
+#include "SceneElement.h"
 
 namespace Canvas
 {
@@ -61,8 +61,8 @@ struct SkeletonPose
 
     // A socket node's transform, relative to the skeleton's node, from the socket's local
     // transform relative to the given bone.
-    // Translation is exact; rotation and scale compose like XSceneNode::GetGlobalRotation,
-    // which matches the matrix when ancestor scale is uniform.
+    // Translation is exact; rotation and scale compose the bones' rotations and scales
+    // separately, which matches the matrix when ancestor scale is uniform.
     Transform SocketTransform(uint32_t boneIndex, const Transform &localTransform) const;
 };
 
@@ -76,7 +76,7 @@ class CSkeletonInstance :
 #endif
     struct Socket
     {
-        XSceneNode    *pNode = nullptr;   // weak; written only while a child of this element's node
+        uint32_t            Node = 0;         // a node of this element's world object
         uint32_t            BoneIndex = 0;
         Transform           LocalTransform;   // relative to the bone
     };
@@ -113,8 +113,9 @@ public:
     // Called once after construction, before the element is bound to its node.
     void Bind(XWorldObjectTemplate *pTemplate, const TemplateSkeletonData *pData);
 
-    // Registers a socket node; its local transform is set on the next Update.
-    void AddSocket(XSceneNode *pNode, uint32_t boneIndex, const Transform &localTransform);
+    // Registers node node of the element's world object as a socket; its local transform is set
+    // on the next Update.
+    void AddSocket(uint32_t node, uint32_t boneIndex, const Transform &localTransform);
 
     // Direct bone access for the animation controller.  index must be in range.
     const Transform &LocalTransform(uint32_t index) const { return m_LocalTransforms[index]; }

@@ -477,22 +477,16 @@ Gem::Result CWorldObjectTemplate::Create(XEngine *pEngine, const WorldObjectTemp
 //------------------------------------------------------------------------------------------------
 Gem::Result CWorldObjectTemplate::Instantiate(CWorldObject *pObject)
 {
-    CSceneNode *pInstanceRoot = pObject->GetRoot();
     try
     {
-        // One scene node per template node.  Nodes are listed parents first, and are made under
-        // their parents in index order, so siblings keep the template's order.  Each node's
-        // parent retains it; the vector holds weak pointers.
-        std::vector<XSceneNode *> nodes(m_Content.Nodes.size(), nullptr);
-        for (size_t i = 0; i < m_Content.Nodes.size(); ++i)
+        // One node per template node, appended in index order after the instance root, so
+        // template node i is node i + 1, parents first as in the template.
+        for (const TemplateNodeData &src : m_Content.Nodes)
         {
-            const TemplateNodeData &src = m_Content.Nodes[i];
-            XSceneNode *pParent = src.ParentIndex == InvalidIndex ? pInstanceRoot : nodes[src.ParentIndex];
-            Gem::TGemPtr<XSceneNode> pNode;
-            Gem::ThrowGemError(pParent->EmplaceChildNode(src.Name.c_str(), &pNode));
-            pNode->SetLocalTransform(src.LocalTransform);
-            nodes[i] = pNode.Get();
+            const uint32_t parent = src.ParentIndex == InvalidIndex ? 0 : src.ParentIndex + 1;
+            Gem::ThrowGemError(pObject->AppendNode(parent, src.Name.c_str(), src.LocalTransform, nullptr));
         }
+        auto nodeOf = [](uint32_t templateNode) { return templateNode == InvalidIndex ? 0 : templateNode + 1; };
 
         // One skeleton instance per skeleton, on the node whose space it is in.
         std::vector<CSkeletonInstance *> skeletons(m_Content.Skeletons.size(), nullptr);
@@ -507,18 +501,17 @@ Gem::Result CWorldObjectTemplate::Instantiate(CWorldObject *pObject)
             pSkeleton.Attach(pRaw);
             pSkeleton->Bind(this, &src);
 
-            XSceneNode *pNode = src.NodeIndex == InvalidIndex ? pInstanceRoot : nodes[src.NodeIndex];
-            Gem::ThrowGemError(static_cast<CSceneNode *>(pNode)->AddElement(pSkeleton));
+            Gem::ThrowGemError(pObject->AddSkeletonInstance(pSkeleton, nodeOf(src.NodeIndex)));
             skeletons[s] = pSkeleton.Get();
         }
 
         for (const TemplateSocketData &socket : m_Content.Sockets)
-            skeletons[socket.SkeletonIndex]->AddSocket(nodes[socket.NodeIndex], socket.BoneIndex, socket.LocalTransform);
+            skeletons[socket.SkeletonIndex]->AddSocket(nodeOf(socket.NodeIndex), socket.BoneIndex, socket.LocalTransform);
 
         for (const TemplateMeshData &src : m_Content.Meshes)
         {
             Gem::TGemPtr<XMeshInstance> pMesh;
-            Gem::ThrowGemError(nodes[src.NodeIndex]->EmplaceMeshInstance(m_Content.MeshData[src.MeshDataIndex], src.Name.c_str(), &pMesh));
+            Gem::ThrowGemError(pObject->EmplaceMeshInstance(m_Content.MeshData[src.MeshDataIndex], nodeOf(src.NodeIndex), src.Name.c_str(), &pMesh));
             if (src.SkeletonIndex != InvalidIndex)
             {
                 SkinBindingDesc desc{};
@@ -531,10 +524,10 @@ Gem::Result CWorldObjectTemplate::Instantiate(CWorldObject *pObject)
         }
 
         for (const TemplateCameraData &src : m_Content.Cameras)
-            Gem::ThrowGemError(nodes[src.NodeIndex]->EmplaceCamera(src.Camera, src.Name.c_str(), nullptr));
+            Gem::ThrowGemError(pObject->EmplaceCamera(src.Camera, nodeOf(src.NodeIndex), src.Name.c_str(), nullptr));
 
         for (const TemplateLightData &src : m_Content.Lights)
-            Gem::ThrowGemError(nodes[src.NodeIndex]->EmplaceLight(src.Light, src.Name.c_str(), nullptr));
+            Gem::ThrowGemError(pObject->EmplaceLight(src.Light, nodeOf(src.NodeIndex), src.Name.c_str(), nullptr));
 
         // Animation controller when the template has clips
         if (!m_Content.AnimClips.empty())
@@ -546,7 +539,7 @@ Gem::Result CWorldObjectTemplate::Instantiate(CWorldObject *pObject)
             Gem::TGemPtr<CAnimationController> pCtrl;
             pCtrl.Attach(pRaw);
 
-            pCtrl->BuildFromTemplate(this, m_Content.AnimTargets, m_Content.AnimClips, nodes, skeletons);
+            pCtrl->BuildFromTemplate(this, m_Content.AnimTargets, m_Content.AnimClips, pObject, skeletons);
             pObject->SetAnimationController(pCtrl.Get());
         }
 

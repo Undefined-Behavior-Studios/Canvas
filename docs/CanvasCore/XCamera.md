@@ -2,7 +2,7 @@
 
 A perspective camera, a [scene element](XSceneElement.md) whose node gives its position and orientation. A camera looks along its node's forward axis, the first row of the node's global matrix, with its node's up axis, the third row, as up, in the [local basis](../../README.md#coordinate-system-and-local-basis) every node follows. [`XRenderer::RenderSceneGraph`](XRenderer.md#renderscenegraph) renders a camera's world as the camera sees it.
 
-Inherits [`XSceneElement`](XSceneElement.md). Made on a node by [`XSceneNode::EmplaceCamera`](XSceneNode.md#emplacecamera-emplacelight-emplacemeshinstance) from a `CameraDesc`, and by instantiating a [world object template](XWorldObjectTemplate.md) that has cameras.
+Inherits [`XSceneElement`](XSceneElement.md). Made on a node by [`XWorldObject::EmplaceCamera`](XWorldObject.md#emplacecamera-emplacelight-emplacemeshinstance) from a `CameraDesc`, and by instantiating a [world object template](XWorldObjectTemplate.md) that has cameras.
 
 ## Lens
 
@@ -14,7 +14,7 @@ Inherits [`XSceneElement`](XSceneElement.md). Made on a node by [`XSceneNode::Em
 | `AspectRatio`   | 16 / 9         | The width of the view divided by its height, for `GetProjectionMatrix`; [`XRenderer::RenderSceneGraph`](XRenderer.md#renderscenegraph) takes it from the view it renders into |
 | `ExposureStops` | 0              | The exposure, in photographic stops: the scene's brightness is multiplied by 2 to the power `ExposureStops` |
 
-`CameraDesc` holds the same properties, with the same defaults: [`XSceneNode::EmplaceCamera`](XSceneNode.md#emplacecamera-emplacelight-emplacemeshinstance) makes a camera from one, and a camera of a [template](XAssetLibrary.md#cameras) holds one.
+`CameraDesc` holds the same properties, with the same defaults: [`XWorldObject::EmplaceCamera`](XWorldObject.md#emplacecamera-emplacelight-emplacemeshinstance) makes a camera from one, and a camera of a [template](XAssetLibrary.md#cameras) holds one.
 
 ### Getters and Setters
 
