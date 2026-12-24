@@ -111,12 +111,11 @@ public:
     void Initialize(Canvas::XWorld* pWorld)
     {
         // The sun, moon, and ambient fill are the nodes of one world object
-        Gem::TGemPtr<Canvas::XWorldObject> pSky;
-        Gem::ThrowGemError(pWorld->GetSceneGraph()->EmplaceWorldObject(nullptr, "Sky", &pSky));
-        Canvas::XSceneNode* pRoot = pSky->GetRootSceneNode();
-        Gem::ThrowGemError(pRoot->EmplaceChildNode("SunNode", &m_pSunNode));
-        Gem::ThrowGemError(pRoot->EmplaceChildNode("MoonNode", &m_pMoonNode));
-        Gem::ThrowGemError(pRoot->EmplaceChildNode("AmbientNode", &m_pAmbientNode));
+        Gem::ThrowGemError(pWorld->GetSceneGraph()->EmplaceWorldObject(nullptr, "Sky", &m_pSky));
+        uint32_t ambientNode = Canvas::InvalidIndex;
+        Gem::ThrowGemError(m_pSky->AppendNode(0, "SunNode", Canvas::Transform{}, &m_SunNode));
+        Gem::ThrowGemError(m_pSky->AppendNode(0, "MoonNode", Canvas::Transform{}, &m_MoonNode));
+        Gem::ThrowGemError(m_pSky->AppendNode(0, "AmbientNode", Canvas::Transform{}, &ambientNode));
 
         Canvas::LightDesc dirLight;
         dirLight.Type  = Canvas::LightType::Directional;
@@ -124,9 +123,9 @@ public:
         Canvas::LightDesc ambient;
         ambient.Type   = Canvas::LightType::Ambient;
         ambient.Flags  = Canvas::LightFlags::Enabled;
-        Gem::ThrowGemError(m_pSunNode->EmplaceLight(dirLight, "Sun", &m_pSun));
-        Gem::ThrowGemError(m_pMoonNode->EmplaceLight(dirLight, "Moon", &m_pMoon));
-        Gem::ThrowGemError(m_pAmbientNode->EmplaceLight(ambient, "Ambient", &m_pAmbient));
+        Gem::ThrowGemError(m_pSky->EmplaceLight(dirLight, m_SunNode, "Sun", &m_pSun));
+        Gem::ThrowGemError(m_pSky->EmplaceLight(dirLight, m_MoonNode, "Moon", &m_pMoon));
+        Gem::ThrowGemError(m_pSky->EmplaceLight(ambient, ambientNode, "Ambient", &m_pAmbient));
 
         // Per-light shadow resolution + bias.  The shadow frustum extent
         // depends on the loaded terrain (heightScale drives shadow tail
@@ -184,8 +183,8 @@ public:
         const Canvas::Math::FloatVector4 moonDir =  sunPos;  // polar opposite
         const Canvas::Math::FloatVector4 worldUp(0.0f, 0.0f, 1.0f, 0.0f);
 
-        OrientLightNode(m_pSunNode,  sunDir,  worldUp);
-        OrientLightNode(m_pMoonNode, moonDir, worldUp);
+        OrientLightNode(m_pSky, m_SunNode,  sunDir,  worldUp);
+        OrientLightNode(m_pSky, m_MoonNode, moonDir, worldUp);
 
         // Intensity fades smoothly across the horizon.  sunPos.z is the
         // sun's height above the horizon plane (positive = above, negative
@@ -306,7 +305,8 @@ private:
     }
 
     static void OrientLightNode(
-        Canvas::XSceneNode*         pNode,
+        Canvas::XWorldObject*       pObject,
+        uint32_t                    node,
         const Canvas::Math::FloatVector4& forward,
         const Canvas::Math::FloatVector4& worldUp)
     {
@@ -317,15 +317,15 @@ private:
         if (std::abs(forward[2]) > 0.999f)
             upRef = Canvas::Math::FloatVector4(0.0f, 1.0f, 0.0f, 0.0f);
         Canvas::Math::ComposePointToBasisVectors(upRef, forward, rot[1], rot[2]);
-        pNode->SetLocalRotation(Canvas::Math::QuaternionFromRotationMatrix(rot));
+        Canvas::Transform transform = pObject->GetNodeTransform(node);
+        transform.Rotation = Canvas::Math::QuaternionFromRotationMatrix(rot);
+        pObject->SetNodeTransform(node, transform);
     }
 
     Gem::TGemPtr<Canvas::XLight>          m_pSun;
     Gem::TGemPtr<Canvas::XLight>          m_pMoon;
     Gem::TGemPtr<Canvas::XLight>          m_pAmbient;
-    Gem::TGemPtr<Canvas::XSceneNode> m_pSunNode;
-    Gem::TGemPtr<Canvas::XSceneNode> m_pMoonNode;
-    Gem::TGemPtr<Canvas::XSceneNode> m_pAmbientNode;
+    Gem::TGemPtr<Canvas::XWorldObject>    m_pSky;
 
     // Cached display-side state produced by Update for the composite
     // background to consume each frame.  Sun/moon positions are the
@@ -342,6 +342,8 @@ private:
     float m_TimeOfDay      = 0.0f;
     float m_StarsIntensity = 0.0f;
     bool  m_Paused         = false;
+    uint32_t m_SunNode     = Canvas::InvalidIndex;
+    uint32_t m_MoonNode    = Canvas::InvalidIndex;
 };
 
 } // anonymous namespace
@@ -369,10 +371,9 @@ class CTerrainApp
     Gem::TGemPtr<Canvas::XGfxSurface>       m_pSkyCubeStars;
     Gem::TGemPtr<Canvas::XGfxSurface>       m_pMoonTexture;
     Gem::TGemPtr<Canvas::XGfxMaterial>      m_pTerrainMaterial;
-    Gem::TGemPtr<Canvas::XSceneNode>   m_pTerrainRootNode;
+    Gem::TGemPtr<Canvas::XWorldObject> m_pTerrain;
     std::vector<Gem::TGemPtr<Canvas::XGfxMeshData>>    m_SubtileMeshes;
     std::vector<Gem::TGemPtr<Canvas::XMeshInstance>>   m_SubtileInstances;
-    std::vector<Gem::TGemPtr<Canvas::XSceneNode>> m_SubtileNodes;
     Gem::TGemPtr<Canvas::XFont>             m_pFont;
     Gem::TGemPtr<Canvas::XFont>             m_pFontMono;
     Gem::TGemPtr<Canvas::XUIGraph>          m_pUIGraph;
@@ -568,15 +569,15 @@ class CTerrainApp
         };
 
         // The terrain is a world object, whose root node places it
-        Gem::TGemPtr<Canvas::XWorldObject> pTerrain;
-        Gem::ThrowGemError(m_pWorld->GetSceneGraph()->EmplaceWorldObject(nullptr, "TerrainRoot", &pTerrain));
-        m_pTerrainRootNode = pTerrain->GetRootSceneNode();
-        m_pTerrainRootNode->SetLocalTranslation(
-            Canvas::Math::FloatVector4{ matOpts.OriginX, matOpts.OriginY, 0.0f, 1.0f });
+        Gem::ThrowGemError(m_pWorld->GetSceneGraph()->EmplaceWorldObject(nullptr, "TerrainRoot", &m_pTerrain));
+        {
+            Canvas::Transform origin;
+            origin.Translation = Canvas::Math::FloatVector4{ matOpts.OriginX, matOpts.OriginY, 0.0f, 1.0f };
+            m_pTerrain->SetNodeTransform(0, origin);
+        }
 
         m_SubtileMeshes   .reserve(static_cast<size_t>(N) * N);
         m_SubtileInstances.reserve(static_cast<size_t>(N) * N);
-        m_SubtileNodes    .reserve(static_cast<size_t>(N) * N);
 
         const size_t cpPerSubtile = static_cast<size_t>(subPatchesPerSide) * subPatchesPerSide * 4u;
         std::vector<Canvas::Math::FloatVector4> cpPositions;
@@ -642,28 +643,28 @@ class CTerrainApp
                 Gem::TGemPtr<Canvas::XGfxMeshData> pMesh;
                 Gem::ThrowGemError(m_pGfxDevice->CreateMeshData(meshDesc, &pMesh));
 
-                Gem::TGemPtr<Canvas::XSceneNode> pNode;
-                Gem::ThrowGemError(m_pTerrainRootNode->EmplaceChildNode(meshName, &pNode));
                 // Subtile placement is relative to the terrain root, which
                 // carries the heightfield's world origin.
-                pNode->SetLocalTranslation(Canvas::Math::FloatVector4{
+                Canvas::Transform placement;
+                placement.Translation = Canvas::Math::FloatVector4{
                     static_cast<float>(tx) * subSizeWorld,
                     static_cast<float>(ty) * subSizeWorld,
-                    0.0f, 1.0f });
+                    0.0f, 1.0f };
+                uint32_t node = Canvas::InvalidIndex;
+                Gem::ThrowGemError(m_pTerrain->AppendNode(0, meshName, placement, &node));
                 Gem::TGemPtr<Canvas::XMeshInstance> pInstance;
-                Gem::ThrowGemError(pNode->EmplaceMeshInstance(pMesh, meshName, &pInstance));
+                Gem::ThrowGemError(m_pTerrain->EmplaceMeshInstance(pMesh, node, meshName, &pInstance));
 
                 m_SubtileMeshes   .push_back(std::move(pMesh));
                 m_SubtileInstances.push_back(std::move(pInstance));
-                m_SubtileNodes    .push_back(std::move(pNode));
             }
         }
 
         Canvas::LogInfo(m_pLogger.Get(),
             "Terrain subtile grid: %ux%u subtiles, %u cells/side, %u patches/side per subtile (%zu subtiles total, %zu patches total)",
             N, N, kSubtileCellsPerSide, subPatchesPerSide,
-            m_SubtileNodes.size(),
-            m_SubtileNodes.size() * subPatchesPerSide * subPatchesPerSide);
+            m_SubtileInstances.size(),
+            m_SubtileInstances.size() * subPatchesPerSide * subPatchesPerSide);
 
         // Camera start pose from the scene config.
         const Canvas::TerrainViewer::SceneCamera& sc = m_SceneConfig.Camera;
@@ -680,16 +681,18 @@ class CTerrainApp
             m_pCamera->SetFarClip(farClip);
         }
 
-        if (auto* pCamNode = m_pCamera ? m_pCamera->GetAttachedNode() : nullptr)
+        if (Canvas::XWorldObject* pCamObject = m_pCamera ? m_pCamera->GetWorldObject() : nullptr)
         {
-            pCamNode->SetLocalTranslation(sc.StartPosition);
 
             Canvas::Math::FloatVector4 forward = (sc.StartLookAt - sc.StartPosition).Normalize();
             Canvas::Math::FloatVector4 worldUp(0.0f, 0.0f, 1.0f, 0.0f);
             Canvas::Math::FloatMatrix4x4 rot = Canvas::Math::IdentityMatrix<float, 4, 4>();
             rot[0] = forward;
             Canvas::Math::ComposePointToBasisVectors(worldUp, forward, rot[1], rot[2]);
-            pCamNode->SetLocalRotation(Canvas::Math::QuaternionFromRotationMatrix(rot));
+            Canvas::Transform view = pCamObject->GetNodeTransform(m_pCamera->GetNode());
+            view.Translation = sc.StartPosition;
+            view.Rotation    = Canvas::Math::QuaternionFromRotationMatrix(rot);
+            pCamObject->SetNodeTransform(m_pCamera->GetNode(), view);
 
             m_CameraYaw   = std::atan2(forward[1], forward[0]);
             m_CameraPitch = std::asin(std::clamp(forward[2], -1.0f, 1.0f));
@@ -968,9 +971,8 @@ public:
             // The camera is a world object of its own, which the camera controls move by its root node
             Gem::TGemPtr<Canvas::XWorldObject> pCameraObject;
             Gem::ThrowGemError(pWorld->GetSceneGraph()->EmplaceWorldObject(nullptr, "MainCameraNode", &pCameraObject));
-            Gem::TGemPtr<Canvas::XSceneNode> pCameraNode = pCameraObject->GetRootSceneNode();
             Gem::TGemPtr<Canvas::XCamera> pCamera;
-            Gem::ThrowGemError(pCameraNode->EmplaceCamera(cameraDesc, "MainCamera", &pCamera));
+            Gem::ThrowGemError(pCameraObject->EmplaceCamera(cameraDesc, 0, "MainCamera", &pCamera));
 
             // Stash early so LoadTerrain can use them.
             m_pEngine = pEngine;
@@ -1206,14 +1208,14 @@ public:
                     moved = true;
                 }
 
-                auto* pCamNode = m_pCamera->GetAttachedNode();
-                if (pCamNode && (rotated || moved))
+                Canvas::XWorldObject* pCamObject = m_pCamera->GetWorldObject();
+                if (pCamObject && (rotated || moved))
                 {
-                    auto pos = pCamNode->GetLocalTranslation();
+                    Canvas::Transform view = pCamObject->GetNodeTransform(m_pCamera->GetNode());
                     if (moved)
-                        pos = pos + moveDir * (speed * dtime);
-                    pCamNode->SetLocalTranslation(pos);
-                    pCamNode->SetLocalRotation(cameraQuat);
+                        view.Translation = view.Translation + moveDir * (speed * dtime);
+                    view.Rotation = cameraQuat;
+                    pCamObject->SetNodeTransform(m_pCamera->GetNode(), view);
                 }
 
                 // Day/night hotkeys (edge-triggered).

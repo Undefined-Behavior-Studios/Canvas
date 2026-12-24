@@ -427,23 +427,19 @@ struct ImportedFixture
 
         const ufbx_scene *pPosed = posed.get();
 
-        // The instance's scene nodes by name, and its skeleton instances.
-        std::unordered_map<std::string, XSceneNode *> sceneNodes;
+        // The instance's nodes by name, and its skeleton instances.
+        std::unordered_map<std::string, uint32_t> instanceNodes;
         std::vector<XSkeletonInstance *> skeletons;
-        std::vector<XSceneNode *> stack{ pInstance->GetRootSceneNode() };
-        while (!stack.empty())
+        for (uint32_t node = 0; node < pInstance->GetNodeCount(); ++node)
         {
-            XSceneNode *pNode = stack.back();
-            stack.pop_back();
-            sceneNodes.emplace(pNode->GetName() ? pNode->GetName() : "", pNode);
-            for (uint32_t e = 0; e < pNode->GetElementCount(); ++e)
-            {
-                Gem::TGemPtr<XSkeletonInstance> pSkeleton;
-                if (Succeeded(pNode->GetElement(e)->QueryInterface(&pSkeleton)))
-                    skeletons.push_back(pSkeleton.Get());
-            }
-            for (XSceneNode *pChild = pNode->GetFirstChild(); pChild; pChild = pNode->GetNextChild(pChild))
-                stack.push_back(pChild);
+            const char *name = pInstance->GetNodeName(node);
+            instanceNodes.emplace(name ? name : "", node);
+        }
+        for (uint32_t e = 0; e < pInstance->GetElementCount(); ++e)
+        {
+            Gem::TGemPtr<XSkeletonInstance> pSkeleton;
+            if (Succeeded(pInstance->GetElement(e)->QueryInterface(&pSkeleton)))
+                skeletons.push_back(pSkeleton.Get());
         }
 
         // A scene with a skinned mesh builds at least one skeleton.
@@ -452,7 +448,7 @@ struct ImportedFixture
         EXPECT_EQ(anySkin, !skeletons.empty());
         EXPECT_EQ(skeletons.size(), pTemplate->GetSkeletonCount());
 
-        // An imported node is a bone of one of the skeletons or a scene node of its own.
+        // An imported node is a bone of one of the skeletons or a node of the instance.
         const auto WorldMatrix = [&](size_t ni, Math::FloatMatrix4x4 &world) -> bool
         {
             const std::string &name = Scene.Nodes[ni].Name;
@@ -461,14 +457,14 @@ struct ImportedFixture
                 const uint32_t bone = pSkeleton->FindBone(name.c_str());
                 if (bone != InvalidIndex)
                 {
-                    world = pSkeleton->GetBoneMatrix(bone) * pSkeleton->GetAttachedNode()->GetGlobalMatrix();
+                    world = pSkeleton->GetBoneMatrix(bone) * pInstance->GetNodeGlobalMatrix(pSkeleton->GetNode());
                     return true;
                 }
             }
-            const auto it = sceneNodes.find(name);
-            if (it == sceneNodes.end())
+            const auto it = instanceNodes.find(name);
+            if (it == instanceNodes.end())
                 return false;
-            world = it->second->GetGlobalMatrix();
+            world = pInstance->GetNodeGlobalMatrix(it->second);
             return true;
         };
 
@@ -501,15 +497,16 @@ struct ImportedFixture
                 continue;
             const size_t ni = static_cast<size_t>(itNode - Scene.Nodes.begin());
 
-            auto itScene = sceneNodes.find(itNode->Name);
-            if (itScene == sceneNodes.end())
-                itScene = sceneNodes.find(itNode->Name + "_Socket");
-            ASSERT_NE(sceneNodes.end(), itScene) << "mesh node " << itNode->Name;
+            auto itInstance = instanceNodes.find(itNode->Name);
+            if (itInstance == instanceNodes.end())
+                itInstance = instanceNodes.find(itNode->Name + "_Socket");
+            ASSERT_NE(instanceNodes.end(), itInstance) << "mesh node " << itNode->Name;
             XMeshInstance *pMesh = nullptr;
-            for (uint32_t e = 0; e < itScene->second->GetElementCount() && !pMesh; ++e)
+            for (uint32_t e = 0; e < pInstance->GetElementCount() && !pMesh; ++e)
             {
                 Gem::TGemPtr<XMeshInstance> p;
-                if (Succeeded(itScene->second->GetElement(e)->QueryInterface(&p)))
+                if (pInstance->GetElement(e)->GetNode() == itInstance->second &&
+                    Succeeded(pInstance->GetElement(e)->QueryInterface(&p)))
                     pMesh = p.Get();
             }
             ASSERT_NE(nullptr, pMesh) << "mesh node " << itNode->Name;

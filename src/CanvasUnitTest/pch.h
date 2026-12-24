@@ -86,21 +86,44 @@ inline Gem::Result CreateTestWorld(Canvas::XEngine *pEngine, Canvas::XWorld **pp
 }
 
 // Shared helper: makes a world object with no template in pWorld, named name, at the top level,
-// which the world retains, and returns a weak pointer to its root node.  Tests build scenery and
-// other content of no world object of their own under it.
-inline Canvas::XSceneNode *EmplaceSceneRoot(Canvas::XWorld *pWorld, const char *name = "Scene")
+// which the world retains, and returns a weak pointer to it.  Tests build scenery and other
+// content of no world object of their own on its nodes.
+inline Canvas::XWorldObject *EmplaceScene(Canvas::XWorld *pWorld, const char *name = "Scene")
 {
     Gem::TGemPtr<Canvas::XWorldObject> pObject;
     EXPECT_TRUE(Gem::Succeeded(pWorld->GetSceneGraph()->EmplaceWorldObject(nullptr, name, &pObject)));
-    return pObject ? pObject->GetRootSceneNode() : nullptr;
+    return pObject;
 }
 
-// Attaches pObject to pNode, a scene node of another world object, or returns it to the top level
-// when pNode is nullptr, with XWorldObject::Move.
-inline Gem::Result AttachTo(Canvas::XWorldObject *pObject, Canvas::XSceneNode *pNode, bool keepWorldTransform)
+// Appends a node to pObject under parent, named name, with transform, and returns its index.
+inline uint32_t AppendTestNode(Canvas::XWorldObject *pObject, uint32_t parent = 0, const char *name = nullptr,
+                               const Canvas::Transform &transform = Canvas::Transform{})
 {
-    return pNode ? pObject->Move(pNode->GetWorldObject(), pNode->GetIndex(), keepWorldTransform)
-                 : pObject->Move(nullptr, 0, keepWorldTransform);
+    uint32_t node = Canvas::InvalidIndex;
+    EXPECT_TRUE(Gem::Succeeded(pObject->AppendNode(parent, name, transform, &node)));
+    return node;
+}
+
+// Set one part of the local transform of node of pObject, keeping the others.
+inline void SetNodeTranslation(Canvas::XWorldObject *pObject, uint32_t node, const Canvas::Math::FloatVector4 &translation)
+{
+    Canvas::Transform transform = pObject->GetNodeTransform(node);
+    transform.Translation = translation;
+    pObject->SetNodeTransform(node, transform);
+}
+
+inline void SetNodeRotation(Canvas::XWorldObject *pObject, uint32_t node, const Canvas::Math::FloatQuaternion &rotation)
+{
+    Canvas::Transform transform = pObject->GetNodeTransform(node);
+    transform.Rotation = rotation;
+    pObject->SetNodeTransform(node, transform);
+}
+
+inline void SetNodeScale(Canvas::XWorldObject *pObject, uint32_t node, const Canvas::Math::FloatVector4 &scale)
+{
+    Canvas::Transform transform = pObject->GetNodeTransform(node);
+    transform.Scale = scale;
+    pObject->SetNodeTransform(node, transform);
 }
 
 inline Gem::Result CreateTestUIGraph(Canvas::XEngine *pEngine, Canvas::XUIGraph **ppGraph)

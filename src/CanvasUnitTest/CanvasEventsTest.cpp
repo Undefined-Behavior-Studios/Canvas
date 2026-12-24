@@ -190,7 +190,7 @@ TEST(CanvasEventsTest, HandlerRules)
 
     // An object that is not an event source
     Gem::TGemPtr<Canvas::XCamera> pCamera;
-    ASSERT_TRUE(Succeeded(EmplaceSceneRoot(pWorld)->EmplaceCamera(Canvas::CameraDesc{}, "Camera", &pCamera)));
+    ASSERT_TRUE(Succeeded(EmplaceScene(pWorld)->EmplaceCamera(Canvas::CameraDesc{}, 0, "Camera", &pCamera)));
     EXPECT_EQ(Gem::Result::NoInterface, Canvas::AddHandler<PingEvent>(pCamera, handler));
 
     // Adding and removing

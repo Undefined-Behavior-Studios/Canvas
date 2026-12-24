@@ -250,7 +250,6 @@ class GardenBuilder
 
     // Keep all instances alive for the lifetime of the world.
     std::vector<Gem::TGemPtr<Canvas::XMeshInstance>> m_Instances;
-    std::vector<Gem::TGemPtr<Canvas::XSceneNode>> m_Nodes;
     std::vector<Gem::TGemPtr<Canvas::XLight>> m_Lights;
 
 public:
@@ -409,17 +408,17 @@ private:
                      const FloatQuaternion& rotation,
                      const char* nameHint)
     {
-        Gem::TGemPtr<Canvas::XSceneNode> pNode;
-        Gem::ThrowGemError(m_pGarden->GetRootSceneNode()->EmplaceChildNode(nameHint, &pNode));
-        pNode->SetLocalTranslation(translation);
-        pNode->SetLocalScale(scale);
-        pNode->SetLocalRotation(rotation);
+        Canvas::Transform transform;
+        transform.Translation = translation;
+        transform.Scale       = scale;
+        transform.Rotation    = rotation;
+        uint32_t node = Canvas::InvalidIndex;
+        Gem::ThrowGemError(m_pGarden->AppendNode(0, nameHint, transform, &node));
 
         Gem::TGemPtr<Canvas::XMeshInstance> pInst;
-        Gem::ThrowGemError(pNode->EmplaceMeshInstance(pMesh, nameHint, &pInst));
+        Gem::ThrowGemError(m_pGarden->EmplaceMeshInstance(pMesh, node, nameHint, &pInst));
 
         m_Instances.emplace_back(std::move(pInst));
-        m_Nodes    .emplace_back(std::move(pNode));
         ++Stats.MeshInstances;
     }
 
@@ -499,14 +498,14 @@ private:
                              const FloatQuaternion& rotation,
                              const char* nodeName)
     {
-        Gem::TGemPtr<Canvas::XSceneNode> pNode;
-        Gem::ThrowGemError(m_pGarden->GetRootSceneNode()->EmplaceChildNode(nodeName, &pNode));
-        pNode->SetLocalTranslation(position);
-        pNode->SetLocalRotation(rotation);
+        Canvas::Transform transform;
+        transform.Translation = position;
+        transform.Rotation    = rotation;
+        uint32_t node = Canvas::InvalidIndex;
+        Gem::ThrowGemError(m_pGarden->AppendNode(0, nodeName, transform, &node));
         Gem::TGemPtr<Canvas::XLight> pLight;
-        Gem::ThrowGemError(pNode->EmplaceLight(desc, lightName, &pLight));
+        Gem::ThrowGemError(m_pGarden->EmplaceLight(desc, node, lightName, &pLight));
         m_Lights.emplace_back(std::move(pLight));
-        m_Nodes .emplace_back(std::move(pNode));
         return m_Lights.back().Get();
     }
 };
@@ -530,7 +529,7 @@ class CApp
     Gem::TGemPtr<Canvas::XGfxSwapChain>     m_pSwapChain;
     Gem::TGemPtr<Canvas::XWorld>            m_pWorld;
     Gem::TGemPtr<Canvas::XCamera>           m_pCamera;
-    Gem::TGemPtr<Canvas::XSceneNode>   m_pCameraNode;
+    Gem::TGemPtr<Canvas::XWorldObject> m_pCameraObject;   // the camera rides on its node 0
 
     Gem::TGemPtr<Canvas::XFont> m_pFont;
     Gem::TGemPtr<Canvas::XFont> m_pFontMono;
@@ -726,18 +725,17 @@ private:
         desc.FovAngle = static_cast<float>(Canvas::Math::Pi / 4.0);
 
         // The camera is a world object of its own, which the camera controls move by its root node
-        Gem::TGemPtr<Canvas::XWorldObject> pCameraObject;
-        Gem::ThrowGemError(m_pWorld->GetSceneGraph()->EmplaceWorldObject(nullptr, "MainCameraNode", &pCameraObject));
-        m_pCameraNode = pCameraObject->GetRootSceneNode();
-        Gem::ThrowGemError(m_pCameraNode->EmplaceCamera(desc, "MainCamera", &m_pCamera));
+        Gem::ThrowGemError(m_pWorld->GetSceneGraph()->EmplaceWorldObject(nullptr, "MainCameraNode", &m_pCameraObject));
+        Gem::ThrowGemError(m_pCameraObject->EmplaceCamera(desc, 0, "MainCamera", &m_pCamera));
 
         // Spawn well outside the grid for a wide opening view.
         const float W = m_GardenConfig.CellMeters * m_GardenConfig.GridSize;
         const FloatVector4 pos(-W * 0.6f, -W * 0.6f, W * 0.25f, 0.0f);
-        m_pCameraNode->SetLocalTranslation(pos);
-
         const FloatVector4 forward = (FloatVector4(0, 0, 0, 0) - pos).Normalize();
-        m_pCameraNode->SetLocalRotation(QuaternionLookingAlong(forward, { 0, 0, 1, 0 }));
+        Canvas::Transform view;
+        view.Translation = pos;
+        view.Rotation    = QuaternionLookingAlong(forward, { 0, 0, 1, 0 });
+        m_pCameraObject->SetNodeTransform(0, view);
 
         m_CameraYaw   = std::atan2(forward.Y, forward.X);
         m_CameraPitch = std::asin(std::clamp(forward.Z, -1.0f, 1.0f));
@@ -881,10 +879,10 @@ private:
         if (mag > 1e-4f)
             move = move * (kMoveSpeed * dt / mag);
 
-        FloatVector4 pos = m_pCameraNode->GetLocalTranslation();
-        pos = pos + move;
-        m_pCameraNode->SetLocalTranslation(pos);
-        m_pCameraNode->SetLocalRotation(Canvas::Math::QuaternionFromRotationMatrix(rotMat));
+        Canvas::Transform view = m_pCameraObject->GetNodeTransform(0);
+        view.Translation = view.Translation + move;
+        view.Rotation    = Canvas::Math::QuaternionFromRotationMatrix(rotMat);
+        m_pCameraObject->SetNodeTransform(0, view);
     }
 
     void UpdateHud()

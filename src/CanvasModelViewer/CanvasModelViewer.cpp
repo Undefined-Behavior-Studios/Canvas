@@ -113,23 +113,40 @@ const char *NonContributingLightReason(const Canvas::Fbx::ImportedLight &light)
 }
 
 //------------------------------------------------------------------------------------------------
-// The first camera on pNode or a node in its subtree, in pre-order, or nullptr.
-Canvas::XCamera *FindCamera(Canvas::XSceneNode *pNode)
+// The first camera on pObject's nodes, in the order its elements were made, or nullptr.
+Canvas::XCamera *FindCamera(Canvas::XWorldObject *pObject)
 {
-    if (!pNode)
-        return nullptr;
-    for (uint32_t i = 0; i < pNode->GetElementCount(); ++i)
+    for (uint32_t i = 0; i < pObject->GetElementCount(); ++i)
     {
         Gem::TGemPtr<Canvas::XCamera> pCamera;
-        if (Gem::Succeeded(pNode->GetElement(i)->QueryInterface(&pCamera)))
+        if (Gem::Succeeded(pObject->GetElement(i)->QueryInterface(&pCamera)))
             return pCamera.Get();
     }
-    for (Canvas::XSceneNode *pChild = pNode->GetFirstChild(); pChild; pChild = pNode->GetNextChild(pChild))
-    {
-        if (Canvas::XCamera *pCamera = FindCamera(pChild))
-            return pCamera;
-    }
     return nullptr;
+}
+
+//------------------------------------------------------------------------------------------------
+// Sets the translation and rotation of the node pCamera is on, keeping its scale.
+void PlaceCamera(Canvas::XCamera *pCamera, const Canvas::Math::FloatVector4 &position, const Canvas::Math::FloatQuaternion &rotation)
+{
+    Canvas::XWorldObject *pObject = pCamera->GetWorldObject();
+    if (!pObject)
+        return;
+    Canvas::Transform transform = pObject->GetNodeTransform(pCamera->GetNode());
+    transform.Translation = position;
+    transform.Rotation    = rotation;
+    pObject->SetNodeTransform(pCamera->GetNode(), transform);
+}
+
+//------------------------------------------------------------------------------------------------
+// The global matrix of the node pCamera is on; false when the camera is off its world object.
+bool GetCameraGlobalMatrix(Canvas::XCamera *pCamera, Canvas::Math::FloatMatrix4x4 *pMatrix)
+{
+    Canvas::XWorldObject *pObject = pCamera->GetWorldObject();
+    if (!pObject)
+        return false;
+    *pMatrix = pObject->GetNodeGlobalMatrix(pCamera->GetNode());
+    return true;
 }
 
 } // anonymous namespace
@@ -224,7 +241,6 @@ class CApp
     Gem::TGemPtr<Canvas::XRenderer> m_pRenderer;
     Gem::TGemPtr<Canvas::XGfxMeshData> m_pCubeMesh;
     Gem::TGemPtr<Canvas::XMeshInstance> m_pCubeMeshInstance;
-    Gem::TGemPtr<Canvas::XSceneNode> m_pDebugCubeNode;
     Gem::TGemPtr<Canvas::XFont> m_pFont;
     Gem::TGemPtr<Canvas::XFont> m_pFontMono;
     Gem::TGemPtr<Canvas::XLight> m_pSunLight;
@@ -301,19 +317,16 @@ class CApp
 
     void FrameCameraToBounds(
         Canvas::XCamera *pCamera,
-        Canvas::XSceneNode *pCameraNode,
         const Canvas::Math::AABB &bounds)
     {
-        if (!pCameraNode || bounds.IsEmpty())
+        if (!pCamera || bounds.IsEmpty())
             return;
 
         const Canvas::Math::FloatVector4 sceneCenter = bounds.GetCenter();
         const Canvas::Math::FloatVector4 extents = bounds.GetExtents();
         const float radius = std::max(0.5f, sqrtf(extents[0] * extents[0] + extents[1] * extents[1] + extents[2] * extents[2]));
 
-        float fov = static_cast<float>(Canvas::Math::Pi / 4.0);
-        if (pCamera)
-            fov = std::clamp(pCamera->GetFovAngle(), 0.2f, 2.8f);
+        const float fov = std::clamp(pCamera->GetFovAngle(), 0.2f, 2.8f);
 
         const float distance = std::max(2.0f, (radius / tanf(fov * 0.5f)) * 1.35f);
         // Imported models face +X; view them level from their front-right, at half their height
@@ -327,16 +340,12 @@ class CApp
         rotationMatrix[0] = basisForward;
         Canvas::Math::ComposePointToBasisVectors(worldUp, basisForward, rotationMatrix[1], rotationMatrix[2]);
 
-        pCameraNode->SetLocalTranslation(cameraPosition);
-        pCameraNode->SetLocalRotation(Canvas::Math::QuaternionFromRotationMatrix(rotationMatrix));
+        PlaceCamera(pCamera, cameraPosition, Canvas::Math::QuaternionFromRotationMatrix(rotationMatrix));
 
-        if (pCamera)
-        {
-            const float nearClip = std::max(0.05f, distance - radius * 2.0f);
-            const float farClip = std::max(nearClip + 100.0f, distance + radius * 4.0f);
-            pCamera->SetNearClip(nearClip);
-            pCamera->SetFarClip(farClip);
-        }
+        const float nearClip = std::max(0.05f, distance - radius * 2.0f);
+        const float farClip = std::max(nearClip + 100.0f, distance + radius * 4.0f);
+        pCamera->SetNearClip(nearClip);
+        pCamera->SetFarClip(farClip);
 
         m_CameraYaw = atan2f(basisForward[1], basisForward[0]);
         m_CameraPitch = asinf(std::clamp(basisForward[2], -1.0f, 1.0f));
@@ -350,14 +359,13 @@ class CApp
             return;
         }
 
-        Canvas::XSceneNode *pNode = pCamera->GetAttachedNode();
-        if (!pNode)
+        Canvas::Math::FloatMatrix4x4 world;
+        if (!GetCameraGlobalMatrix(pCamera, &world))
         {
-            Canvas::LogWarn(m_pLogger.Get(), "%s: camera '%s' is not attached to a node", label, pCamera->GetName());
+            Canvas::LogWarn(m_pLogger.Get(), "%s: camera '%s' is not on a world object", label, pCamera->GetName());
             return;
         }
 
-        const Canvas::Math::FloatMatrix4x4 world = pNode->GetGlobalMatrix();
         const Canvas::Math::FloatVector4 position(world[3][0], world[3][1], world[3][2], 0.0f);
         const Canvas::Math::FloatVector4 forward(world[0][0], world[0][1], world[0][2], 0.0f);
         const Canvas::Math::FloatVector4 left(world[1][0], world[1][1], world[1][2], 0.0f);
@@ -402,17 +410,18 @@ class CApp
             radius);
     }
 
-    void LogNodeTransform(const char *label, Canvas::XSceneNode *pNode)
+    void LogNodeTransform(const char *label, Canvas::XWorldObject *pObject, uint32_t node)
     {
-        if (!pNode)
+        if (!pObject)
         {
-            Canvas::LogWarn(m_pLogger.Get(), "%s: node is null", label);
+            Canvas::LogWarn(m_pLogger.Get(), "%s: world object is null", label);
             return;
         }
 
-        const Canvas::Math::FloatVector4 localTranslation = pNode->GetLocalTranslation();
-        const Canvas::Math::FloatVector4 localScale = pNode->GetLocalScale();
-        const Canvas::Math::FloatMatrix4x4 world = pNode->GetGlobalMatrix();
+        const Canvas::Transform &local = pObject->GetNodeTransform(node);
+        const Canvas::Math::FloatVector4 localTranslation = local.Translation;
+        const Canvas::Math::FloatVector4 localScale = local.Scale;
+        const Canvas::Math::FloatMatrix4x4 world = pObject->GetNodeGlobalMatrix(node);
         const Canvas::Math::FloatVector4 worldPosition(world[3][0], world[3][1], world[3][2], 0.0f);
         const float basisXLen = sqrtf(world[0][0] * world[0][0] + world[0][1] * world[0][1] + world[0][2] * world[0][2]);
         const float basisYLen = sqrtf(world[1][0] * world[1][0] + world[1][1] * world[1][1] + world[1][2] * world[1][2]);
@@ -421,7 +430,7 @@ class CApp
         Canvas::LogInfo(m_pLogger.Get(),
             "%s: node='%s' localT=(%.3f, %.3f, %.3f) localS=(%.3f, %.3f, %.3f) worldPos=(%.3f, %.3f, %.3f) worldScale=(%.3f, %.3f, %.3f)",
             label,
-            pNode->GetName(),
+            pObject->GetNodeName(node),
             localTranslation[0], localTranslation[1], localTranslation[2],
             localScale[0], localScale[1], localScale[2],
             worldPosition[0], worldPosition[1], worldPosition[2],
@@ -433,11 +442,10 @@ class CApp
         if (!pCamera)
             return;
 
-        Canvas::XSceneNode *pNode = pCamera->GetAttachedNode();
-        if (!pNode)
+        Canvas::Math::FloatMatrix4x4 world;
+        if (!GetCameraGlobalMatrix(pCamera, &world))
             return;
 
-        const Canvas::Math::FloatMatrix4x4 world = pNode->GetGlobalMatrix();
         Canvas::LogInfo(m_pLogger.Get(),
             "%s: [[%.6f %.6f %.6f][%.6f %.6f %.6f][%.6f %.6f %.6f][%.6f %.6f %.6f]]",
             label,
@@ -462,9 +470,9 @@ class CApp
         Gem::TGemPtr<Canvas::XWorldObject> pLights;
         Gem::ThrowGemError(pWorld->GetSceneGraph()->EmplaceWorldObject(nullptr, "DefaultLights", &pLights));
 
-        Gem::TGemPtr<Canvas::XSceneNode> pAmbientNode;
-        Gem::ThrowGemError(pLights->GetRootSceneNode()->EmplaceChildNode("DefaultAmbientLightNode", &pAmbientNode));
-        Gem::ThrowGemError(pAmbientNode->EmplaceLight(ambient, "DefaultAmbientLight", &m_pAmbientLight));
+        uint32_t ambientNode = Canvas::InvalidIndex;
+        Gem::ThrowGemError(pLights->AppendNode(0, "DefaultAmbientLightNode", Canvas::Transform{}, &ambientNode));
+        Gem::ThrowGemError(pLights->EmplaceLight(ambient, ambientNode, "DefaultAmbientLight", &m_pAmbientLight));
 
         Canvas::LightDesc sun;
         sun.Type      = Canvas::LightType::Directional;
@@ -472,23 +480,23 @@ class CApp
         sun.Intensity = 1.0f;
 
         // A directional light emits along its node's +X (forward) row.
-        Gem::TGemPtr<Canvas::XSceneNode> pSunNode;
-        Gem::ThrowGemError(pLights->GetRootSceneNode()->EmplaceChildNode("DefaultSunLightNode", &pSunNode));
-        Gem::ThrowGemError(pSunNode->EmplaceLight(sun, "DefaultSunLight", &m_pSunLight));
+        Canvas::Transform sunTransform;
         {
             const Canvas::Math::FloatVector4 up(0.0f, 0.0f, 1.0f, 0.0f);
             Canvas::Math::FloatMatrix4x4 sunRotation = Canvas::Math::IdentityMatrix<float, 4, 4>();
             sunRotation[0] = Canvas::Math::FloatVector4(-0.4f, 0.3f, -1.0f, 0.0f).Normalize();
             Canvas::Math::ComposePointToBasisVectors(up, sunRotation[0], sunRotation[1], sunRotation[2]);
-            pSunNode->SetLocalRotation(Canvas::Math::QuaternionFromRotationMatrix(sunRotation));
+            sunTransform.Rotation = Canvas::Math::QuaternionFromRotationMatrix(sunRotation);
         }
+        uint32_t sunNode = Canvas::InvalidIndex;
+        Gem::ThrowGemError(pLights->AppendNode(0, "DefaultSunLightNode", sunTransform, &sunNode));
+        Gem::ThrowGemError(pLights->EmplaceLight(sun, sunNode, "DefaultSunLight", &m_pSunLight));
     }
 
     bool TryLoadImportedScene(
         Canvas::XEngine *pEngine,
         Canvas::XWorld *pWorld,
-        Canvas::XCamera *pDefaultCamera,
-        Canvas::XSceneNode *pDefaultCameraNode)
+        Canvas::XCamera *pDefaultCamera)
     {
         try
         {
@@ -621,9 +629,9 @@ class CApp
 
         // -----------------------------------------------------------------
         // Camera selection: the viewer looks through the instance's first
-        // camera, in pre-order, or else frames a default camera
+        // camera, or else frames a default camera
         // -----------------------------------------------------------------
-        Canvas::XCamera *pSelectedCamera = FindCamera(pInstance->GetRootSceneNode());
+        Canvas::XCamera *pSelectedCamera = FindCamera(pInstance);
 
         if (pSelectedCamera)
         {
@@ -632,21 +640,20 @@ class CApp
             LogCameraAffineMatrix("Imported camera affine", pSelectedCamera);
 
             // Keep mouse-look deltas aligned with imported camera orientation.
-            Canvas::XSceneNode *pActiveNode = pSelectedCamera->GetAttachedNode();
-            if (pActiveNode)
+            Canvas::Math::FloatMatrix4x4 world;
+            if (GetCameraGlobalMatrix(pSelectedCamera, &world))
             {
-                const Canvas::Math::FloatMatrix4x4 world = pActiveNode->GetGlobalMatrix();
                 const Canvas::Math::FloatVector4 forward(world[0][0], world[0][1], world[0][2], 0.0f);
                 m_CameraYaw = atan2f(forward[1], forward[0]);
                 m_CameraPitch = asinf(std::clamp(forward[2], -1.0f, 1.0f));
             }
             else
             {
-                Canvas::LogWarn(m_pLogger.Get(), "Selected imported camera is not attached to a node; using default viewer camera framing");
-                if (pDefaultCamera && pDefaultCameraNode)
+                Canvas::LogWarn(m_pLogger.Get(), "Selected imported camera is not on a world object; using default viewer camera framing");
+                if (pDefaultCamera)
                 {
                     m_pCamera = pDefaultCamera;
-                    FrameCameraToBounds(pDefaultCamera, pDefaultCameraNode, imported.SceneBounds);
+                    FrameCameraToBounds(pDefaultCamera, imported.SceneBounds);
                     LogCameraTransform("Fallback default camera", pDefaultCamera);
                     LogCameraAffineMatrix("Fallback default camera affine", pDefaultCamera);
                 }
@@ -657,10 +664,10 @@ class CApp
                 }
             }
         }
-        else if (pDefaultCamera && pDefaultCameraNode)
+        else if (pDefaultCamera)
         {
             m_pCamera = pDefaultCamera;
-            FrameCameraToBounds(pDefaultCamera, pDefaultCameraNode, imported.SceneBounds);
+            FrameCameraToBounds(pDefaultCamera, imported.SceneBounds);
             LogCameraTransform("Fallback default camera", pDefaultCamera);
             LogCameraAffineMatrix("Fallback default camera affine", pDefaultCamera);
             Canvas::LogWarn(m_pLogger.Get(), "Imported scene has no cameras; using default viewer camera framing");
@@ -793,13 +800,11 @@ public:
             // The camera is a world object of its own, which the camera controls move by its root node
             Gem::TGemPtr<Canvas::XWorldObject> pCameraObject;
             Gem::ThrowGemError(pWorld->GetSceneGraph()->EmplaceWorldObject(nullptr, "MainCameraNode", &pCameraObject));
-            Gem::TGemPtr<Canvas::XSceneNode> pCameraNode = pCameraObject->GetRootSceneNode();
             Gem::TGemPtr<Canvas::XCamera> pCamera;
-            Gem::ThrowGemError(pCameraNode->EmplaceCamera(cameraDesc, "MainCamera", &pCamera));
+            Gem::ThrowGemError(pCameraObject->EmplaceCamera(cameraDesc, 0, "MainCamera", &pCamera));
             
             // Position the camera
             Canvas::Math::FloatVector4 cameraPosition(7.0f, -7.0f, 5.0f, 0.0f);
-            pCameraNode->SetLocalTranslation(cameraPosition);
             
             // Create a look-at rotation to face the origin
             // Camera is at (0, -2, 1), looking at origin (0, 0, 0)
@@ -816,7 +821,7 @@ public:
 
             // Convert rotation matrix to quaternion
             Canvas::Math::FloatQuaternion cameraRotation = Canvas::Math::QuaternionFromRotationMatrix(rotationMatrix);
-            pCameraNode->SetLocalRotation(cameraRotation);
+            PlaceCamera(pCamera, cameraPosition, cameraRotation);
             LogCameraAffineMatrix("Default camera created affine", pCamera);
 
             // Initialize camera yaw/pitch from the look direction
@@ -824,7 +829,7 @@ public:
             m_CameraPitch = asinf(std::clamp(basisForward[2], -1.0f, 1.0f));
 
             initStep = "load_or_build_world";
-            if (!TryLoadImportedScene(pEngine, pWorld, pCamera, pCameraNode))
+            if (!TryLoadImportedScene(pEngine, pWorld, pCamera))
             {
                 Canvas::LogError(m_pLogger.Get(), "Failed to load model scene; initialization aborted");
                 return false;
@@ -1139,14 +1144,13 @@ public:
                     moved = true;
                 }
 
-                auto *pCamNode = m_pCamera->GetAttachedNode();
-                if (pCamNode && (rotated || moved))
+                Canvas::XWorldObject *pCamObject = m_pCamera->GetWorldObject();
+                if (pCamObject && (rotated || moved))
                 {
-                    auto pos = pCamNode->GetLocalTranslation();
+                    auto pos = pCamObject->GetNodeTransform(m_pCamera->GetNode()).Translation;
                     if (moved)
                         pos = pos + moveDir * (kMoveSpeed * dtime);
-                    pCamNode->SetLocalTranslation(pos);
-                    pCamNode->SetLocalRotation(cameraQuat);
+                    PlaceCamera(m_pCamera, pos, cameraQuat);
                     LogCameraAffineMatrix("Camera moved affine", m_pCamera);
                 }
             }

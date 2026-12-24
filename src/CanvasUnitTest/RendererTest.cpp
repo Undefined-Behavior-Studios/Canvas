@@ -21,8 +21,9 @@ namespace CanvasUnitTest
 namespace
 {
 
-// A mesh instance with a one-unit triangle of debug mesh data, on a node at position under parent
-Gem::TGemPtr<XMeshInstance> AddTriangle(RendererFixture &f, XSceneNode *pParent, const FloatVector4 &position)
+// A mesh instance with a one-unit triangle of debug mesh data, on a node of pObject at position
+// under its root node
+Gem::TGemPtr<XMeshInstance> AddTriangle(RendererFixture &f, XWorldObject *pObject, const FloatVector4 &position)
 {
     const FloatVector4 positions[] = {
         FloatVector4(0.0f, 0.0f, 0.0f, 1.0f), FloatVector4(0.0f, 1.0f, 0.0f, 1.0f), FloatVector4(0.0f, 0.0f, 1.0f, 1.0f) };
@@ -31,32 +32,22 @@ Gem::TGemPtr<XMeshInstance> AddTriangle(RendererFixture &f, XSceneNode *pParent,
     Gem::TGemPtr<XGfxMeshData> pMeshData;
     EXPECT_TRUE(Succeeded(f.pGfxDevice->CreateDebugMeshData(3, positions, normals, &pMeshData, "Triangle")));
     Gem::TGemPtr<XMeshInstance> pMesh;
-    Gem::TGemPtr<XSceneNode> pNode;
-    EXPECT_TRUE(Succeeded(pParent->EmplaceChildNode(nullptr, &pNode)));
-    pNode->SetLocalTranslation(position);
-    EXPECT_TRUE(Succeeded(pNode->EmplaceMeshInstance(pMeshData, nullptr, &pMesh)));
+    Transform transform;
+    transform.Translation = position;
+    EXPECT_TRUE(Succeeded(pObject->EmplaceMeshInstance(pMeshData, AppendTestNode(pObject, 0, nullptr, transform), nullptr, &pMesh)));
     return pMesh;
 }
 
-// A camera at the origin of a node under parent, looking along +X, with a 60 degree field of
-// view from 0.1 to 100.  outNode receives the node.
-Gem::TGemPtr<XCamera> AddCamera(XSceneNode *pParent, Gem::TGemPtr<XSceneNode> &outNode)
+// A camera at the origin of a node of pObject under its root node, looking along +X, with a 60
+// degree field of view from 0.1 to 100.
+Gem::TGemPtr<XCamera> AddCamera(XWorldObject *pObject)
 {
     Gem::TGemPtr<XCamera> pCamera;
-    Gem::TGemPtr<XSceneNode> pNode;
-    EXPECT_TRUE(Succeeded(pParent->EmplaceChildNode(nullptr, &pNode)));
-    EXPECT_TRUE(Succeeded(pNode->EmplaceCamera(CameraDesc{}, "Camera", &pCamera)));
+    EXPECT_TRUE(Succeeded(pObject->EmplaceCamera(CameraDesc{}, AppendTestNode(pObject), "Camera", &pCamera)));
     pCamera->SetFovAngle(PiF / 3.0f);
     pCamera->SetNearClip(0.1f);
     pCamera->SetFarClip(100.0f);
-    outNode = pNode;
     return pCamera;
-}
-
-Gem::TGemPtr<XCamera> AddCamera(XSceneNode *pParent)
-{
-    Gem::TGemPtr<XSceneNode> pNode;
-    return AddCamera(pParent, pNode);
 }
 
 std::vector<uint8_t> LoadInter()
@@ -103,7 +94,7 @@ TEST(RendererTest, FrameSequenceErrors)
 
     Gem::TGemPtr<XWorld> pWorld;
     ASSERT_TRUE(Succeeded(CreateTestWorld(f.pEngine, &pWorld, "World")));
-    auto pCamera = AddCamera(EmplaceSceneRoot(pWorld));
+    auto pCamera = AddCamera(EmplaceScene(pWorld));
     Gem::TGemPtr<XUIGraph> pGraph;
     ASSERT_TRUE(Succeeded(CreateTestUIGraph(f.pEngine, &pGraph)));
 
@@ -162,18 +153,18 @@ TEST(RendererTest, SceneGraphFollowsTheView)
 
     Gem::TGemPtr<XWorld> pWorld;
     ASSERT_TRUE(Succeeded(CreateTestWorld(f.pEngine, &pWorld, "World")));
-    XSceneNode *pRoot = EmplaceSceneRoot(pWorld);
+    XWorldObject *pRoot = EmplaceScene(pWorld);
     Gem::TGemPtr<XWorldObject> pCameraObject;
     ASSERT_TRUE(Succeeded(pWorld->GetSceneGraph()->EmplaceWorldObject(nullptr, "CameraRig", &pCameraObject)));
-    Gem::TGemPtr<XSceneNode> pCameraNode;
-    auto pCamera = AddCamera(pCameraObject->GetRootSceneNode(), pCameraNode);
+    auto pCamera = AddCamera(pCameraObject);
     auto pAhead = AddTriangle(f, pRoot, FloatVector4(10.0f, 0.0f, 0.0f, 1.0f));
     auto pBehind = AddTriangle(f, pRoot, FloatVector4(-20.0f, 0.0f, 0.0f, 1.0f));
     Gem::TGemPtr<XLight> pPoint;
-    Gem::TGemPtr<XSceneNode> pLightNode;
-    ASSERT_TRUE(Succeeded(pRoot->EmplaceChildNode(nullptr, &pLightNode)));
-    pLightNode->SetLocalTranslation(FloatVector4(10.0f, 0.0f, 2.0f, 1.0f));
-    ASSERT_TRUE(Succeeded(pLightNode->EmplaceLight(LightDesc{ LightType::Point }, nullptr, &pPoint)));
+    Transform lightAt;
+    lightAt.Translation = FloatVector4(10.0f, 0.0f, 2.0f, 1.0f);
+    uint32_t lightNode = InvalidIndex;
+    ASSERT_TRUE(Succeeded(pRoot->AppendNode(0, nullptr, lightAt, &lightNode)));
+    ASSERT_TRUE(Succeeded(pRoot->EmplaceLight(LightDesc{ LightType::Point }, lightNode, nullptr, &pPoint)));
     pPoint->SetRange(5.0f);
 
     // Two views of different aspect ratios, one camera
@@ -222,16 +213,15 @@ TEST(RendererTest, SceneGraphFollowsTheView)
     ASSERT_TRUE(Succeeded(r->EndFrame()));
     EXPECT_TRUE(f.Recorder().Frames[1].Worlds[0].LightItems.empty());
 
-    // A camera whose node the world deleted, or that has no node, renders nothing
+    // A camera whose world object the world deleted, or that is off its world object, renders nothing
     ASSERT_TRUE(Succeeded(pWorld->GetSceneGraph()->RemoveWorldObject(pCameraObject)));
     pCameraObject = nullptr;
-    pCameraNode = nullptr;
     ASSERT_TRUE(Succeeded(pWorld->Update(0.0f)));
     ASSERT_TRUE(Succeeded(r->BeginFrame()));
     ASSERT_TRUE(Succeeded(r->BeginView({ pTarget, {} })));
     EXPECT_EQ(Gem::Result::Unavailable, r->RenderSceneGraph(pCamera));
     Gem::TGemPtr<XCamera> pLoose;
-    ASSERT_TRUE(Succeeded(pRoot->EmplaceCamera(CameraDesc{}, "Loose", &pLoose)));
+    ASSERT_TRUE(Succeeded(pRoot->EmplaceCamera(CameraDesc{}, 0, "Loose", &pLoose)));
     ASSERT_TRUE(Succeeded(pRoot->RemoveSceneElement(pLoose)));
     EXPECT_EQ(Gem::Result::Unavailable, r->RenderSceneGraph(pLoose));
 
@@ -241,7 +231,7 @@ TEST(RendererTest, SceneGraphFollowsTheView)
     CreateTestEngineAndDevice(pOtherEngine, pOtherDevice);
     Gem::TGemPtr<XWorld> pOther;
     ASSERT_TRUE(Succeeded(CreateTestWorld(pOtherEngine, &pOther, "Other")));
-    auto pOtherCamera = AddCamera(EmplaceSceneRoot(pOther));
+    auto pOtherCamera = AddCamera(EmplaceScene(pOther));
     EXPECT_EQ(Gem::Result::InvalidArg, r->RenderSceneGraph(pOtherCamera));
     ASSERT_TRUE(Succeeded(r->EndView()));
     ASSERT_TRUE(Succeeded(r->EndFrame()));
@@ -259,7 +249,7 @@ TEST(RendererTest, ShadowCastersOutsideTheView)
 
     Gem::TGemPtr<XWorld> pWorld;
     ASSERT_TRUE(Succeeded(CreateTestWorld(f.pEngine, &pWorld, "World")));
-    XSceneNode *pRoot = EmplaceSceneRoot(pWorld);
+    XWorldObject *pRoot = EmplaceScene(pWorld);
     auto pCamera = AddCamera(pRoot);
     auto pAhead = AddTriangle(f, pRoot, FloatVector4(10.0f, 0.0f, 0.0f, 1.0f));
     auto pBehind = AddTriangle(f, pRoot, FloatVector4(-20.0f, 0.0f, 0.0f, 1.0f));
@@ -267,9 +257,7 @@ TEST(RendererTest, ShadowCastersOutsideTheView)
     // A directional light shining along +X, the camera's view direction, carries the shadow of
     // the mesh behind the camera into the view
     Gem::TGemPtr<XLight> pSun;
-    Gem::TGemPtr<XSceneNode> pSunNode;
-    ASSERT_TRUE(Succeeded(pRoot->EmplaceChildNode(nullptr, &pSunNode)));
-    ASSERT_TRUE(Succeeded(pSunNode->EmplaceLight(LightDesc{ LightType::Directional }, nullptr, &pSun)));
+    ASSERT_TRUE(Succeeded(pRoot->EmplaceLight(LightDesc{ LightType::Directional }, AppendTestNode(pRoot), nullptr, &pSun)));
     pSun->SetFlags(LightFlags::Enabled | LightFlags::CastsShadows);
 
     ASSERT_TRUE(Succeeded(r->BeginFrame()));
@@ -364,14 +352,12 @@ TEST(RendererTest, DrawsThroughTheDeviceQueue)
 
     Gem::TGemPtr<XWorld> pWorld;
     ASSERT_TRUE(Succeeded(CreateTestWorld(f.pEngine, &pWorld, "World")));
-    XSceneNode *pRoot = EmplaceSceneRoot(pWorld);
+    XWorldObject *pRoot = EmplaceScene(pWorld);
     auto pCamera = AddCamera(pRoot);
     AddTriangle(f, pRoot, FloatVector4(10.0f, 0.0f, 0.0f, 1.0f));
     AddTriangle(f, pRoot, FloatVector4(-20.0f, 0.0f, 0.0f, 1.0f));
     Gem::TGemPtr<XLight> pSun;
-    Gem::TGemPtr<XSceneNode> pSunNode;
-    ASSERT_TRUE(Succeeded(pRoot->EmplaceChildNode(nullptr, &pSunNode)));
-    ASSERT_TRUE(Succeeded(pSunNode->EmplaceLight(LightDesc{ LightType::Directional }, nullptr, &pSun)));
+    ASSERT_TRUE(Succeeded(pRoot->EmplaceLight(LightDesc{ LightType::Directional }, AppendTestNode(pRoot), nullptr, &pSun)));
     pSun->SetFlags(LightFlags::Enabled | LightFlags::CastsShadows);
 
     const std::vector<uint8_t> fontData = LoadInter();

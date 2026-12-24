@@ -48,33 +48,46 @@ static bool AlmostEqual(const Canvas::Math::FloatMatrix4x4 &m0, const Canvas::Ma
     return true;
 }
 
-// Emplaces an instance of pTemplate in pWorld and attaches it to pParent, or leaves it at the top
-// level when pParent is nullptr.
-Gem::Result InstantiateTemplate(Canvas::XWorld *pWorld, Canvas::XWorldObjectTemplate *pTemplate, Canvas::XSceneNode *pParent,
-                             Canvas::XWorldObject **ppObject)
+// Emplaces an instance of pTemplate in pWorld and attaches it to node of pParent, or leaves it at
+// the top level when pParent is nullptr.
+Gem::Result InstantiateTemplate(Canvas::XWorld *pWorld, Canvas::XWorldObjectTemplate *pTemplate, Canvas::XWorldObject *pParent,
+                                uint32_t node, Canvas::XWorldObject **ppObject)
 {
     if (!ppObject)
         return Gem::Result::BadPointer;
     Gem::TGemPtr<Canvas::XWorldObject> pObject;
     Gem::Result result = pWorld->GetSceneGraph()->EmplaceWorldObject(pTemplate, nullptr, &pObject);
     if (Gem::Succeeded(result) && pParent)
-        result = AttachTo(pObject, pParent, false);
+        result = pObject->Move(pParent, node, false);
     if (Gem::Succeeded(result))
         *ppObject = pObject.Detach();
     return result;
 }
 
-// Emplaces a world object with no template in pWorld, named name, and attaches it to pParent, or
-// leaves it at the top level when pParent is nullptr.  Returns its root node.
-Gem::TGemPtr<Canvas::XSceneNode> EmplaceObject(Canvas::XWorld *pWorld, const char *name, Canvas::XSceneNode *pParent,
-                                               Gem::TGemPtr<Canvas::XWorldObject> &pObject)
+// Emplaces a world object with no template in pWorld, named name, and attaches it to node of
+// pParent, or leaves it at the top level when pParent is nullptr.
+void EmplaceObject(Canvas::XWorld *pWorld, const char *name, Canvas::XWorldObject *pParent, uint32_t node,
+                   Gem::TGemPtr<Canvas::XWorldObject> &pObject)
 {
     EXPECT_TRUE(Succeeded(pWorld->GetSceneGraph()->EmplaceWorldObject(nullptr, name, &pObject)));
-    if (!pObject)
-        return nullptr;
-    if (pParent)
-        EXPECT_TRUE(Succeeded(AttachTo(pObject, pParent, false)));
-    return pObject->GetRootSceneNode();
+    if (pObject && pParent)
+        EXPECT_TRUE(Succeeded(pObject->Move(pParent, node, false)));
+}
+
+// The world-space translation of node, row 3 of its global matrix.
+Canvas::Math::FloatVector4 GetNodeGlobalTranslation(Canvas::XWorldObject *pObject, uint32_t node)
+{
+    return pObject->GetNodeGlobalMatrix(node)[3];
+}
+
+// Whether the rotation of matrix, its first three rows with scale removed, is rotation.
+bool HasRotation(const Canvas::Math::FloatMatrix4x4 &matrix, const Canvas::Math::FloatQuaternion &rotation)
+{
+    Canvas::Math::FloatMatrix4x4 rows = matrix;
+    for (unsigned row = 0; row < 3; ++row)
+        rows[row] = rows[row].Normalize();
+    rows[3] = Canvas::Math::FloatVector4(0.0f, 0.0f, 0.0f, 1.0f);
+    return AlmostEqual(rows, Canvas::Math::QuaternionToRotationMatrix(rotation));
 }
 
 // Renders pGraph alone into a view of the whole of pTarget with f's renderer.  The frame's
@@ -146,22 +159,22 @@ TEST(CanvasInterfacesTest, SimpleInterfaces)
     Gem::TGemPtr<Canvas::XWorld> pWorld;
     EXPECT_TRUE(Succeeded(CreateTestWorld(pEngine, &pWorld)));
 
-    // Create an empty XSceneNode
-    Gem::TGemPtr<Canvas::XSceneNode> pSceneNode;
-    const char szNodeName[] = "NullNode";
-    EXPECT_TRUE(Succeeded(EmplaceSceneRoot(pWorld)->EmplaceChildNode(nullptr, &pSceneNode)));
-    pSceneNode->SetName(szNodeName);
+    // Create an empty XWorldObject
+    Gem::TGemPtr<Canvas::XWorldObject> pObject;
+    const char szName[] = "NullObject";
+    EXPECT_TRUE(Succeeded(pWorld->GetSceneGraph()->EmplaceWorldObject(nullptr, nullptr, &pObject)));
+    pObject->SetName(szName);
 
     // Verify QI for XGeneric
     Gem::TGemPtr<XGeneric> pGeneric;
-    EXPECT_TRUE(Succeeded(pSceneNode->QueryInterface(&pGeneric)));
+    EXPECT_TRUE(Succeeded(pObject->QueryInterface(&pGeneric)));
 
     // Validate the name
-    EXPECT_TRUE(0 == strncmp(pSceneNode->GetName(), szNodeName, _countof(szNodeName)));
+    EXPECT_TRUE(0 == strncmp(pObject->GetName(), szName, _countof(szName)));
 
     // A null name removes the name
-    pSceneNode->SetName(nullptr);
-    EXPECT_EQ(nullptr, pSceneNode->GetName());
+    pObject->SetName(nullptr);
+    EXPECT_EQ(nullptr, pObject->GetName());
 }
 
 TEST(CanvasInterfacesTest, PluginCreationErrors)
@@ -283,10 +296,8 @@ TEST(CanvasInterfacesTest, WrongThreadUpdateChangesNothing)
     // Removing the elevator makes the car attached to it due for removal at the next Update
     Gem::TGemPtr<Canvas::XWorldObject> pElevator;
     Gem::TGemPtr<Canvas::XWorldObject> pCar;
-    Gem::TGemPtr<Canvas::XSceneNode> pPlatform;
-    Gem::TGemPtr<Canvas::XSceneNode> pCarRoot;
-    pPlatform = EmplaceObject(pWorld, "Elevator", nullptr, pElevator);
-    pCarRoot = EmplaceObject(pWorld, "Car", pPlatform, pCar);
+    EmplaceObject(pWorld, "Elevator", nullptr, 0, pElevator);
+    EmplaceObject(pWorld, "Car", pElevator, 0, pCar);
     ASSERT_TRUE(Succeeded(pWorld->GetSceneGraph()->RemoveWorldObject(pElevator)));
     ASSERT_EQ(pWorld.Get(), pCar->GetWorld());
 
@@ -352,7 +363,6 @@ TEST(CanvasInterfacesTest, WorldObjectNodes)
     EXPECT_EQ(shaft, pWindmill->GetNodeParent(blade2));
     EXPECT_STREQ("Blade2", pWindmill->GetNodeName(blade2));
     EXPECT_TRUE(AlmostEqual(up.Translation, pWindmill->GetNodeTransform(shaft).Translation));
-    EXPECT_EQ(pWindmill.Get(), pWindmill->GetRootSceneNode()->GetWorldObject());
 
     // An index that is not one of the world object's nodes gets nothing, and changes nothing
     uint32_t none = 0;
@@ -406,7 +416,6 @@ TEST(CanvasInterfacesTest, WorldObjectNodes)
     // Attaching changes neither world object's nodes
     EXPECT_EQ(4u, pWindmill->GetNodeCount());
     EXPECT_EQ(2u, pArrow->GetNodeCount());
-    EXPECT_EQ(pArrow.Get(), pArrow->GetRootSceneNode()->GetWorldObject());
 }
 
 // FindNode finds the index of the first of a world object's own nodes with a name, leaving out
@@ -463,34 +472,35 @@ TEST(CanvasInterfacesTest, WorldObjectTopLevelAndAttached)
     Gem::TGemPtr<Canvas::XWorld> pWorld;
     ASSERT_TRUE(Succeeded(CreateTestWorld(pEngine, &pWorld, "StatesWorld")));
 
-    // A world object made with no template has a root node with no parent, no children, and no
-    // elements, named after it, at the top level: state alone, such as a game's rules
+    // A world object made with no template has a root node alone, with no elements, named after
+    // it, at the top level: state alone, such as a game's rules
     Gem::TGemPtr<Canvas::XWorldObject> pRules;
     ASSERT_TRUE(Succeeded(pWorld->GetSceneGraph()->EmplaceWorldObject(nullptr, "Rules", &pRules)));
-    Canvas::XSceneNode *pRulesNode = pRules->GetRootSceneNode();
-    ASSERT_NE(nullptr, pRulesNode);
-    EXPECT_STREQ("Rules", pRulesNode->GetName());
-    EXPECT_EQ(nullptr, pRulesNode->GetParent());
-    EXPECT_EQ(nullptr, pRulesNode->GetFirstChild());
-    EXPECT_EQ(0u, pRulesNode->GetElementCount());
-    EXPECT_EQ(pRules.Get(), pRulesNode->GetWorldObject());
+    EXPECT_EQ(1u, pRules->GetNodeCount());
+    EXPECT_STREQ("Rules", pRules->GetNodeName(0));
+    EXPECT_EQ(0u, pRules->GetElementCount());
+    Canvas::XWorldObject *pParent = pRules;
+    uint32_t parentNode = InvalidIndex;
+    pRules->GetParent(&pParent, &parentNode);
+    EXPECT_EQ(nullptr, pParent);
     EXPECT_EQ(pWorld.Get(), pRules->GetWorld());
 
-    // The app builds under the root node of a world object at the top level, and attaches it
-    // to a node of another world object
+    // The app builds on the nodes of a world object at the top level, and attaches it to a node
+    // of another world object
     Gem::TGemPtr<Canvas::XWorldObject> pProjectile;
-    Gem::TGemPtr<Canvas::XSceneNode> pProjectileNode = EmplaceObject(pWorld, "Projectile", nullptr, pProjectile);
-    ASSERT_NE(nullptr, pProjectileNode.Get());
-    Gem::TGemPtr<Canvas::XSceneNode> pTrail;
-    ASSERT_TRUE(Succeeded(pProjectileNode->EmplaceChildNode("Trail", &pTrail)));
-    EXPECT_EQ(nullptr, pProjectileNode->GetParent());
-    EXPECT_EQ(pProjectile.Get(), pTrail->GetWorldObject());
+    EmplaceObject(pWorld, "Projectile", nullptr, 0, pProjectile);
+    ASSERT_NE(nullptr, pProjectile.Get());
+    const uint32_t trail = AppendTestNode(pProjectile, 0, "Trail");
+    EXPECT_EQ(0u, pProjectile->GetNodeParent(trail));
     EXPECT_TRUE(Succeeded(pWorld->Update(0.016f)));
 
-    Canvas::XSceneNode *pLauncher = EmplaceSceneRoot(pWorld, "Launcher");
-    ASSERT_TRUE(Succeeded(AttachTo(pProjectile, pLauncher, false)));
-    EXPECT_EQ(pLauncher, pProjectileNode->GetParent());
-    EXPECT_EQ(pProjectile.Get(), pTrail->GetWorldObject());
+    Gem::TGemPtr<Canvas::XWorldObject> pLauncher;
+    EmplaceObject(pWorld, "Launcher", nullptr, 0, pLauncher);
+    ASSERT_TRUE(Succeeded(pProjectile->Move(pLauncher, 0, false)));
+    pProjectile->GetParent(&pParent, &parentNode);
+    EXPECT_EQ(pLauncher.Get(), pParent);
+    EXPECT_EQ(0u, parentNode);
+    EXPECT_EQ(2u, pProjectile->GetNodeCount());
     EXPECT_TRUE(Succeeded(pWorld->Update(0.016f)));
 }
 
@@ -511,11 +521,12 @@ TEST(CanvasInterfacesTest, WorldObjectEmplaceErrors)
     Gem::TGemPtr<Canvas::XWorldObject> pObject;
     ASSERT_TRUE(Succeeded(pWorld->GetSceneGraph()->EmplaceWorldObject(nullptr, "Object", &pObject)));
     EXPECT_EQ(pWorld.Get(), pObject->GetWorld());
-    Canvas::XSceneNode *pNode = pObject->GetRootSceneNode();
-    ASSERT_NE(nullptr, pNode);
-    EXPECT_EQ(nullptr, pNode->GetParent());
+    Canvas::XWorldObject *pParent = pObject;
+    uint32_t parentNode = InvalidIndex;
+    auto parentOf = [&]() { pObject->GetParent(&pParent, &parentNode); return pParent; };
+    EXPECT_EQ(nullptr, parentOf());
     EXPECT_TRUE(Succeeded(pObject->Move(nullptr, 0, false)));
-    EXPECT_EQ(nullptr, pNode->GetParent());
+    EXPECT_EQ(nullptr, parentOf());
 
     // Another world takes nothing of a world object it did not make
     EXPECT_EQ(Gem::Result::NotFound, pOtherWorld->GetSceneGraph()->RemoveWorldObject(pObject));
@@ -528,20 +539,23 @@ TEST(CanvasInterfacesTest, WorldObjectEmplaceErrors)
     CreateTestEngineAndDevice(pForeignEngine, pForeignDevice);
     Gem::TGemPtr<Canvas::XWorld> pForeignWorld;
     ASSERT_TRUE(Succeeded(CreateTestWorld(pForeignEngine, &pForeignWorld)));
-    EXPECT_EQ(Gem::Result::InvalidArg, AttachTo(pObject, EmplaceSceneRoot(pForeignWorld), false));
+    Gem::TGemPtr<Canvas::XWorldObject> pForeign, pOther, pHolder;
+    EmplaceObject(pForeignWorld, "Foreign", nullptr, 0, pForeign);
+    EXPECT_EQ(Gem::Result::InvalidArg, pObject->Move(pForeign, 0, false));
 
     // A world object is attached to a node of another world object of its own world
-    EXPECT_EQ(Gem::Result::InvalidArg, AttachTo(pObject, EmplaceSceneRoot(pOtherWorld), false));
-    EXPECT_EQ(nullptr, pNode->GetParent());
+    EmplaceObject(pOtherWorld, "Other", nullptr, 0, pOther);
+    EXPECT_EQ(Gem::Result::InvalidArg, pObject->Move(pOther, 0, false));
+    EXPECT_EQ(nullptr, parentOf());
     EXPECT_EQ(Gem::Result::InvalidArg, pObject->Move(nullptr, 1, false));
-    EXPECT_EQ(Gem::Result::InvalidArg, AttachTo(pObject, pNode, false));
-    Canvas::XSceneNode *pHolder = EmplaceSceneRoot(pWorld, "Holder");
-    EXPECT_EQ(Gem::Result::InvalidArg, pObject->Move(pHolder->GetWorldObject(), 1, false));
-    EXPECT_EQ(nullptr, pNode->GetParent());
-    EXPECT_TRUE(Succeeded(AttachTo(pObject, pHolder, false)));
-    EXPECT_EQ(pHolder, pNode->GetParent());
+    EXPECT_EQ(Gem::Result::InvalidArg, pObject->Move(pObject, 0, false));
+    EmplaceObject(pWorld, "Holder", nullptr, 0, pHolder);
+    EXPECT_EQ(Gem::Result::InvalidArg, pObject->Move(pHolder, 1, false));
+    EXPECT_EQ(nullptr, parentOf());
+    EXPECT_TRUE(Succeeded(pObject->Move(pHolder, 0, false)));
+    EXPECT_EQ(pHolder.Get(), parentOf());
     EXPECT_TRUE(Succeeded(pObject->Move(nullptr, 0, false)));
-    EXPECT_EQ(nullptr, pNode->GetParent());
+    EXPECT_EQ(nullptr, parentOf());
 }
 
 // Destroying a world deletes its world objects, queued or not, and their nodes, and raises no
@@ -561,26 +575,24 @@ TEST(CanvasInterfacesTest, WorldDestructionDeletesContents)
         ASSERT_TRUE(Succeeded(listener.Listen(pWorld)));
 
         Gem::TGemPtr<Canvas::XWorldObject> pObject, pQueued;
-        Canvas::XSceneNode *pRoot = EmplaceObject(pWorld, "Lamp", nullptr, pObject);
-        ASSERT_NE(nullptr, pRoot);
-        Gem::TGemPtr<Canvas::XSceneNode> pChild;
-        ASSERT_TRUE(Succeeded(pRoot->EmplaceChildNode("Bulb", &pChild)));
-        ASSERT_TRUE(Succeeded(pChild->EmplaceLight(Canvas::LightDesc{ Canvas::LightType::Point }, nullptr, &pLight)));
-        Canvas::XSceneNode *pQueuedRoot = EmplaceObject(pWorld, "Queued", nullptr, pQueued);
-        ASSERT_NE(nullptr, pQueuedRoot);
-        ASSERT_TRUE(Succeeded(pQueuedRoot->EmplaceLight(Canvas::LightDesc{ Canvas::LightType::Point }, nullptr, &pQueuedLight)));
+        EmplaceObject(pWorld, "Lamp", nullptr, 0, pObject);
+        ASSERT_NE(nullptr, pObject.Get());
+        const uint32_t bulb = AppendTestNode(pObject, 0, "Bulb");
+        ASSERT_TRUE(Succeeded(pObject->EmplaceLight(Canvas::LightDesc{ Canvas::LightType::Point }, bulb, nullptr, &pLight)));
+        EmplaceObject(pWorld, "Queued", nullptr, 0, pQueued);
+        ASSERT_NE(nullptr, pQueued.Get());
+        ASSERT_TRUE(Succeeded(pQueued->EmplaceLight(Canvas::LightDesc{ Canvas::LightType::Point }, 0, nullptr, &pQueuedLight)));
         ASSERT_TRUE(Succeeded(pWorld->GetSceneGraph()->RemoveWorldObject(pQueued)));
 
         // The app drops its references before the world goes
-        pChild = nullptr;
         pObject = nullptr;
         pQueued = nullptr;
         ASSERT_TRUE(Succeeded(pSession->RemoveWorld(pWorld)));
     }
 
     EXPECT_TRUE(listener.events.empty());
-    EXPECT_EQ(nullptr, pLight->GetAttachedNode());
-    EXPECT_EQ(nullptr, pQueuedLight->GetAttachedNode());
+    EXPECT_EQ(nullptr, pLight->GetWorldObject());
+    EXPECT_EQ(nullptr, pQueuedLight->GetWorldObject());
 }
 
 // Removing a world object queues it: it stays in its world and in place, with its unique name,
@@ -600,20 +612,22 @@ TEST(CanvasInterfacesTest, WorldObjectRemoval)
 
     // The app keeps weak pointers, valid until the world deletes what they point to
     Gem::TGemPtr<Canvas::XWorldObject> pHeroObject;
-    Canvas::XSceneNode *pNode = EmplaceObject(pLevel, "Hero", nullptr, pHeroObject);
-    ASSERT_NE(nullptr, pNode);
+    EmplaceObject(pLevel, "Hero", nullptr, 0, pHeroObject);
+    ASSERT_NE(nullptr, pHeroObject.Get());
     Canvas::XWorldObject *pHero = pHeroObject;
     pHeroObject = nullptr;
     ASSERT_TRUE(Succeeded(pLevel->GetSceneGraph()->SetUniqueName(pHero, "Hero")));
     Gem::TGemPtr<Canvas::XLight> pLight;
-    ASSERT_TRUE(Succeeded(pNode->EmplaceLight(Canvas::LightDesc{ Canvas::LightType::Point }, nullptr, &pLight)));
+    ASSERT_TRUE(Succeeded(pHero->EmplaceLight(Canvas::LightDesc{ Canvas::LightType::Point }, 0, nullptr, &pLight)));
 
     ASSERT_TRUE(Succeeded(pLevel->GetSceneGraph()->RemoveWorldObject(pHero)));
     EXPECT_EQ(pLevel.Get(), pHero->GetWorld());
     EXPECT_STREQ("Hero", pHero->GetUniqueName());
     EXPECT_EQ(pHero, pLevel->GetSceneGraph()->FindObject("Hero"));
-    EXPECT_EQ(nullptr, pNode->GetParent());
-    EXPECT_EQ(pNode, pLight->GetAttachedNode());
+    Canvas::XWorldObject *pParent = pHero;
+    pHero->GetParent(&pParent, nullptr);
+    EXPECT_EQ(nullptr, pParent);
+    EXPECT_EQ(pHero, pLight->GetWorldObject());
     EXPECT_TRUE(Succeeded(pLevel->GetSceneGraph()->RemoveWorldObject(pHero)));
     EXPECT_EQ(Gem::Result::NotFound, pNextLevel->GetSceneGraph()->SetUniqueName(pHero, "Hero"));
     EXPECT_TRUE(listener.events.empty());
@@ -621,7 +635,7 @@ TEST(CanvasInterfacesTest, WorldObjectRemoval)
     ASSERT_TRUE(Succeeded(pLevel->Update(0.0f)));
     EXPECT_EQ(std::vector<std::string>({ "object removed Hero" }), listener.events);
     EXPECT_EQ(nullptr, pLevel->GetSceneGraph()->FindObject("Hero"));
-    EXPECT_EQ(nullptr, pLight->GetAttachedNode());
+    EXPECT_EQ(nullptr, pLight->GetWorldObject());
 
     // The freed unique name goes to another world object
     Gem::TGemPtr<Canvas::XWorldObject> pSuccessor;
@@ -661,7 +675,7 @@ public:
 };
 } // anonymous namespace
 
-// A debug build warns of each world object, scene node, and UI node that a reference retains
+// A debug build warns of each world object and UI node that a reference retains
 // when its world or UI graph deletes it.
 TEST(CanvasInterfacesTest, WorldObjectDeletionWarnsOfRetainedReferences)
 {
@@ -679,11 +693,9 @@ TEST(CanvasInterfacesTest, WorldObjectDeletionWarnsOfRetainedReferences)
     ASSERT_TRUE(Succeeded(CreateTestWorld(pEngine, &pWorld, "Level")));
 
     Gem::TGemPtr<Canvas::XWorldObject> pKept, pReleased;
-    Gem::TGemPtr<Canvas::XSceneNode> pKeptRoot = EmplaceObject(pWorld, "Kept", nullptr, pKept);
-    Gem::TGemPtr<Canvas::XSceneNode> pBranch;
-    ASSERT_TRUE(Succeeded(pKeptRoot->EmplaceChildNode("Branch", &pBranch)));
-    pKeptRoot = nullptr;
-    EmplaceObject(pWorld, "Released", nullptr, pReleased);
+    EmplaceObject(pWorld, "Kept", nullptr, 0, pKept);
+    AppendTestNode(pKept, 0, "Branch");
+    EmplaceObject(pWorld, "Released", nullptr, 0, pReleased);
     ASSERT_TRUE(Succeeded(pWorld->GetSceneGraph()->RemoveWorldObject(pKept)));
     ASSERT_TRUE(Succeeded(pWorld->GetSceneGraph()->RemoveWorldObject(pReleased)));
     pReleased = nullptr;
@@ -704,7 +716,6 @@ TEST(CanvasInterfacesTest, WorldObjectDeletionWarnsOfRetainedReferences)
     EXPECT_TRUE(pLogger->Warnings.empty());
 #else
     EXPECT_EQ(std::vector<std::string>({
-        "XSceneGraph: scene node 'Branch' of world object 'Kept' is deleted while 1 other references retain it; using it is undefined",
         "XSceneGraph: world object 'Kept' is deleted while 1 other references retain it; using it is undefined",
         "XUIGraph: UI node 'Button' is deleted while 1 other references retain it; using it is undefined" }),
         pLogger->Warnings);
@@ -721,22 +732,8 @@ TEST(CanvasInterfacesTest, SceneNodesTest)
     // Create XWorld object
     Gem::TGemPtr<XWorld> pWorld;
     EXPECT_TRUE(Succeeded(CreateTestWorld(pEngine, &pWorld)));
-    Gem::TGemPtr<XSceneNode> pRoot = EmplaceSceneRoot(pWorld);
-
-    // Create nodes
-    Gem::TGemPtr<XSceneNode> pNodes[6];
-    EXPECT_TRUE(Succeeded(pRoot->EmplaceChildNode(nullptr, &pNodes[0])));
-    pNodes[0]->SetName("Node0");
-    EXPECT_TRUE(Succeeded(pRoot->EmplaceChildNode(nullptr, &pNodes[1])));
-    pNodes[1]->SetName("Node1");
-    EXPECT_TRUE(Succeeded(pNodes[0]->EmplaceChildNode(nullptr, &pNodes[2])));
-    pNodes[2]->SetName("Node2");
-    EXPECT_TRUE(Succeeded(pNodes[0]->EmplaceChildNode(nullptr, &pNodes[3])));
-    pNodes[3]->SetName("Node3");
-    EXPECT_TRUE(Succeeded(pNodes[1]->EmplaceChildNode(nullptr, &pNodes[4])));
-    pNodes[4]->SetName("Node4");
-    EXPECT_TRUE(Succeeded(pNodes[4]->EmplaceChildNode(nullptr, &pNodes[5])));
-    pNodes[5]->SetName("Node5");
+    Gem::TGemPtr<XWorldObject> pObject;
+    EmplaceObject(pWorld, "Root", nullptr, 0, pObject);
 
     // Build the following tree
     // Root
@@ -746,8 +743,17 @@ TEST(CanvasInterfacesTest, SceneNodesTest)
     //  - Node1
     //      - Node4
     //          - Node5
+    uint32_t nodes[6];
+    nodes[0] = AppendTestNode(pObject, 0, "Node0");
+    nodes[1] = AppendTestNode(pObject, 0, "Node1");
+    nodes[2] = AppendTestNode(pObject, nodes[0], "Node2");
+    nodes[3] = AppendTestNode(pObject, nodes[0], "Node3");
+    nodes[4] = AppendTestNode(pObject, nodes[1], "Node4");
+    nodes[5] = AppendTestNode(pObject, nodes[4], "Node5");
 
-    EXPECT_NE(pRoot.Get(), nullptr);
+    EXPECT_EQ(7u, pObject->GetNodeCount());
+    EXPECT_EQ(nodes[4], pObject->GetNodeParent(nodes[5]));
+    EXPECT_EQ(nodes[5], pObject->FindNode("Node5"));
 }
 
 TEST(CanvasInterfacesTest, SceneGraphTransforms)
@@ -760,160 +766,126 @@ TEST(CanvasInterfacesTest, SceneGraphTransforms)
     CreateTestEngineAndDevice(pEngine, pDevice);
     Gem::TGemPtr<XWorld> pWorld;
     EXPECT_TRUE(Succeeded(CreateTestWorld(pEngine, &pWorld)));
-    Gem::TGemPtr<XSceneNode> pRoot = EmplaceSceneRoot(pWorld);
+    Gem::TGemPtr<XWorldObject> pObject;
+    EmplaceObject(pWorld, "Scene", nullptr, 0, pObject);
+    ASSERT_NE(nullptr, pObject.Get());
 
     // Create a small hierarchy: root -> A -> B
-    Gem::TGemPtr<XSceneNode> pA, pB;
-    EXPECT_TRUE(Succeeded(pRoot->EmplaceChildNode(nullptr, &pA)));
-    EXPECT_TRUE(Succeeded(pA->EmplaceChildNode(nullptr, &pB)));
-
-    EXPECT_NE(pRoot.Get(), nullptr);
+    const uint32_t a = AppendTestNode(pObject, 0);
+    uint32_t b = AppendTestNode(pObject, a);
 
     // Set locals
     // A: rotate 90 deg around Z, translate (1,2,0)
     const float ninety = float(3.14159265358979323846 / 2.0);
     auto qA = FloatQuaternion::FromEulerXYZ(0.0f, 0.0f, ninety);
-    pA->SetLocalRotation(qA);
-    pA->SetLocalTranslation(FloatVector4(1.0f, 2.0f, 0.0f, 1.0f));
+    SetNodeRotation(pObject, a, qA);
+    SetNodeTranslation(pObject, a, FloatVector4(1.0f, 2.0f, 0.0f, 1.0f));
 
     // B: rotate 90 deg around X, translate (1,0,0)
     auto qB = FloatQuaternion::FromEulerXYZ(ninety, 0.0f, 0.0f);
-    pB->SetLocalRotation(qB);
-    pB->SetLocalTranslation(FloatVector4(1.0f, 0.0f, 0.0f, 1.0f));
+    SetNodeRotation(pObject, b, qB);
+    SetNodeTranslation(pObject, b, FloatVector4(1.0f, 0.0f, 0.0f, 1.0f));
 
     // Verify A local matrix matches quaternion + translation
-    auto mA_local = pA->GetLocalMatrix();
+    auto mA_local = pObject->GetNodeTransform(a).ToMatrix();
     auto mA_expected = QuaternionToRotationMatrix(qA);
     mA_expected[3][0] = 1.0f; mA_expected[3][1] = 2.0f; mA_expected[3][2] = 0.0f; mA_expected[3][3] = 1.0f;
     EXPECT_TRUE(AlmostEqual(mA_local, mA_expected));
 
     // Verify B local matrix
-    auto mB_local = pB->GetLocalMatrix();
+    auto mB_local = pObject->GetNodeTransform(b).ToMatrix();
     auto mB_expected = QuaternionToRotationMatrix(qB);
     mB_expected[3][0] = 1.0f; mB_expected[3][1] = 0.0f; mB_expected[3][2] = 0.0f; mB_expected[3][3] = 1.0f;
     EXPECT_TRUE(AlmostEqual(mB_local, mB_expected));
 
     // Global rotations: Rg(A) = qA, Rg(B) = qA * qB
-    auto qA_g = pA->GetGlobalRotation();
-    auto qB_g = pB->GetGlobalRotation();
-    EXPECT_TRUE(AlmostEqual(qA_g, qA.Normalize()));
-    EXPECT_TRUE(AlmostEqual(qB_g, (qA * qB).Normalize()));
+    auto mA_global = pObject->GetNodeGlobalMatrix(a);
+    auto mB_global = pObject->GetNodeGlobalMatrix(b);
+    EXPECT_TRUE(HasRotation(mA_global, qA.Normalize()));
+    EXPECT_TRUE(HasRotation(mB_global, (qA * qB).Normalize()));
 
     // Global translations:
     // Tg(A) = rotate(qRoot, (1,2,0)) + Troot = (1,2,0)
     // Tg(B) = Tg(A) + rotate(Rg(A), (1,0,0)) = (1,2,0) + (0,1,0) = (1,3,0)
-    auto tA_g = pA->GetGlobalTranslation();
-    auto tB_g = pB->GetGlobalTranslation();
-    EXPECT_TRUE(AlmostEqual(tA_g, FloatVector4(1.0f, 2.0f, 0.0f, 1.0f)));
-    EXPECT_TRUE(AlmostEqual(tB_g, FloatVector4(1.0f, 3.0f, 0.0f, 1.0f)));
+    EXPECT_TRUE(AlmostEqual(mA_global[3], FloatVector4(1.0f, 2.0f, 0.0f, 1.0f)));
+    EXPECT_TRUE(AlmostEqual(mB_global[3], FloatVector4(1.0f, 3.0f, 0.0f, 1.0f)));
 
-    // Global matrices: Mg = Mlocal * Mparent (row vectors), consistent with
-    // GetGlobalRotation (qA * qB) and GetGlobalTranslation above.
-    auto mA_global = pA->GetGlobalMatrix();
-    auto mB_global = pB->GetGlobalMatrix();
+    // Global matrices: Mg = Mlocal * Mparent (row vectors)
     auto mRoot = FloatMatrix4x4::Identity();
     auto mA_global_expected = mA_local * mRoot; // root is identity
     auto mB_global_expected = mB_local * mA_global_expected;
     EXPECT_TRUE(AlmostEqual(mA_global, mA_global_expected));
     EXPECT_TRUE(AlmostEqual(mB_global, mB_global_expected));
 
-    // The matrix path and the quaternion path must describe the same global transform:
-    // row 3 of the global matrix is the global translation, and its rotation block is
-    // the global rotation's matrix.
-    EXPECT_TRUE(AlmostEqual(mB_global[3], tB_g));
-    auto mB_rotation = mB_global;
-    mB_rotation[3] = FloatVector4(0.0f, 0.0f, 0.0f, 1.0f);
-    EXPECT_TRUE(AlmostEqual(mB_rotation, QuaternionToRotationMatrix(qB_g)));
-
-    // Test scenario: Move B from A to Root after transforms are resolved
-    // This tests that dirty flags are properly set when parent changes
-
-    // First, create a new node C under Root for verification
-    Gem::TGemPtr<XSceneNode> pC;
-    EXPECT_TRUE(Succeeded(pRoot->EmplaceChildNode(nullptr, &pC)));
-    auto qC = FloatQuaternion::FromEulerXYZ(0.0f, ninety, 0.0f);  // 90° around Y
-    pC->SetLocalRotation(qC);
-    pC->SetLocalTranslation(FloatVector4(0.0f, 0.0f, 1.0f, 1.0f));
+    // Create a node C under Root
+    const uint32_t c = AppendTestNode(pObject, 0);
+    auto qC = FloatQuaternion::FromEulerXYZ(0.0f, ninety, 0.0f);  // 90 deg around Y
+    SetNodeRotation(pObject, c, qC);
+    SetNodeTranslation(pObject, c, FloatVector4(0.0f, 0.0f, 1.0f, 1.0f));
 
     // Verify C's initial global transforms
-    auto qC_g_initial = pC->GetGlobalRotation();
-    auto tC_g_initial = pC->GetGlobalTranslation();
-    EXPECT_TRUE(AlmostEqual(qC_g_initial, qC.Normalize()));
+    const FloatVector4 tC_g_initial = GetNodeGlobalTranslation(pObject, c);
+    EXPECT_TRUE(HasRotation(pObject->GetNodeGlobalMatrix(c), qC.Normalize()));
     EXPECT_TRUE(AlmostEqual(tC_g_initial, FloatVector4(0.0f, 0.0f, 1.0f, 1.0f)));
 
     // Now put a node with B's local transform under C, in place of B under A, since nodes are
     // never reparented
-    // B's local is: rotation 90° around X, translation (1,0,0)
-    // When B is under C (which has 90° Y rotation and translation (0,0,1)):
+    // B's local is: rotation 90 deg around X, translation (1,0,0)
+    // When B is under C (which has 90 deg Y rotation and translation (0,0,1)):
     //   - B's global rotation should be: qC * qB
     //   - B's global translation should be: tC + rotate(qC, (1,0,0)) = (0,0,1) + (0,0,-1) = (0,0,0)
-
-    {
-        const Transform bLocal = pB->GetLocalTransform();
-        pB = nullptr;
-        ASSERT_TRUE(Succeeded(pC->EmplaceChildNode(nullptr, &pB)));
-        pB->SetLocalTransform(bLocal);
-    }
+    b = AppendTestNode(pObject, c, nullptr, pObject->GetNodeTransform(b));
 
     // Under C, B's global transforms should reflect new parent C
-    auto qB_g_moved = pB->GetGlobalRotation();
-    auto tB_g_moved = pB->GetGlobalTranslation();
-    auto mB_global_moved = pB->GetGlobalMatrix();
+    auto mB_global_moved = pObject->GetNodeGlobalMatrix(b);
 
     // Expected: qC * qB
-    auto qB_g_expected_moved = (qC * qB).Normalize();
-    EXPECT_TRUE(AlmostEqual(qB_g_moved, qB_g_expected_moved));
+    EXPECT_TRUE(HasRotation(mB_global_moved, (qC * qB).Normalize()));
 
     // Expected translation: C's translation (0,0,1) + rotate(qC, B's local translation (1,0,0))
-    // qC rotates (1,0,0) by 90° around Y: (1,0,0) -> (0,0,-1)
+    // qC rotates (1,0,0) by 90 deg around Y: (1,0,0) -> (0,0,-1)
     const FloatQuaternion vB_local(1.0f, 0.0f, 0.0f, 0.0f);
     const auto qC_conj = Conjugate(qC.Normalize());
     const auto vB_rotated = qC.Normalize() * vB_local * qC_conj;
     FloatVector4 tB_expected_moved = tC_g_initial + FloatVector4(vB_rotated.X, vB_rotated.Y, vB_rotated.Z, 0.0f);
     tB_expected_moved.W = 1.0f;
-    EXPECT_TRUE(AlmostEqual(tB_g_moved, tB_expected_moved));
+    EXPECT_TRUE(AlmostEqual(mB_global_moved[3], tB_expected_moved));
 
     // Expected matrix: B_local * C_global (local-first, row-vector convention)
-    auto mC_global = pC->GetGlobalMatrix();
-    auto mB_global_expected_moved = mB_local * mC_global;
-    EXPECT_TRUE(AlmostEqual(mB_global_moved, mB_global_expected_moved));
+    auto mC_global = pObject->GetNodeGlobalMatrix(c);
+    EXPECT_TRUE(AlmostEqual(mB_global_moved, mB_local * mC_global));
 
     // Test that changing a parent's transform propagates to descendants
     // B is currently a child of C. If we change C's rotation/translation,
     // B's global transforms should update accordingly.
 
     // Get B's current global matrix and local matrix (local shouldn't change)
-    auto mB_before_parent_change = pB->GetGlobalMatrix();
-    auto mB_local_saved = pB->GetLocalMatrix();
+    auto mB_before_parent_change = pObject->GetNodeGlobalMatrix(b);
+    auto mB_local_saved = pObject->GetNodeTransform(b).ToMatrix();
 
     // Change C's local translation
-    pC->SetLocalTranslation(FloatVector4(5.0f, 5.0f, 5.0f, 1.0f));
+    SetNodeTranslation(pObject, c, FloatVector4(5.0f, 5.0f, 5.0f, 1.0f));
 
     // B's local matrix should remain unchanged
-    auto mB_local_check = pB->GetLocalMatrix();
-    EXPECT_TRUE(AlmostEqual(mB_local_saved, mB_local_check));
+    EXPECT_TRUE(AlmostEqual(mB_local_saved, pObject->GetNodeTransform(b).ToMatrix()));
 
     // B's global matrix should now be different (dirty flags propagated)
-    auto mB_after_translation = pB->GetGlobalMatrix();
+    auto mB_after_translation = pObject->GetNodeGlobalMatrix(b);
     EXPECT_FALSE(AlmostEqual(mB_before_parent_change, mB_after_translation));
 
     // Verify the new value is correct: B_local * C_new_global (local-first)
-    auto mC_global_new = pC->GetGlobalMatrix();
-    auto mB_expected_new = mB_local_saved * mC_global_new;
-    EXPECT_TRUE(AlmostEqual(mB_after_translation, mB_expected_new));
+    EXPECT_TRUE(AlmostEqual(mB_after_translation, mB_local_saved * pObject->GetNodeGlobalMatrix(c)));
 
     // Change C's rotation
-    auto qC_new = FloatQuaternion::FromEulerXYZ(ninety, 0.0f, 0.0f);  // 90° around X instead of Y
-    pC->SetLocalRotation(qC_new);
+    auto qC_new = FloatQuaternion::FromEulerXYZ(ninety, 0.0f, 0.0f);  // 90 deg around X instead of Y
+    SetNodeRotation(pObject, c, qC_new);
 
     // B's global transforms should update again
-    auto mB_after_rotation = pB->GetGlobalMatrix();
+    auto mB_after_rotation = pObject->GetNodeGlobalMatrix(b);
     EXPECT_FALSE(AlmostEqual(mB_after_translation, mB_after_rotation));
 
     // Verify correctness after rotation change
-    auto mC_global_final = pC->GetGlobalMatrix();
-    auto mB_expected_final = mB_local_saved * mC_global_final;
-    EXPECT_TRUE(AlmostEqual(mB_after_rotation, mB_expected_final));
+    EXPECT_TRUE(AlmostEqual(mB_after_rotation, mB_local_saved * pObject->GetNodeGlobalMatrix(c)));
 }
 
 TEST(CanvasInterfacesTest, SceneGraphGlobalTranslationInheritsScale)
@@ -926,26 +898,25 @@ TEST(CanvasInterfacesTest, SceneGraphGlobalTranslationInheritsScale)
     Gem::TGemPtr<XWorld> pWorld;
     EXPECT_TRUE(Succeeded(CreateTestWorld(pEngine, &pWorld)));
 
-    Gem::TGemPtr<XSceneNode> pParent, pChild;
-    EXPECT_TRUE(Succeeded(EmplaceSceneRoot(pWorld)->EmplaceChildNode(nullptr, &pParent)));
-    EXPECT_TRUE(Succeeded(pParent->EmplaceChildNode(nullptr, &pChild)));
+    Gem::TGemPtr<XWorldObject> pObject;
+    EmplaceObject(pWorld, "Scene", nullptr, 0, pObject);
+    const uint32_t parent = AppendTestNode(pObject, 0);
+    const uint32_t child = AppendTestNode(pObject, parent);
 
     // Parent: non-uniform scale (2,3,1), then +90 deg about Z, then translate (10,0,0).
     const float ninety = float(3.14159265358979323846 / 2.0);
-    pParent->SetLocalScale(FloatVector4(2.0f, 3.0f, 1.0f, 0.0f));
-    pParent->SetLocalRotation(FloatQuaternion::FromEulerXYZ(0.0f, 0.0f, ninety));
-    pParent->SetLocalTranslation(FloatVector4(10.0f, 0.0f, 0.0f, 1.0f));
-    pChild->SetLocalTranslation(FloatVector4(1.0f, 1.0f, 0.0f, 1.0f));
+    SetNodeScale(pObject, parent, FloatVector4(2.0f, 3.0f, 1.0f, 0.0f));
+    SetNodeRotation(pObject, parent, FloatQuaternion::FromEulerXYZ(0.0f, 0.0f, ninety));
+    SetNodeTranslation(pObject, parent, FloatVector4(10.0f, 0.0f, 0.0f, 1.0f));
+    SetNodeTranslation(pObject, child, FloatVector4(1.0f, 1.0f, 0.0f, 1.0f));
 
     // (1,1,0) scaled -> (2,3,0), rotated -> (-3,2,0), translated -> (7,2,0).
-    const FloatVector4 expected(7.0f, 2.0f, 0.0f, 1.0f);
-    EXPECT_TRUE(AlmostEqual(pChild->GetGlobalTranslation(), expected));
-    EXPECT_TRUE(AlmostEqual(pChild->GetGlobalMatrix()[3], expected));
+    EXPECT_TRUE(AlmostEqual(GetNodeGlobalTranslation(pObject, child), FloatVector4(7.0f, 2.0f, 0.0f, 1.0f)));
 
     // Changing the parent's scale must refresh the child's global translation.
     // (1,1,0) rotated -> (-1,1,0), translated -> (9,1,0).
-    pParent->SetLocalScale(FloatVector4(1.0f, 1.0f, 1.0f, 0.0f));
-    EXPECT_TRUE(AlmostEqual(pChild->GetGlobalTranslation(), FloatVector4(9.0f, 1.0f, 0.0f, 1.0f)));
+    SetNodeScale(pObject, parent, FloatVector4(1.0f, 1.0f, 1.0f, 0.0f));
+    EXPECT_TRUE(AlmostEqual(GetNodeGlobalTranslation(pObject, child), FloatVector4(9.0f, 1.0f, 0.0f, 1.0f)));
 }
 
 TEST(CanvasInterfacesTest, SceneGraphLocalTransform)
@@ -958,17 +929,18 @@ TEST(CanvasInterfacesTest, SceneGraphLocalTransform)
     Gem::TGemPtr<XWorld> pWorld;
     EXPECT_TRUE(Succeeded(CreateTestWorld(pEngine, &pWorld)));
 
-    Gem::TGemPtr<XSceneNode> pParent, pChild;
-    EXPECT_TRUE(Succeeded(EmplaceSceneRoot(pWorld)->EmplaceChildNode(nullptr, &pParent)));
-    EXPECT_TRUE(Succeeded(pParent->EmplaceChildNode(nullptr, &pChild)));
-    pChild->SetLocalTranslation(FloatVector4(1.0f, 1.0f, 0.0f, 1.0f));
+    Gem::TGemPtr<XWorldObject> pObject;
+    EmplaceObject(pWorld, "Scene", nullptr, 0, pObject);
+    const uint32_t parent = AppendTestNode(pObject, 0);
+    const uint32_t child = AppendTestNode(pObject, parent);
+    SetNodeTranslation(pObject, child, FloatVector4(1.0f, 1.0f, 0.0f, 1.0f));
 
     // A new node's local transform is identity.
     const Transform identity;
-    EXPECT_TRUE(AlmostEqual(pParent->GetLocalTransform().Scale, identity.Scale));
-    EXPECT_TRUE(AlmostEqual(pParent->GetLocalTransform().Rotation, identity.Rotation));
-    EXPECT_TRUE(AlmostEqual(pParent->GetLocalTransform().Translation, identity.Translation));
-    EXPECT_TRUE(AlmostEqual(pChild->GetGlobalTranslation(), FloatVector4(1.0f, 1.0f, 0.0f, 1.0f)));
+    EXPECT_TRUE(AlmostEqual(pObject->GetNodeTransform(parent).Scale, identity.Scale));
+    EXPECT_TRUE(AlmostEqual(pObject->GetNodeTransform(parent).Rotation, identity.Rotation));
+    EXPECT_TRUE(AlmostEqual(pObject->GetNodeTransform(parent).Translation, identity.Translation));
+    EXPECT_TRUE(AlmostEqual(GetNodeGlobalTranslation(pObject, child), FloatVector4(1.0f, 1.0f, 0.0f, 1.0f)));
 
     // Setting the whole transform sets each component and refreshes descendants.
     const float ninety = float(3.14159265358979323846 / 2.0);
@@ -976,11 +948,11 @@ TEST(CanvasInterfacesTest, SceneGraphLocalTransform)
     t.Scale       = FloatVector4(2.0f, 3.0f, 1.0f, 0.0f);
     t.Rotation    = FloatQuaternion::FromEulerXYZ(0.0f, 0.0f, ninety);
     t.Translation = FloatVector4(10.0f, 0.0f, 0.0f, 1.0f);
-    pParent->SetLocalTransform(t);
+    pObject->SetNodeTransform(parent, t);
 
-    EXPECT_TRUE(AlmostEqual(pParent->GetLocalScale(), t.Scale));
-    EXPECT_TRUE(AlmostEqual(pParent->GetLocalRotation(), t.Rotation));
-    EXPECT_TRUE(AlmostEqual(pParent->GetLocalTranslation(), t.Translation));
+    EXPECT_TRUE(AlmostEqual(pObject->GetNodeTransform(parent).Scale, t.Scale));
+    EXPECT_TRUE(AlmostEqual(pObject->GetNodeTransform(parent).Rotation, t.Rotation));
+    EXPECT_TRUE(AlmostEqual(pObject->GetNodeTransform(parent).Translation, t.Translation));
 
     // Scale rows of the +90 deg Z rotation, translation in row 3.
     const FloatMatrix4x4 expectedLocal({
@@ -989,12 +961,12 @@ TEST(CanvasInterfacesTest, SceneGraphLocalTransform)
         {  0.0f, 0.0f, 1.0f, 0.0f },
         { 10.0f, 0.0f, 0.0f, 1.0f },
     });
-    EXPECT_TRUE(AlmostEqual(pParent->GetLocalMatrix(), expectedLocal));
-    EXPECT_TRUE(AlmostEqual(t.ToMatrix(), expectedLocal));
+    EXPECT_TRUE(AlmostEqual(pObject->GetNodeTransform(parent).ToMatrix(), expectedLocal));
+    EXPECT_TRUE(AlmostEqual(pObject->GetNodeGlobalMatrix(parent), expectedLocal));
 
     // (1,1,0) scaled -> (2,3,0), rotated -> (-3,2,0), translated -> (7,2,0).
-    EXPECT_TRUE(AlmostEqual(pChild->GetGlobalTranslation(), FloatVector4(7.0f, 2.0f, 0.0f, 1.0f)));
-    EXPECT_TRUE(AlmostEqual(pChild->GetGlobalRotation(), t.Rotation));
+    EXPECT_TRUE(AlmostEqual(GetNodeGlobalTranslation(pObject, child), FloatVector4(7.0f, 2.0f, 0.0f, 1.0f)));
+    EXPECT_TRUE(HasRotation(pObject->GetNodeGlobalMatrix(child), t.Rotation));
 }
 
 TEST(CanvasInterfacesTest, CameraTest)
@@ -1007,19 +979,18 @@ TEST(CanvasInterfacesTest, CameraTest)
     CreateTestEngineAndDevice(pEngine, pDevice);
     Gem::TGemPtr<XWorld> pWorld;
     EXPECT_TRUE(Succeeded(CreateTestWorld(pEngine, &pWorld)));
-    Gem::TGemPtr<XSceneNode> pRoot = EmplaceSceneRoot(pWorld);
+    Gem::TGemPtr<XWorldObject> pObject;
+    EmplaceObject(pWorld, "Scene", nullptr, 0, pObject);
 
     // Create a hierarchy: root -> A -> B -> cameraNode
-    Gem::TGemPtr<XSceneNode> pA, pB, pCameraNode;
-    EXPECT_TRUE(Succeeded(pRoot->EmplaceChildNode(nullptr, &pA)));
-    EXPECT_TRUE(Succeeded(pA->EmplaceChildNode(nullptr, &pB)));
-    EXPECT_TRUE(Succeeded(pB->EmplaceChildNode(nullptr, &pCameraNode)));
+    const uint32_t a = AppendTestNode(pObject, 0);
+    const uint32_t b = AppendTestNode(pObject, a);
+    const uint32_t cameraNode = AppendTestNode(pObject, b);
 
-    EXPECT_NE(pRoot.Get(), nullptr);
 
     // Create camera and attach to cameraNode
     Gem::TGemPtr<XCamera> pCamera;
-    EXPECT_TRUE(Succeeded(pCameraNode->EmplaceCamera(Canvas::CameraDesc{}, nullptr, &pCamera)));
+    EXPECT_TRUE(Succeeded(pObject->EmplaceCamera(Canvas::CameraDesc{}, cameraNode, nullptr, &pCamera)));
 
     // Set initial camera parameters
     const float fov = float(3.14159265358979323846 / 4.0); // 45 degrees
@@ -1034,14 +1005,14 @@ TEST(CanvasInterfacesTest, CameraTest)
     // Set transforms for the hierarchy
     const float ninety = float(3.14159265358979323846 / 2.0);
     auto qA = FloatQuaternion::FromEulerXYZ(0.0f, 0.0f, ninety);
-    pA->SetLocalRotation(qA);
-    pA->SetLocalTranslation(FloatVector4(1.0f, 0.0f, 0.0f, 1.0f));
+    SetNodeRotation(pObject, a, qA);
+    SetNodeTranslation(pObject, a, FloatVector4(1.0f, 0.0f, 0.0f, 1.0f));
 
     auto qB = FloatQuaternion::FromEulerXYZ(ninety, 0.0f, 0.0f);
-    pB->SetLocalRotation(qB);
-    pB->SetLocalTranslation(FloatVector4(0.0f, 1.0f, 0.0f, 1.0f));
+    SetNodeRotation(pObject, b, qB);
+    SetNodeTranslation(pObject, b, FloatVector4(0.0f, 1.0f, 0.0f, 1.0f));
 
-    pCameraNode->SetLocalTranslation(FloatVector4(0.0f, 0.0f, 5.0f, 1.0f));
+    SetNodeTranslation(pObject, cameraNode, FloatVector4(0.0f, 0.0f, 5.0f, 1.0f));
 
     // Update scene graph and camera (simulates frame update)
     EXPECT_TRUE(Succeeded(pWorld->Update(0.0f)));
@@ -1089,7 +1060,7 @@ TEST(CanvasInterfacesTest, CameraTest)
 
     // Test 1: Modify camera node's local transform
     // This should invalidate view matrix after Update()
-    pCameraNode->SetLocalTranslation(FloatVector4(0.0f, 0.0f, 10.0f, 1.0f));
+    SetNodeTranslation(pObject, cameraNode, FloatVector4(0.0f, 0.0f, 10.0f, 1.0f));
     EXPECT_TRUE(Succeeded(pWorld->Update(0.0f)));
 
     auto viewMatrix2 = pCamera->GetViewMatrix();
@@ -1105,7 +1076,7 @@ TEST(CanvasInterfacesTest, CameraTest)
 
     // Test 2: Modify parent node B's transform
     // This should invalidate camera's view matrix (ancestor changed)
-    pB->SetLocalTranslation(FloatVector4(0.0f, 2.0f, 0.0f, 1.0f));
+    SetNodeTranslation(pObject, b, FloatVector4(0.0f, 2.0f, 0.0f, 1.0f));
     EXPECT_TRUE(Succeeded(pWorld->Update(0.0f)));
 
     auto viewMatrix3 = pCamera->GetViewMatrix();
@@ -1113,7 +1084,7 @@ TEST(CanvasInterfacesTest, CameraTest)
 
     // Test 3: Modify grandparent node A's transform
     // This should also invalidate camera's view matrix
-    pA->SetLocalTranslation(FloatVector4(2.0f, 0.0f, 0.0f, 1.0f));
+    SetNodeTranslation(pObject, a, FloatVector4(2.0f, 0.0f, 0.0f, 1.0f));
     EXPECT_TRUE(Succeeded(pWorld->Update(0.0f)));
 
     auto viewMatrix4 = pCamera->GetViewMatrix();
@@ -1226,16 +1197,16 @@ TEST(CanvasInterfacesTest, CameraMatrixConsistency)
     CreateTestEngineAndDevice(pEngine, pDevice);
     Gem::TGemPtr<XWorld> pWorld;
     EXPECT_TRUE(Succeeded(CreateTestWorld(pEngine, &pWorld)));
-    Gem::TGemPtr<XSceneNode> pRoot = EmplaceSceneRoot(pWorld);
+    Gem::TGemPtr<XWorldObject> pObject;
+    EmplaceObject(pWorld, "Scene", nullptr, 0, pObject);
 
     // Create camera node
-    Gem::TGemPtr<XSceneNode> pCameraNode;
-    EXPECT_TRUE(Succeeded(pRoot->EmplaceChildNode(nullptr, &pCameraNode)));
+    const uint32_t cameraNode = AppendTestNode(pObject, 0);
 
 
     // Create and attach camera
     Gem::TGemPtr<XCamera> pCamera;
-    EXPECT_TRUE(Succeeded(pCameraNode->EmplaceCamera(Canvas::CameraDesc{}, nullptr, &pCamera)));
+    EXPECT_TRUE(Succeeded(pObject->EmplaceCamera(Canvas::CameraDesc{}, cameraNode, nullptr, &pCamera)));
 
     // Set camera parameters
     pCamera->SetFovAngle(float(3.14159265358979323846 / 4.0));
@@ -1246,8 +1217,8 @@ TEST(CanvasInterfacesTest, CameraMatrixConsistency)
     // Position camera
     const float ninety = float(3.14159265358979323846 / 2.0);
     auto qCamera = FloatQuaternion::FromEulerXYZ(0.0f, ninety, 0.0f);
-    pCameraNode->SetLocalRotation(qCamera);
-    pCameraNode->SetLocalTranslation(FloatVector4(10.0f, 5.0f, 0.0f, 1.0f));
+    SetNodeRotation(pObject, cameraNode, qCamera);
+    SetNodeTranslation(pObject, cameraNode, FloatVector4(10.0f, 5.0f, 0.0f, 1.0f));
 
     EXPECT_TRUE(Succeeded(pWorld->Update(0.0f)));
 
@@ -1263,7 +1234,7 @@ TEST(CanvasInterfacesTest, CameraMatrixConsistency)
     EXPECT_TRUE(AlmostEqual(viewProjMatrix, expectedViewProj));
 
     // Test: Calling individual getters first, then combined
-    pCameraNode->SetLocalTranslation(FloatVector4(20.0f, 10.0f, 0.0f, 1.0f));
+    SetNodeTranslation(pObject, cameraNode, FloatVector4(20.0f, 10.0f, 0.0f, 1.0f));
     EXPECT_TRUE(Succeeded(pWorld->Update(0.0f)));
 
     auto viewMatrix2 = pCamera->GetViewMatrix();
@@ -1294,54 +1265,54 @@ TEST(CanvasInterfacesTest, LightTest)
     CreateTestEngineAndDevice(pEngine, pDevice);
     Gem::TGemPtr<XWorld> pWorld;
     EXPECT_TRUE(Succeeded(CreateTestWorld(pEngine, &pWorld)));
-    Gem::TGemPtr<XSceneNode> pRoot = EmplaceSceneRoot(pWorld);
+    Gem::TGemPtr<XWorldObject> pObject;
+    EmplaceObject(pWorld, "Scene", nullptr, 0, pObject);
 
     // Create a hierarchy: root -> A -> B -> lightNode
-    Gem::TGemPtr<XSceneNode> pA, pB, pLightNode;
-    EXPECT_TRUE(Succeeded(pRoot->EmplaceChildNode(nullptr, &pA)));
-    EXPECT_TRUE(Succeeded(pA->EmplaceChildNode(nullptr, &pB)));
-    EXPECT_TRUE(Succeeded(pB->EmplaceChildNode(nullptr, &pLightNode)));
+    const uint32_t a = AppendTestNode(pObject, 0);
+    const uint32_t b = AppendTestNode(pObject, a);
+    const uint32_t lightNode = AppendTestNode(pObject, b);
 
-    EXPECT_NE(pRoot.Get(), nullptr);
 
     // Create light and attach to lightNode
     Gem::TGemPtr<XLight> pLight;
-    EXPECT_TRUE(Succeeded(pLightNode->EmplaceLight(LightDesc{ LightType::Point }, nullptr, &pLight)));
+    EXPECT_TRUE(Succeeded(pObject->EmplaceLight(LightDesc{ LightType::Point }, lightNode, nullptr, &pLight)));
 
     // Verify light is attached to correct node
-    EXPECT_TRUE(pLight->GetAttachedNode() == pLightNode.Get());
+    EXPECT_EQ(pObject.Get(), pLight->GetWorldObject());
+    EXPECT_EQ(lightNode, pLight->GetNode());
 
     // Set transforms for the hierarchy
     // A: rotate 90° around Z, translate (5,0,0)
     const float ninety = float(3.14159265358979323846 / 2.0);
     auto qA = FloatQuaternion::FromEulerXYZ(0.0f, 0.0f, ninety);
-    pA->SetLocalRotation(qA);
-    pA->SetLocalTranslation(FloatVector4(5.0f, 0.0f, 0.0f, 1.0f));
+    SetNodeRotation(pObject, a, qA);
+    SetNodeTranslation(pObject, a, FloatVector4(5.0f, 0.0f, 0.0f, 1.0f));
 
     // B: rotate 90° around Y, translate (0,3,0)
     auto qB = FloatQuaternion::FromEulerXYZ(0.0f, ninety, 0.0f);
-    pB->SetLocalRotation(qB);
-    pB->SetLocalTranslation(FloatVector4(0.0f, 3.0f, 0.0f, 1.0f));
+    SetNodeRotation(pObject, b, qB);
+    SetNodeTranslation(pObject, b, FloatVector4(0.0f, 3.0f, 0.0f, 1.0f));
 
     // LightNode: translate (2,0,0)
-    pLightNode->SetLocalTranslation(FloatVector4(2.0f, 0.0f, 0.0f, 1.0f));
+    SetNodeTranslation(pObject, lightNode, FloatVector4(2.0f, 0.0f, 0.0f, 1.0f));
 
     // Update scene to compute global transforms
     EXPECT_TRUE(Succeeded(pWorld->Update(0.0f)));
 
     // Verify light's world transform through its attached node
-    auto lightWorldMatrix = pLightNode->GetGlobalMatrix();
-    auto lightWorldTranslation = pLightNode->GetGlobalTranslation();
+    auto lightWorldMatrix = pObject->GetNodeGlobalMatrix(lightNode);
+    auto lightWorldTranslation = GetNodeGlobalTranslation(pObject, lightNode);
 
     // Light position should reflect the full hierarchy transform
     // This verifies the light properly inherits ancestor transforms
     EXPECT_TRUE(lightWorldTranslation.W == 1.0f);
 
     // Change ancestor transform and verify light position updates
-    pA->SetLocalTranslation(FloatVector4(10.0f, 0.0f, 0.0f, 1.0f));
+    SetNodeTranslation(pObject, a, FloatVector4(10.0f, 0.0f, 0.0f, 1.0f));
     EXPECT_TRUE(Succeeded(pWorld->Update(0.0f)));
 
-    auto lightWorldTranslation2 = pLightNode->GetGlobalTranslation();
+    auto lightWorldTranslation2 = GetNodeGlobalTranslation(pObject, lightNode);
 
     // Light position should have changed due to ancestor change
     EXPECT_FALSE(AlmostEqual(lightWorldTranslation, lightWorldTranslation2));
@@ -1407,55 +1378,55 @@ TEST(CanvasInterfacesTest, LightTransformPropagation)
     CreateTestEngineAndDevice(pEngine, pDevice);
     Gem::TGemPtr<XWorld> pWorld;
     EXPECT_TRUE(Succeeded(CreateTestWorld(pEngine, &pWorld)));
-    Gem::TGemPtr<XSceneNode> pRoot = EmplaceSceneRoot(pWorld);
+    Gem::TGemPtr<XWorldObject> pObject;
+    EmplaceObject(pWorld, "Scene", nullptr, 0, pObject);
 
     // Create hierarchy: root -> parent -> lightNode
-    Gem::TGemPtr<XSceneNode> pParent, pLightNode;
-    EXPECT_TRUE(Succeeded(pRoot->EmplaceChildNode(nullptr, &pParent)));
-    EXPECT_TRUE(Succeeded(pParent->EmplaceChildNode(nullptr, &pLightNode)));
+    const uint32_t parent = AppendTestNode(pObject, 0);
+    const uint32_t lightNode = AppendTestNode(pObject, parent);
 
 
     // Create and attach light
     Gem::TGemPtr<XLight> pLight;
-    EXPECT_TRUE(Succeeded(pLightNode->EmplaceLight(LightDesc{ LightType::Directional }, nullptr, &pLight)));
+    EXPECT_TRUE(Succeeded(pObject->EmplaceLight(LightDesc{ LightType::Directional }, lightNode, nullptr, &pLight)));
 
     // Set initial transforms
     const float ninety = float(3.14159265358979323846 / 2.0);
     auto qParent = FloatQuaternion::FromEulerXYZ(0.0f, 0.0f, ninety);
-    pParent->SetLocalRotation(qParent);
-    pParent->SetLocalTranslation(FloatVector4(5.0f, 5.0f, 0.0f, 1.0f));
-    pLightNode->SetLocalTranslation(FloatVector4(2.0f, 0.0f, 0.0f, 1.0f));
+    SetNodeRotation(pObject, parent, qParent);
+    SetNodeTranslation(pObject, parent, FloatVector4(5.0f, 5.0f, 0.0f, 1.0f));
+    SetNodeTranslation(pObject, lightNode, FloatVector4(2.0f, 0.0f, 0.0f, 1.0f));
 
     EXPECT_TRUE(Succeeded(pWorld->Update(0.0f)));
-    auto lightTranslation1 = pLightNode->GetGlobalTranslation();
+    auto lightTranslation1 = GetNodeGlobalTranslation(pObject, lightNode);
 
     // Change parent's translation - light should update
-    pParent->SetLocalTranslation(FloatVector4(10.0f, 10.0f, 0.0f, 1.0f));
+    SetNodeTranslation(pObject, parent, FloatVector4(10.0f, 10.0f, 0.0f, 1.0f));
     EXPECT_TRUE(Succeeded(pWorld->Update(0.0f)));
 
-    auto lightTranslation2 = pLightNode->GetGlobalTranslation();
+    auto lightTranslation2 = GetNodeGlobalTranslation(pObject, lightNode);
     EXPECT_FALSE(AlmostEqual(lightTranslation1, lightTranslation2));
 
     // Verify the light's world transform is computed correctly
     // Row vectors: world = light_local * parent_global
-    auto parentGlobal = pParent->GetGlobalMatrix();
-    auto lightLocal = pLightNode->GetLocalMatrix();
+    auto parentGlobal = pObject->GetNodeGlobalMatrix(parent);
+    auto lightLocal = pObject->GetNodeTransform(lightNode).ToMatrix();
     auto expectedLightGlobal = lightLocal * parentGlobal;
-    auto actualLightGlobal = pLightNode->GetGlobalMatrix();
+    auto actualLightGlobal = pObject->GetNodeGlobalMatrix(lightNode);
     EXPECT_TRUE(AlmostEqual(expectedLightGlobal, actualLightGlobal));
 
     // Change parent's rotation - light should update
     auto qParentNew = FloatQuaternion::FromEulerXYZ(0.0f, ninety, 0.0f);
-    pParent->SetLocalRotation(qParentNew);
+    SetNodeRotation(pObject, parent, qParentNew);
     EXPECT_TRUE(Succeeded(pWorld->Update(0.0f)));
 
-    auto lightTranslation3 = pLightNode->GetGlobalTranslation();
+    auto lightTranslation3 = GetNodeGlobalTranslation(pObject, lightNode);
     EXPECT_FALSE(AlmostEqual(lightTranslation2, lightTranslation3));
 
     // Verify correctness again after rotation change
-    auto parentGlobal2 = pParent->GetGlobalMatrix();
+    auto parentGlobal2 = pObject->GetNodeGlobalMatrix(parent);
     auto expectedLightGlobal2 = lightLocal * parentGlobal2;
-    auto actualLightGlobal2 = pLightNode->GetGlobalMatrix();
+    auto actualLightGlobal2 = pObject->GetNodeGlobalMatrix(lightNode);
     EXPECT_TRUE(AlmostEqual(expectedLightGlobal2, actualLightGlobal2));
 }
 
@@ -1469,11 +1440,12 @@ TEST(CanvasInterfacesTest, LightProperties)
     CreateTestEngineAndDevice(pEngine, pDevice);
     Gem::TGemPtr<Canvas::XWorld> pWorld;
     ASSERT_TRUE(Succeeded(CreateTestWorld(pEngine, &pWorld, "World")));
-    XSceneNode *pNode = EmplaceSceneRoot(pWorld);
+    Gem::TGemPtr<XWorldObject> pObject;
+    EmplaceObject(pWorld, "Scene", nullptr, 0, pObject);
 
     // Test Point Light
     Gem::TGemPtr<XLight> pPointLight;
-    EXPECT_TRUE(Succeeded(pNode->EmplaceLight(LightDesc{ LightType::Point }, nullptr, &pPointLight)));
+    EXPECT_TRUE(Succeeded(pObject->EmplaceLight(LightDesc{ LightType::Point }, 0, nullptr, &pPointLight)));
 
     // Verify immutable type
     EXPECT_TRUE(pPointLight->GetType() == LightType::Point);
@@ -1506,7 +1478,7 @@ TEST(CanvasInterfacesTest, LightProperties)
 
     // Test Spot Light
     Gem::TGemPtr<XLight> pSpotLight;
-    EXPECT_TRUE(Succeeded(pNode->EmplaceLight(LightDesc{ LightType::Spot }, nullptr, &pSpotLight)));
+    EXPECT_TRUE(Succeeded(pObject->EmplaceLight(LightDesc{ LightType::Spot }, 0, nullptr, &pSpotLight)));
 
     // Verify type
     EXPECT_TRUE(pSpotLight->GetType() == LightType::Spot);
@@ -1522,7 +1494,7 @@ TEST(CanvasInterfacesTest, LightProperties)
 
     // Test Directional Light
     Gem::TGemPtr<XLight> pDirectionalLight;
-    EXPECT_TRUE(Succeeded(pNode->EmplaceLight(LightDesc{ LightType::Directional }, nullptr, &pDirectionalLight)));
+    EXPECT_TRUE(Succeeded(pObject->EmplaceLight(LightDesc{ LightType::Directional }, 0, nullptr, &pDirectionalLight)));
     EXPECT_TRUE(pDirectionalLight->GetType() == LightType::Directional);
 
     // Directional lights can still have color and intensity
@@ -1534,7 +1506,7 @@ TEST(CanvasInterfacesTest, LightProperties)
 
     // Test Ambient Light
     Gem::TGemPtr<XLight> pAmbientLight;
-    EXPECT_TRUE(Succeeded(pNode->EmplaceLight(LightDesc{ LightType::Ambient }, nullptr, &pAmbientLight)));
+    EXPECT_TRUE(Succeeded(pObject->EmplaceLight(LightDesc{ LightType::Ambient }, 0, nullptr, &pAmbientLight)));
     EXPECT_TRUE(pAmbientLight->GetType() == LightType::Ambient);
 
     // Ambient light should support color and intensity
@@ -1801,14 +1773,14 @@ Gem::Result TryCreateTemplate(XEngine *pEngine, const Canvas::WorldObjectTemplat
     return result;
 }
 
-// The first element of type T bound to pNode, or null.  The node keeps it alive.
+// The first element of type T on node of pObject, or null.  The world object keeps it alive.
 template<class T>
-T *FindElement(Canvas::XSceneNode *pNode)
+T *FindElement(Canvas::XWorldObject *pObject, uint32_t node)
 {
-    for (uint32_t i = 0; i < pNode->GetElementCount(); ++i)
+    for (uint32_t i = 0; i < pObject->GetElementCount(); ++i)
     {
         Gem::TGemPtr<T> p;
-        if (Succeeded(pNode->GetElement(i)->QueryInterface(&p)))
+        if (pObject->GetElement(i)->GetNode() == node && Succeeded(pObject->GetElement(i)->QueryInterface(&p)))
             return p.Get();
     }
     return nullptr;
@@ -2071,46 +2043,42 @@ TEST(CanvasInterfacesTest, TemplateAuthoringAndInstantiation)
     EXPECT_TRUE(Succeeded(CreateTestWorld(pEngine, &pWorld, "TestWorld")));
 
     Gem::TGemPtr<Canvas::XWorldObject> pInstance;
-    EXPECT_TRUE(Succeeded(InstantiateTemplate(pWorld, pTemplate, nullptr, &pInstance)));
+    EXPECT_TRUE(Succeeded(InstantiateTemplate(pWorld, pTemplate, nullptr, 0, &pInstance)));
 
     // The instance is a world object in the world, whose root node is the instance root
     ASSERT_NE(pInstance.Get(), nullptr);
     EXPECT_TRUE(pInstance->GetWorld() == pWorld.Get());
     EXPECT_STREQ("TestTemplate", pInstance->GetName());
-    EXPECT_NE(pInstance->GetRootSceneNode(), nullptr);
-    EXPECT_TRUE(pInstance->GetRootSceneNode()->GetWorldObject() == pInstance.Get());
     EXPECT_EQ(pInstance->GetAnimationController(), nullptr); // no clips in the template
 
     // The instance root is at the top level
-    EXPECT_EQ(nullptr, pInstance->GetRootSceneNode()->GetParent());
+    Canvas::XWorldObject *pParent = pInstance;
+    pInstance->GetParent(&pParent, nullptr);
+    EXPECT_EQ(nullptr, pParent);
 
-    // Instance root should have 2 children (NodeA and NodeB)
-    Canvas::XSceneNode *pNodeA = pInstance->GetRootSceneNode()->GetFirstChild();
-    ASSERT_NE(pNodeA, nullptr);
-    Canvas::XSceneNode *pNodeB = pInstance->GetRootSceneNode()->GetNextChild(pNodeA);
-    ASSERT_NE(pNodeB, nullptr);
-    EXPECT_EQ(pInstance->GetRootSceneNode()->GetNextChild(pNodeB), nullptr); // no more children
-    EXPECT_STREQ("NodeA", pNodeA->GetName());
-    EXPECT_STREQ("NodeB", pNodeB->GetName());
+    // Node 0 is the instance root, and template node i is node i + 1: NodeA and NodeB under the
+    // instance root, NodeC under NodeB
+    ASSERT_EQ(4u, pInstance->GetNodeCount());
+    const uint32_t instanceA = nodeA + 1, instanceB = nodeB + 1, instanceC = nodeC + 1;
+    EXPECT_STREQ("NodeA", pInstance->GetNodeName(instanceA));
+    EXPECT_STREQ("NodeB", pInstance->GetNodeName(instanceB));
+    EXPECT_EQ(0u, pInstance->GetNodeParent(instanceA));
+    EXPECT_EQ(0u, pInstance->GetNodeParent(instanceB));
+    EXPECT_EQ(instanceB, pInstance->GetNodeParent(instanceC));
 
     // Transforms come from the template nodes
-    EXPECT_TRUE(AlmostEqual(pNodeA->GetLocalTranslation(), FloatVector4(1.0f, 0.0f, 0.0f, 1.0f)));
-    EXPECT_TRUE(AlmostEqual(pNodeB->GetLocalTranslation(), FloatVector4(0.0f, 2.0f, 0.0f, 1.0f)));
-
-    // NodeB should have one child (NodeC)
-    Canvas::XSceneNode *pNodeC = pNodeB->GetFirstChild();
-    ASSERT_NE(pNodeC, nullptr);
-    EXPECT_TRUE(AlmostEqual(pNodeC->GetLocalTranslation(), FloatVector4(0.0f, 0.0f, 3.0f, 1.0f)));
+    EXPECT_TRUE(AlmostEqual(pInstance->GetNodeTransform(instanceA).Translation, FloatVector4(1.0f, 0.0f, 0.0f, 1.0f)));
+    EXPECT_TRUE(AlmostEqual(pInstance->GetNodeTransform(instanceB).Translation, FloatVector4(0.0f, 2.0f, 0.0f, 1.0f)));
+    EXPECT_TRUE(AlmostEqual(pInstance->GetNodeTransform(instanceC).Translation, FloatVector4(0.0f, 0.0f, 3.0f, 1.0f)));
 
     // Mesh instances share the template's mesh data
-    EXPECT_EQ(1u, pNodeA->GetElementCount());
-    Canvas::XMeshInstance *pMeshA = FindElement<Canvas::XMeshInstance>(pNodeA);
+    EXPECT_EQ(2u, pInstance->GetElementCount());
+    Canvas::XMeshInstance *pMeshA = FindElement<Canvas::XMeshInstance>(pInstance, instanceA);
     ASSERT_NE(pMeshA, nullptr);
     EXPECT_STREQ("MeshA", pMeshA->GetName());
     EXPECT_TRUE(pMeshA->GetMeshData() == pMesh.Get());
 
-    EXPECT_EQ(1u, pNodeC->GetElementCount());
-    Canvas::XMeshInstance *pMeshC = FindElement<Canvas::XMeshInstance>(pNodeC);
+    Canvas::XMeshInstance *pMeshC = FindElement<Canvas::XMeshInstance>(pInstance, instanceC);
     ASSERT_NE(pMeshC, nullptr);
     EXPECT_TRUE(pMeshC->GetMeshData() == pMesh.Get());
     EXPECT_EQ(0u, pMeshC->GetSkinBoneCount());
@@ -2134,24 +2102,18 @@ TEST(CanvasInterfacesTest, TemplateInstantiateTransformIndependence)
     EXPECT_TRUE(Succeeded(CreateTestWorld(pEngine, &pWorld, "TestWorld")));
 
     Gem::TGemPtr<Canvas::XWorldObject> pInstance1, pInstance2;
-    EXPECT_TRUE(Succeeded(InstantiateTemplate(pWorld, pTemplate, nullptr, &pInstance1)));
-    EXPECT_TRUE(Succeeded(InstantiateTemplate(pWorld, pTemplate, nullptr, &pInstance2)));
+    EXPECT_TRUE(Succeeded(InstantiateTemplate(pWorld, pTemplate, nullptr, 0, &pInstance1)));
+    EXPECT_TRUE(Succeeded(InstantiateTemplate(pWorld, pTemplate, nullptr, 0, &pInstance2)));
 
     // Both instances should exist independently
-    EXPECT_NE(pInstance1->GetRootSceneNode(), nullptr);
-    EXPECT_NE(pInstance2->GetRootSceneNode(), nullptr);
-    EXPECT_TRUE(pInstance1->GetRootSceneNode() != pInstance2->GetRootSceneNode());
+    ASSERT_EQ(2u, pInstance1->GetNodeCount());
+    ASSERT_EQ(2u, pInstance2->GetNodeCount());
 
-    // Modify instance 1's child transform
-    Canvas::XSceneNode *pNode1A = pInstance1->GetRootSceneNode()->GetFirstChild();
-    Canvas::XSceneNode *pNode2A = pInstance2->GetRootSceneNode()->GetFirstChild();
-    ASSERT_NE(pNode1A, nullptr);
-    ASSERT_NE(pNode2A, nullptr);
-
-    pNode1A->SetLocalTranslation(FloatVector4(99.0f, 0.0f, 0.0f, 0.0f));
+    // Modify instance 1's NodeA transform
+    SetNodeTranslation(pInstance1, 1, FloatVector4(99.0f, 0.0f, 0.0f, 0.0f));
 
     // Instance 2 and the template are unaffected
-    EXPECT_TRUE(AlmostEqual(pNode2A->GetLocalTranslation(), FloatVector4(1.0f, 0.0f, 0.0f, 1.0f)));
+    EXPECT_TRUE(AlmostEqual(pInstance2->GetNodeTransform(1).Translation, FloatVector4(1.0f, 0.0f, 0.0f, 1.0f)));
     Canvas::Transform transform;
     EXPECT_TRUE(Succeeded(pTemplate->GetNodeTransform(0, &transform)));
     EXPECT_TRUE(AlmostEqual(transform.Translation, FloatVector4(1.0f, 0.0f, 0.0f, 1.0f)));
@@ -2179,13 +2141,12 @@ TEST(CanvasInterfacesTest, TemplateInstantiateCopiesTransforms)
     EXPECT_TRUE(Succeeded(CreateTestWorld(pEngine, &pWorld, "TestWorld")));
 
     Gem::TGemPtr<Canvas::XWorldObject> pInstance;
-    EXPECT_TRUE(Succeeded(InstantiateTemplate(pWorld, pTemplate, nullptr, &pInstance)));
-    Canvas::XSceneNode *pNode = pInstance->GetRootSceneNode()->GetFirstChild();
-    ASSERT_NE(pNode, nullptr);
-
-    EXPECT_TRUE(AlmostEqual(pNode->GetLocalTranslation(), transform.Translation));
-    EXPECT_TRUE(AlmostEqual(pNode->GetLocalRotation(), transform.Rotation));
-    EXPECT_TRUE(AlmostEqual(pNode->GetLocalScale(), transform.Scale));
+    EXPECT_TRUE(Succeeded(InstantiateTemplate(pWorld, pTemplate, nullptr, 0, &pInstance)));
+    ASSERT_EQ(2u, pInstance->GetNodeCount());
+    const Canvas::Transform &copied = pInstance->GetNodeTransform(1);
+    EXPECT_TRUE(AlmostEqual(copied.Translation, transform.Translation));
+    EXPECT_TRUE(AlmostEqual(copied.Rotation, transform.Rotation));
+    EXPECT_TRUE(AlmostEqual(copied.Scale, transform.Scale));
 }
 
 TEST(CanvasInterfacesTest, TemplateCameraInstantiation)
@@ -2216,20 +2177,20 @@ TEST(CanvasInterfacesTest, TemplateCameraInstantiation)
     EXPECT_TRUE(Succeeded(CreateTestWorld(pEngine, &pWorld, "TestWorld")));
 
     Gem::TGemPtr<Canvas::XWorldObject> pInstance;
-    EXPECT_TRUE(Succeeded(InstantiateTemplate(pWorld, pTemplate, nullptr, &pInstance)));
+    EXPECT_TRUE(Succeeded(InstantiateTemplate(pWorld, pTemplate, nullptr, 0, &pInstance)));
 
-    // The instance's camera is on the instance's scene node for the camera's template node, and
+    // The instance's camera is on the instance's node for the camera's template node, and
     // carries the template camera's name and properties
-    Canvas::XSceneNode *pCamNode = pInstance->GetRootSceneNode()->GetFirstChild();
-    ASSERT_NE(pCamNode, nullptr);
-    Canvas::XCamera *pCamera = FindElement<Canvas::XCamera>(pCamNode);
+    const uint32_t instanceCamNode = camNode + 1;
+    Canvas::XCamera *pCamera = FindElement<Canvas::XCamera>(pInstance, instanceCamNode);
     ASSERT_NE(pCamera, nullptr);
     EXPECT_STREQ("TemplateCamera", pCamera->GetName());
     EXPECT_EQ(1.2f, pCamera->GetFovAngle());
     EXPECT_EQ(0.5f, pCamera->GetNearClip());
     EXPECT_EQ(500.0f, pCamera->GetFarClip());
-    EXPECT_TRUE(pCamera->GetAttachedNode() == pCamNode);
-    EXPECT_TRUE(AlmostEqual(pCamNode->GetLocalTranslation(), FloatVector4(0.0f, -5.0f, 2.0f, 1.0f)));
+    EXPECT_EQ(pInstance.Get(), pCamera->GetWorldObject());
+    EXPECT_EQ(instanceCamNode, pCamera->GetNode());
+    EXPECT_TRUE(AlmostEqual(pInstance->GetNodeTransform(instanceCamNode).Translation, FloatVector4(0.0f, -5.0f, 2.0f, 1.0f)));
 }
 
 TEST(CanvasInterfacesTest, TemplateLightInstantiation)
@@ -2259,13 +2220,10 @@ TEST(CanvasInterfacesTest, TemplateLightInstantiation)
     EXPECT_TRUE(Succeeded(CreateTestWorld(pEngine, &pWorld, "TestWorld")));
 
     Gem::TGemPtr<Canvas::XWorldObject> pInstance;
-    EXPECT_TRUE(Succeeded(InstantiateTemplate(pWorld, pTemplate, nullptr, &pInstance)));
+    EXPECT_TRUE(Succeeded(InstantiateTemplate(pWorld, pTemplate, nullptr, 0, &pInstance)));
 
-    Canvas::XSceneNode *pLightNode = pInstance->GetRootSceneNode()->GetFirstChild();
-    ASSERT_NE(pLightNode, nullptr);
-    EXPECT_EQ(1u, pLightNode->GetElementCount());
-
-    Canvas::XLight *pLight = FindElement<Canvas::XLight>(pLightNode);
+    EXPECT_EQ(1u, pInstance->GetElementCount());
+    Canvas::XLight *pLight = FindElement<Canvas::XLight>(pInstance, lightNode + 1);
     ASSERT_NE(pLight, nullptr);
     EXPECT_TRUE(pLight->GetType() == Canvas::LightType::Point);
     EXPECT_TRUE(AlmostEqual(pLight->GetColor(), FloatVector4(1.0f, 0.5f, 0.0f, 1.0f)));
@@ -2295,19 +2253,23 @@ TEST(CanvasInterfacesTest, TemplateInstantiateTopLevel)
     ASSERT_TRUE(Succeeded(pWorld->GetSceneGraph()->EmplaceWorldObject(pTemplate, "Named", &pNamed)));
     EXPECT_STREQ("TestTemplate", pInstance->GetName());
     EXPECT_STREQ("Named", pNamed->GetName());
-    ASSERT_NE(pInstance->GetRootSceneNode(), nullptr);
-    EXPECT_EQ(pInstance->GetRootSceneNode()->GetParent(), nullptr);
-    EXPECT_STREQ("TestTemplate", pInstance->GetRootSceneNode()->GetName());
-    EXPECT_STREQ("Named", pNamed->GetRootSceneNode()->GetName());
-    EXPECT_NE(pInstance->GetRootSceneNode()->GetFirstChild(), nullptr);
-    EXPECT_TRUE(pInstance->GetRootSceneNode()->GetFirstChild()->GetWorldObject() == pInstance.Get());
+    Canvas::XWorldObject *pParent = pInstance;
+    pInstance->GetParent(&pParent, nullptr);
+    EXPECT_EQ(nullptr, pParent);
+    EXPECT_STREQ("TestTemplate", pInstance->GetNodeName(0));
+    EXPECT_STREQ("Named", pNamed->GetNodeName(0));
+    EXPECT_EQ(2u, pInstance->GetNodeCount());
 
     EXPECT_TRUE(pInstance->GetWorld() == pWorld.Get());
 
     // Attaching the instance puts its root node under another world object's node
-    Canvas::XSceneNode *pStage = EmplaceSceneRoot(pWorld, "Stage");
-    EXPECT_TRUE(Succeeded(AttachTo(pInstance, pStage, false)));
-    EXPECT_TRUE(pStage->GetFirstChild() == pInstance->GetRootSceneNode());
+    Gem::TGemPtr<XWorldObject> pStage;
+    EmplaceObject(pWorld, "Stage", nullptr, 0, pStage);
+    EXPECT_TRUE(Succeeded(pInstance->Move(pStage, 0, false)));
+    uint32_t parentNode = InvalidIndex;
+    pInstance->GetParent(&pParent, &parentNode);
+    EXPECT_EQ(pStage.Get(), pParent);
+    EXPECT_EQ(0u, parentNode);
 }
 
 // A skeleton instance composes its bones parents first, in the space of its node, and
@@ -2358,18 +2320,16 @@ TEST(CanvasInterfacesTest, SkeletonInstancePoseAndSockets)
     Gem::TGemPtr<Canvas::XWorld> pWorld;
     EXPECT_TRUE(Succeeded(CreateTestWorld(pEngine, &pWorld, "TestWorld")));
     Gem::TGemPtr<Canvas::XWorldObject> pInstance;
-    EXPECT_TRUE(Succeeded(InstantiateTemplate(pWorld, pTemplate, nullptr, &pInstance)));
+    EXPECT_TRUE(Succeeded(InstantiateTemplate(pWorld, pTemplate, nullptr, 0, &pInstance)));
 
-    Canvas::XSceneNode *pArmature = pInstance->GetRootSceneNode()->GetFirstChild();
-    ASSERT_NE(pArmature, nullptr);
-    Canvas::XSceneNode *pSocket = pArmature->GetFirstChild();
-    ASSERT_NE(pSocket, nullptr);
-    EXPECT_STREQ("KneeSocket", pSocket->GetName());
-    Canvas::XSceneNode *pProp = pSocket->GetFirstChild();
-    ASSERT_NE(pProp, nullptr);
+    // Template node i is node i + 1: the armature, the socket on its knee, and the prop under it
+    const uint32_t armatureNode = armature + 1, socketInstanceNode = socketNode + 1, propNode = socketNode + 2;
+    ASSERT_EQ(4u, pInstance->GetNodeCount());
+    EXPECT_STREQ("KneeSocket", pInstance->GetNodeName(socketInstanceNode));
+    EXPECT_EQ(socketInstanceNode, pInstance->GetNodeParent(propNode));
 
-    // Bones are not scene nodes: the skeleton instance on the armature holds them.
-    Canvas::XSkeletonInstance *pSkeleton = FindElement<Canvas::XSkeletonInstance>(pArmature);
+    // Bones are not nodes: the skeleton instance on the armature holds them.
+    Canvas::XSkeletonInstance *pSkeleton = FindElement<Canvas::XSkeletonInstance>(pInstance, armatureNode);
     ASSERT_NE(pSkeleton, nullptr);
     EXPECT_EQ(2u, pSkeleton->GetBoneCount());
     EXPECT_STREQ("Hip", pSkeleton->GetBoneName(0));
@@ -2378,41 +2338,35 @@ TEST(CanvasInterfacesTest, SkeletonInstancePoseAndSockets)
     EXPECT_EQ(0u, pSkeleton->GetBoneParent(1));
     EXPECT_EQ(InvalidIndex, pSkeleton->GetBoneParent(0));
 
-    // Reference: the same chain as scene nodes, in skeleton space, under the root node of a
-    // world object at the top level.
-    const auto MakeNode = [&](const Canvas::Transform &t, Canvas::XSceneNode *pParent)
+    // Reference: the same chain as nodes, in skeleton space, of a world object at the top level.
+    Gem::TGemPtr<XWorldObject> pReference;
+    EmplaceObject(pWorld, "Reference", nullptr, 0, pReference);
+    pReference->SetNodeTransform(0, bones[0].RestTransform);
+    const uint32_t refHip    = 0;
+    const uint32_t refKnee   = AppendTestNode(pReference, refHip, "Knee", bones[1].RestTransform);
+    const uint32_t refSocket = AppendTestNode(pReference, refKnee, "Socket", socket.LocalTransform);
+    const auto socketExpected = [&]()
     {
-        Gem::TGemPtr<Canvas::XSceneNode> pNode;
-        if (pParent)
-            EXPECT_TRUE(Succeeded(pParent->EmplaceChildNode("Reference", &pNode)));
-        else
-            pNode = EmplaceSceneRoot(pWorld, "Reference");
-        pNode->SetLocalTranslation(t.Translation);
-        pNode->SetLocalRotation(t.Rotation);
-        pNode->SetLocalScale(t.Scale);
-        return pNode;
+        return pReference->GetNodeGlobalMatrix(refSocket) * pInstance->GetNodeGlobalMatrix(armatureNode);
     };
-    auto pRefHip    = MakeNode(bones[0].RestTransform, nullptr);
-    auto pRefKnee   = MakeNode(bones[1].RestTransform, pRefHip);
-    auto pRefSocket = MakeNode(socket.LocalTransform, pRefKnee);
 
-    EXPECT_TRUE(AlmostEqual(pSkeleton->GetBoneMatrix(0), pRefHip->GetGlobalMatrix()));
-    EXPECT_TRUE(AlmostEqual(pSkeleton->GetBoneMatrix(1), pRefKnee->GetGlobalMatrix()));
+    EXPECT_TRUE(AlmostEqual(pSkeleton->GetBoneMatrix(0), pReference->GetNodeGlobalMatrix(refHip)));
+    EXPECT_TRUE(AlmostEqual(pSkeleton->GetBoneMatrix(1), pReference->GetNodeGlobalMatrix(refKnee)));
     EXPECT_TRUE(AlmostEqual(pSkeleton->GetBoneMatrix(2), FloatMatrix4x4::Identity())); // out of range
 
     // At instantiation the socket is at its bone's rest pose: local * bone * armature.
-    EXPECT_TRUE(AlmostEqual(pSocket->GetGlobalMatrix(), pRefSocket->GetGlobalMatrix() * pArmature->GetGlobalMatrix()));
+    EXPECT_TRUE(AlmostEqual(pInstance->GetNodeGlobalMatrix(socketInstanceNode), socketExpected()));
 
     // Posing a bone moves the socket, and the content under it, on the next update.
     Canvas::Transform bent = bones[1].RestTransform;
     bent.Rotation = FloatQuaternion::FromEulerXYZ(0.0f, 0.0f, 1.2f);
     EXPECT_TRUE(Succeeded(pSkeleton->SetBoneLocalTransform(1, &bent)));
-    pRefKnee->SetLocalRotation(bent.Rotation);
-    EXPECT_TRUE(AlmostEqual(pSkeleton->GetBoneMatrix(1), pRefKnee->GetGlobalMatrix()));
+    SetNodeRotation(pReference, refKnee, bent.Rotation);
+    EXPECT_TRUE(AlmostEqual(pSkeleton->GetBoneMatrix(1), pReference->GetNodeGlobalMatrix(refKnee)));
 
     EXPECT_TRUE(Succeeded(pWorld->Update(0.0f)));
-    EXPECT_TRUE(AlmostEqual(pSocket->GetGlobalMatrix(), pRefSocket->GetGlobalMatrix() * pArmature->GetGlobalMatrix()));
-    EXPECT_TRUE(AlmostEqual(pProp->GetGlobalMatrix(), pSocket->GetGlobalMatrix()));
+    EXPECT_TRUE(AlmostEqual(pInstance->GetNodeGlobalMatrix(socketInstanceNode), socketExpected()));
+    EXPECT_TRUE(AlmostEqual(pInstance->GetNodeGlobalMatrix(propNode), pInstance->GetNodeGlobalMatrix(socketInstanceNode)));
 
     Canvas::Transform read;
     EXPECT_TRUE(Succeeded(pSkeleton->GetBoneLocalTransform(1, &read)));
@@ -2422,10 +2376,9 @@ TEST(CanvasInterfacesTest, SkeletonInstancePoseAndSockets)
 
     // Resetting returns every bone, and after an update the socket, to rest.
     pSkeleton->ResetToRestPose();
-    pRefKnee->SetLocalRotation(bones[1].RestTransform.Rotation);
+    SetNodeRotation(pReference, refKnee, bones[1].RestTransform.Rotation);
     EXPECT_TRUE(Succeeded(pWorld->Update(0.0f)));
-    EXPECT_TRUE(AlmostEqual(pSocket->GetGlobalMatrix(), pRefSocket->GetGlobalMatrix() * pArmature->GetGlobalMatrix()));
-
+    EXPECT_TRUE(AlmostEqual(pInstance->GetNodeGlobalMatrix(socketInstanceNode), socketExpected()));
 }
 
 // A skinned mesh instance's palette maps its geometry through each bone's inverse bind pose,
@@ -2479,14 +2432,13 @@ TEST(CanvasInterfacesTest, SkinBindingComputesPalette)
     Gem::TGemPtr<Canvas::XWorld> pWorld;
     EXPECT_TRUE(Succeeded(CreateTestWorld(pEngine, &pWorld, "TestWorld")));
     Gem::TGemPtr<Canvas::XWorldObject> pInstance;
-    EXPECT_TRUE(Succeeded(InstantiateTemplate(pWorld, pTemplate, nullptr, &pInstance)));
+    EXPECT_TRUE(Succeeded(InstantiateTemplate(pWorld, pTemplate, nullptr, 0, &pInstance)));
 
-    Canvas::XSceneNode *pArmature = pInstance->GetRootSceneNode()->GetFirstChild();
-    ASSERT_NE(pArmature, nullptr);
-    Canvas::XSceneNode *pBody = pArmature->GetFirstChild();
-    ASSERT_NE(pBody, nullptr);
-    Canvas::XSkeletonInstance *pSkeleton = FindElement<Canvas::XSkeletonInstance>(pArmature);
-    Canvas::XMeshInstance *pMesh = FindElement<Canvas::XMeshInstance>(pBody);
+    // Template node i is node i + 1
+    const uint32_t armatureNode = armature + 1, bodyNode = body + 1;
+    ASSERT_EQ(3u, pInstance->GetNodeCount());
+    Canvas::XSkeletonInstance *pSkeleton = FindElement<Canvas::XSkeletonInstance>(pInstance, armatureNode);
+    Canvas::XMeshInstance *pMesh = FindElement<Canvas::XMeshInstance>(pInstance, bodyNode);
     ASSERT_NE(pSkeleton, nullptr);
     ASSERT_NE(pMesh, nullptr);
 
@@ -2506,7 +2458,7 @@ TEST(CanvasInterfacesTest, SkinBindingComputesPalette)
         for (uint32_t b = 0; b < 2; ++b)
         {
             const FloatMatrix4x4 expected = *pMesh->GetSkinInvBindPose(b) *
-                pSkeleton->GetBoneMatrix(skeletonBoneIndices[b]) * pArmature->GetGlobalMatrix();
+                pSkeleton->GetBoneMatrix(skeletonBoneIndices[b]) * pInstance->GetNodeGlobalMatrix(armatureNode);
             EXPECT_TRUE(AlmostEqual(palette[b], expected)) << "bone " << b;
         }
     };
@@ -2520,7 +2472,7 @@ TEST(CanvasInterfacesTest, SkinBindingComputesPalette)
         const AABB local = pMesh->GetMeshData()->GetLocalBounds();
         AABB expected;
         expected.Reset();
-        expected.ExpandToInclude(local.Transform(pBody->GetGlobalMatrix()));
+        expected.ExpandToInclude(local.Transform(pInstance->GetNodeGlobalMatrix(bodyNode)));
         for (const FloatMatrix4x4 &m : palette)
             expected.ExpandToInclude(local.Transform(m));
         const AABB bounds = pTemplate->GetBounds();
@@ -2532,7 +2484,7 @@ TEST(CanvasInterfacesTest, SkinBindingComputesPalette)
     EXPECT_EQ(Gem::Result::InvalidArg, pMesh->ComputeSkinMatrices(one, 1));
 
     // Moving the instance, or posing a bone, moves the palette with it.
-    pInstance->GetRootSceneNode()->SetLocalTranslation(FloatVector4(0.0f, 0.0f, 7.0f, 0.0f));
+    SetNodeTranslation(pInstance, 0, FloatVector4(0.0f, 0.0f, 7.0f, 0.0f));
     Canvas::Transform pose = bones[1].RestTransform;
     pose.Rotation = FloatQuaternion::FromEulerXYZ(0.3f, 0.0f, 0.0f);
     EXPECT_TRUE(Succeeded(pSkeleton->SetBoneLocalTransform(1, &pose)));
@@ -2587,13 +2539,13 @@ TEST(CanvasInterfacesTest, AnimationControllerPlaybackLoopAndReset)
     EXPECT_TRUE(Succeeded(CreateTestWorld(pEngine, &pWorld, "AnimWorld")));
 
     Gem::TGemPtr<Canvas::XWorldObject> pInstance;
-    EXPECT_TRUE(Succeeded(InstantiateTemplate(pWorld, pTemplate, nullptr, &pInstance)));
+    EXPECT_TRUE(Succeeded(InstantiateTemplate(pWorld, pTemplate, nullptr, 0, &pInstance)));
     ASSERT_NE(pInstance->GetAnimationController(), nullptr);
-    ASSERT_NE(pInstance->GetRootSceneNode(), nullptr);
 
     Canvas::XAnimationController* pCtrl = pInstance->GetAnimationController();
-    Canvas::XSceneNode*      pNode = pInstance->GetRootSceneNode()->GetFirstChild();
-    ASSERT_NE(pNode, nullptr);
+    // Template node 0 is the instance's node 1
+    const uint32_t instanceNode = 1;
+    ASSERT_LT(instanceNode, pInstance->GetNodeCount());
 
     // Releasing the caller's template reference must not invalidate the controller's clips:
     // the controller holds its own strong reference to the template.
@@ -2610,19 +2562,19 @@ TEST(CanvasInterfacesTest, AnimationControllerPlaybackLoopAndReset)
     EXPECT_TRUE(pCtrl->IsPlaying());
     EXPECT_TRUE(Succeeded(pCtrl->Update(1.0f)));
     EXPECT_FLOAT_EQ(1.0f, pCtrl->GetTime());
-    EXPECT_TRUE(AlmostEqual(pNode->GetLocalTranslation(),
+    EXPECT_TRUE(AlmostEqual(pInstance->GetNodeTransform(instanceNode).Translation,
                             FloatVector4(20.0f, 0.0f, 0.0f, 1.0f)));
 
     // Advancing past Duration wraps the clip time back into [0, Duration).
     EXPECT_TRUE(Succeeded(pCtrl->Update(1.5f)));   // 1.0 + 1.5 = 2.5 -> 0.5
     EXPECT_FLOAT_EQ(0.5f, pCtrl->GetTime());
-    EXPECT_TRUE(AlmostEqual(pNode->GetLocalTranslation(),
+    EXPECT_TRUE(AlmostEqual(pInstance->GetNodeTransform(instanceNode).Translation,
                             FloatVector4(10.0f, 0.0f, 0.0f, 1.0f)));
 
     // ResetToBindPose restores the instantiation-time TRS and stops playback.
     pCtrl->ResetToBindPose();
     EXPECT_FALSE(pCtrl->IsPlaying());
-    EXPECT_TRUE(AlmostEqual(pNode->GetLocalTranslation(),
+    EXPECT_TRUE(AlmostEqual(pInstance->GetNodeTransform(instanceNode).Translation,
                             FloatVector4(7.0f, 7.0f, 7.0f, 1.0f)));
 }
 
@@ -2653,9 +2605,9 @@ TEST(CanvasInterfacesTest, WorldUpdateAdvancesTopLevelAndAttachedWorldObjects)
 
     // Two instances at the top level, and one attached to a node of the first
     Gem::TGemPtr<Canvas::XWorldObject> pShown, pRider, pPooled;
-    ASSERT_TRUE(Succeeded(InstantiateTemplate(pWorld, pTemplate, nullptr, &pShown)));
-    ASSERT_TRUE(Succeeded(InstantiateTemplate(pWorld, pTemplate, pShown->GetRootSceneNode()->GetFirstChild(), &pRider)));
-    ASSERT_TRUE(Succeeded(InstantiateTemplate(pWorld, pTemplate, nullptr, &pPooled)));
+    ASSERT_TRUE(Succeeded(InstantiateTemplate(pWorld, pTemplate, nullptr, 0, &pShown)));
+    ASSERT_TRUE(Succeeded(InstantiateTemplate(pWorld, pTemplate, pShown, 1, &pRider)));
+    ASSERT_TRUE(Succeeded(InstantiateTemplate(pWorld, pTemplate, nullptr, 0, &pPooled)));
     Canvas::XAnimationController *pShownCtrl = pShown->GetAnimationController();
     Canvas::XAnimationController *pRiderCtrl = pRider->GetAnimationController();
     Canvas::XAnimationController *pPooledCtrl = pPooled->GetAnimationController();
@@ -2712,7 +2664,7 @@ TEST(CanvasInterfacesTest, WorldUpdateSkipsInactiveWorldObjects)
     Canvas::XAnimationController *pControllers[kCount] = {};
     for (int i = 0; i < kCount; ++i)
     {
-        ASSERT_TRUE(Succeeded(InstantiateTemplate(pWorld, pTemplate, nullptr, &pObjects[i])));
+        ASSERT_TRUE(Succeeded(InstantiateTemplate(pWorld, pTemplate, nullptr, 0, &pObjects[i])));
         pControllers[i] = pObjects[i]->GetAnimationController();
         ASSERT_NE(pControllers[i], nullptr);
         ASSERT_TRUE(Succeeded(pControllers[i]->Play(0, 0.0f)));
@@ -2759,47 +2711,44 @@ TEST(CanvasInterfacesTest, WorldUpdateSkipsInactiveWorldObjects)
 
 namespace
 {
-// A node named name, with the given local translation, made as the last child of pParent.
-Gem::TGemPtr<Canvas::XSceneNode> MakeNode(Canvas::XSceneNode *pParent, const char *name, float x, float y, float z)
+// A world object with no template named name, its root node at the given local translation,
+// attached to node of pParent, or at the top level when pParent is nullptr.
+void MakeObject(Canvas::XWorld *pWorld, Canvas::XWorldObject *pParent, uint32_t node, const char *name,
+                float x, float y, float z, Gem::TGemPtr<Canvas::XWorldObject> &pObject)
 {
-    Gem::TGemPtr<Canvas::XSceneNode> pNode;
-    EXPECT_TRUE(Succeeded(pParent->EmplaceChildNode(name, &pNode)));
-    pNode->SetLocalTransform(Translation(x, y, z));
-    return pNode;
+    EmplaceObject(pWorld, name, pParent, node, pObject);
+    if (pObject)
+        pObject->SetNodeTransform(0, Translation(x, y, z));
 }
 
-// The root node, with the given local translation, of a world object named name with no
-// template, placed as the last child of pParent.
-Gem::TGemPtr<Canvas::XSceneNode> MakeObjectNode(Canvas::XWorld *pWorld, Canvas::XSceneNode *pParent, const char *name,
-                                                float x, float y, float z, Gem::TGemPtr<Canvas::XWorldObject> &pObject)
+// Whether pObject is attached to node of pParent, or at the top level when pParent is nullptr.
+bool IsAttachedTo(Canvas::XWorldObject *pObject, Canvas::XWorldObject *pParent, uint32_t node)
 {
-    Gem::TGemPtr<Canvas::XSceneNode> pNode = EmplaceObject(pWorld, name, pParent, pObject);
-    if (pNode)
-        pNode->SetLocalTransform(Translation(x, y, z));
-    return pNode;
+    Canvas::XWorldObject *pAt = nullptr;
+    uint32_t at = InvalidIndex;
+    pObject->GetParent(&pAt, &at);
+    return pAt == pParent && at == (pParent ? node : 0);
 }
 
-// The elevator example from the spec: an elevator carries a car, and the car its driver.  The
-// world objects and nodes are weak pointers, as an app keeps them: the world retains its world
-// objects, and each node is retained by its parent or its world object, until the world deletes
-// them.
+// The elevator example from the spec: an elevator carries a car on its platform node, and the car
+// its driver on its seat node.  The world objects are weak pointers, as an app keeps them: the
+// world retains its world objects until it deletes them.
 struct ElevatorWorld
 {
     Gem::TGemPtr<Canvas::XGameSession> pSession;
     Gem::TGemPtr<Canvas::XWorld> pWorld;
-    Canvas::XSceneNode *pElevatorNode = nullptr, *pPlatform = nullptr, *pCarNode = nullptr, *pSeat = nullptr,
-                       *pDriverNode = nullptr;
     Canvas::XWorldObject *pElevator = nullptr, *pCar = nullptr, *pDriver = nullptr;
+    uint32_t platform = InvalidIndex, seat = InvalidIndex;
 
     ElevatorWorld(XEngine *pEngine)
     {
         EXPECT_TRUE(Succeeded(CreateTestWorld(pEngine, &pWorld, "ElevatorWorld", &pSession)));
         Gem::TGemPtr<Canvas::XWorldObject> pElevatorObject, pCarObject, pDriverObject;
-        pElevatorNode = MakeObjectNode(pWorld, nullptr, "Elevator", 10.0f, 0.0f, 0.0f, pElevatorObject);
-        pPlatform     = MakeNode(pElevatorNode, "Platform", 0.0f, 5.0f, 0.0f);
-        pCarNode      = MakeObjectNode(pWorld, pPlatform, "Car", 1.0f, 0.0f, 0.0f, pCarObject);
-        pSeat         = MakeNode(pCarNode, "Seat", 0.0f, 1.0f, 0.0f);
-        pDriverNode   = MakeObjectNode(pWorld, pSeat, "Driver", 0.0f, 0.0f, 0.5f, pDriverObject);
+        MakeObject(pWorld, nullptr, 0, "Elevator", 10.0f, 0.0f, 0.0f, pElevatorObject);
+        platform = AppendTestNode(pElevatorObject, 0, "Platform", Translation(0.0f, 5.0f, 0.0f));
+        MakeObject(pWorld, pElevatorObject, platform, "Car", 1.0f, 0.0f, 0.0f, pCarObject);
+        seat = AppendTestNode(pCarObject, 0, "Seat", Translation(0.0f, 1.0f, 0.0f));
+        MakeObject(pWorld, pCarObject, seat, "Driver", 0.0f, 0.0f, 0.5f, pDriverObject);
         pElevator = pElevatorObject;
         pCar      = pCarObject;
         pDriver   = pDriverObject;
@@ -2815,61 +2764,59 @@ TEST(CanvasInterfacesTest, WorldObjectPlace)
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
     CreateTestEngineAndDevice(pEngine, pDevice);
     ElevatorWorld w(pEngine);
-    Canvas::XSceneNode *pRoot = EmplaceSceneRoot(w.pWorld);
+    Gem::TGemPtr<XWorldObject> pScene;
+    MakeObject(w.pWorld, nullptr, 0, "Scene", 0.0f, 0.0f, 0.0f, pScene);
 
     // The driver at (11, 6, 0.5) gets out onto the ground, keeping its world transform
-    auto pGround = MakeNode(pRoot, "Ground", 0.0f, -1.0f, 0.0f);
-    EXPECT_TRUE(AlmostEqual(w.pDriverNode->GetGlobalTranslation(), FloatVector4(11.0f, 6.0f, 0.5f, 1.0f)));
-    ASSERT_TRUE(Succeeded(AttachTo(w.pDriver, pGround, true)));
-    EXPECT_EQ(pGround.Get(), w.pDriverNode->GetParent());
-    EXPECT_EQ(w.pDriver, w.pDriverNode->GetWorldObject());
-    EXPECT_TRUE(AlmostEqual(w.pDriverNode->GetGlobalTranslation(), FloatVector4(11.0f, 6.0f, 0.5f, 1.0f)));
-    EXPECT_TRUE(AlmostEqual(w.pDriverNode->GetLocalTranslation(), FloatVector4(11.0f, 7.0f, 0.5f, 1.0f)));
+    const uint32_t ground = AppendTestNode(pScene, 0, "Ground", Translation(0.0f, -1.0f, 0.0f));
+    EXPECT_TRUE(AlmostEqual(GetNodeGlobalTranslation(w.pDriver, 0), FloatVector4(11.0f, 6.0f, 0.5f, 1.0f)));
+    ASSERT_TRUE(Succeeded(w.pDriver->Move(pScene, ground, true)));
+    EXPECT_TRUE(IsAttachedTo(w.pDriver, pScene, ground));
+    EXPECT_TRUE(AlmostEqual(GetNodeGlobalTranslation(w.pDriver, 0), FloatVector4(11.0f, 6.0f, 0.5f, 1.0f)));
+    EXPECT_TRUE(AlmostEqual(w.pDriver->GetNodeTransform(0).Translation, FloatVector4(11.0f, 7.0f, 0.5f, 1.0f)));
 
     // A world object is attached only to a node of a world object in its own scene graph
     Gem::TGemPtr<Canvas::XWorld> pOtherWorld;
     ASSERT_TRUE(Succeeded(CreateTestWorld(pEngine, &pOtherWorld, "OtherWorld")));
-    auto pOtherNode = MakeNode(EmplaceSceneRoot(pOtherWorld), "OtherNode", 0.0f, 0.0f, 0.0f);
-    EXPECT_EQ(Gem::Result::InvalidArg, AttachTo(w.pCar, pOtherNode, false));
-    EXPECT_EQ(w.pPlatform, w.pCarNode->GetParent());
-    EXPECT_EQ(w.pCarNode, w.pSeat->GetParent());
-    EXPECT_EQ(nullptr, pRoot->GetParent());
+    Gem::TGemPtr<XWorldObject> pOther;
+    MakeObject(pOtherWorld, nullptr, 0, "Other", 0.0f, 0.0f, 0.0f, pOther);
+    EXPECT_EQ(Gem::Result::InvalidArg, w.pCar->Move(pOther, 0, false));
+    EXPECT_TRUE(IsAttachedTo(w.pCar, w.pElevator, w.platform));
+    EXPECT_TRUE(IsAttachedTo(pScene, nullptr, 0));
 
     // Keeping the world transform under a rotated, scaled, and mirrored parent
-    auto pTurntable = MakeNode(pRoot, "Turntable", 3.0f, 2.0f, -4.0f);
-    Canvas::Transform turn = pTurntable->GetLocalTransform();
+    Canvas::Transform turn = Translation(3.0f, 2.0f, -4.0f);
     turn.Rotation = QuaternionFromAngleAxis(FloatVector4(0.0f, 1.0f, 0.0f, 1.2f));
     turn.Scale    = FloatVector4(-2.0f, 2.0f, 2.0f, 0.0f);
-    pTurntable->SetLocalTransform(turn);
-    w.pDriverNode->SetLocalRotation(QuaternionFromAngleAxis(FloatVector4(1.0f, 0.0f, 0.0f, 0.4f)));
-    const FloatMatrix4x4 before = w.pDriverNode->GetGlobalMatrix();
-    ASSERT_TRUE(Succeeded(AttachTo(w.pDriver, pTurntable, true)));
-    const FloatMatrix4x4 after = w.pDriverNode->GetGlobalMatrix();
+    const uint32_t turntable = AppendTestNode(pScene, 0, "Turntable", turn);
+    SetNodeRotation(w.pDriver, 0, QuaternionFromAngleAxis(FloatVector4(1.0f, 0.0f, 0.0f, 0.4f)));
+    const FloatMatrix4x4 before = w.pDriver->GetNodeGlobalMatrix(0);
+    ASSERT_TRUE(Succeeded(w.pDriver->Move(pScene, turntable, true)));
+    const FloatMatrix4x4 after = w.pDriver->GetNodeGlobalMatrix(0);
     for (int r = 0; r < 4; ++r)
         EXPECT_TRUE(AlmostEqual(after[r], before[r])) << "row " << r;
 
     // Back in the seat, keeping its local transform
-    w.pDriverNode->SetLocalTransform(Translation(11.0f, 7.0f, 0.5f));
-    ASSERT_TRUE(Succeeded(AttachTo(w.pDriver, w.pSeat, false)));
-    EXPECT_TRUE(AlmostEqual(w.pDriverNode->GetLocalTranslation(), FloatVector4(11.0f, 7.0f, 0.5f, 1.0f)));
-    EXPECT_EQ(w.pDriver, w.pDriverNode->GetWorldObject());
+    w.pDriver->SetNodeTransform(0, Translation(11.0f, 7.0f, 0.5f));
+    ASSERT_TRUE(Succeeded(w.pDriver->Move(w.pCar, w.seat, false)));
+    EXPECT_TRUE(AlmostEqual(w.pDriver->GetNodeTransform(0).Translation, FloatVector4(11.0f, 7.0f, 0.5f, 1.0f)));
+    EXPECT_TRUE(IsAttachedTo(w.pDriver, w.pCar, w.seat));
 
     // Moving the car moves the driver attached to its seat
-    ASSERT_TRUE(Succeeded(AttachTo(w.pCar, pGround, false)));
-    EXPECT_EQ(pGround.Get(), w.pCarNode->GetParent());
-    EXPECT_EQ(w.pSeat, w.pDriverNode->GetParent());
-    EXPECT_EQ(w.pCar, w.pSeat->GetWorldObject());
+    ASSERT_TRUE(Succeeded(w.pCar->Move(pScene, ground, false)));
+    EXPECT_TRUE(IsAttachedTo(w.pCar, pScene, ground));
+    EXPECT_TRUE(IsAttachedTo(w.pDriver, w.pCar, w.seat));
 
-    // A world object is placed only outside its root node's subtree
-    EXPECT_EQ(Gem::Result::InvalidArg, AttachTo(w.pCar, w.pCarNode, false));
-    EXPECT_EQ(Gem::Result::InvalidArg, AttachTo(w.pCar, w.pDriverNode, false));
+    // A world object is placed only outside itself and the world objects attached to it
+    EXPECT_EQ(Gem::Result::InvalidArg, w.pCar->Move(w.pCar, 0, false));
+    EXPECT_EQ(Gem::Result::InvalidArg, w.pCar->Move(w.pDriver, 0, false));
     EXPECT_EQ(Gem::Result::InvalidArg, w.pCar->Move(nullptr, 1, false));
 
     // A world object made with no template is placed like any other
     Gem::TGemPtr<Canvas::XWorldObject> pRules;
     ASSERT_TRUE(Succeeded(w.pWorld->GetSceneGraph()->EmplaceWorldObject(nullptr, nullptr, &pRules)));
-    EXPECT_TRUE(Succeeded(AttachTo(pRules, pGround, false)));
-    EXPECT_EQ(pGround.Get(), pRules->GetRootSceneNode()->GetParent());
+    EXPECT_TRUE(Succeeded(pRules->Move(pScene, ground, false)));
+    EXPECT_TRUE(IsAttachedTo(pRules, pScene, ground));
 }
 
 TEST(CanvasInterfacesTest, WorldObjectAttachToWorld)
@@ -2884,23 +2831,21 @@ TEST(CanvasInterfacesTest, WorldObjectAttachToWorld)
     // Returning the car to the top level takes its driver with it, keeping the car's local
     // transform
     ASSERT_TRUE(Succeeded(w.pCar->Move(nullptr, 0, false)));
-    EXPECT_EQ(nullptr, w.pCarNode->GetParent());
+    EXPECT_TRUE(IsAttachedTo(w.pCar, nullptr, 0));
     EXPECT_EQ(w.pWorld.Get(), w.pCar->GetWorld());
-    EXPECT_TRUE(AlmostEqual(w.pCarNode->GetLocalTranslation(), FloatVector4(1.0f, 0.0f, 0.0f, 1.0f)));
-    EXPECT_EQ(w.pCar, w.pSeat->GetWorldObject());
-    EXPECT_EQ(w.pDriver, w.pDriverNode->GetWorldObject());
-    EXPECT_EQ(w.pSeat, w.pDriverNode->GetParent());
+    EXPECT_TRUE(AlmostEqual(w.pCar->GetNodeTransform(0).Translation, FloatVector4(1.0f, 0.0f, 0.0f, 1.0f)));
+    EXPECT_TRUE(IsAttachedTo(w.pDriver, w.pCar, w.seat));
 
     // Keeping the world transform at the top level makes the world transform the local one
-    ASSERT_TRUE(Succeeded(AttachTo(w.pCar, w.pPlatform, false)));
+    ASSERT_TRUE(Succeeded(w.pCar->Move(w.pElevator, w.platform, false)));
     ASSERT_TRUE(Succeeded(w.pCar->Move(nullptr, 0, true)));
-    EXPECT_TRUE(AlmostEqual(w.pCarNode->GetLocalTranslation(), FloatVector4(11.0f, 5.0f, 0.0f, 1.0f)));
-    EXPECT_TRUE(AlmostEqual(w.pDriverNode->GetGlobalTranslation(), FloatVector4(11.0f, 6.0f, 0.5f, 1.0f)));
+    EXPECT_TRUE(AlmostEqual(w.pCar->GetNodeTransform(0).Translation, FloatVector4(11.0f, 5.0f, 0.0f, 1.0f)));
+    EXPECT_TRUE(AlmostEqual(GetNodeGlobalTranslation(w.pDriver, 0), FloatVector4(11.0f, 6.0f, 0.5f, 1.0f)));
 
     // Attaching it puts it back
-    ASSERT_TRUE(Succeeded(AttachTo(w.pCar, w.pPlatform, true)));
-    EXPECT_EQ(w.pPlatform, w.pCarNode->GetParent());
-    EXPECT_TRUE(AlmostEqual(w.pDriverNode->GetGlobalTranslation(), FloatVector4(11.0f, 6.0f, 0.5f, 1.0f)));
+    ASSERT_TRUE(Succeeded(w.pCar->Move(w.pElevator, w.platform, true)));
+    EXPECT_TRUE(IsAttachedTo(w.pCar, w.pElevator, w.platform));
+    EXPECT_TRUE(AlmostEqual(GetNodeGlobalTranslation(w.pDriver, 0), FloatVector4(11.0f, 6.0f, 0.5f, 1.0f)));
 }
 
 TEST(CanvasInterfacesTest, WorldObjectRemovalRemovesAttached)
@@ -2912,14 +2857,14 @@ TEST(CanvasInterfacesTest, WorldObjectRemovalRemovesAttached)
     WorldEventRecorder listener;
     ASSERT_TRUE(Succeeded(listener.Listen(w.pWorld)));
     Gem::TGemPtr<Canvas::XLight> pHeadlamp;
-    ASSERT_TRUE(Succeeded(w.pDriverNode->EmplaceLight(Canvas::LightDesc{ Canvas::LightType::Spot }, nullptr, &pHeadlamp)));
+    ASSERT_TRUE(Succeeded(w.pDriver->EmplaceLight(Canvas::LightDesc{ Canvas::LightType::Spot }, 0, nullptr, &pHeadlamp)));
 
     // Removing the car queues it.  It stays on the platform, with its driver in it, and the
     // removal raises no event.
     ASSERT_TRUE(Succeeded(w.pWorld->GetSceneGraph()->RemoveWorldObject(w.pCar)));
     EXPECT_EQ(w.pWorld.Get(), w.pCar->GetWorld());
-    EXPECT_EQ(w.pPlatform, w.pCarNode->GetParent());
-    EXPECT_EQ(w.pSeat, w.pDriverNode->GetParent());
+    EXPECT_TRUE(IsAttachedTo(w.pCar, w.pElevator, w.platform));
+    EXPECT_TRUE(IsAttachedTo(w.pDriver, w.pCar, w.seat));
     EXPECT_TRUE(listener.events.empty());
 
     // The next Update reports the driver due for removal, then announces the car and the driver,
@@ -2927,9 +2872,7 @@ TEST(CanvasInterfacesTest, WorldObjectRemovalRemovesAttached)
     ASSERT_TRUE(Succeeded(w.pWorld->Update(0.0f)));
     EXPECT_EQ(std::vector<std::string>({ "parent removed Driver", "object removed Car", "object removed Driver" }), listener.events);
     w.pCar = w.pDriver = nullptr;
-    w.pCarNode = w.pSeat = w.pDriverNode = nullptr;
-    EXPECT_EQ(nullptr, w.pPlatform->GetFirstChild());
-    EXPECT_EQ(nullptr, pHeadlamp->GetAttachedNode());
+    EXPECT_EQ(nullptr, pHeadlamp->GetWorldObject());
 
     ASSERT_TRUE(Succeeded(w.pWorld->Update(0.0f)));
     EXPECT_EQ(3u, listener.events.size());
@@ -3005,34 +2948,35 @@ TEST(CanvasInterfacesTest, WorldObjectRemovalKeepsMovedObjects)
     ElevatorWorld w(pEngine);
     WorldEventRecorder listener;
     ASSERT_TRUE(Succeeded(listener.Listen(w.pWorld)));
-    auto pGround = MakeNode(EmplaceSceneRoot(w.pWorld), "Ground", 0.0f, -1.0f, 0.0f);
+    Gem::TGemPtr<XWorldObject> pScene;
+    MakeObject(w.pWorld, nullptr, 0, "Scene", 0.0f, 0.0f, 0.0f, pScene);
+    const uint32_t ground = AppendTestNode(pScene, 0, "Ground", Translation(0.0f, -1.0f, 0.0f));
 
     // A handler that attaches the car elsewhere keeps it, and the driver in it is not due
     listener.onEvent = [&]
     {
         if (listener.events.back() == "parent removed Car")
-            EXPECT_TRUE(Succeeded(AttachTo(w.pCar, pGround, true)));
+            EXPECT_TRUE(Succeeded(w.pCar->Move(pScene, ground, true)));
     };
     ASSERT_TRUE(Succeeded(w.pWorld->GetSceneGraph()->RemoveWorldObject(w.pElevator)));
     ASSERT_TRUE(Succeeded(w.pWorld->Update(0.0f)));
     EXPECT_EQ(std::vector<std::string>({ "parent removed Car", "object removed Elevator" }), listener.events);
     w.pElevator = nullptr;
-    w.pElevatorNode = w.pPlatform = nullptr;
     EXPECT_EQ(w.pWorld.Get(), w.pCar->GetWorld());
-    EXPECT_EQ(pGround.Get(), w.pCarNode->GetParent());
-    EXPECT_EQ(w.pSeat, w.pDriverNode->GetParent());
-    EXPECT_TRUE(AlmostEqual(w.pDriverNode->GetGlobalTranslation(), FloatVector4(11.0f, 6.0f, 0.5f, 1.0f)));
+    EXPECT_TRUE(IsAttachedTo(w.pCar, pScene, ground));
+    EXPECT_TRUE(IsAttachedTo(w.pDriver, w.pCar, w.seat));
+    EXPECT_TRUE(AlmostEqual(GetNodeGlobalTranslation(w.pDriver, 0), FloatVector4(11.0f, 6.0f, 0.5f, 1.0f)));
 
     // Returning the driver to the top level before the next Update keeps it, with no event
     listener.onEvent = nullptr;
     ASSERT_TRUE(Succeeded(w.pWorld->GetSceneGraph()->RemoveWorldObject(w.pCar)));
-    EXPECT_EQ(w.pSeat, w.pDriverNode->GetParent());
+    EXPECT_TRUE(IsAttachedTo(w.pDriver, w.pCar, w.seat));
     ASSERT_TRUE(Succeeded(w.pDriver->Move(nullptr, 0, true)));
     ASSERT_TRUE(Succeeded(w.pWorld->Update(0.0f)));
     EXPECT_EQ(std::vector<std::string>({ "parent removed Car", "object removed Elevator", "object removed Car" }), listener.events);
     EXPECT_EQ(w.pWorld.Get(), w.pDriver->GetWorld());
-    EXPECT_EQ(nullptr, w.pDriverNode->GetParent());
-    EXPECT_TRUE(AlmostEqual(w.pDriverNode->GetGlobalTranslation(), FloatVector4(11.0f, 6.0f, 0.5f, 1.0f)));
+    EXPECT_TRUE(IsAttachedTo(w.pDriver, nullptr, 0));
+    EXPECT_TRUE(AlmostEqual(GetNodeGlobalTranslation(w.pDriver, 0), FloatVector4(11.0f, 6.0f, 0.5f, 1.0f)));
 }
 
 TEST(CanvasInterfacesTest, WorldEventHandlers)
@@ -3080,28 +3024,15 @@ TEST(CanvasInterfacesTest, WorldEventHandlers)
     // Destroying a world deletes its world objects, queued or not, and raises no event
     first.onEvent = nullptr;
     Gem::TGemPtr<Canvas::XWorldObject> pBus, pRider;
-    auto pBusNode = MakeObjectNode(w.pWorld, nullptr, "Bus", 0.0f, 0.0f, 0.0f, pBus);
-    MakeObjectNode(w.pWorld, pBusNode, "Rider", 0.0f, 0.0f, 0.0f, pRider);
+    MakeObject(w.pWorld, nullptr, 0, "Bus", 0.0f, 0.0f, 0.0f, pBus);
+    MakeObject(w.pWorld, pBus, 0, "Rider", 0.0f, 0.0f, 0.0f, pRider);
     ASSERT_TRUE(Succeeded(w.pWorld->GetSceneGraph()->RemoveWorldObject(pBus)));
-    pBusNode = nullptr;
     pBus = pRider = nullptr;
     pSource = nullptr;
     ASSERT_TRUE(Succeeded(w.pSession->RemoveWorld(w.pWorld)));
     w.pWorld = nullptr;
     EXPECT_EQ(5u, first.events.size());
 }
-
-namespace
-{
-// The names of pParent's children, in order.
-std::vector<std::string> ChildNames(Canvas::XSceneNode *pParent)
-{
-    std::vector<std::string> names;
-    for (Canvas::XSceneNode *pChild = pParent->GetFirstChild(); pChild; pChild = pParent->GetNextChild(pChild))
-        names.push_back(pChild->GetName());
-    return names;
-}
-} // anonymous namespace
 
 TEST(CanvasInterfacesTest, SceneElementEmplaceAndRemove)
 {
@@ -3111,11 +3042,12 @@ TEST(CanvasInterfacesTest, SceneElementEmplaceAndRemove)
     Gem::TGemPtr<Canvas::XWorld> pWorld;
     ASSERT_TRUE(Succeeded(CreateTestWorld(pEngine, &pWorld)));
 
-    Canvas::XSceneNode *pRoot = EmplaceSceneRoot(pWorld);
-    auto pA = MakeNode(pRoot, "A", 0.0f, 0.0f, 0.0f);
-    auto pB = MakeNode(pRoot, "B", 0.0f, 0.0f, 0.0f);
+    Gem::TGemPtr<XWorldObject> pObject, pOther;
+    EmplaceObject(pWorld, "Scene", nullptr, 0, pObject);
+    EmplaceObject(pWorld, "Other", nullptr, 0, pOther);
+    const uint32_t a = AppendTestNode(pObject, 0, "A");
 
-    // A node makes each element from its description, with its name
+    // A world object makes each element on a node from its description, with its name
     Canvas::CameraDesc cameraDesc;
     cameraDesc.NearClip      = 0.5f;
     cameraDesc.FarClip       = 50.0f;
@@ -3123,8 +3055,9 @@ TEST(CanvasInterfacesTest, SceneElementEmplaceAndRemove)
     cameraDesc.AspectRatio   = 2.0f;
     cameraDesc.ExposureStops = 1.5f;
     Gem::TGemPtr<Canvas::XCamera> pCamera;
-    ASSERT_TRUE(Succeeded(pA->EmplaceCamera(cameraDesc, "Camera", &pCamera)));
-    EXPECT_EQ(pA.Get(), pCamera->GetAttachedNode());
+    ASSERT_TRUE(Succeeded(pObject->EmplaceCamera(cameraDesc, a, "Camera", &pCamera)));
+    EXPECT_EQ(pObject.Get(), pCamera->GetWorldObject());
+    EXPECT_EQ(a, pCamera->GetNode());
     EXPECT_STREQ("Camera", pCamera->GetName());
     EXPECT_EQ(0.5f, pCamera->GetNearClip());
     EXPECT_EQ(50.0f, pCamera->GetFarClip());
@@ -3144,8 +3077,8 @@ TEST(CanvasInterfacesTest, SceneElementEmplaceAndRemove)
     lightDesc.SpotInnerAngle       = 0.2f;
     lightDesc.SpotOuterAngle       = 0.4f;
     Gem::TGemPtr<Canvas::XLight> pLight;
-    ASSERT_TRUE(Succeeded(pA->EmplaceLight(lightDesc, "Light", &pLight)));
-    EXPECT_EQ(pA.Get(), pLight->GetAttachedNode());
+    ASSERT_TRUE(Succeeded(pObject->EmplaceLight(lightDesc, a, "Light", &pLight)));
+    EXPECT_EQ(pObject.Get(), pLight->GetWorldObject());
     EXPECT_STREQ("Light", pLight->GetName());
     EXPECT_EQ(Canvas::LightType::Spot, pLight->GetType());
     EXPECT_TRUE(AlmostEqual(lightDesc.Color, pLight->GetColor()));
@@ -3161,26 +3094,27 @@ TEST(CanvasInterfacesTest, SceneElementEmplaceAndRemove)
     pLight->GetSpotAngles(&inner, &outer);
     EXPECT_EQ(0.2f, inner);
     EXPECT_EQ(0.4f, outer);
-    EXPECT_EQ(2u, pA->GetElementCount());
+    EXPECT_EQ(2u, pObject->GetElementCount());
 
-    // An element emplaced with no output pointer is retained by its node alone
-    ASSERT_TRUE(Succeeded(pB->EmplaceMeshInstance(nullptr, "Mesh", nullptr)));
-    ASSERT_EQ(1u, pB->GetElementCount());
-    EXPECT_EQ(pB.Get(), pB->GetElement(0)->GetAttachedNode());
-    EXPECT_STREQ("Mesh", pB->GetElement(0)->GetName());
+    // An element emplaced with no output pointer is retained by its world object alone
+    ASSERT_TRUE(Succeeded(pOther->EmplaceMeshInstance(nullptr, 0, "Mesh", nullptr)));
+    ASSERT_EQ(1u, pOther->GetElementCount());
+    EXPECT_EQ(pOther.Get(), pOther->GetElement(0)->GetWorldObject());
+    EXPECT_STREQ("Mesh", pOther->GetElement(0)->GetName());
 
-    // Removing takes an element off its node, and only an element on that node
-    EXPECT_EQ(Gem::Result::InvalidArg, pB->RemoveSceneElement(pLight));
-    ASSERT_TRUE(Succeeded(pA->RemoveSceneElement(pLight)));
-    ASSERT_EQ(1u, pA->GetElementCount());
-    EXPECT_EQ(pCamera.Get(), pA->GetElement(0));
-    EXPECT_EQ(nullptr, pLight->GetAttachedNode());
-    EXPECT_EQ(Gem::Result::InvalidArg, pA->RemoveSceneElement(pLight));
+    // Removing takes an element off its world object, and only an element on that world object
+    EXPECT_EQ(Gem::Result::InvalidArg, pOther->RemoveSceneElement(pLight));
+    ASSERT_TRUE(Succeeded(pObject->RemoveSceneElement(pLight)));
+    ASSERT_EQ(1u, pObject->GetElementCount());
+    EXPECT_EQ(pCamera.Get(), pObject->GetElement(0));
+    EXPECT_EQ(nullptr, pLight->GetWorldObject());
+    EXPECT_EQ(InvalidIndex, pLight->GetNode());
+    EXPECT_EQ(Gem::Result::InvalidArg, pObject->RemoveSceneElement(pLight));
     EXPECT_STREQ("Light", pLight->GetName());
 
-    // Removing an element that only its node retains destroys it
-    ASSERT_TRUE(Succeeded(pB->RemoveSceneElement(pB->GetElement(0))));
-    EXPECT_EQ(0u, pB->GetElementCount());
+    // Removing an element that only its world object retains destroys it
+    ASSERT_TRUE(Succeeded(pOther->RemoveSceneElement(pOther->GetElement(0))));
+    EXPECT_EQ(0u, pOther->GetElementCount());
 }
 
 TEST(CanvasInterfacesTest, FontIsRegisteredWithItsEngine)
@@ -4578,20 +4512,20 @@ TEST(CanvasInterfacesTest, WorldObjectMovesAmongNodes)
     // Moving the car to another node of the elevator moves the driver attached to it, and
     // changes neither world object's nodes
     const uint32_t elevatorNodes = w.pElevator->GetNodeCount();
-    auto pShaft = MakeNode(w.pElevatorNode, "Shaft", 0.0f, 0.0f, 0.0f);
-    ASSERT_TRUE(Succeeded(AttachTo(w.pCar, pShaft, false)));
-    EXPECT_EQ(pShaft.Get(), w.pCarNode->GetParent());
-    EXPECT_EQ(w.pSeat, w.pDriverNode->GetParent());
+    const uint32_t shaft = AppendTestNode(w.pElevator, 0, "Shaft");
+    ASSERT_TRUE(Succeeded(w.pCar->Move(w.pElevator, shaft, false)));
+    EXPECT_TRUE(IsAttachedTo(w.pCar, w.pElevator, shaft));
+    EXPECT_TRUE(IsAttachedTo(w.pDriver, w.pCar, w.seat));
     EXPECT_EQ(elevatorNodes + 1, w.pElevator->GetNodeCount());
     EXPECT_EQ(2u, w.pCar->GetNodeCount());
-    ASSERT_TRUE(Succeeded(AttachTo(w.pCar, w.pPlatform, false)));
-    EXPECT_TRUE(AlmostEqual(w.pDriverNode->GetGlobalTranslation(), FloatVector4(11.0f, 6.0f, 0.5f, 1.0f)));
+    ASSERT_TRUE(Succeeded(w.pCar->Move(w.pElevator, w.platform, false)));
+    EXPECT_TRUE(AlmostEqual(GetNodeGlobalTranslation(w.pDriver, 0), FloatVector4(11.0f, 6.0f, 0.5f, 1.0f)));
 
     // A world object is attached only outside itself and the world objects attached to it
-    EXPECT_EQ(Gem::Result::InvalidArg, AttachTo(w.pCar, w.pSeat, false));
-    EXPECT_EQ(Gem::Result::InvalidArg, AttachTo(w.pCar, w.pDriverNode, false));
-    EXPECT_EQ(Gem::Result::InvalidArg, AttachTo(w.pElevator, w.pSeat, false));
-    EXPECT_EQ(w.pPlatform, w.pCarNode->GetParent());
+    EXPECT_EQ(Gem::Result::InvalidArg, w.pCar->Move(w.pCar, w.seat, false));
+    EXPECT_EQ(Gem::Result::InvalidArg, w.pCar->Move(w.pDriver, 0, false));
+    EXPECT_EQ(Gem::Result::InvalidArg, w.pElevator->Move(w.pCar, w.seat, false));
+    EXPECT_TRUE(IsAttachedTo(w.pCar, w.pElevator, w.platform));
 
     // No world object was due for removal
     ASSERT_TRUE(Succeeded(w.pWorld->Update(0.0f)));
@@ -4619,9 +4553,8 @@ TEST(CanvasInterfacesTest, WorldObjectRemovalFromTopLevel)
     ASSERT_TRUE(Succeeded(w.pWorld->Update(0.0f)));
     EXPECT_EQ(std::vector<std::string>({ "parent removed Driver", "object removed Car" }), listener.events);
     w.pCar = nullptr;
-    w.pCarNode = w.pSeat = nullptr;
     EXPECT_EQ(w.pWorld.Get(), w.pDriver->GetWorld());
-    EXPECT_EQ(nullptr, w.pDriverNode->GetParent());
+    EXPECT_TRUE(IsAttachedTo(w.pDriver, nullptr, 0));
     listener.onEvent = nullptr;
 
     // A world object made with no template is removed like any other
@@ -4694,7 +4627,6 @@ TEST(CanvasInterfacesTest, WorldObjectUniqueNames)
     EXPECT_EQ(Gem::Result::AlreadyExists, w.pWorld->GetSceneGraph()->SetUniqueName(pSecondCar, "Sedan"));
     ASSERT_TRUE(Succeeded(w.pWorld->Update(0.0f)));
     w.pCar = w.pDriver = nullptr;
-    w.pCarNode = w.pSeat = w.pDriverNode = nullptr;
     EXPECT_EQ(nullptr, w.pWorld->GetSceneGraph()->FindObject("Sedan"));
     EXPECT_TRUE(Succeeded(w.pWorld->GetSceneGraph()->SetUniqueName(pSecondCar, "Sedan")));
 }
@@ -4733,34 +4665,35 @@ TEST(CanvasInterfacesTest, AnimationControllerCrossFadeBlend)
     EXPECT_TRUE(Succeeded(CreateTestWorld(pEngine, &pWorld, "BlendWorld")));
 
     Gem::TGemPtr<Canvas::XWorldObject> pInstance;
-    EXPECT_TRUE(Succeeded(InstantiateTemplate(pWorld, pTemplate, nullptr, &pInstance)));
+    EXPECT_TRUE(Succeeded(InstantiateTemplate(pWorld, pTemplate, nullptr, 0, &pInstance)));
     ASSERT_NE(pInstance->GetAnimationController(), nullptr);
 
     Canvas::XAnimationController* pCtrl = pInstance->GetAnimationController();
-    Canvas::XSceneNode*      pNode = pInstance->GetRootSceneNode()->GetFirstChild();
-    ASSERT_NE(pNode, nullptr);
+    // Template node 0 is the instance's node 1
+    const uint32_t instanceNode = 1;
+    ASSERT_LT(instanceNode, pInstance->GetNodeCount());
 
     // Settle on clip A (X = 0).
     EXPECT_TRUE(Succeeded(pCtrl->Play(0, 0.0f)));
     EXPECT_TRUE(Succeeded(pCtrl->Update(0.1f)));
-    EXPECT_TRUE(AlmostEqual(pNode->GetLocalTranslation(),
+    EXPECT_TRUE(AlmostEqual(pInstance->GetNodeTransform(instanceNode).Translation,
                             FloatVector4(0.0f, 0.0f, 0.0f, 1.0f)));
 
     // Cross-fade to clip B (X = 100) over 1 second; halfway through, X is the 50/50 blend.
     EXPECT_TRUE(Succeeded(pCtrl->PlayByName("B", 1.0f)));
     EXPECT_EQ(1u, pCtrl->GetActiveClipIndex());
     EXPECT_TRUE(Succeeded(pCtrl->Update(0.5f)));
-    EXPECT_TRUE(AlmostEqual(pNode->GetLocalTranslation(),
+    EXPECT_TRUE(AlmostEqual(pInstance->GetNodeTransform(instanceNode).Translation,
                             FloatVector4(50.0f, 0.0f, 0.0f, 1.0f)));
 
     // Once the blend duration elapses the pose snaps fully to clip B.
     EXPECT_TRUE(Succeeded(pCtrl->Update(0.6f)));   // blend time 1.1 >= 1.0
-    EXPECT_TRUE(AlmostEqual(pNode->GetLocalTranslation(),
+    EXPECT_TRUE(AlmostEqual(pInstance->GetNodeTransform(instanceNode).Translation,
                             FloatVector4(100.0f, 0.0f, 0.0f, 1.0f)));
 
     // Subsequent updates keep applying clip B directly (blend state cleared).
     EXPECT_TRUE(Succeeded(pCtrl->Update(0.1f)));
-    EXPECT_TRUE(AlmostEqual(pNode->GetLocalTranslation(),
+    EXPECT_TRUE(AlmostEqual(pInstance->GetNodeTransform(instanceNode).Translation,
                             FloatVector4(100.0f, 0.0f, 0.0f, 1.0f)));
 }
 
@@ -4814,14 +4747,13 @@ TEST(CanvasInterfacesTest, AnimationControllerDrivesBones)
     Gem::TGemPtr<Canvas::XWorld> pWorld;
     EXPECT_TRUE(Succeeded(CreateTestWorld(pEngine, &pWorld, "ArmWorld")));
     Gem::TGemPtr<Canvas::XWorldObject> pInstance;
-    EXPECT_TRUE(Succeeded(InstantiateTemplate(pWorld, pTemplate, nullptr, &pInstance)));
+    EXPECT_TRUE(Succeeded(InstantiateTemplate(pWorld, pTemplate, nullptr, 0, &pInstance)));
     ASSERT_NE(pInstance->GetAnimationController(), nullptr);
 
-    Canvas::XSceneNode *pArmature = pInstance->GetRootSceneNode()->GetFirstChild();
-    ASSERT_NE(pArmature, nullptr);
-    Canvas::XSceneNode *pHand = pArmature->GetFirstChild();
-    ASSERT_NE(pHand, nullptr);
-    Canvas::XSkeletonInstance *pSkeleton = FindElement<Canvas::XSkeletonInstance>(pArmature);
+    // Template node i is the instance's node i + 1: the armature, and the hand socket on its bone
+    const uint32_t armatureNode = armature + 1, handNode = armature + 2;
+    ASSERT_EQ(3u, pInstance->GetNodeCount());
+    Canvas::XSkeletonInstance *pSkeleton = FindElement<Canvas::XSkeletonInstance>(pInstance, armatureNode);
     ASSERT_NE(pSkeleton, nullptr);
 
     Canvas::XAnimationController *pCtrl = pInstance->GetAnimationController();
@@ -4832,14 +4764,14 @@ TEST(CanvasInterfacesTest, AnimationControllerDrivesBones)
     Canvas::Transform pose;
     EXPECT_TRUE(Succeeded(pSkeleton->GetBoneLocalTransform(0, &pose)));
     EXPECT_TRUE(AlmostEqual(pose.Translation, FloatVector4(2.0f, 0.0f, 1.0f, 1.0f)));
-    EXPECT_TRUE(AlmostEqual(pHand->GetLocalTranslation(), FloatVector4(2.0f, 0.0f, 1.0f, 1.0f)));
+    EXPECT_TRUE(AlmostEqual(pInstance->GetNodeTransform(handNode).Translation, FloatVector4(2.0f, 0.0f, 1.0f, 1.0f)));
 
     // ResetToBindPose returns the bone to rest; the socket follows on the next update.
     pCtrl->ResetToBindPose();
     EXPECT_TRUE(Succeeded(pSkeleton->GetBoneLocalTransform(0, &pose)));
     EXPECT_TRUE(AlmostEqual(pose.Translation, FloatVector4(0.0f, 0.0f, 1.0f, 1.0f)));
     EXPECT_TRUE(Succeeded(pWorld->Update(0.0f)));
-    EXPECT_TRUE(AlmostEqual(pHand->GetLocalTranslation(), FloatVector4(0.0f, 0.0f, 1.0f, 1.0f)));
+    EXPECT_TRUE(AlmostEqual(pInstance->GetNodeTransform(handNode).Translation, FloatVector4(0.0f, 0.0f, 1.0f, 1.0f)));
 }
 
 // Each clip drives only the targets it has tracks for; every other target takes its value at
@@ -4880,26 +4812,27 @@ TEST(CanvasInterfacesTest, AnimationControllerFillsUntrackedTargets)
     Gem::TGemPtr<Canvas::XWorld> pWorld;
     EXPECT_TRUE(Succeeded(CreateTestWorld(pEngine, &pWorld, "PropertyWorld")));
     Gem::TGemPtr<Canvas::XWorldObject> pInstance;
-    EXPECT_TRUE(Succeeded(InstantiateTemplate(pWorld, pTemplate, nullptr, &pInstance)));
+    EXPECT_TRUE(Succeeded(InstantiateTemplate(pWorld, pTemplate, nullptr, 0, &pInstance)));
     ASSERT_NE(pInstance->GetAnimationController(), nullptr);
     Canvas::XAnimationController *pCtrl = pInstance->GetAnimationController();
-    Canvas::XSceneNode *pNode = pInstance->GetRootSceneNode()->GetFirstChild();
-    ASSERT_NE(pNode, nullptr);
+    // Template node 0 is the instance's node 1
+    const uint32_t instanceNode = 1;
+    ASSERT_LT(instanceNode, pInstance->GetNodeCount());
 
     // Halfway through Spin: 45 degrees about X, with translation and scale at the bind pose.
     const float s225 = std::sin(0.3926991f), c225 = std::cos(0.3926991f);
     EXPECT_TRUE(Succeeded(pCtrl->PlayByName("Spin", 0.0f)));
     EXPECT_TRUE(Succeeded(pCtrl->Update(1.0f)));
-    EXPECT_TRUE(AlmostEqual(pNode->GetLocalRotation(), FloatQuaternion(s225, 0.0f, 0.0f, c225)));
-    EXPECT_TRUE(AlmostEqual(pNode->GetLocalTranslation(), bind.Translation));
-    EXPECT_TRUE(AlmostEqual(pNode->GetLocalScale(), bind.Scale));
+    EXPECT_TRUE(AlmostEqual(pInstance->GetNodeTransform(instanceNode).Rotation, FloatQuaternion(s225, 0.0f, 0.0f, c225)));
+    EXPECT_TRUE(AlmostEqual(pInstance->GetNodeTransform(instanceNode).Translation, bind.Translation));
+    EXPECT_TRUE(AlmostEqual(pInstance->GetNodeTransform(instanceNode).Scale, bind.Scale));
 
     // Slide moves the node and returns its rotation to the bind pose.
     EXPECT_TRUE(Succeeded(pCtrl->PlayByName("Slide", 0.0f)));
     EXPECT_TRUE(Succeeded(pCtrl->Update(1.0f)));
-    EXPECT_TRUE(AlmostEqual(pNode->GetLocalTranslation(), FloatVector4(5.0f, 0.0f, 0.0f, 1.0f)));
-    EXPECT_TRUE(AlmostEqual(pNode->GetLocalRotation(), bind.Rotation));
-    EXPECT_TRUE(AlmostEqual(pNode->GetLocalScale(), bind.Scale));
+    EXPECT_TRUE(AlmostEqual(pInstance->GetNodeTransform(instanceNode).Translation, FloatVector4(5.0f, 0.0f, 0.0f, 1.0f)));
+    EXPECT_TRUE(AlmostEqual(pInstance->GetNodeTransform(instanceNode).Rotation, bind.Rotation));
+    EXPECT_TRUE(AlmostEqual(pInstance->GetNodeTransform(instanceNode).Scale, bind.Scale));
 }
 
 // A step track holds each key's value until the next key.
@@ -4927,19 +4860,20 @@ TEST(CanvasInterfacesTest, AnimationControllerStepInterpolation)
     Gem::TGemPtr<Canvas::XWorld> pWorld;
     EXPECT_TRUE(Succeeded(CreateTestWorld(pEngine, &pWorld, "StepWorld")));
     Gem::TGemPtr<Canvas::XWorldObject> pInstance;
-    EXPECT_TRUE(Succeeded(InstantiateTemplate(pWorld, pTemplate, nullptr, &pInstance)));
+    EXPECT_TRUE(Succeeded(InstantiateTemplate(pWorld, pTemplate, nullptr, 0, &pInstance)));
     ASSERT_NE(pInstance->GetAnimationController(), nullptr);
     Canvas::XAnimationController *pCtrl = pInstance->GetAnimationController();
-    Canvas::XSceneNode *pNode = pInstance->GetRootSceneNode()->GetFirstChild();
-    ASSERT_NE(pNode, nullptr);
+    // Template node 0 is the instance's node 1
+    const uint32_t instanceNode = 1;
+    ASSERT_LT(instanceNode, pInstance->GetNodeCount());
 
     EXPECT_TRUE(Succeeded(pCtrl->Play(0, 0.0f)));
     EXPECT_TRUE(Succeeded(pCtrl->Update(0.5f)));
-    EXPECT_TRUE(AlmostEqual(pNode->GetLocalTranslation(), FloatVector4(0.0f, 0.0f, 0.0f, 1.0f)));
+    EXPECT_TRUE(AlmostEqual(pInstance->GetNodeTransform(instanceNode).Translation, FloatVector4(0.0f, 0.0f, 0.0f, 1.0f)));
     EXPECT_TRUE(Succeeded(pCtrl->Update(1.0f)));     // t = 1.5
-    EXPECT_TRUE(AlmostEqual(pNode->GetLocalTranslation(), FloatVector4(10.0f, 0.0f, 0.0f, 1.0f)));
+    EXPECT_TRUE(AlmostEqual(pInstance->GetNodeTransform(instanceNode).Translation, FloatVector4(10.0f, 0.0f, 0.0f, 1.0f)));
     EXPECT_TRUE(Succeeded(pCtrl->Update(1.0f)));     // t = 2.5, past the last key
-    EXPECT_TRUE(AlmostEqual(pNode->GetLocalTranslation(), FloatVector4(20.0f, 0.0f, 0.0f, 1.0f)));
+    EXPECT_TRUE(AlmostEqual(pInstance->GetNodeTransform(instanceNode).Translation, FloatVector4(20.0f, 0.0f, 0.0f, 1.0f)));
 }
 
 // Instantiates pTemplate in pWorld and returns the instance's animation controller.
@@ -4947,7 +4881,7 @@ Canvas::XAnimationController *InstantiateAnimated(Canvas::XWorldObjectTemplate *
     Gem::TGemPtr<Canvas::XWorldObject> &pInstance)
 {
     pInstance = nullptr;
-    EXPECT_TRUE(Succeeded(InstantiateTemplate(pWorld, pTemplate, nullptr, &pInstance)));
+    EXPECT_TRUE(Succeeded(InstantiateTemplate(pWorld, pTemplate, nullptr, 0, &pInstance)));
     return pInstance ? pInstance->GetAnimationController() : nullptr;
 }
 
@@ -5032,8 +4966,9 @@ TEST(CanvasInterfacesTest, AnimationControllerCubicInterpolation)
     Gem::TGemPtr<Canvas::XWorldObject> pInstance;
     Canvas::XAnimationController *pCtrl = InstantiateAnimated(pTemplate.Get(), pWorld.Get(), pInstance);
     ASSERT_NE(pCtrl, nullptr);
-    Canvas::XSceneNode *pNode = pInstance->GetRootSceneNode()->GetFirstChild();
-    ASSERT_NE(pNode, nullptr);
+    // Template node 0 is the instance's node 1
+    const uint32_t instanceNode = 1;
+    ASSERT_LT(instanceNode, pInstance->GetNodeCount());
     EXPECT_TRUE(Succeeded(pCtrl->Play(0, 0.0f)));
 
     // Every key's value, and the closed form between them.
@@ -5056,7 +4991,7 @@ TEST(CanvasInterfacesTest, AnimationControllerCubicInterpolation)
     EXPECT_FLOAT_EQ(25.0f, ValueAt(pCtrl, jumpTarget, 1.5f).X);
 
     EXPECT_TRUE(AlmostEqual(ValueAt(pCtrl, nodeTarget, 1.0f, 3), FloatVector4(5.0f, 0.0f, 0.0f, 0.0f)));
-    EXPECT_TRUE(AlmostEqual(pNode->GetLocalTranslation(), FloatVector4(5.0f, 0.0f, 0.0f, 1.0f)));
+    EXPECT_TRUE(AlmostEqual(pInstance->GetNodeTransform(instanceNode).Translation, FloatVector4(5.0f, 0.0f, 0.0f, 1.0f)));
 }
 
 // Two keys at the same time change the value instantly, to the later key's value, wherever
@@ -5419,7 +5354,7 @@ TEST(CanvasInterfacesTest, WorldObjectAnimationController)
     EXPECT_NE(pSecondCtrl, nullptr);
     EXPECT_TRUE(pFirstCtrl != pSecondCtrl);
     EXPECT_EQ(InstantiateAnimated(pStill.Get(), pWorld.Get(), pStillInstance), nullptr);
-    EXPECT_NE(pStillInstance->GetRootSceneNode(), nullptr);
+    EXPECT_NE(pStillInstance.Get(), nullptr);
 
     ASSERT_TRUE(Succeeded(pWorld->GetSceneGraph()->EmplaceWorldObject(nullptr, "Built", &pBuilt)));
     EXPECT_EQ(pBuilt->GetAnimationController(), nullptr);
@@ -5554,8 +5489,8 @@ TEST(CanvasInterfacesTest, EngineUpdate)
     {
         ASSERT_TRUE(Succeeded(pSession->EmplaceWorld(name, &pWorld)));
         Gem::TGemPtr<Canvas::XWorldObject> pElevator, pCar;
-        Gem::TGemPtr<Canvas::XSceneNode> pPlatform = EmplaceObject(pWorld, "Elevator", nullptr, pElevator);
-        EmplaceObject(pWorld, "Car", pPlatform, pCar);
+        EmplaceObject(pWorld, "Elevator", nullptr, 0, pElevator);
+        EmplaceObject(pWorld, "Car", pElevator, 0, pCar);
         ASSERT_TRUE(Succeeded(pWorld->GetSceneGraph()->SetUniqueName(pCar, "Car")));
         ASSERT_TRUE(Succeeded(pWorld->GetSceneGraph()->RemoveWorldObject(pElevator)));
     };
