@@ -126,7 +126,7 @@ public: // XWorldObject methods
 
     // Node node, or nullptr, after logging an error naming method, when node is not one of the
     // object's nodes.
-    CSceneNode *GetNodeImpl(uint32_t node, const char *method) const;
+    CANVAS_API CSceneNode *GetNodeImpl(uint32_t node, const char *method) const;
 
 private:
     // Node node for an element Emplace method, or nullptr after logging; clears *ppElement.

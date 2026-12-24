@@ -14,22 +14,18 @@ float DoVectorThing(float v[2])
     return v[0] + v[1];
 }
 
-void DumpNode(Canvas::XSceneNode *pNode, const std::string &indent)
+// Writes the world object's nodes, each indented under its parent.  Nodes are listed parents
+// first, so a node's depth is one more than its parent's.
+void DumpNodes(Canvas::XWorldObject *pObject)
 {
-    const char * szName = pNode->GetName();
-    if (szName)
+    std::vector<size_t> depths(pObject->GetNodeCount(), 0);
+    for (uint32_t node = 0; node < pObject->GetNodeCount(); ++node)
     {
-        std::cout << indent << szName << std::endl;
-    }
-    else
-    {
-        std::cout << indent << "<unnamed node>" << std::endl;
-    }
-
-    // Dump children
-    for (Canvas::XSceneNode *pChild = pNode->GetFirstChild(); pChild; pChild = pNode->GetNextChild(pChild))
-    {
-        DumpNode(pChild, indent + "  ");
+        const uint32_t parent = pObject->GetNodeParent(node);
+        if (parent != Canvas::InvalidIndex)
+            depths[node] = depths[parent] + 1;
+        const char *szName = pObject->GetNodeName(node);
+        std::cout << std::string(depths[node] * 2, ' ') << (szName ? szName : "<unnamed node>") << std::endl;
     }
 }
 
@@ -55,6 +51,6 @@ int main()
     Gem::TGemPtr<Canvas::XWorldObject> pObject;
     result = pWorld->GetSceneGraph()->EmplaceWorldObject(nullptr, "Console", &pObject);
 
-    DumpNode(pObject->GetRootSceneNode(), "");
+    DumpNodes(pObject);
 }
 
