@@ -7,7 +7,7 @@
 #include "Renderer.h"
 #include "SceneElement.h"
 #include "UIGraph.h"
-#include "World.h"
+#include "SceneGraph.h"
 
 namespace Canvas
 {

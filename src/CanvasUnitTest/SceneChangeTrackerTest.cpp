@@ -6,7 +6,7 @@
 
 #include "pch.h"
 #include "SceneChangeTracker.h"
-#include "World.h"
+#include "SceneGraph.h"
 #include "WorldObject.h"
 
 #include <algorithm>

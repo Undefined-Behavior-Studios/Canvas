@@ -9,7 +9,7 @@
 #include "Light.h"
 #include "Mesh.h"
 #include "Skeleton.h"
-#include "World.h"
+#include "SceneGraph.h"
 
 namespace Canvas
 {
