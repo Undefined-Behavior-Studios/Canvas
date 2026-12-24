@@ -5,7 +5,7 @@
 #include "pch.h"
 #include "WorldCuller.h"
 #include "CanvasGfx.h"
-#include "World.h"
+#include "SceneGraph.h"
 #include "WorldObject.h"
 
 namespace Canvas
