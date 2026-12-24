@@ -50,10 +50,10 @@ NodeReference MakeNode(const NodeReference& parent, const FloatVector4& position
     return NodeReference{ parent.pObject, AppendTestNode(parent.pObject, parent.Index, nullptr, transform) };
 }
 
-// Whether the culler counts the scene node of `node` as renderable.
+// Whether the culler counts `node` as renderable.
 bool IsRenderable(CWorldCuller& culler, const NodeReference& node)
 {
-    return culler.IsRenderableNode(static_cast<CWorldObject*>(node.pObject)->GetNodeImpl(node.Index, "IsRenderable"));
+    return culler.IsRenderableNode(static_cast<CWorldObject*>(node.pObject), node.Index);
 }
 
 // A mesh instance on `node` using `meshData`, which may be null.

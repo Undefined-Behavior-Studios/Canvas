@@ -299,15 +299,15 @@ TEST(CanvasInterfacesTest, WrongThreadUpdateChangesNothing)
     EmplaceObject(pWorld, "Elevator", nullptr, 0, pElevator);
     EmplaceObject(pWorld, "Car", pElevator, 0, pCar);
     ASSERT_TRUE(Succeeded(pWorld->GetSceneGraph()->RemoveWorldObject(pElevator)));
-    ASSERT_EQ(pWorld.Get(), pCar->GetWorld());
+    ASSERT_EQ(pWorld->GetSceneGraph(), pCar->GetSceneGraph());
 
     Gem::Result result = Gem::Result::Success;
     std::thread([&] { result = pWorld->Update(0.0f); }).join();
     EXPECT_EQ(Gem::Result::WrongThread, result);
-    EXPECT_EQ(pWorld.Get(), pCar->GetWorld());
+    EXPECT_EQ(pWorld->GetSceneGraph(), pCar->GetSceneGraph());
 
     EXPECT_TRUE(Succeeded(pWorld->Update(0.0f)));
-    EXPECT_EQ(nullptr, pCar->GetWorld());
+    EXPECT_EQ(nullptr, pCar->GetSceneGraph());
 }
 
 TEST(CanvasInterfacesTest, ConcurrentLoadPluginLibrary)
@@ -346,7 +346,7 @@ TEST(CanvasInterfacesTest, WorldObjectNodes)
     EXPECT_EQ(1u, pWindmill->GetNodeCount());
     EXPECT_STREQ("Windmill", pWindmill->GetNodeName(0));
     EXPECT_EQ(InvalidIndex, pWindmill->GetNodeParent(0));
-    EXPECT_EQ(pWorld.Get(), pWindmill->GetWorld());
+    EXPECT_EQ(pWorld->GetSceneGraph(), pWindmill->GetSceneGraph());
 
     // Appended nodes take the next index, after their parents
     Transform up;
@@ -483,7 +483,7 @@ TEST(CanvasInterfacesTest, WorldObjectTopLevelAndAttached)
     uint32_t parentNode = InvalidIndex;
     pRules->GetParent(&pParent, &parentNode);
     EXPECT_EQ(nullptr, pParent);
-    EXPECT_EQ(pWorld.Get(), pRules->GetWorld());
+    EXPECT_EQ(pWorld->GetSceneGraph(), pRules->GetSceneGraph());
 
     // The app builds on the nodes of a world object at the top level, and attaches it to a node
     // of another world object
@@ -520,7 +520,7 @@ TEST(CanvasInterfacesTest, WorldObjectEmplaceErrors)
     // A world object with no template is in the world that made it, at the top level
     Gem::TGemPtr<Canvas::XWorldObject> pObject;
     ASSERT_TRUE(Succeeded(pWorld->GetSceneGraph()->EmplaceWorldObject(nullptr, "Object", &pObject)));
-    EXPECT_EQ(pWorld.Get(), pObject->GetWorld());
+    EXPECT_EQ(pWorld->GetSceneGraph(), pObject->GetSceneGraph());
     Canvas::XWorldObject *pParent = pObject;
     uint32_t parentNode = InvalidIndex;
     auto parentOf = [&]() { pObject->GetParent(&pParent, &parentNode); return pParent; };
@@ -531,7 +531,7 @@ TEST(CanvasInterfacesTest, WorldObjectEmplaceErrors)
     // Another world takes nothing of a world object it did not make
     EXPECT_EQ(Gem::Result::NotFound, pOtherWorld->GetSceneGraph()->RemoveWorldObject(pObject));
     EXPECT_EQ(Gem::Result::NotFound, pOtherWorld->GetSceneGraph()->SetUniqueName(pObject, "Object"));
-    EXPECT_EQ(pWorld.Get(), pObject->GetWorld());
+    EXPECT_EQ(pWorld->GetSceneGraph(), pObject->GetSceneGraph());
 
     // A world object is attached to a node of its own engine
     Gem::TGemPtr<Canvas::XEngine> pForeignEngine;
@@ -621,7 +621,7 @@ TEST(CanvasInterfacesTest, WorldObjectRemoval)
     ASSERT_TRUE(Succeeded(pHero->EmplaceLight(Canvas::LightDesc{ Canvas::LightType::Point }, 0, nullptr, &pLight)));
 
     ASSERT_TRUE(Succeeded(pLevel->GetSceneGraph()->RemoveWorldObject(pHero)));
-    EXPECT_EQ(pLevel.Get(), pHero->GetWorld());
+    EXPECT_EQ(pLevel->GetSceneGraph(), pHero->GetSceneGraph());
     EXPECT_STREQ("Hero", pHero->GetUniqueName());
     EXPECT_EQ(pHero, pLevel->GetSceneGraph()->FindObject("Hero"));
     Canvas::XWorldObject *pParent = pHero;
@@ -2047,7 +2047,7 @@ TEST(CanvasInterfacesTest, TemplateAuthoringAndInstantiation)
 
     // The instance is a world object in the world, whose root node is the instance root
     ASSERT_NE(pInstance.Get(), nullptr);
-    EXPECT_TRUE(pInstance->GetWorld() == pWorld.Get());
+    EXPECT_TRUE(pInstance->GetSceneGraph() == pWorld->GetSceneGraph());
     EXPECT_STREQ("TestTemplate", pInstance->GetName());
     EXPECT_EQ(pInstance->GetAnimationController(), nullptr); // no clips in the template
 
@@ -2143,7 +2143,7 @@ TEST(CanvasInterfacesTest, TemplateInstantiateCopiesTransforms)
     Gem::TGemPtr<Canvas::XWorldObject> pInstance;
     EXPECT_TRUE(Succeeded(InstantiateTemplate(pWorld, pTemplate, nullptr, 0, &pInstance)));
     ASSERT_EQ(2u, pInstance->GetNodeCount());
-    const Canvas::Transform &copied = pInstance->GetNodeTransform(1);
+    const Canvas::Transform copied = pInstance->GetNodeTransform(1);
     EXPECT_TRUE(AlmostEqual(copied.Translation, transform.Translation));
     EXPECT_TRUE(AlmostEqual(copied.Rotation, transform.Rotation));
     EXPECT_TRUE(AlmostEqual(copied.Scale, transform.Scale));
@@ -2260,7 +2260,7 @@ TEST(CanvasInterfacesTest, TemplateInstantiateTopLevel)
     EXPECT_STREQ("Named", pNamed->GetNodeName(0));
     EXPECT_EQ(2u, pInstance->GetNodeCount());
 
-    EXPECT_TRUE(pInstance->GetWorld() == pWorld.Get());
+    EXPECT_TRUE(pInstance->GetSceneGraph() == pWorld->GetSceneGraph());
 
     // Attaching the instance puts its root node under another world object's node
     Gem::TGemPtr<XWorldObject> pStage;
@@ -2832,7 +2832,7 @@ TEST(CanvasInterfacesTest, WorldObjectAttachToWorld)
     // transform
     ASSERT_TRUE(Succeeded(w.pCar->Move(nullptr, 0, false)));
     EXPECT_TRUE(IsAttachedTo(w.pCar, nullptr, 0));
-    EXPECT_EQ(w.pWorld.Get(), w.pCar->GetWorld());
+    EXPECT_EQ(w.pWorld->GetSceneGraph(), w.pCar->GetSceneGraph());
     EXPECT_TRUE(AlmostEqual(w.pCar->GetNodeTransform(0).Translation, FloatVector4(1.0f, 0.0f, 0.0f, 1.0f)));
     EXPECT_TRUE(IsAttachedTo(w.pDriver, w.pCar, w.seat));
 
@@ -2862,7 +2862,7 @@ TEST(CanvasInterfacesTest, WorldObjectRemovalRemovesAttached)
     // Removing the car queues it.  It stays on the platform, with its driver in it, and the
     // removal raises no event.
     ASSERT_TRUE(Succeeded(w.pWorld->GetSceneGraph()->RemoveWorldObject(w.pCar)));
-    EXPECT_EQ(w.pWorld.Get(), w.pCar->GetWorld());
+    EXPECT_EQ(w.pWorld->GetSceneGraph(), w.pCar->GetSceneGraph());
     EXPECT_TRUE(IsAttachedTo(w.pCar, w.pElevator, w.platform));
     EXPECT_TRUE(IsAttachedTo(w.pDriver, w.pCar, w.seat));
     EXPECT_TRUE(listener.events.empty());
@@ -2962,7 +2962,7 @@ TEST(CanvasInterfacesTest, WorldObjectRemovalKeepsMovedObjects)
     ASSERT_TRUE(Succeeded(w.pWorld->Update(0.0f)));
     EXPECT_EQ(std::vector<std::string>({ "parent removed Car", "object removed Elevator" }), listener.events);
     w.pElevator = nullptr;
-    EXPECT_EQ(w.pWorld.Get(), w.pCar->GetWorld());
+    EXPECT_EQ(w.pWorld->GetSceneGraph(), w.pCar->GetSceneGraph());
     EXPECT_TRUE(IsAttachedTo(w.pCar, pScene, ground));
     EXPECT_TRUE(IsAttachedTo(w.pDriver, w.pCar, w.seat));
     EXPECT_TRUE(AlmostEqual(GetNodeGlobalTranslation(w.pDriver, 0), FloatVector4(11.0f, 6.0f, 0.5f, 1.0f)));
@@ -2974,7 +2974,7 @@ TEST(CanvasInterfacesTest, WorldObjectRemovalKeepsMovedObjects)
     ASSERT_TRUE(Succeeded(w.pDriver->Move(nullptr, 0, true)));
     ASSERT_TRUE(Succeeded(w.pWorld->Update(0.0f)));
     EXPECT_EQ(std::vector<std::string>({ "parent removed Car", "object removed Elevator", "object removed Car" }), listener.events);
-    EXPECT_EQ(w.pWorld.Get(), w.pDriver->GetWorld());
+    EXPECT_EQ(w.pWorld->GetSceneGraph(), w.pDriver->GetSceneGraph());
     EXPECT_TRUE(IsAttachedTo(w.pDriver, nullptr, 0));
     EXPECT_TRUE(AlmostEqual(GetNodeGlobalTranslation(w.pDriver, 0), FloatVector4(11.0f, 6.0f, 0.5f, 1.0f)));
 }
@@ -4553,7 +4553,7 @@ TEST(CanvasInterfacesTest, WorldObjectRemovalFromTopLevel)
     ASSERT_TRUE(Succeeded(w.pWorld->Update(0.0f)));
     EXPECT_EQ(std::vector<std::string>({ "parent removed Driver", "object removed Car" }), listener.events);
     w.pCar = nullptr;
-    EXPECT_EQ(w.pWorld.Get(), w.pDriver->GetWorld());
+    EXPECT_EQ(w.pWorld->GetSceneGraph(), w.pDriver->GetSceneGraph());
     EXPECT_TRUE(IsAttachedTo(w.pDriver, nullptr, 0));
     listener.onEvent = nullptr;
 
@@ -4572,7 +4572,7 @@ TEST(CanvasInterfacesTest, WorldObjectRemovalFromTopLevel)
     EXPECT_TRUE(Succeeded(w.pWorld->Update(0.0f)));
     EXPECT_EQ(std::vector<std::string>({ "parent removed Driver", "object removed Car", "object removed Rules",
                                          "object removed Elevator" }), listener.events);
-    EXPECT_EQ(w.pWorld.Get(), w.pDriver->GetWorld());
+    EXPECT_EQ(w.pWorld->GetSceneGraph(), w.pDriver->GetSceneGraph());
 }
 
 TEST(CanvasInterfacesTest, WorldObjectUniqueNames)

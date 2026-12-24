@@ -4,6 +4,7 @@
 
 #include "pch.h"
 #include "Skeleton.h"
+#include "WorldObject.h"
 
 namespace Canvas
 {
@@ -72,10 +73,10 @@ void CSkeletonInstance::Bind(XWorldObjectTemplate *pTemplate, const TemplateSkel
     m_SocketsDirty = true;
 }
 
-void CSkeletonInstance::AddSocket(XSceneNode *pNode, uint32_t boneIndex, const Transform &localTransform)
+void CSkeletonInstance::AddSocket(uint32_t node, uint32_t boneIndex, const Transform &localTransform)
 {
     Socket socket;
-    socket.pNode          = pNode;
+    socket.Node           = node;
     socket.BoneIndex      = boneIndex;
     socket.LocalTransform = localTransform;
     m_Sockets.push_back(socket);
@@ -94,20 +95,10 @@ void CSkeletonInstance::RefreshPose()
 GEMMETHODIMP CSkeletonInstance::Update(float /*dtime*/)
 {
     RefreshPose();
-    XSceneNode *pNode = GetAttachedNode();
-    if (m_SocketsDirty && pNode)
+    if (m_SocketsDirty && m_pWorldObject)
     {
-        // Socket pointers are weak: write only the sockets that are still children of this
-        // element's node, which keeps them alive.
-        for (XSceneNode *pChild = pNode->GetFirstChild(); pChild; pChild = pNode->GetNextChild(pChild))
-        {
-            for (const Socket &socket : m_Sockets)
-            {
-                if (socket.pNode != pChild)
-                    continue;
-                pChild->SetLocalTransform(m_Pose.SocketTransform(socket.BoneIndex, socket.LocalTransform));
-            }
-        }
+        for (const Socket &socket : m_Sockets)
+            m_pWorldObject->SetNodeTransform(socket.Node, m_Pose.SocketTransform(socket.BoneIndex, socket.LocalTransform));
         m_SocketsDirty = false;
     }
     return Gem::Result::Success;

@@ -9,7 +9,7 @@
 //                    by index.
 //
 // CAnimationController : mutable per-instance evaluator, held by the instance root node so
-//                        CSceneNode::Update(dtime) drives it automatically each frame.
+//                        its world object's Update(dtime) drives it each frame.
 //                        It writes every target's value in the instance: the active clip's
 //                        track for the target, or the target's value at instantiation.
 //
@@ -23,7 +23,7 @@
 #include "pch.h"
 #include "Engine.h"
 #include "Object.h"
-#include "SceneGraph.h"
+#include "SceneElement.h"
 #include "Skeleton.h"
 
 namespace Canvas
@@ -100,12 +100,14 @@ class CAnimationController :
     public TObject<XAnimationController>
 {
     //--------------------------------------------------------------------------------------------
-    // A transform that targets write to: a scene node, or one bone of a skeleton instance.
-    // Both pointers are non-owning; the instance's subtree owns the nodes and elements.
+    // A transform that targets write to: a node of the world object, or one bone of a skeleton
+    // instance.  Both pointers are weak; the world object retains the controller and the
+    // elements.
     //--------------------------------------------------------------------------------------------
     struct BoundTransform
     {
-        XSceneNode*        pNode     = nullptr;
+        CWorldObject*           pObject   = nullptr;
+        uint32_t                Node      = 0;
         CSkeletonInstance*      pSkeleton = nullptr;
         uint32_t                Bone      = 0;
 
@@ -193,7 +195,7 @@ public:
     //              can keep the shared clips alive for its own lifetime
     // targets    : pTemplate's animation targets
     // clipDefs   : pTemplate's clip list (the controller stores raw pointers into it)
-    // nodes      : the instance's scene node for each template node, by template node index
+    // pObject    : the instance, whose node i + 1 is template node i
     // skeletons  : the instance's skeleton instance for each skeleton, by skeleton index
     //
     // Every target must be in range; XAssetLibrary::CreateWorldObjectTemplate checks this.
@@ -202,7 +204,7 @@ public:
         XWorldObjectTemplate* pTemplate,
         const std::vector<AnimTarget>& targets,
         const std::vector<CAnimationClip>& clipDefs,
-        const std::vector<XSceneNode*>& nodes,
+        CWorldObject* pObject,
         const std::vector<CSkeletonInstance*>& skeletons);
 
     // XAnimationController

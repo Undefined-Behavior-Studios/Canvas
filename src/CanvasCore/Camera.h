@@ -6,7 +6,7 @@
 
 #pragma once
 
-#include "SceneGraph.h"
+#include "SceneElement.h"
 
 namespace Canvas
 {
@@ -21,13 +21,9 @@ class CCamera :
     float m_AspectRatio = 16.f / 9.f;
     float m_ExposureStops = 0.f;
 
-    // Dirty bits and cached matrices
-    bool m_ViewMatrixDirty = true;
+    // The projection matrix, cached until a clip, field-of-view, or aspect ratio setter changes it
     bool m_ProjectionMatrixDirty = true;
-    bool m_ViewProjectionMatrixDirty = true;
-    Math::FloatMatrix4x4 m_ViewMatrix;
     Math::FloatMatrix4x4 m_ProjectionMatrix;
-    Math::FloatMatrix4x4 m_ViewProjectionMatrix;
 
 public:
     BEGIN_GEM_INTERFACE_MAP()
@@ -49,19 +45,6 @@ public:
     { 
         // Frame update logic can go here if needed in the future
         return Gem::Result::Success; 
-    }
-
-    GEMMETHOD(NotifyNodeContextChanged)(_In_ XSceneNode *pNode) final
-    {
-        // Call base class to actually set m_pNode
-        auto hr = TSceneElement<XCamera>::NotifyNodeContextChanged(pNode);
-        if (Gem::Failed(hr))
-            return hr;
-        
-        // Mark matrices dirty since the camera's world transform context changed
-        m_ViewMatrixDirty = true;
-        m_ViewProjectionMatrixDirty = true;
-        return Gem::Result::Success;
     }
 
     // XCamera methods

@@ -72,7 +72,6 @@ struct XMeshInstance;
 struct XWorldObjectTemplate;
 struct XAssetLibrary;
 struct XSkeletonInstance;
-struct XSceneNode;
 struct XSceneElement;
 struct XAnimationController;
 struct XGfxRenderQueue;
@@ -666,83 +665,15 @@ XAnimation : public Gem::XGeneric
 
 //------------------------------------------------------------------------------------------------
 struct
-XSceneNode : public XObject
-{
-    GEM_INTERFACE_DECLARE(XSceneNode, 0x4C64AA88C65079A6);
-
-    // Makes a node as this node's last child, which retains it, and which belongs to this node's
-    // world object for its whole life, appended to its nodes, as XWorldObject::AppendNode does.
-    // Sets *ppNode, when ppNode is not nullptr, to a strong reference to the node, or to nullptr
-    // on failure.
-    GEMMETHOD(EmplaceChildNode)(_In_opt_z_ const char *name, _Out_opt_ XSceneNode **ppNode) = 0;
-
-    // Each makes an element on this node from desc, or for a mesh instance from pMeshData,
-    // which may be nullptr, and this node retains it until RemoveSceneElement.  Sets the out
-    // pointer, when it is not nullptr, to a strong reference to the element, or to nullptr on
-    // failure.
-    GEMMETHOD(EmplaceCamera)(const CameraDesc &desc, _In_opt_z_ const char *name, _Out_opt_ XCamera **ppCamera) = 0;
-    GEMMETHOD(EmplaceLight)(const LightDesc &desc, _In_opt_z_ const char *name, _Out_opt_ XLight **ppLight) = 0;
-    GEMMETHOD(EmplaceMeshInstance)(_In_opt_ XGfxMeshData *pMeshData, _In_opt_z_ const char *name, _Out_opt_ XMeshInstance **ppMeshInstance) = 0;
-
-    // Takes pElement off this node and releases this node's reference to it, which destroys it
-    // unless another strong reference retains it.  The element then has no node.  Returns
-    // Gem::Result::InvalidArg when pElement is not on this node.
-    GEMMETHOD(RemoveSceneElement)(_In_ XSceneElement *pElement) = 0;
-
-    // Returns a weak pointer to this node's parent, or nullptr for the root node of a top-level
-    // world object, whose parent is internal to its world.
-    GEMMETHOD_(XSceneNode *, GetParent)() = 0;
-    GEMMETHOD_(XSceneNode *, GetFirstChild)() = 0;
-    GEMMETHOD_(XSceneNode *, GetNextChild)(_In_ XSceneNode *pCurrent) = 0;
-    GEMMETHOD_(XSceneNode *, GetPrevChild)(_In_ XSceneNode *pCurrent) = 0;
-    GEMMETHOD_(XSceneNode *, FindChild)(_In_opt_z_ const char *name) = 0;
-
-    GEMMETHOD_(const Transform &, GetLocalTransform)() const = 0;
-    GEMMETHOD_(void, SetLocalTransform)(const Transform &transform) = 0;
-    GEMMETHOD_(const Math::FloatQuaternion &, GetLocalRotation)() const = 0;
-    GEMMETHOD_(const Math::FloatVector4 &, GetLocalTranslation)() const = 0;
-    GEMMETHOD_(const Math::FloatVector4 &, GetLocalScale)() const = 0;
-    GEMMETHOD_(void, SetLocalRotation)(const Math::FloatQuaternion &Rotation) = 0;
-    GEMMETHOD_(void, SetLocalTranslation)(const Math::FloatVector4 &Translation) = 0;
-    GEMMETHOD_(void, SetLocalScale)(const Math::FloatVector4 &Scale) = 0;
-
-    GEMMETHOD_(const Math::FloatQuaternion, GetGlobalRotation)() = 0;
-    GEMMETHOD_(const Math::FloatVector4, GetGlobalTranslation)() = 0;
-    GEMMETHOD_(const Math::FloatMatrix4x4, GetGlobalMatrix)() = 0;
-    GEMMETHOD_(const Math::FloatMatrix4x4, GetLocalMatrix)() = 0;
-
-    // The elements on this node, in the order they were made
-    GEMMETHOD_(uint32_t, GetElementCount)() = 0;
-    GEMMETHOD_(XSceneElement *, GetElement)(uint32_t index) = 0;
-
-    // Returns a weak pointer to the world object this node belongs to for its whole life: the
-    // world object made with it, for a root node, or the world object of the node it was made
-    // under.
-    GEMMETHOD_(XWorldObject *, GetWorldObject)() = 0;
-
-    // Returns the node's index in its world object's nodes.
-    GEMMETHOD_(uint32_t, GetIndex)() = 0;
-};
-
-//------------------------------------------------------------------------------------------------
-struct
 XSceneElement : public XObject
 {
-    GEM_INTERFACE_DECLARE(XSceneElement, 0x0D953964BFA37BFF);
-
-    // Returns a weak pointer to the node the element is on, or nullptr once it is off its node
-    GEMMETHOD_(XSceneNode *, GetAttachedNode)() = 0;
+    GEM_INTERFACE_DECLARE(XSceneElement, 0xE5172544B21F0E66);
 
     // Returns a weak pointer to the world object the element is on, which it belongs to for its
     // whole life, and the index of its node in that world object, or nullptr and InvalidIndex
     // once XWorldObject::RemoveSceneElement takes it off.
     GEMMETHOD_(XWorldObject *, GetWorldObject)() = 0;
     GEMMETHOD_(uint32_t, GetNode)() = 0;
-
-    // Called by the node when the element is attached or node transforms become dirty
-    // This is called both when binding and when transforms invalidate
-    // Elements can query node transforms via GetAttachedNode() when needed
-    GEMMETHOD(NotifyNodeContextChanged)(_In_ XSceneNode *pNode) = 0;
 
     GEMMETHOD(Update)(float dtime) = 0;
 
@@ -819,7 +750,7 @@ extern Gem::Result CANVAS_API LoadPluginLibrary(const char *path, struct XPlugin
 struct
 XCamera : public XSceneElement
 {
-    GEM_INTERFACE_DECLARE(XCamera, 0x9001008F2D79ED7F);
+    GEM_INTERFACE_DECLARE(XCamera, 0xF843CB62E97CA1E2);
 
     GEMMETHOD_(void, SetNearClip)(float nearClip) = 0;
     GEMMETHOD_(void, SetFarClip)(float nearClip) = 0;
@@ -846,7 +777,7 @@ XCamera : public XSceneElement
 struct
 XLight : public XSceneElement
 {
-    GEM_INTERFACE_DECLARE(XLight, 0xDEA62C026BA5A0B2);
+    GEM_INTERFACE_DECLARE(XLight, 0x0BB6F2E4606B94B5);
 
     // Immutable attributes (set at creation)
     GEMMETHOD_(LightType, GetType)() const = 0;
@@ -1040,13 +971,10 @@ XGameSession : public XObject
 struct
 XWorldObject : public XObject
 {
-    GEM_INTERFACE_DECLARE(XWorldObject, 0xCAAB124A586377BC);
+    GEM_INTERFACE_DECLARE(XWorldObject, 0x2DD0AA2ED0A8E252);
 
-    // Returns a weak pointer to the world the world object is in.
-    GEMMETHOD_(XWorld *, GetWorld)() = 0;
-
-    // Returns a weak pointer to the scene node of the world object's root node, node 0.
-    GEMMETHOD_(XSceneNode *, GetRootSceneNode)() = 0;
+    // Returns a weak pointer to the scene graph the world object is in.
+    GEMMETHOD_(XSceneGraph *, GetSceneGraph)() = 0;
 
     // The world object's nodes.  node is less than GetNodeCount; for any other index the getters
     // return nullptr, InvalidIndex, or the identity, SetNodeTransform changes nothing, and each
@@ -1059,7 +987,7 @@ XWorldObject : public XObject
     GEMMETHOD_(uint32_t, FindNode)(_In_opt_z_ const char *name) = 0;
     GEMMETHOD_(const char *, GetNodeName)(uint32_t node) = 0;
     GEMMETHOD_(uint32_t, GetNodeParent)(uint32_t node) = 0;
-    GEMMETHOD_(const Transform &, GetNodeTransform)(uint32_t node) = 0;
+    GEMMETHOD_(Transform, GetNodeTransform)(uint32_t node) = 0;
     GEMMETHOD_(void, SetNodeTransform)(uint32_t node, const Transform &transform) = 0;
     GEMMETHOD_(const Math::FloatMatrix4x4, GetNodeGlobalMatrix)(uint32_t node) = 0;
 
@@ -1111,22 +1039,21 @@ XWorldObject : public XObject
 //------------------------------------------------------------------------------------------------
 // XSkeletonInstance - the pose of one skeleton in one instance of a world object template.
 //
-// A skeleton instance is bound to a scene node, the node whose space the skeleton is in:
+// A skeleton instance is on a node of its world object, the node whose space the skeleton is in:
 // bone matrices are relative to that node, and a bone's world matrix is its bone matrix
-// times the node's global matrix.  Bones are not scene nodes.  Each bone holds a local
+// times the node's global matrix.  Bones are not nodes.  Each bone holds a local
 // transform relative to its parent bone (or, for a root bone, to the node): the position and
 // rotation of its joint, the point it pivots about.  Bone matrices compose them parents first.
 //
-// Each socket is a scene node, a child of the skeleton instance's node, with a local
-// transform relative to a bone; the skeleton instance composes it with the bone's matrix to
+// Each socket is a node of the world object, a child of the skeleton instance's node, with a
+// local transform relative to a bone; the skeleton instance composes it with the bone's matrix to
 // set the socket node's transform.  Content under a socket follows the bone.  Update(dtime),
-// which XWorld::Update calls while updating the world object the skeleton instance's node
-// belongs to, recomputes the bone matrices and socket transforms when the pose changed.
+// which XWorld::Update calls while updating the skeleton instance's world object, recomputes the bone matrices and socket transforms when the pose changed.
 //------------------------------------------------------------------------------------------------
 struct
 XSkeletonInstance : public XSceneElement
 {
-    GEM_INTERFACE_DECLARE(XSkeletonInstance, 0x9F56776DB681F143);
+    GEM_INTERFACE_DECLARE(XSkeletonInstance, 0x8BEA06D0488A9D23);
 
     GEMMETHOD_(uint32_t, GetBoneCount)() const = 0;
     GEMMETHOD_(const char *, GetBoneName)(uint32_t index) const = 0;
@@ -1164,7 +1091,7 @@ struct SkinBindingDesc
 struct
 XMeshInstance : public XSceneElement
 {
-    GEM_INTERFACE_DECLARE(XMeshInstance, 0x5E7AED25E5DA0DCB);
+    GEM_INTERFACE_DECLARE(XMeshInstance, 0x1558D8EE4BFF2CB2);
 
     GEMMETHOD_(XGfxMeshData *, GetMeshData)() = 0;
     GEMMETHOD_(void, SetMeshData)(XGfxMeshData *pMesh) = 0;
@@ -1265,7 +1192,7 @@ struct TemplateMeshDesc
     const Math::FloatMatrix4x4*     pInvBindPoses        = nullptr;
 };
 
-// What XSceneNode::EmplaceCamera makes a camera from: the properties XCamera gets and sets.
+// What XWorldObject::EmplaceCamera makes a camera from: the properties XCamera gets and sets.
 struct CameraDesc
 {
     float           NearClip      = 0.1f;
@@ -1288,7 +1215,7 @@ struct TemplateCameraDesc
 #pragma warning(disable: 4324) // structure padded due to alignment specifier (FloatVector4 is alignas(16))
 #endif // _MSC_VER
 
-// What XSceneNode::EmplaceLight makes a light from: its type, which stays as made, and the
+// What XWorldObject::EmplaceLight makes a light from: its type, which stays as made, and the
 // properties XLight gets and sets.
 struct LightDesc
 {

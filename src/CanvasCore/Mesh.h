@@ -4,7 +4,7 @@
 
 #pragma once
 
-#include "SceneGraph.h"
+#include "SceneElement.h"
 
 namespace Canvas
 {
@@ -38,11 +38,6 @@ public:
     GEMMETHOD(Update)(float /*dtime*/) final 
     { 
         return Gem::Result::Success; 
-    }
-
-    GEMMETHOD(NotifyNodeContextChanged)(_In_ XSceneNode *pNode) final
-    {
-        return TSceneElement<XMeshInstance>::NotifyNodeContextChanged(pNode);
     }
 
     // Returns the mesh data's local bounds, or an empty AABB when no
@@ -134,9 +129,9 @@ public:
             return Gem::Result::BadPointer;
 
         // Row vectors: geometry -> bone space at bind -> skeleton space -> world.
-        XSceneNode *pSkeletonNode = m_pSkinSkeleton->GetAttachedNode();
-        const Math::FloatMatrix4x4 skeletonToWorld = pSkeletonNode
-            ? pSkeletonNode->GetGlobalMatrix()
+        XWorldObject *pSkeletonObject = m_pSkinSkeleton->GetWorldObject();
+        const Math::FloatMatrix4x4 skeletonToWorld = pSkeletonObject
+            ? pSkeletonObject->GetNodeGlobalMatrix(m_pSkinSkeleton->GetNode())
             : Math::FloatMatrix4x4::Identity();
         for (uint32_t i = 0; i < count; ++i)
             pMatrices[i] = m_SkinInvBindPoses[i] * m_pSkinSkeleton->GetBoneMatrix(m_SkinSkeletonBoneIndices[i]) * skeletonToWorld;

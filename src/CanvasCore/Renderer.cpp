@@ -5,7 +5,7 @@
 #include "pch.h"
 
 #include "Renderer.h"
-#include "SceneGraph.h"
+#include "SceneElement.h"
 #include "UIGraph.h"
 #include "World.h"
 
@@ -40,15 +40,11 @@ namespace
         return item;
     }
 
-    // The scene graph that holds pNode, or nullptr
-    CSceneGraph *FindSceneGraph(XSceneNode *pNode)
+    // The global matrix of the node pElement is on
+    Math::FloatMatrix4x4 ElementGlobalMatrix(XSceneElement *pElement)
     {
-        if (!pNode)
-            return nullptr;
-        CSceneNode *pTop = static_cast<CSceneNode *>(pNode);
-        while (CSceneNode *pParent = pTop->GetParentNode())
-            pTop = pParent;
-        return pTop->GetRootSceneGraph();
+        XWorldObject *pObject = pElement->GetWorldObject();
+        return static_cast<CWorldObject *>(pObject)->GetComposedGlobalMatrix(pElement->GetNode());
     }
 }
 
@@ -126,7 +122,7 @@ std::pair<uint32_t, uint32_t> CRenderer::AddMeshItems(WorldData &data, XMeshInst
     m_Held.emplace_back(pMeshData);
 
     // The instance's skin palette, computed once for all its groups
-    const Math::FloatMatrix4x4 global = pMesh->GetAttachedNode()->GetGlobalMatrix();
+    const Math::FloatMatrix4x4 global = ElementGlobalMatrix(pMesh);
     const uint32_t boneCount = pMesh->GetSkinBoneCount();
     size_t paletteOffset = SIZE_MAX;
     if (boneCount > 0)
@@ -159,7 +155,8 @@ GEMMETHODIMP CRenderer::RenderSceneGraph(XCamera *pCamera)
         return Gem::Result::Unavailable;
     if (!pCamera)
         return Gem::Result::BadPointer;
-    CSceneGraph *pSceneGraph = FindSceneGraph(pCamera->GetAttachedNode());
+    XWorldObject *pCameraObject = pCamera->GetWorldObject();
+    CSceneGraph *pSceneGraph = pCameraObject ? static_cast<CWorldObject *>(pCameraObject)->GetSceneGraphImpl() : nullptr;
     if (!pSceneGraph)
         return Gem::Result::Unavailable;
     if (pSceneGraph->GetDevice() != m_pDevice.Get())
@@ -196,7 +193,7 @@ GEMMETHODIMP CRenderer::RenderSceneGraph(XCamera *pCamera)
         {
             if (!HasAnyFlag(pLight->GetFlags(), LightFlags::Enabled))
                 continue;
-            GfxLightItem item = MakeLightItem(pLight, pLight->GetAttachedNode()->GetGlobalMatrix());
+            GfxLightItem item = MakeLightItem(pLight, ElementGlobalMatrix(pLight));
             if (item.Type == LightType::Directional && HasAnyFlag(item.Flags, LightFlags::CastsShadows))
             {
                 culler.QueryDirectionalCasters(frustum, item.Direction, m_Casters);

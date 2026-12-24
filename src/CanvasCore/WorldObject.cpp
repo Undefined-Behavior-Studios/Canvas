@@ -5,6 +5,10 @@
 #include "pch.h"
 
 #include "WorldObject.h"
+#include "Camera.h"
+#include "Light.h"
+#include "Mesh.h"
+#include "Skeleton.h"
 #include "World.h"
 
 namespace Canvas
@@ -15,9 +19,14 @@ CWorldObject::CWorldObject(XEngine *pEngine, const char *rootName) :
     TObject(pEngine),
     m_EventSource(this, this, pEngine)
 {
-    Gem::ThrowGemError(CSceneNode::Create(pEngine, this, rootName, &m_pRootNode));
-    m_pRootNode->SetIndex(0);
-    m_Nodes.push_back(m_pRootNode.Get()); // throw(std::bad_alloc)
+    // throw(std::bad_alloc)
+    m_NodeNames.push_back(rootName ? std::optional<std::string>(rootName) : std::nullopt);
+    m_NodeParents.push_back(InvalidIndex);
+    m_NodeTransforms.emplace_back();
+    m_NodeGlobals.push_back(Math::IdentityMatrix<float, 4, 4>());
+    m_NodeComposedAt.push_back(0);
+    m_NodeDirty.push_back(1);
+    m_NodeTracking.emplace_back();
 }
 
 //------------------------------------------------------------------------------------------------
@@ -41,13 +50,31 @@ bool CWorldObject::IsActive() const
 //------------------------------------------------------------------------------------------------
 void CWorldObject::Delete()
 {
-    // The nodes outlive the object while the graph holds them, so they let go of it first
-    for (CSceneNode *pNode : m_Nodes)
-        pNode->ClearWorldObject();
-    m_Nodes.clear();
+    // An element held elsewhere, such as a camera an app holds, outlives the object
+    for (ElementEntry &entry : m_Elements)
+        entry.pLink->Unlink();
     m_Elements.clear();
     m_pAnimationController = nullptr;
-    m_pRootNode = nullptr;
+
+    AttachTo(nullptr, 0);
+    for (CWorldObject *pAttached : m_AttachedObjects)
+    {
+        pAttached->m_pParentObject = nullptr;
+        pAttached->m_ParentNode = 0;
+        pAttached->m_ParentComposedAt = UINT64_MAX;
+        pAttached->MarkDirty(0);
+    }
+    m_AttachedObjects.clear();
+
+    m_NodeNames.clear();
+    m_NodeParents.clear();
+    m_NodeTransforms.clear();
+    m_NodeGlobals.clear();
+    m_NodeComposedAt.clear();
+    m_NodeDirty.clear();
+    m_NodeTracking.clear();
+    m_FirstDirty = InvalidIndex;
+
     m_pSceneGraph = nullptr;
     m_pUniqueName = nullptr;
     m_RemovalPending = false;
@@ -61,49 +88,88 @@ void CWorldObject::Uninitialize()
 }
 
 //------------------------------------------------------------------------------------------------
-GEMMETHODIMP_(XWorld *) CWorldObject::GetWorld()
+GEMMETHODIMP_(XSceneGraph *) CWorldObject::GetSceneGraph()
 {
-    return m_pSceneGraph ? m_pSceneGraph->GetWorld() : nullptr;
+    return m_pSceneGraph;
 }
 
 //------------------------------------------------------------------------------------------------
-CSceneNode *CWorldObject::GetNodeImpl(uint32_t node, const char *method) const
+bool CWorldObject::CheckNode(uint32_t node, const char *method) const
 {
-    if (node < m_Nodes.size())
-        return m_Nodes[node];
+    if (node < m_NodeParents.size())
+        return true;
     Canvas::LogError(m_pEngine->GetLogger(), "XWorldObject::%s: node %u is not one of the world object's %zu nodes",
-        method, node, m_Nodes.size());
-    return nullptr;
+        method, node, m_NodeParents.size());
+    return false;
 }
 
 //------------------------------------------------------------------------------------------------
-Gem::Result CWorldObject::ReserveNode()
+void CWorldObject::AttachTo(CWorldObject *pParent, uint32_t node)
 {
-    try
+    if (pParent && (pParent != m_pParentObject))
+        pParent->m_AttachedObjects.reserve(pParent->m_AttachedObjects.size() + 1); // throw(std::bad_alloc)
+
+    if (pParent != m_pParentObject)
     {
-        m_Nodes.reserve(m_Nodes.size() + 1);
+        if (m_pParentObject)
+        {
+            auto &siblings = m_pParentObject->m_AttachedObjects;
+            siblings.erase(std::find(siblings.begin(), siblings.end(), this));
+        }
+        if (pParent)
+            pParent->m_AttachedObjects.push_back(this);
     }
-    catch (const std::bad_alloc &)
+
+    m_pParentObject = pParent;
+    m_ParentNode = pParent ? node : 0;
+    m_ParentComposedAt = UINT64_MAX;
+    if (!m_NodeDirty.empty())
+        MarkDirty(0);
+}
+
+//------------------------------------------------------------------------------------------------
+void CWorldObject::ComposeTransforms()
+{
+    if (m_NodeParents.empty())
+        return;
+
+    // Node 0 follows the node the object is attached to
+    const Math::FloatMatrix4x4 *pParentGlobal = nullptr;
+    if (m_pParentObject)
     {
-        return Gem::Result::OutOfMemory;
+        m_pParentObject->ComposeTransforms();
+        pParentGlobal = &m_pParentObject->m_NodeGlobals[m_ParentNode];
+        const uint64_t parentComposedAt = m_pParentObject->m_NodeComposedAt[m_ParentNode];
+        if (parentComposedAt != m_ParentComposedAt)
+        {
+            m_ParentComposedAt = parentComposedAt;
+            MarkDirty(0);
+        }
     }
-    return Gem::Result::Success;
-}
 
-//------------------------------------------------------------------------------------------------
-void CWorldObject::AppendReservedNode(CSceneNode *pNode)
-{
-    pNode->SetIndex(static_cast<uint32_t>(m_Nodes.size()));
-    m_Nodes.push_back(pNode);
-}
+    if (m_FirstDirty == InvalidIndex)
+        return;
 
-//------------------------------------------------------------------------------------------------
-void CWorldObject::EraseElement(XSceneElement *pElement)
-{
-    auto it = std::find_if(m_Elements.begin(), m_Elements.end(),
-        [pElement](const Gem::TGemPtr<XSceneElement> &p) { return p.Get() == pElement; });
-    if (it != m_Elements.end())
-        m_Elements.erase(it);
+    // One pass, parents first: a node is composed when it is dirty or its parent was composed in
+    // this pass
+    const uint64_t pass = ++m_ComposeCount;
+    const uint32_t count = static_cast<uint32_t>(m_NodeParents.size());
+    for (uint32_t i = m_FirstDirty; i < count; ++i)
+    {
+        const uint32_t parent = m_NodeParents[i];
+        if (!m_NodeDirty[i] && (i == 0 || m_NodeComposedAt[parent] != pass))
+            continue;
+
+        const Math::FloatMatrix4x4 local = m_NodeTransforms[i].ToMatrix();
+        if (i != 0)
+            m_NodeGlobals[i] = local * m_NodeGlobals[parent];
+        else
+            m_NodeGlobals[i] = pParentGlobal ? local * *pParentGlobal : local;
+        m_NodeComposedAt[i] = pass;
+        m_NodeDirty[i] = 0;
+        NotifyNodeChanged(i);
+    }
+    m_FirstDirty = InvalidIndex;
 }
 
 //------------------------------------------------------------------------------------------------
@@ -111,11 +177,10 @@ GEMMETHODIMP_(uint32_t) CWorldObject::FindNode(const char *name)
 {
     if (!name)
         return InvalidIndex;
-    for (CSceneNode *pNode : m_Nodes)
+    for (size_t i = 0; i < m_NodeNames.size(); ++i)
     {
-        const char *nodeName = pNode->GetName();
-        if (nodeName && std::strcmp(nodeName, name) == 0)
-            return pNode->GetIndex();
+        if (m_NodeNames[i] && *m_NodeNames[i] == name)
+            return static_cast<uint32_t>(i);
     }
     return InvalidIndex;
 }
@@ -123,39 +188,42 @@ GEMMETHODIMP_(uint32_t) CWorldObject::FindNode(const char *name)
 //------------------------------------------------------------------------------------------------
 GEMMETHODIMP_(const char *) CWorldObject::GetNodeName(uint32_t node)
 {
-    CSceneNode *pNode = GetNodeImpl(node, "GetNodeName");
-    return pNode ? pNode->GetName() : nullptr;
+    if (!CheckNode(node, "GetNodeName"))
+        return nullptr;
+    return m_NodeNames[node] ? m_NodeNames[node]->c_str() : nullptr;
 }
 
 //------------------------------------------------------------------------------------------------
 GEMMETHODIMP_(uint32_t) CWorldObject::GetNodeParent(uint32_t node)
 {
-    CSceneNode *pNode = GetNodeImpl(node, "GetNodeParent");
-    if (!pNode || node == 0)
+    if (!CheckNode(node, "GetNodeParent"))
         return InvalidIndex;
-    return pNode->GetParentNode()->GetIndex();
+    return m_NodeParents[node];
 }
 
 //------------------------------------------------------------------------------------------------
-GEMMETHODIMP_(const Transform &) CWorldObject::GetNodeTransform(uint32_t node)
+GEMMETHODIMP_(Transform) CWorldObject::GetNodeTransform(uint32_t node)
 {
-    static const Transform identity;
-    CSceneNode *pNode = GetNodeImpl(node, "GetNodeTransform");
-    return pNode ? pNode->GetLocalTransform() : identity;
+    if (!CheckNode(node, "GetNodeTransform"))
+        return Transform();
+    return m_NodeTransforms[node];
 }
 
 //------------------------------------------------------------------------------------------------
 GEMMETHODIMP_(void) CWorldObject::SetNodeTransform(uint32_t node, const Transform &transform)
 {
-    if (CSceneNode *pNode = GetNodeImpl(node, "SetNodeTransform"))
-        pNode->SetLocalTransform(transform);
+    if (!CheckNode(node, "SetNodeTransform"))
+        return;
+    m_NodeTransforms[node] = transform;
+    MarkDirty(node);
 }
 
 //------------------------------------------------------------------------------------------------
 GEMMETHODIMP_(const Math::FloatMatrix4x4) CWorldObject::GetNodeGlobalMatrix(uint32_t node)
 {
-    CSceneNode *pNode = GetNodeImpl(node, "GetNodeGlobalMatrix");
-    return pNode ? pNode->GetGlobalMatrix() : Math::IdentityMatrix<float, 4, 4>();
+    if (!CheckNode(node, "GetNodeGlobalMatrix"))
+        return Math::IdentityMatrix<float, 4, 4>();
+    return GetComposedGlobalMatrix(node);
 }
 
 //------------------------------------------------------------------------------------------------
@@ -164,57 +232,189 @@ GEMMETHODIMP CWorldObject::AppendNode(uint32_t parent, const char *name, const T
     if (pNode)
         *pNode = InvalidIndex;
 
-    CSceneNode *pParent = GetNodeImpl(parent, "AppendNode");
-    if (!pParent)
+    if (!CheckNode(parent, "AppendNode"))
         return Gem::Result::InvalidArg;
 
-    Gem::TGemPtr<XSceneNode> pNew;
-    Gem::Result result = pParent->EmplaceChildNode(name, &pNew);
-    if (Gem::Failed(result))
-        return result;
-    pNew->SetLocalTransform(transform);
+    // Every array makes room first, and the name is appended last, so appending to the others
+    // cannot fail
+    try
+    {
+        std::optional<std::string> nodeName;
+        if (name)
+            nodeName = name;
+        const size_t count = m_NodeParents.size() + 1;
+        m_NodeParents.reserve(count);
+        m_NodeTransforms.reserve(count);
+        m_NodeGlobals.reserve(count);
+        m_NodeComposedAt.reserve(count);
+        m_NodeDirty.reserve(count);
+        m_NodeTracking.reserve(count);
+        m_NodeNames.push_back(std::move(nodeName));
+    }
+    catch (const std::bad_alloc &)
+    {
+        return Gem::Result::OutOfMemory;
+    }
+
+    const uint32_t index = static_cast<uint32_t>(m_NodeParents.size());
+    m_NodeParents.push_back(parent);
+    m_NodeTransforms.push_back(transform);
+    m_NodeGlobals.push_back(Math::IdentityMatrix<float, 4, 4>());
+    m_NodeComposedAt.push_back(0);
+    m_NodeDirty.push_back(0);
+    m_NodeTracking.emplace_back();
+    MarkDirty(index);
 
     if (pNode)
-        *pNode = static_cast<CSceneNode *>(pNew.Get())->GetIndex();
+        *pNode = index;
     return Gem::Result::Success;
+}
+
+//------------------------------------------------------------------------------------------------
+std::vector<CWorldObject::ElementEntry>::iterator CWorldObject::FindElement(XSceneElement *pElement)
+{
+    return std::find_if(m_Elements.begin(), m_Elements.end(),
+        [pElement](const ElementEntry &entry) { return entry.pElement.Get() == pElement; });
+}
+
+//------------------------------------------------------------------------------------------------
+Gem::Result CWorldObject::AddElement(XSceneElement *pElement, CSceneElementLink *pLink, uint32_t node)
+{
+    try
+    {
+        m_Elements.push_back(ElementEntry{ pElement, pLink });
+    }
+    catch (const std::bad_alloc &)
+    {
+        return Gem::Result::OutOfMemory;
+    }
+    pLink->Link(this, node);
+
+    NotifyNodeChanged(node);
+    if (m_pSceneGraph)
+    {
+        if (SceneStructureListener *pListener = m_pSceneGraph->GetStructureListener())
+            pListener->OnElementAdded(this, node, pElement);
+    }
+    return Gem::Result::Success;
+}
+
+//------------------------------------------------------------------------------------------------
+Gem::Result CWorldObject::AddSkeletonInstance(CSkeletonInstance *pSkeleton, uint32_t node)
+{
+    if (!CheckNode(node, "AddSkeletonInstance"))
+        return Gem::Result::InvalidArg;
+    return AddElement(pSkeleton, pSkeleton, node);
 }
 
 //------------------------------------------------------------------------------------------------
 GEMMETHODIMP CWorldObject::EmplaceCamera(const CameraDesc &desc, uint32_t node, const char *name, XCamera **ppCamera)
 {
-    CSceneNode *pNode = GetEmplaceNode(node, "EmplaceCamera", ppCamera);
-    return pNode ? pNode->EmplaceCamera(desc, name, ppCamera) : Gem::Result::InvalidArg;
+    CFunctionSentinel sentinel("XWorldObject::EmplaceCamera", m_pEngine->GetLogger());
+
+    if (ppCamera)
+        *ppCamera = nullptr;
+    if (!CheckNode(node, "EmplaceCamera"))
+        return Gem::Result::InvalidArg;
+
+    Gem::TGemPtr<CCamera> pCamera;
+    Gem::Result result = CreateAndRegister(&pCamera, m_pEngine, name);
+    if (Gem::Failed(result))
+        return result;
+    pCamera->SetNearClip(desc.NearClip);
+    pCamera->SetFarClip(desc.FarClip);
+    pCamera->SetFovAngle(desc.FovAngle);
+    pCamera->SetAspectRatio(desc.AspectRatio);
+    pCamera->SetExposureStops(desc.ExposureStops);
+    result = AddElement(pCamera, pCamera, node);
+    if (Gem::Failed(result))
+        return result;
+
+    if (ppCamera)
+        *ppCamera = pCamera.Detach();
+    return Gem::Result::Success;
 }
 
 //------------------------------------------------------------------------------------------------
 GEMMETHODIMP CWorldObject::EmplaceLight(const LightDesc &desc, uint32_t node, const char *name, XLight **ppLight)
 {
-    CSceneNode *pNode = GetEmplaceNode(node, "EmplaceLight", ppLight);
-    return pNode ? pNode->EmplaceLight(desc, name, ppLight) : Gem::Result::InvalidArg;
+    CFunctionSentinel sentinel("XWorldObject::EmplaceLight", m_pEngine->GetLogger());
+
+    if (ppLight)
+        *ppLight = nullptr;
+    if (!CheckNode(node, "EmplaceLight"))
+        return Gem::Result::InvalidArg;
+
+    Gem::TGemPtr<CLight> pLight;
+    Gem::Result result = CreateAndRegister(&pLight, m_pEngine, name, desc.Type);
+    if (Gem::Failed(result))
+        return result;
+    pLight->SetColor(desc.Color);
+    pLight->SetIntensity(desc.Intensity);
+    pLight->SetFlags(desc.Flags);
+    pLight->SetRange(desc.Range);
+    pLight->SetAttenuation(desc.AttenuationConstant, desc.AttenuationLinear, desc.AttenuationQuadratic);
+    pLight->SetSpotAngles(desc.SpotInnerAngle, desc.SpotOuterAngle);
+    result = AddElement(pLight, pLight, node);
+    if (Gem::Failed(result))
+        return result;
+
+    if (ppLight)
+        *ppLight = pLight.Detach();
+    return Gem::Result::Success;
 }
 
 //------------------------------------------------------------------------------------------------
 GEMMETHODIMP CWorldObject::EmplaceMeshInstance(XGfxMeshData *pMeshData, uint32_t node, const char *name, XMeshInstance **ppMeshInstance)
 {
-    CSceneNode *pNode = GetEmplaceNode(node, "EmplaceMeshInstance", ppMeshInstance);
-    return pNode ? pNode->EmplaceMeshInstance(pMeshData, name, ppMeshInstance) : Gem::Result::InvalidArg;
+    CFunctionSentinel sentinel("XWorldObject::EmplaceMeshInstance", m_pEngine->GetLogger());
+
+    if (ppMeshInstance)
+        *ppMeshInstance = nullptr;
+    if (!CheckNode(node, "EmplaceMeshInstance"))
+        return Gem::Result::InvalidArg;
+
+    Gem::TGemPtr<CMeshInstance> pMesh;
+    Gem::Result result = CreateAndRegister(&pMesh, m_pEngine, name);
+    if (Gem::Failed(result))
+        return result;
+    pMesh->SetMeshData(pMeshData);
+    result = AddElement(pMesh, pMesh, node);
+    if (Gem::Failed(result))
+        return result;
+
+    if (ppMeshInstance)
+        *ppMeshInstance = pMesh.Detach();
+    return Gem::Result::Success;
 }
 
 //------------------------------------------------------------------------------------------------
 GEMMETHODIMP CWorldObject::RemoveSceneElement(XSceneElement *pElement)
 {
-    if (!pElement || pElement->GetWorldObject() != this)
+    auto it = pElement ? FindElement(pElement) : m_Elements.end();
+    if (it == m_Elements.end())
     {
         Canvas::LogError(m_pEngine->GetLogger(), "XWorldObject::RemoveSceneElement: the element is not on one of the world object's nodes");
         return Gem::Result::InvalidArg;
     }
-    return pElement->GetAttachedNode()->RemoveSceneElement(pElement);
+
+    // The object may hold the last reference to the element
+    Gem::TGemPtr<XSceneElement> pKeepAlive(pElement);
+    CSceneElementLink *pLink = it->pLink;
+    if (m_pSceneGraph)
+    {
+        if (SceneStructureListener *pListener = m_pSceneGraph->GetStructureListener())
+            pListener->OnElementRemoving(this, pLink->GetNodeIndex(), pElement);
+    }
+    m_Elements.erase(it);
+    pLink->Unlink();
+    return Gem::Result::Success;
 }
 
 //------------------------------------------------------------------------------------------------
 GEMMETHODIMP_(XSceneElement *) CWorldObject::GetElement(uint32_t index)
 {
-    return index < m_Elements.size() ? m_Elements[index].Get() : nullptr;
+    return index < m_Elements.size() ? m_Elements[index].pElement.Get() : nullptr;
 }
 
 //------------------------------------------------------------------------------------------------
@@ -231,14 +431,10 @@ GEMMETHODIMP CWorldObject::Move(XWorldObject *pObject, uint32_t node, bool keepW
 //------------------------------------------------------------------------------------------------
 GEMMETHODIMP_(void) CWorldObject::GetParent(XWorldObject **ppObject, uint32_t *pNode)
 {
-    // A top-level world object's root node is a child of the scene graph's root node, which
-    // belongs to no world object
-    CSceneNode *pParent = m_pRootNode ? m_pRootNode->GetParentNode() : nullptr;
-    CWorldObject *pParentObject = pParent ? pParent->GetWorldObjectImpl() : nullptr;
     if (ppObject)
-        *ppObject = pParentObject;
+        *ppObject = m_pParentObject;
     if (pNode)
-        *pNode = pParentObject ? pParent->GetIndex() : 0;
+        *pNode = m_ParentNode;
 }
 
 //------------------------------------------------------------------------------------------------
@@ -252,9 +448,9 @@ Gem::Result CWorldObject::Update(float dtime)
             return result;
     }
 
-    for (size_t i = 0; i < m_Nodes.size(); ++i)
+    for (size_t i = 0; i < m_Elements.size(); ++i)
     {
-        Gem::Result result = m_Nodes[i]->UpdateElements(dtime);
+        Gem::Result result = m_Elements[i].pElement->Update(dtime);
         if (Gem::Failed(result))
             return result;
     }

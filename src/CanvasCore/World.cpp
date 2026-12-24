@@ -23,9 +23,7 @@ CSceneGraph::CSceneGraph(XEngine *pEngine, XGfxDevice *pDevice) :
 //------------------------------------------------------------------------------------------------
 void CSceneGraph::Initialize()
 {
-    Gem::ThrowGemError(CSceneNode::Create(m_pEngine, nullptr, "WorldRoot", &m_pRoot)); // throw(Gem::GemError)
-    m_pRoot->SetRootSceneGraph(this);
-    m_Culler.Initialize(m_pRoot);
+    m_Culler.Initialize(this);
 }
 
 //------------------------------------------------------------------------------------------------
@@ -37,17 +35,14 @@ void CSceneGraph::Uninitialize()
 //------------------------------------------------------------------------------------------------
 void CSceneGraph::DeleteContents()
 {
-    // Nodes the app still holds reach no scene graph through the world root
-    if (m_pRoot)
-        m_pRoot->ClearRootSceneGraph();
-
     // Teardown deletes the world's contents and raises no events
     m_DeletionQueue.clear();
     m_EventSource.ClearHandlers();
     while (!m_WorldObjects.empty())
     {
         Gem::TGemPtr<CWorldObject> pObject = m_WorldObjects.back();
-        pObject->GetRoot()->Unlink();
+        if (m_pStructureListener)
+            m_pStructureListener->OnObjectRemoving(pObject);
         DeleteObject(std::move(pObject));
     }
     m_UniqueNames.clear();
@@ -86,16 +81,17 @@ GEMMETHODIMP CSceneGraph::EmplaceWorldObject(XWorldObjectTemplate *pTemplate, co
         if (pTemplate)
             Gem::ThrowGemError(static_cast<CWorldObjectTemplate *>(pTemplate)->Instantiate(pObject));
 
-        // A world object starts at the top level, and active.  Nothing fails once its root node
-        // is in the graph.
+        // A world object starts at the top level, and active.  Nothing fails once it is in the
+        // scene graph.
         m_WorldObjects.reserve(m_WorldObjects.size() + 1); // throw(std::bad_alloc)
-        Gem::ThrowGemError(pObject->GetRoot()->MoveUnder(m_pRoot));
         const size_t index = m_WorldObjects.size();
         m_WorldObjects.push_back(pObject);
         pObject->SetWorldIndex(index);
         pObject->SetSceneGraph(this);
         SwapObjects(index, m_ActiveObjectCount);
         ++m_ActiveObjectCount;
+        if (m_pStructureListener)
+            m_pStructureListener->OnObjectAdded(pObject);
 
         if (ppObject)
             *ppObject = pObject.Detach();
@@ -212,26 +208,8 @@ static Transform TransformFromMatrix(const Math::FloatMatrix4x4 &m)
 }
 
 //------------------------------------------------------------------------------------------------
-// Moves pNode to be the last child of pParent, with the local transform that keeps the given
-// world matrix.
-static Gem::Result ReparentKeepingWorld(CSceneNode *pNode, CSceneNode *pParent,
-                                        const Math::FloatMatrix4x4 &world)
-{
-    const Math::FloatMatrix4x4 local = world * Math::AffineInverse(pParent->GetGlobalMatrix());
-
-    Gem::Result result = pNode->MoveUnder(pParent);
-    if (Gem::Failed(result))
-        return result;
-
-    pNode->SetLocalTransform(TransformFromMatrix(local));
-    return Gem::Result::Success;
-}
-
-//------------------------------------------------------------------------------------------------
 Gem::Result CSceneGraph::AttachObject(CWorldObject *pObject, CWorldObject *pParentObject, uint32_t node, bool keepWorldTransform)
 {
-    CSceneNode *pObjectRoot = pObject->GetRoot();
-    CSceneNode *pParent = m_pRoot;
     if (!pParentObject)
     {
         if (node != 0)
@@ -247,15 +225,14 @@ Gem::Result CSceneGraph::AttachObject(CWorldObject *pObject, CWorldObject *pPare
             Canvas::LogError(m_pEngine->GetLogger(), "XWorldObject::Move: the world object is in another scene graph");
             return Gem::Result::InvalidArg;
         }
-        pParent = pParentObject->GetNodeImpl(node, "Move");
-        if (!pParent)
+        if (!pParentObject->CheckNode(node, "Move"))
             return Gem::Result::InvalidArg;
     }
 
-    // The new parent is in neither the world object nor a world object attached to it
-    for (CSceneNode *pNode = pParent; pNode; pNode = pNode->GetParentNode())
+    // The new parent is neither the world object nor a world object attached to it
+    for (CWorldObject *pAbove = pParentObject; pAbove; pAbove = pAbove->GetParentObject())
     {
-        if (pNode == pObjectRoot)
+        if (pAbove == pObject)
         {
             Canvas::LogError(m_pEngine->GetLogger(),
                 "XWorldObject::Move: the world object is this one or attached to it");
@@ -263,19 +240,35 @@ Gem::Result CSceneGraph::AttachObject(CWorldObject *pObject, CWorldObject *pPare
         }
     }
 
-    try
+    // The local transform that keeps the root node's world matrix
+    Transform local = pObject->GetNodeTransform(0);
+    if (keepWorldTransform)
     {
-        if (keepWorldTransform)
-            Gem::ThrowGemError(ReparentKeepingWorld(pObjectRoot, pParent, pObjectRoot->GetGlobalMatrix()));
-        else
-            Gem::ThrowGemError(pObjectRoot->MoveUnder(pParent));
-    }
-    catch (const Gem::GemError &e)
-    {
-        return e.Result();
+        const Math::FloatMatrix4x4 parentGlobal = pParentObject
+            ? pParentObject->GetComposedGlobalMatrix(node)
+            : Math::IdentityMatrix<float, 4, 4>();
+        local = TransformFromMatrix(pObject->GetComposedGlobalMatrix(0) * Math::AffineInverse(parentGlobal));
     }
 
+    try
+    {
+        pObject->AttachTo(pParentObject, node); // throw(std::bad_alloc)
+    }
+    catch (const std::bad_alloc &)
+    {
+        return Gem::Result::OutOfMemory;
+    }
+    pObject->SetRemovalPending(false);
+    if (keepWorldTransform)
+        pObject->SetNodeTransform(0, local);
     return Gem::Result::Success;
+}
+
+//------------------------------------------------------------------------------------------------
+void CSceneGraph::ComposeTransforms()
+{
+    for (const Gem::TGemPtr<CWorldObject> &pObject : m_WorldObjects)
+        pObject->ComposeTransforms();
 }
 
 //------------------------------------------------------------------------------------------------
@@ -300,48 +293,11 @@ GEMMETHODIMP CSceneGraph::RemoveWorldObject(XWorldObject *pObject)
 }
 
 //------------------------------------------------------------------------------------------------
-// Adds to attached the world objects attached to pObject's nodes: the world objects whose root
-// nodes are children of pObject's root node or of the nodes below it down to other root nodes.
+// Adds to attached the world objects attached to pObject's nodes.
 static void CollectAttachedObjects(CWorldObject *pObject, std::vector<Gem::TGemPtr<CWorldObject>> &attached)
 {
-    std::vector<XSceneNode *> stack;
-    stack.push_back(pObject->GetRoot()); // throw(std::bad_alloc)
-    while (!stack.empty())
-    {
-        XSceneNode *pNode = stack.back();
-        stack.pop_back();
-        for (XSceneNode *pChild = pNode->GetFirstChild(); pChild; pChild = pNode->GetNextChild(pChild))
-        {
-            CSceneNode *pChildNode = static_cast<CSceneNode *>(pChild);
-            if (pChildNode->IsObjectRoot())
-                attached.push_back(pChildNode->GetWorldObjectImpl()); // throw(std::bad_alloc)
-            else
-                stack.push_back(pChild); // throw(std::bad_alloc)
-        }
-    }
-}
-
-//------------------------------------------------------------------------------------------------
-// Logs each of pObject's nodes that a reference other than its parent's, or, for the root node,
-// pObject's, still retains.  The root node has left the graph.
-static void LogRetainedNodes(XLogger *pLogger, CWorldObject *pObject)
-{
-    const char *objectName = pObject->GetName() ? pObject->GetName() : "";
-    std::vector<XSceneNode *> stack;
-    stack.push_back(pObject->GetRoot()); // throw(std::bad_alloc)
-    while (!stack.empty())
-    {
-        XSceneNode *pNode = stack.back();
-        stack.pop_back();
-        if (const unsigned long others = OtherReferences(pNode, 1))
-            Canvas::LogWarn(pLogger, "XSceneGraph: scene node '%s' of world object '%s' is deleted while %lu other references retain it; using it is undefined",
-                pNode->GetName() ? pNode->GetName() : "", objectName, others);
-        for (XSceneNode *pChild = pNode->GetFirstChild(); pChild; pChild = pNode->GetNextChild(pChild))
-        {
-            if (!static_cast<CSceneNode *>(pChild)->IsObjectRoot())
-                stack.push_back(pChild); // throw(std::bad_alloc)
-        }
-    }
+    for (CWorldObject *pAttached : pObject->GetAttachedObjects())
+        attached.push_back(pAttached); // throw(std::bad_alloc)
 }
 
 //------------------------------------------------------------------------------------------------
@@ -350,13 +306,6 @@ void CSceneGraph::DeleteObject(Gem::TGemPtr<CWorldObject> pObject)
     EraseObject(pObject->GetWorldIndex());
 
 #ifndef NDEBUG
-    try
-    {
-        LogRetainedNodes(m_pEngine->GetLogger(), pObject);
-    }
-    catch (const std::bad_alloc &)
-    {
-    }
     if (const unsigned long others = OtherReferences(pObject, 1))
         Canvas::LogWarn(m_pEngine->GetLogger(), "XSceneGraph: world object '%s' is deleted while %lu other references retain it; using it is undefined",
             pObject->GetName() ? pObject->GetName() : "", others);
@@ -572,7 +521,7 @@ Gem::Result CSceneGraph::DeleteQueuedObjects()
                         continue;
                     Gem::ThrowGemError(raise(ids.ParentRemoved, pDue));
 
-                    // Moving its root node clears the flag
+                    // Moving it clears the flag
                     if (pDue->IsRemovalPending() && !pDue->IsQueued())
                         Gem::ThrowGemError(RemoveWorldObject(pDue));
                 }
@@ -590,12 +539,15 @@ Gem::Result CSceneGraph::DeleteQueuedObjects()
             }
         }
 
-        // 3. Deletion.  Each root node leaves the graph first, so that deleting one world object
-        // releases no node of another.  The world objects due that were moved stay.
+        // 3. Deletion.  Each world object leaves the graph first, so that its listener reads
+        // none of them deleted.  The world objects due that were moved stay.
         std::vector<Gem::TGemPtr<CWorldObject>> queue;
         queue.swap(m_DeletionQueue);
-        for (const Gem::TGemPtr<CWorldObject> &pQueued : queue)
-            pQueued->GetRoot()->Unlink();
+        if (m_pStructureListener)
+        {
+            for (const Gem::TGemPtr<CWorldObject> &pQueued : queue)
+                m_pStructureListener->OnObjectRemoving(pQueued);
+        }
         for (Gem::TGemPtr<CWorldObject> &pQueued : queue)
             DeleteObject(std::move(pQueued));
         for (const Gem::TGemPtr<CWorldObject> &pDue : due)

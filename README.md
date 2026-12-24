@@ -31,7 +31,7 @@ Key concepts:
 | Concept                             | Description                                                                                                                                                        |
 |-------------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | **XEngine**                         | Root object.  Makes game sessions, holds the asset library, and creates fonts.                                                                                     |
-| **XWorld / XSceneNode**             | A world and its scene graph, a hierarchical transform graph.  Nodes carry local rotation (quaternion), translation, and scale; global transforms are lazily computed with dirty-flag propagation. |
+| **XWorld / XWorldObject**           | A world, its scene graph, and the world objects in it.  Each world object holds its nodes' local rotation (quaternion), translation, and scale in arrays, parents first, and composes their global matrices in one pass. |
 | **XWorldObject**                    | The identity and state of something in a world, such as a template instance.  Made of the scene nodes under its root node.                                         |
 | **XCamera**                         | Perspective camera (FOV, near/far clip, aspect ratio, exposure compensation).  Attaches to a scene node for positioning.                                           |
 | **XLight**                          | Point, directional, spot, ambient, and area light types with attenuation and spot-angle parameters.                                                                |
@@ -128,21 +128,22 @@ cameraDesc.FovAngle = static_cast<float>(Canvas::Math::Pi / 4);
 cameraDesc.NearClip = 0.1f;
 cameraDesc.FarClip  = 1000.f;
 
-// Every node belongs to a world object; this one's root node holds the camera
+// Every node belongs to a world object; this one's root node, node 0, holds the camera
 Gem::TGemPtr<Canvas::XWorldObject> pViewer;
-pWorld->EmplaceWorldObject(nullptr, "Viewer", &pViewer);
-Canvas::XSceneNode *pCameraNode = pViewer->GetRootNode();
-pCameraNode->SetLocalTranslation({0.f, -5.f, 2.f, 0.f});
+pWorld->GetSceneGraph()->EmplaceWorldObject(nullptr, "Viewer", &pViewer);
+Canvas::Transform viewerTransform;
+viewerTransform.Translation = {0.f, -5.f, 2.f, 1.f};
+pViewer->SetNodeTransform(0, viewerTransform);
 Gem::TGemPtr<Canvas::XCamera> pCamera;
-pCameraNode->EmplaceCamera(cameraDesc, "MainCamera", &pCamera);
+pViewer->EmplaceCamera(cameraDesc, 0, "MainCamera", &pCamera);
 
 // 7. Add a mesh
 Gem::TGemPtr<Canvas::XGfxMeshData> pMeshData;
 pDevice->CreateMeshData(vertexCount, positions, normals, &pMeshData, "Cube");
 
 Gem::TGemPtr<Canvas::XWorldObject> pCube;
-pWorld->EmplaceWorldObject(nullptr, "Cube", &pCube);
-pCube->GetRootNode()->EmplaceMeshInstance(pMeshData, "CubeInstance", nullptr);
+pWorld->GetSceneGraph()->EmplaceWorldObject(nullptr, "Cube", &pCube);
+pCube->EmplaceMeshInstance(pMeshData, 0, "CubeInstance", nullptr);
 
 // 8. Render loop: one view of the whole back buffer, seen by the camera
 Gem::TGemPtr<Canvas::XGfxSurface> pBackBuffer;

@@ -2,15 +2,16 @@
 // WorldCuller
 //
 // Render visibility for one world.  The culler keeps an entry for each mesh instance and light
-// bound to a node of the world's scene graph: a mesh instance's world-space bounds, or the
+// on a node of a world object in the world's scene graph: a mesh instance's world-space bounds, or the
 // world-space bounds of the volume a light reaches, each in a DynamicAABBTree.  Lights that
 // reach everywhere (directional, ambient, and area lights, and point lights with no range) are
 // kept in a list, and every query reaches them.
 //
 // The culler listens to the scene graph's structure, adding entries as elements join the graph
-// and removing them as they leave, before the elements or their nodes can be destroyed.  It
-// tracks each entry's node with a change tracker, and applies the changes when it is next
-// queried, so each query sees the scene graph as it stands.
+// and removing them as they leave, before the elements or their world objects can be destroyed.
+// It tracks each entry's node with a change tracker, and applies the changes when it is next
+// queried, after composing the scene graph's transforms, so each query sees the scene graph as
+// it stands.
 //================================================================================================
 
 #pragma once
@@ -22,11 +23,11 @@
 namespace Canvas
 {
 
+class CSceneGraph;
 struct XGfxDevice;
 struct XLight;
 struct XMeshInstance;
 struct XSceneElement;
-struct XSceneNode;
 
 class CWorldCuller : private SceneStructureListener
 {
@@ -38,12 +39,13 @@ public:
     CWorldCuller& operator=(const CWorldCuller&) = delete;
     CANVAS_API ~CWorldCuller();
 
-    // Culls the graph under `pRoot`, which has no parent and no other structure listener, for the
-    // culler's lifetime.  Throws std::bad_alloc when the graph's entries cannot be added.
-    CANVAS_API void Initialize(XSceneNode* pRoot);
+    // Culls pSceneGraph, which has no other structure listener, for the culler's lifetime, which
+    // ends before the scene graph's.  Throws std::bad_alloc when the graph's entries cannot be
+    // added.
+    CANVAS_API void Initialize(CSceneGraph* pSceneGraph);
 
-    // Brings every entry up to date with the changes reported since the last call.  QueryFrustum
-    // calls it first.  Throws std::bad_alloc when an entry cannot be updated; the next call
+    // Composes the scene graph's transforms, then brings every entry up to date with the changes
+    // reported since the last call.  QueryFrustum calls it first.  Throws std::bad_alloc when an entry cannot be updated; the next call
     // rebuilds every entry.
     CANVAS_API void ApplyChanges();
 
@@ -65,9 +67,9 @@ public:
                                             const Math::FloatVector4& direction,
                                             std::vector<XMeshInstance*>& outMeshes);
 
-    // True when a mesh instance bound to `pNode` had non-empty bounds when the culler last
-    // applied changes.
-    CANVAS_API bool IsRenderableNode(XSceneNode* pNode) const;
+    // True when a mesh instance on node `node` of pObject had non-empty bounds when the culler
+    // last applied changes.
+    CANVAS_API bool IsRenderableNode(CWorldObject* pObject, uint32_t node) const;
 
     size_t GetMeshCount() const { return m_MeshCount; }
     size_t GetLightCount() const { return m_LightCount; }
@@ -89,7 +91,10 @@ private:
         XSceneElement* pElement = nullptr;
         XMeshInstance* pMesh = nullptr;   // When Type is Mesh
         XLight* pLight = nullptr;         // When Type is Light
-        XSceneNode* pNode = nullptr;
+        SceneNodeKey Node;
+
+        // The next entry on the same node, or kNotListed
+        uint32_t NextOnNode = kNotListed;
 
         // World-space bounds, as of the last ApplyChanges; empty for a mesh with no bounds, and
         // for a light that reaches everywhere
@@ -104,22 +109,25 @@ private:
     static constexpr uint32_t kNotListed = UINT32_MAX;
 
     // SceneStructureListener methods
-    void OnSubtreeAdded(XSceneNode* pNode) noexcept override;
-    void OnSubtreeRemoving(XSceneNode* pNode) noexcept override;
-    void OnElementBound(XSceneNode* pNode, XSceneElement* pElement) noexcept override;
-    void OnElementUnbinding(XSceneNode* pNode, XSceneElement* pElement) noexcept override;
+    void OnObjectAdded(CWorldObject* pObject) noexcept override;
+    void OnObjectRemoving(CWorldObject* pObject) noexcept override;
+    void OnElementAdded(CWorldObject* pObject, uint32_t node, XSceneElement* pElement) noexcept override;
+    void OnElementRemoving(CWorldObject* pObject, uint32_t node, XSceneElement* pElement) noexcept override;
 
-    // Adds entries for the elements of the subtree under pNode, or of pNode alone.  Throw
+    // Adds entries for the elements on pObject's nodes, or for one element.  Throw
     // std::bad_alloc; the entries added before the failure stay.
-    void AddSubtree(XSceneNode* pNode);
-    void AddElement(XSceneNode* pNode, XSceneElement* pElement);
+    void AddObject(CWorldObject* pObject);
+    void AddElement(const SceneNodeKey& node, XSceneElement* pElement);
 
-    void RemoveSubtree(XSceneNode* pNode) noexcept;
+    void RemoveObject(CWorldObject* pObject) noexcept;
     void RemoveElement(XSceneElement* pElement) noexcept;
     void RemoveAll() noexcept;
 
-    // Removes every entry, then adds the root's subtree again.
+    // Removes every entry, then adds the scene graph's world objects again.
     void Rebuild();
+
+    // The first entry on `node`, or kNotListed
+    uint32_t FirstEntryOnNode(const SceneNodeKey& node) const;
 
     void MarkDirty(uint32_t index);
     void Refresh(uint32_t index);
@@ -127,7 +135,7 @@ private:
     void UnlistUnbounded(uint32_t index) noexcept;
 
     Gem::TGemPtr<XGfxDevice> m_pDevice;
-    Gem::TGemPtr<XSceneNode> m_pRoot;
+    CSceneGraph* m_pSceneGraph = nullptr; // Weak pointer
 
     // Reports the nodes of the entries that moved or had an element change its bounds
     SceneChangeTracker m_ChangeTracker;
@@ -135,6 +143,7 @@ private:
     std::vector<Entry> m_Entries;
     uint32_t m_FreeEntry = kNotListed;
     std::unordered_map<XSceneElement*, uint32_t> m_EntryByElement;
+    std::unordered_map<SceneNodeKey, uint32_t, SceneNodeKeyHash> m_FirstEntryByNode;
     std::vector<uint32_t> m_DirtyEntries;
     size_t m_MeshCount = 0;
     size_t m_LightCount = 0;

@@ -5,7 +5,7 @@
 #include "pch.h"
 #include "WorldCuller.h"
 #include "CanvasGfx.h"
-#include "SceneGraph.h"
+#include "World.h"
 #include "WorldObject.h"
 
 namespace Canvas
@@ -108,42 +108,11 @@ Math::AABB ComputeInfluence(XLight* light, const Math::FloatMatrix4x4& world)
     return ComputeSpotInfluenceAABB(worldPos, axis, range, outerHalfAngle);
 }
 
-// Calls visit(node) for `pRoot` and every node under it, depth first, without allocating.
-template <typename Visit>
-void ForEachNode(XSceneNode* pRoot, Visit&& visit)
+// Whether the content on `node` is drawn: its world object is active and not queued for
+// deletion.  The world objects attached to its nodes are drawn by their own activity.
+bool IsDrawn(const SceneNodeKey& node)
 {
-    XSceneNode* pNode = pRoot;
-    for (;;)
-    {
-        visit(pNode);
-        if (XSceneNode* pChild = pNode->GetFirstChild())
-        {
-            pNode = pChild;
-            continue;
-        }
-
-        // Up to the nearest ancestor with a next sibling, stopping at pRoot
-        for (;;)
-        {
-            if (pNode == pRoot)
-                return;
-            XSceneNode* pParent = pNode->GetParent();
-            if (XSceneNode* pNext = pParent->GetNextChild(pNode))
-            {
-                pNode = pNext;
-                break;
-            }
-            pNode = pParent;
-        }
-    }
-}
-
-// Whether the content on pNode is drawn: the world object the node belongs to is active and not
-// queued for deletion.  The world objects attached to its nodes are drawn by their own activity.
-bool IsDrawn(XSceneNode* pNode)
-{
-    const CWorldObject* pObject = static_cast<CSceneNode*>(pNode)->GetWorldObjectImpl();
-    return !pObject || pObject->IsActive();
+    return node.pObject->IsActive();
 }
 
 } // anonymous namespace
@@ -158,21 +127,20 @@ CWorldCuller::CWorldCuller(XGfxDevice* pDevice) :
 //------------------------------------------------------------------------------------------------
 CWorldCuller::~CWorldCuller()
 {
-    if (m_pRoot)
-        static_cast<CSceneNode*>(m_pRoot.Get())->SetStructureListener(nullptr);
+    if (m_pSceneGraph && m_pSceneGraph->GetStructureListener() == this)
+        m_pSceneGraph->SetStructureListener(nullptr);
     RemoveAll();
 }
 
 //------------------------------------------------------------------------------------------------
-void CWorldCuller::Initialize(XSceneNode* pRoot)
+void CWorldCuller::Initialize(CSceneGraph* pSceneGraph)
 {
-    CSceneNode* pRootNode = static_cast<CSceneNode*>(pRoot);
-    assert(!pRootNode->GetParentNode() && !pRootNode->FindStructureListener());
-    m_pRoot = pRoot;
-    pRootNode->SetStructureListener(this);
+    assert(!pSceneGraph->GetStructureListener());
+    m_pSceneGraph = pSceneGraph;
+    pSceneGraph->SetStructureListener(this);
     try
     {
-        AddSubtree(pRoot); // throw(std::bad_alloc)
+        Rebuild(); // throw(std::bad_alloc)
     }
     catch (...)
     {
@@ -189,6 +157,9 @@ void CWorldCuller::ApplyChanges()
         if (m_RebuildNeeded)
             Rebuild();
 
+        // Composing reports the nodes whose global matrices changed
+        m_pSceneGraph->ComposeTransforms();
+
         const uint64_t meshBoundsGeneration = m_pDevice->GetMeshBoundsGeneration();
         if (meshBoundsGeneration != m_MeshBoundsGeneration)
         {
@@ -200,15 +171,10 @@ void CWorldCuller::ApplyChanges()
             m_MeshBoundsGeneration = meshBoundsGeneration;
         }
 
-        for (XSceneNode* pNode : m_ChangeTracker.GetChangedNodes())
+        for (const SceneNodeKey& node : m_ChangeTracker.GetChangedNodes())
         {
-            const uint32_t elementCount = pNode->GetElementCount();
-            for (uint32_t i = 0; i < elementCount; ++i)
-            {
-                auto it = m_EntryByElement.find(pNode->GetElement(i));
-                if (it != m_EntryByElement.end())
-                    MarkDirty(it->second);
-            }
+            for (uint32_t index = FirstEntryOnNode(node); index != kNotListed; index = m_Entries[index].NextOnNode)
+                MarkDirty(index);
         }
         m_ChangeTracker.ClearChanges();
 
@@ -243,7 +209,7 @@ void CWorldCuller::QueryFrustum(const Math::Frustum& frustum,
     m_MeshTree.Query(intersects, [&](uint32_t index)
     {
         const Entry& entry = m_Entries[index];
-        if (intersects(entry.Bounds) && IsDrawn(entry.pNode))
+        if (intersects(entry.Bounds) && IsDrawn(entry.Node))
             outMeshes.push_back(entry.pMesh);
     });
 
@@ -251,12 +217,12 @@ void CWorldCuller::QueryFrustum(const Math::Frustum& frustum,
     m_LightTree.Query(intersects, [&](uint32_t index)
     {
         const Entry& entry = m_Entries[index];
-        if (intersects(entry.Bounds) && IsDrawn(entry.pNode))
+        if (intersects(entry.Bounds) && IsDrawn(entry.Node))
             outLights.push_back(entry.pLight);
     });
     for (uint32_t index : m_UnboundedLights)
     {
-        if (IsDrawn(m_Entries[index].pNode))
+        if (IsDrawn(m_Entries[index].Node))
             outLights.push_back(m_Entries[index].pLight);
     }
 }
@@ -291,21 +257,17 @@ void CWorldCuller::QueryDirectionalCasters(const Math::Frustum& frustum,
     m_MeshTree.Query(intersects, [&](uint32_t index)
     {
         const Entry& entry = m_Entries[index];
-        if (intersects(entry.Bounds) && IsDrawn(entry.pNode))
+        if (intersects(entry.Bounds) && IsDrawn(entry.Node))
             outMeshes.push_back(entry.pMesh);
     });
 }
 
 //------------------------------------------------------------------------------------------------
-bool CWorldCuller::IsRenderableNode(XSceneNode* pNode) const
+bool CWorldCuller::IsRenderableNode(CWorldObject* pObject, uint32_t node) const
 {
-    const uint32_t elementCount = pNode->GetElementCount();
-    for (uint32_t i = 0; i < elementCount; ++i)
+    for (uint32_t index = FirstEntryOnNode(SceneNodeKey{ pObject, node }); index != kNotListed; index = m_Entries[index].NextOnNode)
     {
-        auto it = m_EntryByElement.find(pNode->GetElement(i));
-        if (it == m_EntryByElement.end())
-            continue;
-        const Entry& entry = m_Entries[it->second];
+        const Entry& entry = m_Entries[index];
         if (entry.Type == EntryType::Mesh && !entry.Bounds.IsEmpty())
             return true;
     }
@@ -313,11 +275,18 @@ bool CWorldCuller::IsRenderableNode(XSceneNode* pNode) const
 }
 
 //------------------------------------------------------------------------------------------------
-void CWorldCuller::OnSubtreeAdded(XSceneNode* pNode) noexcept
+uint32_t CWorldCuller::FirstEntryOnNode(const SceneNodeKey& node) const
+{
+    auto it = m_FirstEntryByNode.find(node);
+    return it != m_FirstEntryByNode.end() ? it->second : kNotListed;
+}
+
+//------------------------------------------------------------------------------------------------
+void CWorldCuller::OnObjectAdded(CWorldObject* pObject) noexcept
 {
     try
     {
-        AddSubtree(pNode);
+        AddObject(pObject);
     }
     catch (...)
     {
@@ -326,17 +295,17 @@ void CWorldCuller::OnSubtreeAdded(XSceneNode* pNode) noexcept
 }
 
 //------------------------------------------------------------------------------------------------
-void CWorldCuller::OnSubtreeRemoving(XSceneNode* pNode) noexcept
+void CWorldCuller::OnObjectRemoving(CWorldObject* pObject) noexcept
 {
-    RemoveSubtree(pNode);
+    RemoveObject(pObject);
 }
 
 //------------------------------------------------------------------------------------------------
-void CWorldCuller::OnElementBound(XSceneNode* pNode, XSceneElement* pElement) noexcept
+void CWorldCuller::OnElementAdded(CWorldObject* pObject, uint32_t node, XSceneElement* pElement) noexcept
 {
     try
     {
-        AddElement(pNode, pElement);
+        AddElement(SceneNodeKey{ pObject, node }, pElement);
     }
     catch (...)
     {
@@ -345,24 +314,21 @@ void CWorldCuller::OnElementBound(XSceneNode* pNode, XSceneElement* pElement) no
 }
 
 //------------------------------------------------------------------------------------------------
-void CWorldCuller::OnElementUnbinding(XSceneNode*, XSceneElement* pElement) noexcept
+void CWorldCuller::OnElementRemoving(CWorldObject*, uint32_t, XSceneElement* pElement) noexcept
 {
     RemoveElement(pElement);
 }
 
 //------------------------------------------------------------------------------------------------
-void CWorldCuller::AddSubtree(XSceneNode* pNode)
+void CWorldCuller::AddObject(CWorldObject* pObject)
 {
-    ForEachNode(pNode, [this](XSceneNode* pVisited)
-    {
-        const uint32_t elementCount = pVisited->GetElementCount();
-        for (uint32_t i = 0; i < elementCount; ++i)
-            AddElement(pVisited, pVisited->GetElement(i)); // throw(std::bad_alloc)
-    });
+    const uint32_t elementCount = pObject->GetElementCountImpl();
+    for (uint32_t i = 0; i < elementCount; ++i)
+        AddElement(SceneNodeKey{ pObject, pObject->GetElementNode(i) }, pObject->GetElementImpl(i)); // throw(std::bad_alloc)
 }
 
 //------------------------------------------------------------------------------------------------
-void CWorldCuller::AddElement(XSceneNode* pNode, XSceneElement* pElement)
+void CWorldCuller::AddElement(const SceneNodeKey& node, XSceneElement* pElement)
 {
     if (m_EntryByElement.find(pElement) != m_EntryByElement.end())
         return;
@@ -390,13 +356,29 @@ void CWorldCuller::AddElement(XSceneNode* pNode, XSceneElement* pElement)
         m_Entries[index].Link = m_FreeEntry;
         m_FreeEntry = index;
     };
+    uint32_t nextOnNode = kNotListed;
     try
     {
         m_EntryByElement.emplace(pElement, index); // throw(std::bad_alloc)
         try
         {
-            m_DirtyEntries.push_back(index);  // throw(std::bad_alloc)
-            m_ChangeTracker.Track(pNode);     // throw(std::bad_alloc)
+            auto [it, inserted] = m_FirstEntryByNode.try_emplace(node, index); // throw(std::bad_alloc)
+            try
+            {
+                m_DirtyEntries.push_back(index);                 // throw(std::bad_alloc)
+                m_ChangeTracker.Track(node.pObject, node.Node);  // throw(std::bad_alloc)
+            }
+            catch (...)
+            {
+                if (inserted)
+                    m_FirstEntryByNode.erase(it);
+                throw;
+            }
+            if (!inserted)
+            {
+                nextOnNode = it->second;
+                it->second = index;
+            }
         }
         catch (...)
         {
@@ -413,7 +395,8 @@ void CWorldCuller::AddElement(XSceneNode* pNode, XSceneElement* pElement)
     Entry& entry = m_Entries[index];
     entry = Entry{};
     entry.pElement = pElement;
-    entry.pNode = pNode;
+    entry.Node = node;
+    entry.NextOnNode = nextOnNode;
     entry.Dirty = true;
     if (pMesh)
     {
@@ -430,14 +413,11 @@ void CWorldCuller::AddElement(XSceneNode* pNode, XSceneElement* pElement)
 }
 
 //------------------------------------------------------------------------------------------------
-void CWorldCuller::RemoveSubtree(XSceneNode* pNode) noexcept
+void CWorldCuller::RemoveObject(CWorldObject* pObject) noexcept
 {
-    ForEachNode(pNode, [this](XSceneNode* pVisited)
-    {
-        const uint32_t elementCount = pVisited->GetElementCount();
-        for (uint32_t i = 0; i < elementCount; ++i)
-            RemoveElement(pVisited->GetElement(i));
-    });
+    const uint32_t elementCount = pObject->GetElementCountImpl();
+    for (uint32_t i = 0; i < elementCount; ++i)
+        RemoveElement(pObject->GetElementImpl(i));
 }
 
 //------------------------------------------------------------------------------------------------
@@ -463,7 +443,24 @@ void CWorldCuller::RemoveElement(XSceneElement* pElement) noexcept
         UnlistUnbounded(index);
         --m_LightCount;
     }
-    m_ChangeTracker.Untrack(entry.pNode);
+    m_ChangeTracker.Untrack(entry.Node.pObject, entry.Node.Node);
+
+    // Out of its node's list
+    auto first = m_FirstEntryByNode.find(entry.Node);
+    if (first->second == index)
+    {
+        if (entry.NextOnNode == kNotListed)
+            m_FirstEntryByNode.erase(first);
+        else
+            first->second = entry.NextOnNode;
+    }
+    else
+    {
+        uint32_t previous = first->second;
+        while (m_Entries[previous].NextOnNode != index)
+            previous = m_Entries[previous].NextOnNode;
+        m_Entries[previous].NextOnNode = entry.NextOnNode;
+    }
 
     // A listing in m_DirtyEntries stays, and ApplyChanges skips it
     entry = Entry{};
@@ -480,11 +477,12 @@ void CWorldCuller::RemoveAll() noexcept
             continue;
         if (entry.Leaf != DynamicAABBTree::kNull)
             (entry.Type == EntryType::Mesh ? m_MeshTree : m_LightTree).Remove(entry.Leaf);
-        m_ChangeTracker.Untrack(entry.pNode);
+        m_ChangeTracker.Untrack(entry.Node.pObject, entry.Node.Node);
     }
     m_Entries.clear();
     m_FreeEntry = kNotListed;
     m_EntryByElement.clear();
+    m_FirstEntryByNode.clear();
     m_DirtyEntries.clear();
     m_UnboundedLights.clear();
     m_MeshCount = 0;
@@ -495,7 +493,9 @@ void CWorldCuller::RemoveAll() noexcept
 void CWorldCuller::Rebuild()
 {
     RemoveAll();
-    AddSubtree(m_pRoot); // throw(std::bad_alloc)
+    const size_t objectCount = m_pSceneGraph->GetObjectCount();
+    for (size_t i = 0; i < objectCount; ++i)
+        AddObject(m_pSceneGraph->GetObjectImpl(i)); // throw(std::bad_alloc)
     m_RebuildNeeded = false;
 }
 
@@ -515,7 +515,7 @@ void CWorldCuller::MarkDirty(uint32_t index)
 void CWorldCuller::Refresh(uint32_t index)
 {
     Entry& entry = m_Entries[index];
-    const Math::FloatMatrix4x4 world = entry.pNode->GetGlobalMatrix();
+    const Math::FloatMatrix4x4& world = entry.Node.pObject->GetComposedGlobalMatrix(entry.Node.Node);
     const bool isMesh = entry.Type == EntryType::Mesh;
     entry.Bounds = isMesh ? entry.pMesh->GetLocalBounds().Transform(world)
                           : ComputeInfluence(entry.pLight, world);

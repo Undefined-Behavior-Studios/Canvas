@@ -4,7 +4,7 @@
 
 #include "pch.h"
 #include "SceneChangeTracker.h"
-#include "SceneGraph.h"
+#include "WorldObject.h"
 
 #include <cassert>
 
@@ -18,59 +18,57 @@ SceneChangeTracker::~SceneChangeTracker()
     assert(m_TrackedNodeCount == 0);
 }
 
-void SceneChangeTracker::Track(XSceneNode* node)
+void SceneChangeTracker::Track(CWorldObject *pObject, uint32_t node)
 {
-    CSceneNode* pNode = static_cast<CSceneNode*>(node);
-    assert(!pNode->m_pChangeTracker || pNode->m_pChangeTracker == this);
-    if (pNode->m_ChangeTrackCount == 0 && m_ChangedNodes.capacity() <= m_TrackedNodeCount)
+    SceneNodeTracking &tracking = pObject->GetNodeTracking(node);
+    assert(!tracking.pTracker || tracking.pTracker == this);
+    if (tracking.TrackCount == 0 && m_ChangedNodes.capacity() <= m_TrackedNodeCount)
         m_ChangedNodes.reserve(std::max<size_t>(16, 2 * m_TrackedNodeCount)); // throw(std::bad_alloc)
 
-    pNode->m_pChangeTracker = this;
-    if (pNode->m_ChangeTrackCount++ == 0)
+    tracking.pTracker = this;
+    if (tracking.TrackCount++ == 0)
         ++m_TrackedNodeCount;
 }
 
-void SceneChangeTracker::Untrack(XSceneNode* node)
+void SceneChangeTracker::Untrack(CWorldObject *pObject, uint32_t node)
 {
-    CSceneNode* pNode = static_cast<CSceneNode*>(node);
-    assert(pNode->m_pChangeTracker == this && pNode->m_ChangeTrackCount > 0);
-    if (--pNode->m_ChangeTrackCount > 0)
+    SceneNodeTracking &tracking = pObject->GetNodeTracking(node);
+    assert(tracking.pTracker == this && tracking.TrackCount > 0);
+    if (--tracking.TrackCount > 0)
         return;
 
-    RemoveChanged(pNode);
-    pNode->m_pChangeTracker = nullptr;
+    RemoveChanged(tracking);
+    tracking.pTracker = nullptr;
     --m_TrackedNodeCount;
 }
 
-void SceneChangeTracker::NotifyChanged(CSceneNode* node)
+void SceneChangeTracker::NotifyChanged(CWorldObject *pObject, uint32_t node)
 {
-    if (node->m_ChangedIndex != CSceneNode::kNotChanged)
+    SceneNodeTracking &tracking = pObject->GetNodeTracking(node);
+    if (tracking.ChangedIndex != SceneNodeTracking::kNotChanged)
         return;
-    node->m_ChangedIndex = static_cast<uint32_t>(m_ChangedNodes.size());
-    m_ChangedNodes.push_back(node);
+    tracking.ChangedIndex = static_cast<uint32_t>(m_ChangedNodes.size());
+    m_ChangedNodes.push_back(SceneNodeKey{ pObject, node });
 }
 
 void SceneChangeTracker::ClearChanges()
 {
-    for (XSceneNode* node : m_ChangedNodes)
-    {
-        node->GetGlobalMatrix();
-        static_cast<CSceneNode*>(node)->m_ChangedIndex = CSceneNode::kNotChanged;
-    }
+    for (const SceneNodeKey &key : m_ChangedNodes)
+        key.pObject->GetNodeTracking(key.Node).ChangedIndex = SceneNodeTracking::kNotChanged;
     m_ChangedNodes.clear();
 }
 
-void SceneChangeTracker::RemoveChanged(CSceneNode* node)
+void SceneChangeTracker::RemoveChanged(SceneNodeTracking &tracking)
 {
-    const uint32_t index = node->m_ChangedIndex;
-    if (index == CSceneNode::kNotChanged)
+    const uint32_t index = tracking.ChangedIndex;
+    if (index == SceneNodeTracking::kNotChanged)
         return;
 
-    XSceneNode* last = m_ChangedNodes.back();
+    const SceneNodeKey last = m_ChangedNodes.back();
     m_ChangedNodes[index] = last;
-    static_cast<CSceneNode*>(last)->m_ChangedIndex = index;
+    last.pObject->GetNodeTracking(last.Node).ChangedIndex = index;
     m_ChangedNodes.pop_back();
-    node->m_ChangedIndex = CSceneNode::kNotChanged;
+    tracking.ChangedIndex = SceneNodeTracking::kNotChanged;
 }
 
 } // namespace Canvas
