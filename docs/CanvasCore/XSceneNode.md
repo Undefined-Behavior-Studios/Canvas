@@ -1,12 +1,12 @@
 # XSceneNode
 
-A node in a scene graph. A node has a local transform, an ordered list of children, and the scene elements on it, such as meshes, lights, and cameras. A node retains its children and its elements, and refers to its parent weakly. A node [belongs to](../../src/CanvasCore/README.md#worlds-and-world-objects) one [world object](XWorldObject.md) for its whole life, and is in the scene graph of that world object's [world](XWorld.md). A node can be a world object's root node.
+A node of a world object, as an object. A node has a local transform, an ordered list of children, and the scene elements on it, such as meshes, lights, and cameras. A node retains its children and its elements, and refers to its parent weakly. A node [belongs to](../../src/CanvasCore/README.md#worlds-and-world-objects) one [world object](XWorldObject.md) for its whole life, and is in the scene graph of that world object's [world](XWorld.md). A node can be a world object's root node. Its index in its world object's nodes is [`GetIndex`](#getindex), and the world object's index methods, such as [`XWorldObject::GetNodeTransform`](XWorldObject.md#getnodetransform-setnodetransform-getnodeglobalmatrix), reach the same node.
 
 Inherits `XObject`. Made in a world object by [`EmplaceChildNode`](#emplacechildnode) of one of its nodes, and by [`XSceneGraph::EmplaceWorldObject`](XSceneGraph.md#emplaceworldobject), which makes the world object's root node and an instance's nodes.
 
 ## Transforms
 
-A node's local transform is a `Transform`: a scale, a rotation, and a translation. Its local matrix is scale * rotation * translation. Its global matrix is its local matrix times its parent's global matrix; the global matrix of a top-level world object's root node is its local matrix. A node computes its global matrix and rotation when they are read, and keeps them until its local transform or an ancestor's changes, or it moves to a new parent.
+A node's local transform is a `Transform`: a scale, a rotation, and a translation. Its local matrix is scale * rotation * translation. Its global matrix is its local matrix times its parent's global matrix; the global matrix of a top-level world object's root node is its local matrix. A node computes its global matrix and rotation when they are read, and keeps them until its local transform or an ancestor's changes, or its world object moves.
 
 ## Children
 
@@ -16,26 +16,11 @@ A node's local transform is a `Transform`: a scale, a rotation, and a translatio
 Gem::Result EmplaceChildNode(const char *name, XSceneNode **ppNode);
 ```
 
-Makes a node that belongs to this node's world object, with the identity transform, no children, and no elements, as this node's last child, which retains it. The node's name is `name`. When `ppNode` is not `nullptr`, `*ppNode` receives a strong reference to the node.
+Makes a node that belongs to this node's world object, with the identity transform, no children, and no elements, as this node's last child, which retains it, and appends it to the world object's nodes, as [`XWorldObject::AppendNode`](XWorldObject.md#appendnode) does. The node's name is `name`. When `ppNode` is not `nullptr`, `*ppNode` receives a strong reference to the node.
 
 | Result        | When                                                               |
 |---------------|--------------------------------------------------------------------|
 | `OutOfMemory` | The node cannot be made; `*ppNode`, when given, is `nullptr`       |
-
-### Move
-
-```cpp
-Gem::Result Move(XSceneNode *pNewParent, XSceneNode *pBefore = nullptr);
-```
-
-Moves this node, with its subtree, in one step, and transfers its [retention](../../src/CanvasCore/README.md#live-objects) from its parent to its new parent; other strong references to it stay as they are. It becomes a child of `pNewParent`, just before `pBefore`, which is one of `pNewParent`'s children, or last when `pBefore` is `nullptr`; it may move among its own siblings. A node placed before itself stays where it is. A node keeps its local transform when it moves. The world objects attached to nodes of its subtree move with it.
-
-A node moves only under a node of its own world object, and never into its own subtree. A world object's root node moves only with [`XWorldObject::Attach` and `AttachToWorld`](XWorldObject.md#attach-attachtoworld).
-
-| Result        | When                                                                                                                       |
-|---------------|----------------------------------------------------------------------------------------------------------------------------|
-| `InvalidArg`  | This node is a world object's root node; `pNewParent` is `nullptr`, was created by another engine, is a node of another world object, or is in this node's subtree; or `pBefore` was created by another engine, or is not a child of `pNewParent`. The node is unchanged |
-| `OutOfMemory` | The new parent's child list cannot grow; the node is unchanged                                                              |
 
 ### GetParent
 
@@ -100,16 +85,6 @@ XSceneElement *GetElement(uint32_t index);
 
 `GetElementCount` returns the number of elements on this node. `GetElement` returns a weak pointer to the element at `index`, in the order they were made, where `index` is less than `GetElementCount()`.
 
-## Animation
-
-### GetAnimationController
-
-```cpp
-XAnimationController *GetAnimationController();
-```
-
-Returns a weak pointer to the [animation controller](XAnimationController.md) this node holds, or `nullptr` when it holds none. The root node of an instance of a template that has animation clips holds the instance's controller, which animates the nodes of the instance. [`XWorld::Update`](XWorld.md#update) updates a node's controller, before the elements on it, when the node belongs to an active world object.
-
 ## Transform Methods
 
 ### GetLocalTransform, SetLocalTransform
@@ -168,3 +143,11 @@ XWorldObject *GetWorldObject();
 ```
 
 Returns a weak pointer to the world object this node [belongs to](../../src/CanvasCore/README.md#worlds-and-world-objects). A world object's root node belongs to that world object, and every other node belongs to the world object of the node it was made under.
+
+### GetIndex
+
+```cpp
+uint32_t GetIndex();
+```
+
+Returns this node's index in its world object's nodes: 0 for its root node.

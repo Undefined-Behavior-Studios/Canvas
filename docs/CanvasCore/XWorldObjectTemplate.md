@@ -6,7 +6,7 @@ Inherits [`XObject`](XObject.md). Created by [`XAssetLibrary::CreateWorldObjectT
 
 ## Instances
 
-An instance of a template is a [world object](XWorldObject.md) whose root node is an instance root node. The instance has one scene node per template node, with the template node's name and local transform, under its parent's node, or under the instance root for a template node with no parent. Each mesh, camera, and light becomes an element of the same name on its template node's scene node, each skeleton a skeleton instance, and the clips are played through the instance's [animation controller](XAnimationController.md).
+An instance of a template is a [world object](XWorldObject.md) whose root node, node 0, is the instance root. The instance's node `i + 1` is template node `i`, with its name and local transform, under its parent's node, or under the instance root for a template node with no parent. Each mesh, camera, and light becomes an element of the same name on its template node's scene node, each skeleton a skeleton instance, and the clips are played through the instance's [animation controller](XAnimationController.md).
 
 ## Device Resources
 
@@ -49,7 +49,7 @@ Gem::Result GetNodeTransform(uint32_t index, Transform *pTransform);
 uint32_t GetCameraCount();
 ```
 
-Returns the number of the template's cameras. Each instance has a camera of the same name on its scene node for the camera's template node, which [`XWorldObject::FindNode`](XWorldObject.md#findnode) finds by the node's name. Which camera renders the world is the app's choice, through [`XRenderer::RenderSceneGraph`](XRenderer.md#renderscenegraph).
+Returns the number of the template's cameras. Each instance has a camera of the same name on its node for the camera's template node, which [`XWorldObject::FindNode`](XWorldObject.md#findnode) finds by the node's name, and which [`XWorldObject::GetElement`](XWorldObject.md#getelementcount-getelement) lists. Which camera renders the world is the app's choice, through [`XRenderer::RenderSceneGraph`](XRenderer.md#renderscenegraph).
 
 ## Skeletons and Animation
 

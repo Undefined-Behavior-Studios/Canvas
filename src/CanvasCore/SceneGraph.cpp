@@ -68,7 +68,6 @@ void CSceneNode::Uninitialize()
     m_pFirstChild = nullptr;
     m_pLastChild = nullptr;
     m_ChildMap.clear();
-    m_pAnimationController = nullptr;
 
     // An element held elsewhere, such as a camera an app holds, outlives this node, so
     // its pointer to this node is cleared
@@ -87,33 +86,14 @@ GEMMETHODIMP_(XWorldObject *) CSceneNode::GetWorldObject()
 }
 
 //------------------------------------------------------------------------------------------------
-Gem::Result CSceneNode::UpdateObjectNodes(float dtime)
+Gem::Result CSceneNode::UpdateElements(float dtime)
 {
-    // The controller writes the values the elements observe, so it updates first
-    if (m_pAnimationController)
-    {
-        Gem::Result result = m_pAnimationController->Update(dtime);
-        if (Gem::Failed(result))
-            return result;
-    }
-
     for (auto &pElement : m_Elements)
     {
         Gem::Result result = pElement->Update(dtime);
         if (Gem::Failed(result))
             return result;
     }
-
-    for (ChildNode *pChild = m_pFirstChild; pChild; pChild = pChild->m_pNext)
-    {
-        CSceneNode *pNode = static_cast<CSceneNode *>(pChild->m_pNode.Get());
-        if (pNode->m_pWorldObject != m_pWorldObject)
-            continue;
-        Gem::Result result = pNode->UpdateObjectNodes(dtime);
-        if (Gem::Failed(result))
-            return result;
-    }
-
     return Gem::Result::Success;
 }
 
@@ -245,63 +225,16 @@ GEMMETHODIMP CSceneNode::EmplaceChildNode(const char *name, XSceneNode **ppNode)
     Gem::TGemPtr<CSceneNode> pNode;
     Gem::Result result = Create(m_pEngine, m_pWorldObject, name, &pNode);
     if (Gem::Succeeded(result))
+        result = m_pWorldObject->ReserveNode();
+    if (Gem::Succeeded(result))
         result = MoveChild(pNode, nullptr);
     if (Gem::Failed(result))
         return result;
+    m_pWorldObject->AppendReservedNode(pNode);
 
     if (ppNode)
         *ppNode = pNode.Detach();
     return Gem::Result::Success;
-}
-
-//------------------------------------------------------------------------------------------------
-GEMMETHODIMP CSceneNode::Move(XSceneNode *pNewParent, XSceneNode *pBefore)
-{
-    if (!pNewParent)
-    {
-        Canvas::LogError(m_pEngine->GetLogger(), "XSceneNode::Move: the new parent is nullptr");
-        return Gem::Result::InvalidArg;
-    }
-    if (pNewParent->GetEngine() != m_pEngine || (pBefore && pBefore->GetEngine() != m_pEngine))
-    {
-        Canvas::LogError(m_pEngine->GetLogger(), "XSceneNode::Move: the new parent or pBefore was created by another engine");
-        return Gem::Result::InvalidArg;
-    }
-    CSceneNode *pParent = static_cast<CSceneNode *>(pNewParent);
-    if (pBefore && static_cast<CSceneNode *>(pBefore)->m_pParent != pParent)
-    {
-        Canvas::LogError(m_pEngine->GetLogger(), "XSceneNode::Move: pBefore is not a child of the new parent");
-        return Gem::Result::InvalidArg;
-    }
-
-    // A node placed before itself is already in place
-    if (pBefore == this)
-        return Gem::Result::Success;
-
-    // A root node moves with its world object, and a world's root node does not move
-    if (!m_pWorldObject || IsObjectRoot())
-    {
-        Canvas::LogError(m_pEngine->GetLogger(), "XSceneNode::Move: a root node moves only with XWorldObject::Attach and AttachToWorld");
-        return Gem::Result::InvalidArg;
-    }
-
-    if (pParent->m_pWorldObject != m_pWorldObject)
-    {
-        Canvas::LogError(m_pEngine->GetLogger(), "XSceneNode::Move: the new parent belongs to another world object");
-        return Gem::Result::InvalidArg;
-    }
-
-    // A node is never its own ancestor
-    for (CSceneNode *pNode = pParent; pNode; pNode = pNode->m_pParent)
-    {
-        if (pNode == this)
-        {
-            Canvas::LogError(m_pEngine->GetLogger(), "XSceneNode::Move: the new parent is in this node's subtree");
-            return Gem::Result::InvalidArg;
-        }
-    }
-
-    return pParent->MoveChild(this, pBefore ? pParent->m_ChildMap.at(pBefore) : nullptr);
 }
 
 //------------------------------------------------------------------------------------------------
@@ -376,12 +309,16 @@ Gem::Result CSceneNode::AddElement(XSceneElement *pElement)
 {
     try
     {
+        if (m_pWorldObject)
+            m_pWorldObject->ReserveElement();   // throw(std::bad_alloc)
         m_Elements.push_back(pElement);
     }
     catch (const std::bad_alloc &)
     {
         return Gem::Result::OutOfMemory;
     }
+    if (m_pWorldObject)
+        m_pWorldObject->AppendReservedElement(pElement);
 
     const Gem::Result result = pElement->NotifyNodeContextChanged(this);
     NotifyChangeTracker();
@@ -494,7 +431,10 @@ void CSceneNode::UnbindElement(XSceneElement *pElement)
 
     if (SceneStructureListener *pListener = FindStructureListener())
         pListener->OnElementUnbinding(this, pElement);
+    Gem::TGemPtr<XSceneElement> pKeepAlive(pElement);
     m_Elements.erase(it);
+    if (m_pWorldObject)
+        m_pWorldObject->EraseElement(pElement);
 }
 
 //------------------------------------------------------------------------------------------------

@@ -221,14 +221,14 @@ TEST(WorldCullerTest, WorldObjectsInactiveQueuedAndDeleted)
 
     Gem::TGemPtr<XWorldObject> pObject, pRider;
     EXPECT_TRUE(Succeeded(f.pWorld->GetSceneGraph()->EmplaceWorldObject(nullptr, "Platform", &pObject)));
-    XSceneNode* pParent = pObject->GetRootNode();
+    XSceneNode* pParent = pObject->GetRootSceneNode();
     pParent->SetLocalTranslation(kInView);
     MakeMesh(pParent, pTriangle);
     auto pChildMesh = MakeMesh(MakeNode(pParent, FloatVector4(5.0f, 0.0f, 0.0f, 1.0f)), pTriangle);
     MakeLight(MakeNode(pParent, kOrigin), LightType::Point, 1.0f);
     EXPECT_TRUE(Succeeded(f.pWorld->GetSceneGraph()->EmplaceWorldObject(nullptr, "Rider", &pRider)));
-    auto pRiderMesh = MakeMesh(pRider->GetRootNode(), pTriangle);
-    EXPECT_TRUE(Succeeded(pRider->Attach(pParent, false)));
+    auto pRiderMesh = MakeMesh(pRider->GetRootSceneNode(), pTriangle);
+    EXPECT_TRUE(Succeeded(AttachTo(pRider, pParent, false)));
     EXPECT_EQ(f.pCuller->GetMeshCount(), 3u);
     EXPECT_EQ(f.pCuller->GetLightCount(), 1u);
     Found found = Query(*f.pCuller);
@@ -267,11 +267,13 @@ TEST(WorldCullerTest, ReparentingWithinTheGraph)
     CullerFixture f;
     auto pFront = MakeNode(f.pRoot, kInView);
     auto pBack = MakeNode(f.pRoot, kBehind);
-    auto pNode = MakeNode(pFront, kOrigin);
-    auto pMesh = MakeMesh(pNode, MakeTriangle(f.pDevice, kOrigin));
+    Gem::TGemPtr<XWorldObject> pRider;
+    EXPECT_TRUE(Succeeded(f.pWorld->GetSceneGraph()->EmplaceWorldObject(nullptr, "Rider", &pRider)));
+    EXPECT_TRUE(Succeeded(AttachTo(pRider, pFront, false)));
+    auto pMesh = MakeMesh(pRider->GetRootSceneNode(), MakeTriangle(f.pDevice, kOrigin));
     EXPECT_TRUE(Contains(Query(*f.pCuller).Meshes, pMesh.Get()));
 
-    EXPECT_TRUE(Succeeded(pNode->Move(pBack)));
+    EXPECT_TRUE(Succeeded(AttachTo(pRider, pBack, false)));
     EXPECT_EQ(f.pCuller->GetMeshCount(), 1u);
     EXPECT_FALSE(Contains(Query(*f.pCuller).Meshes, pMesh.Get()));
 }
@@ -295,14 +297,13 @@ TEST(WorldCullerTest, ElementsEmplacedAndRemoved)
     EXPECT_TRUE(Query(*f.pCuller).Meshes.empty()) << "Emplaced behind the camera";
 }
 
-// Many nodes added, moved, and reparented between queries are each found where they are.
+// Many nodes added and moved between queries are each found where they are.
 TEST(WorldCullerTest, ChurnBetweenQueries)
 {
     CullerFixture f;
     auto pTriangle = MakeTriangle(f.pDevice, kOrigin);
     std::vector<Gem::TGemPtr<XSceneNode>> nodes;
     std::vector<Gem::TGemPtr<XMeshInstance>> meshes;
-    auto pAside = MakeNode(f.pRoot, kOrigin);
     for (int i = 0; i < 200; ++i)
     {
         const float x = (i % 2) ? 10.0f + float(i % 50) : -10.0f - float(i % 50);
@@ -313,18 +314,12 @@ TEST(WorldCullerTest, ChurnBetweenQueries)
 
     for (int round = 0; round < 3; ++round)
     {
-        // Every node crosses to the other side, and every fourth one moves under another parent
-        // and back
+        // Every node crosses to the other side
         for (size_t i = 0; i < nodes.size(); ++i)
         {
             FloatVector4 position = nodes[i]->GetLocalTranslation();
             position.V[0] = -position.V[0];
             nodes[i]->SetLocalTranslation(position);
-            if (i % 4 == 0)
-            {
-                EXPECT_TRUE(Succeeded(nodes[i]->Move(pAside)));
-                EXPECT_TRUE(Succeeded(nodes[i]->Move(f.pRoot)));
-            }
         }
         const Found found = Query(*f.pCuller);
         size_t expected = 0;

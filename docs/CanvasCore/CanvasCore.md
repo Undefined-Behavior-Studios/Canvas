@@ -22,9 +22,9 @@ Every interface follows the CanvasCore [thread rules](../../src/CanvasCore/READM
 | [`XObject`](XObject.md)                           | An object registered with an engine        |
 | [`XPlugin`](XPlugin.md)                           | The entry point of a plugin module         |
 | [`XRenderer`](XRenderer.md)                       | Draws frames of views                      |
-| [`XSceneElement`](XSceneElement.md)               | Something a scene node places in a world   |
+| [`XSceneElement`](XSceneElement.md)               | A leaf on a node of a world object         |
 | [`XSceneGraph`](XSceneGraph.md)                   | A world's world objects and background     |
-| [`XSceneNode`](XSceneNode.md)                     | A node in a scene graph                    |
+| [`XSceneNode`](XSceneNode.md)                     | A node of a world object, as an object     |
 | [`XSkeletonInstance`](XSkeletonInstance.md)       | The pose of a skeleton in an instance      |
 | [`XUIElement`](XUIElement.md)                     | Something a UI node draws                  |
 | [`XUIGraph`](XUIGraph.md)                         | A tree of screen-space UI                  |
@@ -90,9 +90,15 @@ Each passes a `printf`-style message to `pLogger->Log` at the `LogLevel` it name
 
 ## Events
 
-The [events](../Events.md) spec describes event types, sources, handlers, delivery, and routing. A value, such as an event argument, is a `Value`:
+The [events](../Events.md) spec describes event types, sources, handlers, delivery, and routing. A value, such as an event argument, is a `Value`, and a node reference in one is a `NodeReference`, a world object, held weakly, and the index of one of its nodes:
 
 ```cpp
+struct NodeReference
+{
+    XWorldObject   *pObject;
+    uint32_t        Index;
+};
+
 struct Value
 {
     ValueType Type;
@@ -103,7 +109,7 @@ struct Value
         float               Float;
         float               Vector[4];  // Vector2, Vector3, Vector4, Color
         const char         *Text;       // String, AssetPath, and Enum, by value name
-        XSceneNode         *pNode;      // NodeReference
+        NodeReference       Node;       // NodeReference
         XBehaviorBinding   *pBinding;   // BindingReference
         XObject            *pObject;   // ObjectReference
     };
@@ -119,7 +125,7 @@ The functions below handle and raise the events of a type that a struct declares
 | `float[4]` | `Vector4`, or the `Color` that `Arg` names |
 | `const char *` | `String`, or the `AssetPath` that `Arg` names; text a handler receives is valid during the handler's call |
 | An enum type | `Enum`, with the value names `Arg` lists in the order of the enum's values |
-| `XSceneNode *`, `XBehaviorBinding *`, `XObject *` | `NodeReference`, `BindingReference`, `ObjectReference` |
+| `NodeReference`, `XBehaviorBinding *`, `XObject *` | `NodeReference`, `BindingReference`, `ObjectReference` |
 
 ```cpp
 struct DoorOpenedEvent

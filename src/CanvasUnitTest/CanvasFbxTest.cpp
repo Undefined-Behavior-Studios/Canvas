@@ -106,7 +106,8 @@ struct ImportedFixture
     ufbx_scene                                    *pRef = nullptr;
     Gem::TGemPtr<XEngine>                          pEngine;
     Gem::TGemPtr<XWorld>                           pNodeWorld;
-    std::vector<Gem::TGemPtr<XSceneNode>>     Nodes;
+    Gem::TGemPtr<XWorldObject>                pNodeObject;    // holds a node for each imported node
+    std::vector<uint32_t>                     NodeIndices;    // pNodeObject's node for each imported node
 
     ~ImportedFixture() { if (pRef) ufbx_free_scene(pRef); }
 
@@ -132,21 +133,31 @@ struct ImportedFixture
         if (!pNodeWorld)
             return false;
 
-        // Each node is made under the root node of a world object at the top level, whose
-        // transform is the identity, and then moved under its parent, which may come later in
-        // the list.
-        XSceneNode *pSceneRoot = EmplaceSceneRoot(pNodeWorld);
-        Nodes.resize(Scene.Nodes.size());
-        for (size_t i = 0; i < Scene.Nodes.size(); ++i)
+        // Each node is appended to a world object at the top level, whose root node's transform
+        // is the identity, after its parent, which may come later in the imported list.
+        EXPECT_TRUE(Succeeded(pNodeWorld->GetSceneGraph()->EmplaceWorldObject(nullptr, "Scene", &pNodeObject)));
+        if (!pNodeObject)
+            return false;
+        NodeIndices.assign(Scene.Nodes.size(), InvalidIndex);
+        std::function<uint32_t(size_t)> append = [&](size_t i)
         {
-            const Fbx::ImportedNode &src = Scene.Nodes[i];
-            EXPECT_TRUE(Succeeded(pSceneRoot->EmplaceChildNode(src.Name.c_str(), &Nodes[i])));
-            Nodes[i]->SetLocalTransform(src.LocalTransform);
-        }
+            if (NodeIndices[i] == InvalidIndex)
+            {
+                const Fbx::ImportedNode &src = Scene.Nodes[i];
+                const uint32_t parent = src.ParentIndex >= 0 ? append(static_cast<size_t>(src.ParentIndex)) : 0;
+                EXPECT_TRUE(Succeeded(pNodeObject->AppendNode(parent, src.Name.c_str(), src.LocalTransform, &NodeIndices[i])));
+            }
+            return NodeIndices[i];
+        };
         for (size_t i = 0; i < Scene.Nodes.size(); ++i)
-            if (Scene.Nodes[i].ParentIndex >= 0)
-                EXPECT_TRUE(Succeeded(Nodes[i]->Move(Nodes[static_cast<size_t>(Scene.Nodes[i].ParentIndex)])));
+            append(i);
         return true;
+    }
+
+    // The world matrix of imported node i.
+    Math::FloatMatrix4x4 NodeGlobal(size_t i) const
+    {
+        return pNodeObject->GetNodeGlobalMatrix(NodeIndices[i]);
     }
 
     // World-space position of the imported node with the given name.
@@ -155,7 +166,7 @@ struct ImportedFixture
         for (size_t i = 0; i < Scene.Nodes.size(); ++i)
             if (Scene.Nodes[i].Name == name)
             {
-                const Math::FloatMatrix4x4 m = Nodes[i]->GetGlobalMatrix();
+                const Math::FloatMatrix4x4 m = NodeGlobal(i);
                 return Math::FloatVector4(m[3][0], m[3][1], m[3][2], 1.0f);
             }
         ADD_FAILURE() << "missing node " << name;
@@ -171,7 +182,7 @@ struct ImportedFixture
         {
             const int32_t meshIndex = Scene.Nodes[i].MeshIndex;
             if (meshIndex >= 0)
-                expected.ExpandToInclude(Scene.Meshes[static_cast<size_t>(meshIndex)].Bounds.Transform(Nodes[i]->GetGlobalMatrix()));
+                expected.ExpandToInclude(Scene.Meshes[static_cast<size_t>(meshIndex)].Bounds.Transform(NodeGlobal(i)));
         }
 
         const Math::AABB &actual = Scene.SceneBounds;
@@ -205,11 +216,11 @@ struct ImportedFixture
     // Every Canvas global matrix must match ufbx's node_to_world.
     void ExpectNodeGlobalsMatch(const ufbx_scene *pScene) const
     {
-        for (size_t i = 0; i < Nodes.size(); ++i)
+        for (size_t i = 0; i < NodeIndices.size(); ++i)
         {
             const ufbx_node *pNode = RefNode(pScene, i);
             ASSERT_NE(nullptr, pNode) << Scene.Nodes[i].Name;
-            EXPECT_LT(RelativeDiff(Nodes[i]->GetGlobalMatrix(), ToRowMatrix(pNode->node_to_world)), kTolerance)
+            EXPECT_LT(RelativeDiff(NodeGlobal(i), ToRowMatrix(pNode->node_to_world)), kTolerance)
                 << "node " << Scene.Nodes[i].Name;
         }
     }
@@ -243,11 +254,11 @@ struct ImportedFixture
     // Every Canvas global matrix, as imported, must match ufbx's bind pose.
     void ExpectBindPoseGlobalsMatch(const ufbx_scene *pScene) const
     {
-        for (size_t i = 0; i < Nodes.size(); ++i)
+        for (size_t i = 0; i < NodeIndices.size(); ++i)
         {
             const ufbx_node *pNode = RefNode(pScene, i);
             ASSERT_NE(nullptr, pNode) << Scene.Nodes[i].Name;
-            EXPECT_LT(RelativeDiff(Nodes[i]->GetGlobalMatrix(), ToRowMatrix(RefBindWorld(pScene, pNode))), kTolerance)
+            EXPECT_LT(RelativeDiff(NodeGlobal(i), ToRowMatrix(RefBindWorld(pScene, pNode))), kTolerance)
                 << "node " << Scene.Nodes[i].Name;
         }
     }
@@ -276,12 +287,12 @@ struct ImportedFixture
                 continue;
 
             const Fbx::ImportedSkin &skin = Scene.Meshes[static_cast<size_t>(meshIndex)].Skin;
-            const Math::FloatMatrix4x4 meshGlobal = Nodes[ni]->GetGlobalMatrix();
+            const Math::FloatMatrix4x4 meshGlobal = NodeGlobal(ni);
             for (size_t c = 0; c < skin.InvBindPoses.size(); ++c)
             {
                 const int32_t bone = skin.BoneNodeIndices[c];
                 ASSERT_GE(bone, 0);
-                const Math::FloatMatrix4x4 palette = skin.InvBindPoses[c] * Nodes[static_cast<size_t>(bone)]->GetGlobalMatrix();
+                const Math::FloatMatrix4x4 palette = skin.InvBindPoses[c] * NodeGlobal(static_cast<size_t>(bone));
                 EXPECT_LT(RelativeDiff(palette, meshGlobal), kTolerance)
                     << "cluster " << c << " bone " << Scene.Nodes[static_cast<size_t>(bone)].Name;
             }
@@ -333,7 +344,7 @@ struct ImportedFixture
             }
         }
         for (size_t i = 0; i < Scene.Nodes.size(); ++i)
-            Nodes[i]->SetLocalTransform(pose[i]);
+            pNodeObject->SetNodeTransform(NodeIndices[i], pose[i]);
 
         const ufbx_anim_stack *pStack = FindStack(clipName);
         ASSERT_NE(nullptr, pStack) << "missing stack for clip " << clipName;
@@ -398,16 +409,16 @@ struct ImportedFixture
             ASSERT_NE(nullptr, pStack) << "missing stack for clip " << clipName;
             const float time = ClipKeyTime(*itClip, true);
 
-            ASSERT_NE(nullptr, pInstance->GetRootNode()->GetAnimationController());
+            ASSERT_NE(nullptr, pInstance->GetAnimationController());
             if (!priorClipName.empty())
             {
                 const auto itPrior = std::find_if(Scene.AnimationClips.begin(), Scene.AnimationClips.end(),
                     [priorClipName](const Fbx::ImportedAnimationClip &c) { return c.Name == priorClipName; });
                 ASSERT_NE(Scene.AnimationClips.end(), itPrior) << "missing clip " << priorClipName;
-                ASSERT_TRUE(Succeeded(pInstance->GetRootNode()->GetAnimationController()->PlayByName(std::string(priorClipName).c_str(), 0.0f)));
+                ASSERT_TRUE(Succeeded(pInstance->GetAnimationController()->PlayByName(std::string(priorClipName).c_str(), 0.0f)));
                 ASSERT_TRUE(Succeeded(pWorld->Update(ClipKeyTime(*itPrior, true))));
             }
-            ASSERT_TRUE(Succeeded(pInstance->GetRootNode()->GetAnimationController()->PlayByName(std::string(clipName).c_str(), 0.0f)));
+            ASSERT_TRUE(Succeeded(pInstance->GetAnimationController()->PlayByName(std::string(clipName).c_str(), 0.0f)));
             ASSERT_TRUE(Succeeded(pWorld->Update(time)));
 
             posed.reset(ufbx_evaluate_scene(pRef, pStack->anim, pStack->time_begin + time, nullptr, nullptr));
@@ -419,7 +430,7 @@ struct ImportedFixture
         // The instance's scene nodes by name, and its skeleton instances.
         std::unordered_map<std::string, XSceneNode *> sceneNodes;
         std::vector<XSkeletonInstance *> skeletons;
-        std::vector<XSceneNode *> stack{ pInstance->GetRootNode() };
+        std::vector<XSceneNode *> stack{ pInstance->GetRootSceneNode() };
         while (!stack.empty())
         {
             XSceneNode *pNode = stack.back();
@@ -473,7 +484,7 @@ struct ImportedFixture
             }
             else
             {
-                EXPECT_LT(RelativeDiff(world, Nodes[ni]->GetGlobalMatrix()), kTolerance) << "node " << Scene.Nodes[ni].Name;
+                EXPECT_LT(RelativeDiff(world, NodeGlobal(ni)), kTolerance) << "node " << Scene.Nodes[ni].Name;
             }
         }
 
@@ -518,7 +529,7 @@ struct ImportedFixture
                 const size_t bone = static_cast<size_t>(skin.BoneNodeIndices[c]);
                 const Math::FloatMatrix4x4 expected = pSkin
                     ? ToRowMatrix(pSkin->clusters.data[c]->geometry_to_world)
-                    : skin.InvBindPoses[c] * Nodes[bone]->GetGlobalMatrix();
+                    : skin.InvBindPoses[c] * NodeGlobal(bone);
                 EXPECT_LT(RelativeDiff(palette[c], expected), kTolerance)
                     << "cluster " << c << " bone " << Scene.Nodes[bone].Name;
             }
@@ -545,7 +556,7 @@ struct ImportedFixture
             {
                 const int32_t bone = skin.BoneNodeIndices[c];
                 ASSERT_GE(bone, 0);
-                const Math::FloatMatrix4x4 palette = skin.InvBindPoses[c] * Nodes[static_cast<size_t>(bone)]->GetGlobalMatrix();
+                const Math::FloatMatrix4x4 palette = skin.InvBindPoses[c] * NodeGlobal(static_cast<size_t>(bone));
                 EXPECT_LT(RelativeDiff(palette, ToRowMatrix(pSkin->clusters.data[c]->geometry_to_world)), kTolerance)
                     << "cluster " << c << " bone " << Scene.Nodes[static_cast<size_t>(bone)].Name;
             }
@@ -773,14 +784,14 @@ TEST(CanvasFbxTest, NodesHaveUnitScale)
         if (!f.Load(asset))
             continue;
         anyLoaded = true;
-        for (size_t i = 0; i < f.Nodes.size(); ++i)
+        for (size_t i = 0; i < f.NodeIndices.size(); ++i)
         {
             const Math::FloatVector4 s = f.Scene.Nodes[i].LocalTransform.Scale;
             EXPECT_NEAR(s.X, 1.0f, 1e-4f) << f.Scene.Nodes[i].Name;
             EXPECT_NEAR(s.Y, 1.0f, 1e-4f) << f.Scene.Nodes[i].Name;
             EXPECT_NEAR(s.Z, 1.0f, 1e-4f) << f.Scene.Nodes[i].Name;
 
-            const Math::FloatMatrix4x4 world = f.Nodes[i]->GetGlobalMatrix();
+            const Math::FloatMatrix4x4 world = f.NodeGlobal(i);
             for (int row = 0; row < 3; ++row)
             {
                 const Math::FloatVector4 axis(world[row][0], world[row][1], world[row][2], 0.0f);
