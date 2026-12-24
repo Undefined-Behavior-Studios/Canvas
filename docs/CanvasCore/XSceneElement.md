@@ -1,8 +1,8 @@
 # XSceneElement
 
-Something a [scene node](XSceneNode.md) places in a world, such as a mesh, a light, or a camera. An element on a node takes its position and orientation from the node's global matrix. A node retains the elements on it, and an element refers to its node weakly.
+A leaf on a node of a [world object](XWorldObject.md), such as a mesh, a light, or a camera. An element sits at its node, with no transform of its own, and takes its position and orientation from the node's global matrix. It belongs to its world object for its whole life. Its world object and its node retain it, and it refers to its node weakly.
 
-Inherits [`XObject`](XObject.md). The scene elements are [`XCamera`](XCamera.md), [`XLight`](XLight.md), [`XMeshInstance`](XMeshInstance.md), and [`XSkeletonInstance`](XSkeletonInstance.md). A node makes each element on it with its `Emplace` methods, such as [`XSceneNode::EmplaceCamera`](XSceneNode.md#emplacecamera-emplacelight-emplacemeshinstance), and [`XSceneNode::RemoveSceneElement`](XSceneNode.md#removesceneelement) takes one off.
+Inherits [`XObject`](XObject.md). The scene elements are [`XCamera`](XCamera.md), [`XLight`](XLight.md), [`XMeshInstance`](XMeshInstance.md), and [`XSkeletonInstance`](XSkeletonInstance.md). A world object makes each element on its nodes with its `Emplace` methods, such as [`XWorldObject::EmplaceCamera`](XWorldObject.md#emplacecamera-emplacelight-emplacemeshinstance), and [`XWorldObject::RemoveSceneElement`](XWorldObject.md#removesceneelement) takes one off; a [scene node](XSceneNode.md)'s `Emplace` methods and `RemoveSceneElement` do the same on that node.
 
 ## Node
 
@@ -13,6 +13,15 @@ XSceneNode *GetAttachedNode();
 ```
 
 Returns a weak pointer to the node the element is on, or `nullptr` once it is off its node: after `RemoveSceneElement` takes it off, or once its node is destroyed. An element off its node stays off it.
+
+### GetWorldObject, GetNode
+
+```cpp
+XWorldObject *GetWorldObject();
+uint32_t GetNode();
+```
+
+`GetWorldObject` returns a weak pointer to the world object the element is on, and `GetNode` the index of its node in that world object's nodes. Once `RemoveSceneElement` takes the element off, they return `nullptr` and `InvalidIndex`.
 
 ### NotifyNodeContextChanged
 

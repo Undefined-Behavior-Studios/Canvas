@@ -166,7 +166,7 @@ TEST(RendererTest, SceneGraphFollowsTheView)
     Gem::TGemPtr<XWorldObject> pCameraObject;
     ASSERT_TRUE(Succeeded(pWorld->GetSceneGraph()->EmplaceWorldObject(nullptr, "CameraRig", &pCameraObject)));
     Gem::TGemPtr<XSceneNode> pCameraNode;
-    auto pCamera = AddCamera(pCameraObject->GetRootNode(), pCameraNode);
+    auto pCamera = AddCamera(pCameraObject->GetRootSceneNode(), pCameraNode);
     auto pAhead = AddTriangle(f, pRoot, FloatVector4(10.0f, 0.0f, 0.0f, 1.0f));
     auto pBehind = AddTriangle(f, pRoot, FloatVector4(-20.0f, 0.0f, 0.0f, 1.0f));
     Gem::TGemPtr<XLight> pPoint;

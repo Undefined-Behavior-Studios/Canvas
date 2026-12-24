@@ -92,7 +92,15 @@ inline Canvas::XSceneNode *EmplaceSceneRoot(Canvas::XWorld *pWorld, const char *
 {
     Gem::TGemPtr<Canvas::XWorldObject> pObject;
     EXPECT_TRUE(Gem::Succeeded(pWorld->GetSceneGraph()->EmplaceWorldObject(nullptr, name, &pObject)));
-    return pObject ? pObject->GetRootNode() : nullptr;
+    return pObject ? pObject->GetRootSceneNode() : nullptr;
+}
+
+// Attaches pObject to pNode, a scene node of another world object, or returns it to the top level
+// when pNode is nullptr, with XWorldObject::Move.
+inline Gem::Result AttachTo(Canvas::XWorldObject *pObject, Canvas::XSceneNode *pNode, bool keepWorldTransform)
+{
+    return pNode ? pObject->Move(pNode->GetWorldObject(), pNode->GetIndex(), keepWorldTransform)
+                 : pObject->Move(nullptr, 0, keepWorldTransform);
 }
 
 inline Gem::Result CreateTestUIGraph(Canvas::XEngine *pEngine, Canvas::XUIGraph **ppGraph)

@@ -21,6 +21,8 @@
 namespace Canvas
 {
 
+class CWorldObject;
+
 //------------------------------------------------------------------------------------------------
 #ifdef _MSC_VER
 #pragma warning(push)
@@ -193,10 +195,10 @@ public: // XWorldObjectTemplate methods
         return m_Content.Bounds;
     }
 
-    // Makes an instance under pInstanceRoot, a node with no children and no elements: the nodes
-    // and elements of the template, and, when the template has clips, the instance's animation
-    // controller, which pInstanceRoot holds.
-    Gem::Result Instantiate(CSceneNode *pInstanceRoot);
+    // Makes an instance in pObject, a world object with its root node alone, the instance root:
+    // the nodes and elements of the template, template node i as its node i + 1, and, when the
+    // template has clips, the instance's animation controller, which pObject holds.
+    Gem::Result Instantiate(CWorldObject *pObject);
 };
 
 }

@@ -24,7 +24,7 @@ struct DoorOpenedEvent
     const char *Label = nullptr;
     const char *Sound = nullptr;
     Swing Direction = Swing::Inward;
-    Canvas::XSceneNode *Hinge = nullptr;
+    Canvas::NodeReference Hinge = {};
     Canvas::XObject *Opener = nullptr;
     float Offset[2] = {};
 
@@ -249,8 +249,8 @@ TEST(CanvasEventsTest, Arguments)
     ASSERT_TRUE(Succeeded(Canvas::RegisterEventType<DoorOpenedEvent>(pEngine, &opened)));
     Gem::TGemPtr<Canvas::XWorldObject> pDoor;
     ASSERT_TRUE(Succeeded(pWorld->GetSceneGraph()->EmplaceWorldObject(nullptr, "Door", &pDoor)));
-    Gem::TGemPtr<Canvas::XSceneNode> pHinge;
-    ASSERT_TRUE(Succeeded(EmplaceSceneRoot(pWorld)->EmplaceChildNode("Hinge", &pHinge)));
+    uint32_t hinge = Canvas::InvalidIndex;
+    ASSERT_TRUE(Succeeded(pDoor->AppendNode(0, "Hinge", Canvas::Transform{}, &hinge)));
     Gem::TGemPtr<Canvas::XEventSource> pSource = GetSource(pDoor);
 
     // A handler receives the struct's members, the event, and its state
@@ -265,7 +265,7 @@ TEST(CanvasEventsTest, Arguments)
     sent.Label = "Front";
     sent.Sound = "Doors/creak.wav";
     sent.Direction = Swing::Outward;
-    sent.Hinge = pHinge;
+    sent.Hinge = { pDoor, hinge };
     sent.Opener = pDoor;
     sent.Offset[0] = 3.0f;
     sent.Offset[1] = -4.0f;
@@ -292,7 +292,8 @@ TEST(CanvasEventsTest, Arguments)
             EXPECT_STREQ("Front", args.Label);
             EXPECT_STREQ("Doors/creak.wav", args.Sound);
             EXPECT_EQ(Swing::Outward, args.Direction);
-            EXPECT_EQ(pHinge.Get(), args.Hinge);
+            EXPECT_EQ(pDoor.Get(), args.Hinge.pObject);
+            EXPECT_EQ(hinge, args.Hinge.Index);
             EXPECT_EQ(static_cast<Canvas::XObject *>(pDoor.Get()), args.Opener);
         })));
     ASSERT_TRUE(Succeeded(Canvas::RaiseEvent(pDoor.Get(), sent)));

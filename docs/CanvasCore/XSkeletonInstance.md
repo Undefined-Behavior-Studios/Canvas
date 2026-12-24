@@ -53,7 +53,7 @@ Returns the matrix of the bone at `index` in skeleton space, relative to the ske
 
 ## Sockets
 
-A **socket** is a scene node of the instance that follows a bone: a child of the skeleton instance's node, with a transform relative to the bone, which its [template node](XAssetLibrary.md#nodes) gives it. Content placed under a socket follows the bone. A socket follows its bone while it is a child of the skeleton instance's node; a socket moved elsewhere keeps its last transform.
+A **socket** is a scene node of the instance that follows a bone: a child of the skeleton instance's node, with a transform relative to the bone, which its [template node](XAssetLibrary.md#nodes) gives it. Content placed under a socket follows the bone.
 
 A socket's local transform is the bone's composed transform times the socket's transform relative to the bone. The translation is exact. The rotation and the scale compose the bone's and its ancestors' rotations and scales separately, as [`XSceneNode::GetGlobalRotation`](XSceneNode.md#getglobalrotation) does, and match the bone matrix when every ancestor's scale is uniform.
 

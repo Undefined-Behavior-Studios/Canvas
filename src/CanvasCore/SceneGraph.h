@@ -30,6 +30,8 @@ public:
 
 public:
     GEMMETHOD_(XSceneNode *, GetAttachedNode)() final;
+    GEMMETHOD_(XWorldObject *, GetWorldObject)() final;
+    GEMMETHOD_(uint32_t, GetNode)() final;
     GEMMETHOD(NotifyNodeContextChanged)(_In_ XSceneNode *pNode)
     {
         m_pNode = pNode;
@@ -102,7 +104,6 @@ protected:
     Math::FloatMatrix4x4 m_GlobalMatrix;
 
     std::vector<Gem::TGemPtr<XSceneElement>> m_Elements;
-    Gem::TGemPtr<XAnimationController> m_pAnimationController;
 
 public:
     BEGIN_GEM_INTERFACE_MAP()
@@ -121,7 +122,6 @@ public:
 
 public: // XSceneNode methods
     GEMMETHOD(EmplaceChildNode)(_In_opt_z_ const char *name, _Out_opt_ XSceneNode **ppNode) final;
-    GEMMETHOD(Move)(_In_ XSceneNode *pNewParent, _In_opt_ XSceneNode *pBefore = nullptr) final;
     GEMMETHOD(EmplaceCamera)(const CameraDesc &desc, _In_opt_z_ const char *name, _Out_opt_ XCamera **ppCamera) final;
     GEMMETHOD(EmplaceLight)(const LightDesc &desc, _In_opt_z_ const char *name, _Out_opt_ XLight **ppLight) final;
     GEMMETHOD(EmplaceMeshInstance)(_In_opt_ XGfxMeshData *pMeshData, _In_opt_z_ const char *name, _Out_opt_ XMeshInstance **ppMeshInstance) final;
@@ -134,7 +134,6 @@ public: // XSceneNode methods
 
     GEMMETHOD_(uint32_t, GetElementCount)() final { return static_cast<uint32_t>(m_Elements.size()); }
     GEMMETHOD_(XSceneElement *, GetElement)(uint32_t index) final { return m_Elements[index].Get(); }
-    GEMMETHOD_(XAnimationController *, GetAnimationController)() final { return m_pAnimationController.Get(); }
 
     GEMMETHOD_(const Transform &, GetLocalTransform)() const final
     {
@@ -245,16 +244,15 @@ public: // XSceneNode methods
     }
 
 
-    // Updates this node's animation controller, then the elements bound to this node, in binding
-    // order, then each child in order, leaving out the children that belong to another world
-    // object, with their subtrees: the nodes that belong to this node's world object.  Returns
-    // the first failure, and updates nothing after it.
-    Gem::Result UpdateObjectNodes(float dtime);
-
-    // The controller that instantiation puts on an instance root.
-    void SetAnimationController(XAnimationController *pController) { m_pAnimationController = pController; }
+    // Updates the elements bound to this node, in binding order.  Returns the first failure, and
+    // updates nothing after it.
+    Gem::Result UpdateElements(float dtime);
 
     GEMMETHOD_(XWorldObject *, GetWorldObject)() final;
+
+    // The node's index in its world object's nodes, set by the world object.
+    GEMMETHOD_(uint32_t, GetIndex)() final { return m_Index; }
+    void SetIndex(uint32_t index) { m_Index = index; }
 
     // The world object this node belongs to, or nullptr for a world's root node.  Cleared by the
     // world object when it is destroyed.
@@ -311,6 +309,7 @@ private:
     static constexpr uint32_t kNotChanged = UINT32_MAX;
 
     CWorldObject *m_pWorldObject = nullptr; // Weak pointer
+    uint32_t m_Index = InvalidIndex;
     bool m_IsWorldRoot = false;
     CSceneGraph *m_pRootSceneGraph = nullptr; // Weak pointer
 
@@ -343,6 +342,18 @@ template<class _Base>
 GEMMETHODIMP_(XSceneNode *) TSceneElement<_Base>::GetAttachedNode()
 {
     return m_pNode;
+}
+
+template<class _Base>
+GEMMETHODIMP_(XWorldObject *) TSceneElement<_Base>::GetWorldObject()
+{
+    return m_pNode ? m_pNode->GetWorldObject() : nullptr;
+}
+
+template<class _Base>
+GEMMETHODIMP_(uint32_t) TSceneElement<_Base>::GetNode()
+{
+    return m_pNode ? static_cast<CSceneNode *>(m_pNode)->GetIndex() : InvalidIndex;
 }
 
 template<class _Base>

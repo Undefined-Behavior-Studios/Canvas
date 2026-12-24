@@ -7,6 +7,7 @@
 #include "WorldObjectTemplate.h"
 #include "Animation.h"
 #include "Mesh.h"
+#include "WorldObject.h"
 #include "CanvasGfx.h"
 
 namespace Canvas
@@ -474,8 +475,9 @@ Gem::Result CWorldObjectTemplate::Create(XEngine *pEngine, const WorldObjectTemp
 }
 
 //------------------------------------------------------------------------------------------------
-Gem::Result CWorldObjectTemplate::Instantiate(CSceneNode *pInstanceRoot)
+Gem::Result CWorldObjectTemplate::Instantiate(CWorldObject *pObject)
 {
+    CSceneNode *pInstanceRoot = pObject->GetRoot();
     try
     {
         // One scene node per template node.  Nodes are listed parents first, and are made under
@@ -545,7 +547,7 @@ Gem::Result CWorldObjectTemplate::Instantiate(CSceneNode *pInstanceRoot)
             pCtrl.Attach(pRaw);
 
             pCtrl->BuildFromTemplate(this, m_Content.AnimTargets, m_Content.AnimClips, nodes, skeletons);
-            pInstanceRoot->SetAnimationController(pCtrl.Get());
+            pObject->SetAnimationController(pCtrl.Get());
         }
 
         // Place sockets at their bones' rest pose before the first update.

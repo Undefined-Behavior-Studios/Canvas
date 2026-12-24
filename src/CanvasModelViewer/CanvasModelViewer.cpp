@@ -463,7 +463,7 @@ class CApp
         Gem::ThrowGemError(pWorld->GetSceneGraph()->EmplaceWorldObject(nullptr, "DefaultLights", &pLights));
 
         Gem::TGemPtr<Canvas::XSceneNode> pAmbientNode;
-        Gem::ThrowGemError(pLights->GetRootNode()->EmplaceChildNode("DefaultAmbientLightNode", &pAmbientNode));
+        Gem::ThrowGemError(pLights->GetRootSceneNode()->EmplaceChildNode("DefaultAmbientLightNode", &pAmbientNode));
         Gem::ThrowGemError(pAmbientNode->EmplaceLight(ambient, "DefaultAmbientLight", &m_pAmbientLight));
 
         Canvas::LightDesc sun;
@@ -473,7 +473,7 @@ class CApp
 
         // A directional light emits along its node's +X (forward) row.
         Gem::TGemPtr<Canvas::XSceneNode> pSunNode;
-        Gem::ThrowGemError(pLights->GetRootNode()->EmplaceChildNode("DefaultSunLightNode", &pSunNode));
+        Gem::ThrowGemError(pLights->GetRootSceneNode()->EmplaceChildNode("DefaultSunLightNode", &pSunNode));
         Gem::ThrowGemError(pSunNode->EmplaceLight(sun, "DefaultSunLight", &m_pSunLight));
         {
             const Canvas::Math::FloatVector4 up(0.0f, 0.0f, 1.0f, 0.0f);
@@ -589,7 +589,7 @@ class CApp
         m_pInstance = pInstance;
 
         // Store animation controller (null for static models with no clips)
-        if (Canvas::XAnimationController *pAnimCtrl = pInstance->GetRootNode()->GetAnimationController())
+        if (Canvas::XAnimationController *pAnimCtrl = pInstance->GetAnimationController())
         {
             m_pAnimCtrl = pAnimCtrl;
             m_pAnimCtrl->ResetToBindPose();
@@ -623,7 +623,7 @@ class CApp
         // Camera selection: the viewer looks through the instance's first
         // camera, in pre-order, or else frames a default camera
         // -----------------------------------------------------------------
-        Canvas::XCamera *pSelectedCamera = FindCamera(pInstance->GetRootNode());
+        Canvas::XCamera *pSelectedCamera = FindCamera(pInstance->GetRootSceneNode());
 
         if (pSelectedCamera)
         {
@@ -793,7 +793,7 @@ public:
             // The camera is a world object of its own, which the camera controls move by its root node
             Gem::TGemPtr<Canvas::XWorldObject> pCameraObject;
             Gem::ThrowGemError(pWorld->GetSceneGraph()->EmplaceWorldObject(nullptr, "MainCameraNode", &pCameraObject));
-            Gem::TGemPtr<Canvas::XSceneNode> pCameraNode = pCameraObject->GetRootNode();
+            Gem::TGemPtr<Canvas::XSceneNode> pCameraNode = pCameraObject->GetRootSceneNode();
             Gem::TGemPtr<Canvas::XCamera> pCamera;
             Gem::ThrowGemError(pCameraNode->EmplaceCamera(cameraDesc, "MainCamera", &pCamera));
             

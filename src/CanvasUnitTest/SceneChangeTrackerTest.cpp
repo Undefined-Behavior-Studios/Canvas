@@ -213,7 +213,7 @@ TEST(SceneStructureListenerTest, ReportsStructureChanges)
     EXPECT_TRUE(Succeeded(pWorld->GetSceneGraph()->EmplaceWorldObject(nullptr, "Object", &pObject)));
     EXPECT_EQ(listener.Take(), Calls{ "Added Object" });
 
-    auto pBranch = MakeNamedChild(pObject->GetRootNode(), "Branch");
+    auto pBranch = MakeNamedChild(pObject->GetRootSceneNode(), "Branch");
     auto pLeafA = MakeNamedChild(pBranch, "LeafA");
     auto pLeafB = MakeNamedChild(pBranch, "LeafB");
     EXPECT_EQ(listener.Take(), (Calls{ "Added Branch", "Added LeafA", "Added LeafB" }));
@@ -223,9 +223,7 @@ TEST(SceneStructureListenerTest, ReportsStructureChanges)
     EXPECT_EQ(listener.Take(), Calls{ "Bound to LeafA" });
 
     pLeafA->SetLocalTranslation(kOffset);
-    EXPECT_TRUE(Succeeded(pLeafB->Move(pBranch, pLeafA)));
-    EXPECT_TRUE(Succeeded(pLeafA->Move(pLeafB)));
-    EXPECT_EQ(listener.Take(), Calls{}) << "A transform change, a reorder, and a move";
+    EXPECT_EQ(listener.Take(), Calls{}) << "A transform change";
 
     Gem::TGemPtr<XMeshInstance> pMesh;
     EXPECT_TRUE(Succeeded(pLeafB->EmplaceMeshInstance(nullptr, nullptr, &pMesh)));

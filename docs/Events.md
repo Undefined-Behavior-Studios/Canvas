@@ -43,6 +43,12 @@ A value has one of these value types:
 | `ObjectReference` | A Canvas object, such as a world object, a world, or a world request, which its user queries for the interface it needs | The world object a world released |
 
 ```cpp
+struct NodeReference
+{
+    XWorldObject   *pObject;
+    uint32_t        Index;
+};
+
 struct Value
 {
     ValueType Type;
@@ -54,11 +60,7 @@ struct Value
         float               Float;
         float               Vector[4];  // Vector2, Vector3, Vector4, Color
         const char         *Text;       // String, AssetPath, and Enum, by value name
-        struct
-        {
-            XWorldObject   *pObject;
-            uint32_t        Index;
-        }                   Node;       // NodeReference
+        NodeReference       Node;       // NodeReference
         XBehaviorBinding   *pBinding;   // BindingReference
         XObject      *pObject;    // ObjectReference
     };

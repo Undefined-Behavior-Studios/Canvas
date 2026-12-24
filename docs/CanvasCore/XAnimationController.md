@@ -2,7 +2,7 @@
 
 The playback of a [world object template](XWorldObjectTemplate.md)'s animation clips in one instance of the template. A controller animates its instance's nodes and skeleton instances, its **targets**, and holds its own playback state: the active clip, the time in it, and any cross-fade. The clips' keyframes are shared by every instance of the template, so instances of one template animate independently, each at its own point in its own clip. A controller is not a scene element: it has no bounds and is on no node.
 
-Inherits `XObject`. Created by [`XSceneGraph::EmplaceWorldObject`](XSceneGraph.md#emplaceworldobject) for an instance of a template that has animation clips, and held by the instance root, whose [`XSceneNode::GetAnimationController`](XSceneNode.md#getanimationcontroller) returns it. The controller animates the nodes of that instance, wherever the instance root is.
+Inherits `XObject`. Created by [`XSceneGraph::EmplaceWorldObject`](XSceneGraph.md#emplaceworldobject) for an instance of a template that has animation clips, and held by the instance's world object, whose [`XWorldObject::GetAnimationController`](XWorldObject.md#getanimationcontroller) returns it. The controller animates the nodes of that instance, wherever the world object is attached.
 
 ## Clips
 
@@ -54,7 +54,7 @@ Stops playback and sets every target to its value at instantiation.
 Gem::Result Update(float dtime);
 ```
 
-While a clip plays, advances its time by `dtime` seconds, wrapping at the clip's duration, and writes the clip's values, or the cross-faded values, onto the targets. [`XWorld::Update`](XWorld.md#update) calls it for each node of an active world object that holds a controller, before it updates the elements on that node.
+While a clip plays, advances its time by `dtime` seconds, wrapping at the clip's duration, and writes the clip's values, or the cross-faded values, onto the targets. [`XWorld::Update`](XWorld.md#update) calls it for each active world object that holds a controller, before it updates the world object's scene elements.
 
 ### GetActiveClipIndex, GetTime, SetTime, IsPlaying
 

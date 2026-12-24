@@ -236,6 +236,14 @@ enum class ValueType : uint32_t
 };
 
 //------------------------------------------------------------------------------------------------
+// A node: a world object, held weakly, and the index of one of its nodes.
+struct NodeReference
+{
+    XWorldObject   *pObject;
+    uint32_t        Index;
+};
+
+//------------------------------------------------------------------------------------------------
 // One typed value, such as an event argument.  A reference value is a weak pointer.
 struct Value
 {
@@ -247,7 +255,7 @@ struct Value
         float               Float;
         float               Vector[4];  // Vector2, Vector3, Vector4, Color
         const char         *Text;       // String, AssetPath, and Enum, by value name
-        XSceneNode         *pNode;      // NodeReference
+        NodeReference       Node;       // NodeReference
         XBehaviorBinding   *pBinding;   // BindingReference
         XObject            *pObject;   // ObjectReference
     };
@@ -486,7 +494,8 @@ constexpr uint32_t AnimationValueComponents(AnimationValueType type) noexcept
 }
 
 // What an animation target is, and the value type of every type but Value.  A scene node
-// target is the scene node that XSceneGraph::EmplaceWorldObject makes for template node Index; a
+// target is node Index + 1 of the instance, the node XSceneGraph::EmplaceWorldObject makes for
+// template node Index; a
 // bone target is bone Index of the skeleton instance for skeleton SkeletonIndex.
 enum class AnimationTargetType : uint32_t
 {
@@ -555,9 +564,9 @@ static constexpr uint32_t InvalidClipIndex = UINT32_MAX;
 //------------------------------------------------------------------------------------------------
 // XAnimationController - a behavior that animates the nodes and skeleton instances of a
 // world object template's instance from baked animation clips.  It is not a spatial element: it has no bounds and is
-// on no node.  The instance root node holds it, and XWorld::Update ticks it, while
-// updating the world object the node belongs to, before the elements on that node, so
-// animated values are in place before they are observed.
+// on no node.  The instance's world object holds it (see XWorldObject::GetAnimationController),
+// and XWorld::Update ticks it while updating that world object, before the world object's
+// scene elements, so animated values are in place before they are observed.
 //
 // One controller is created per instance of a template and holds its own playback state
 // (time, active clip, blend), while the heavy keyframe data is shared on the template.  This
@@ -659,20 +668,13 @@ XAnimation : public Gem::XGeneric
 struct
 XSceneNode : public XObject
 {
-    GEM_INTERFACE_DECLARE(XSceneNode, 0x95F6B2B0696C3BE4);
+    GEM_INTERFACE_DECLARE(XSceneNode, 0x4C64AA88C65079A6);
 
     // Makes a node as this node's last child, which retains it, and which belongs to this node's
-    // world object for its whole life.  Sets *ppNode, when ppNode is not nullptr, to a strong
-    // reference to the node, or to nullptr on failure.
+    // world object for its whole life, appended to its nodes, as XWorldObject::AppendNode does.
+    // Sets *ppNode, when ppNode is not nullptr, to a strong reference to the node, or to nullptr
+    // on failure.
     GEMMETHOD(EmplaceChildNode)(_In_opt_z_ const char *name, _Out_opt_ XSceneNode **ppNode) = 0;
-
-    // Moves this node, with its subtree, in one step, transferring its retention from its parent
-    // to pNewParent.  Makes it a child of pNewParent, just before pBefore, or last when pBefore
-    // is nullptr.  The world objects attached to the subtree's nodes move with it.  Returns
-    // Gem::Result::InvalidArg when pNewParent is nullptr or belongs to another world object,
-    // pBefore is not a child of pNewParent, this node is a world object's root node, which moves
-    // with XWorldObject::Attach and AttachToWorld, or pNewParent is in this node's subtree.
-    GEMMETHOD(Move)(_In_ XSceneNode *pNewParent, _In_opt_ XSceneNode *pBefore = nullptr) = 0;
 
     // Each makes an element on this node from desc, or for a mesh instance from pMeshData,
     // which may be nullptr, and this node retains it until RemoveSceneElement.  Sets the out
@@ -712,22 +714,30 @@ XSceneNode : public XObject
     // The elements on this node, in the order they were made
     GEMMETHOD_(uint32_t, GetElementCount)() = 0;
     GEMMETHOD_(XSceneElement *, GetElement)(uint32_t index) = 0;
-    GEMMETHOD_(XAnimationController *, GetAnimationController)() = 0;
 
     // Returns a weak pointer to the world object this node belongs to for its whole life: the
     // world object made with it, for a root node, or the world object of the node it was made
     // under.
     GEMMETHOD_(XWorldObject *, GetWorldObject)() = 0;
+
+    // Returns the node's index in its world object's nodes.
+    GEMMETHOD_(uint32_t, GetIndex)() = 0;
 };
 
 //------------------------------------------------------------------------------------------------
 struct
 XSceneElement : public XObject
 {
-    GEM_INTERFACE_DECLARE(XSceneElement, 0x052A285D8D22D99D);
+    GEM_INTERFACE_DECLARE(XSceneElement, 0x0D953964BFA37BFF);
 
     // Returns a weak pointer to the node the element is on, or nullptr once it is off its node
     GEMMETHOD_(XSceneNode *, GetAttachedNode)() = 0;
+
+    // Returns a weak pointer to the world object the element is on, which it belongs to for its
+    // whole life, and the index of its node in that world object, or nullptr and InvalidIndex
+    // once XWorldObject::RemoveSceneElement takes it off.
+    GEMMETHOD_(XWorldObject *, GetWorldObject)() = 0;
+    GEMMETHOD_(uint32_t, GetNode)() = 0;
 
     // Called by the node when the element is attached or node transforms become dirty
     // This is called both when binding and when transforms invalidate
@@ -809,7 +819,7 @@ extern Gem::Result CANVAS_API LoadPluginLibrary(const char *path, struct XPlugin
 struct
 XCamera : public XSceneElement
 {
-    GEM_INTERFACE_DECLARE(XCamera, 0x4F298CD68081C02F);
+    GEM_INTERFACE_DECLARE(XCamera, 0x9001008F2D79ED7F);
 
     GEMMETHOD_(void, SetNearClip)(float nearClip) = 0;
     GEMMETHOD_(void, SetFarClip)(float nearClip) = 0;
@@ -836,7 +846,7 @@ XCamera : public XSceneElement
 struct
 XLight : public XSceneElement
 {
-    GEM_INTERFACE_DECLARE(XLight, 0x777E7F867E38A83B);
+    GEM_INTERFACE_DECLARE(XLight, 0xDEA62C026BA5A0B2);
 
     // Immutable attributes (set at creation)
     GEMMETHOD_(LightType, GetType)() const = 0;
@@ -907,10 +917,10 @@ XSceneGraph : public XObject
     // Returns a weak pointer to the world that created the scene graph.
     GEMMETHOD_(XWorld *, GetWorld)() = 0;
 
-    // Makes a world object in this scene graph, which retains it until RemoveWorldObject, with a new
-    // root node named after the world object: an instance of pTemplate, whose root node is the
-    // instance root, or, when pTemplate is nullptr, a world object whose root node has no
-    // children and no elements, under which the app builds.  The world object starts active and
+    // Makes a world object in this scene graph, which retains it until RemoveWorldObject, with a
+    // root node, node 0, named after the world object: an instance of pTemplate, whose root node
+    // is the instance root and whose node i + 1 is template node i, or, when pTemplate is
+    // nullptr, a world object with its root node alone, to which the app appends nodes.  The world object starts active and
     // at the top level, and is named name, or after pTemplate when name is nullptr.  ppObject,
     // which may be nullptr, receives a strong reference to it.  Returns Gem::Result::InvalidArg
     // when pTemplate was created by another engine.
@@ -1018,34 +1028,82 @@ XGameSession : public XObject
 
 //------------------------------------------------------------------------------------------------
 // XWorldObject - the identity and state of something in a world, such as an instance of a
-// world object template.  A world object has a root node for its whole life, the top of the
-// scene nodes that belong to it (see XSceneNode::GetWorldObject), which is in its world's scene
-// graph: at the top level, or attached to a node of another world object.  A scene graph retains
-// each of its world objects, and a world object retains its root node; its nodes refer back to it
-// weakly.  Made in a scene graph by XSceneGraph::EmplaceWorldObject, and in that scene graph until
-// it deletes it, after XSceneGraph::RemoveWorldObject or when its world is destroyed.  A world
-// object is an event source, which QueryInterface reaches as XEventSource.
+// world object template.  A world object holds its own nodes, each a name, a local transform,
+// and a parent, in an array ordered parents first and addressed by index.  Node 0 is its root
+// node, whose transform is the world object's, and whose parent is a node of another world
+// object, or none at the top level.  Nodes are never removed or reparented, so an index stays
+// valid for the world object's whole life.  A scene graph retains each of its world objects,
+// and a world object retains the scene elements on its nodes.  Made in a scene graph by
+// XSceneGraph::EmplaceWorldObject, and in that scene graph until it deletes it, after
+// XSceneGraph::RemoveWorldObject or when its world is destroyed.  A world object is an event
+// source, which QueryInterface reaches as XEventSource.
 struct
 XWorldObject : public XObject
 {
-    GEM_INTERFACE_DECLARE(XWorldObject, 0x70CE3B9ECA458389);
+    GEM_INTERFACE_DECLARE(XWorldObject, 0xCAAB124A586377BC);
 
     // Returns a weak pointer to the world the world object is in.
     GEMMETHOD_(XWorld *, GetWorld)() = 0;
 
-    // Returns a weak pointer to the world object's root node.
-    GEMMETHOD_(XSceneNode *, GetRootNode)() = 0;
-    GEMMETHOD_(XSceneNode *, FindNode)(_In_opt_z_ const char *name) = 0;
+    // Returns a weak pointer to the scene node of the world object's root node, node 0.
+    GEMMETHOD_(XSceneNode *, GetRootSceneNode)() = 0;
 
-    // Attaches the world object to pParent, a node of another world object: its root node, with
-    // the root node's subtree, becomes the last child of pParent in one step, keeping either its
-    // local transform or its world transform, and the world objects attached to its nodes move
-    // with it.  Returns Gem::Result::InvalidArg when pParent is nullptr, was created by another
-    // engine, is a node of another world, or is in the root node's subtree.
-    GEMMETHOD(Attach)(_In_ XSceneNode *pParent, bool keepWorldTransform) = 0;
+    // The world object's nodes.  node is less than GetNodeCount; for any other index the getters
+    // return nullptr, InvalidIndex, or the identity, SetNodeTransform changes nothing, and each
+    // logs an error.  FindNode returns the index of the first node named name, or InvalidIndex
+    // when there is none or name is nullptr.  GetNodeParent returns InvalidIndex for node 0,
+    // whose parent is outside the world object.  GetNodeGlobalMatrix is the node's local matrix
+    // times its parent's global matrix (row vectors), and node 0's parent is the node the world
+    // object is attached to.
+    GEMMETHOD_(uint32_t, GetNodeCount)() = 0;
+    GEMMETHOD_(uint32_t, FindNode)(_In_opt_z_ const char *name) = 0;
+    GEMMETHOD_(const char *, GetNodeName)(uint32_t node) = 0;
+    GEMMETHOD_(uint32_t, GetNodeParent)(uint32_t node) = 0;
+    GEMMETHOD_(const Transform &, GetNodeTransform)(uint32_t node) = 0;
+    GEMMETHOD_(void, SetNodeTransform)(uint32_t node, const Transform &transform) = 0;
+    GEMMETHOD_(const Math::FloatMatrix4x4, GetNodeGlobalMatrix)(uint32_t node) = 0;
 
-    // Returns the world object to the top level of its world, as Attach attaches it to a node.
-    GEMMETHOD(AttachToWorld)(bool keepWorldTransform) = 0;
+    // Appends a node named name, with transform as its local transform, whose parent is node
+    // parent of this world object.  Sets *pNode, when pNode is not nullptr, to the new node's
+    // index, or to InvalidIndex on failure.  Returns Gem::Result::InvalidArg when parent is not
+    // one of the world object's nodes.
+    GEMMETHOD(AppendNode)(uint32_t parent, _In_opt_z_ const char *name, const Transform &transform, _Out_opt_ uint32_t *pNode) = 0;
+
+    // Each makes a scene element on node node, from desc, or for a mesh instance from pMeshData,
+    // which may be nullptr.  The world object retains the element until RemoveSceneElement, and
+    // the element belongs to it for its whole life.  Sets the out pointer, when it is not
+    // nullptr, to a strong reference to the element, or to nullptr on failure.  Returns
+    // Gem::Result::InvalidArg when node is not one of the world object's nodes.
+    GEMMETHOD(EmplaceCamera)(const CameraDesc &desc, uint32_t node, _In_opt_z_ const char *name, _Out_opt_ XCamera **ppCamera) = 0;
+    GEMMETHOD(EmplaceLight)(const LightDesc &desc, uint32_t node, _In_opt_z_ const char *name, _Out_opt_ XLight **ppLight) = 0;
+    GEMMETHOD(EmplaceMeshInstance)(_In_opt_ XGfxMeshData *pMeshData, uint32_t node, _In_opt_z_ const char *name, _Out_opt_ XMeshInstance **ppMeshInstance) = 0;
+
+    // Takes pElement off its node and releases the world object's reference to it, which
+    // destroys it unless another strong reference retains it.  Returns Gem::Result::InvalidArg
+    // when pElement is not on one of the world object's nodes.
+    GEMMETHOD(RemoveSceneElement)(_In_ XSceneElement *pElement) = 0;
+
+    // The scene elements on the world object's nodes, in the order they were made.
+    GEMMETHOD_(uint32_t, GetElementCount)() = 0;
+    GEMMETHOD_(XSceneElement *, GetElement)(uint32_t index) = 0;
+
+    // Returns a weak pointer to the world object's animation controller, which instantiation
+    // makes when its template has animation clips, or nullptr.
+    GEMMETHOD_(XAnimationController *, GetAnimationController)() = 0;
+
+    // Attaches the world object to node node of pObject, a world object in the same scene graph:
+    // its root node's parent becomes that node, keeping either the root node's local transform
+    // or its world transform.  Neither world object's nodes change, and the world objects
+    // attached to its nodes move with it.  Move(nullptr, 0, keepWorldTransform) returns it to
+    // the top level.  Returns Gem::Result::InvalidArg when pObject is nullptr and node is not 0,
+    // pObject was created by another engine or is in another scene graph, node is not one of
+    // pObject's nodes, or pObject is this world object or attached to it, directly or in turn.
+    GEMMETHOD(Move)(_In_opt_ XWorldObject *pObject, uint32_t node, bool keepWorldTransform) = 0;
+
+    // Sets *ppObject to a weak pointer to the world object this one is attached to, and *pNode
+    // to the index of the node it is attached to, its root node's parent; nullptr and 0 at the
+    // top level.  Either pointer may be nullptr.
+    GEMMETHOD_(void, GetParent)(_Out_opt_ XWorldObject **ppObject, _Out_opt_ uint32_t *pNode) = 0;
 
     GEMMETHOD_(const char *, GetUniqueName)() = 0;
 };
@@ -1064,13 +1122,11 @@ XWorldObject : public XObject
 // set the socket node's transform.  Content under a socket follows the bone.  Update(dtime),
 // which XWorld::Update calls while updating the world object the skeleton instance's node
 // belongs to, recomputes the bone matrices and socket transforms when the pose changed.
-// A socket node follows its bone while it is a child of the skeleton instance's node; a
-// socket node removed from that node keeps its last transform.
 //------------------------------------------------------------------------------------------------
 struct
 XSkeletonInstance : public XSceneElement
 {
-    GEM_INTERFACE_DECLARE(XSkeletonInstance, 0xD81DEA29DCAB9B47);
+    GEM_INTERFACE_DECLARE(XSkeletonInstance, 0x9F56776DB681F143);
 
     GEMMETHOD_(uint32_t, GetBoneCount)() const = 0;
     GEMMETHOD_(const char *, GetBoneName)(uint32_t index) const = 0;
@@ -1108,7 +1164,7 @@ struct SkinBindingDesc
 struct
 XMeshInstance : public XSceneElement
 {
-    GEM_INTERFACE_DECLARE(XMeshInstance, 0xE612EC957926F7AF);
+    GEM_INTERFACE_DECLARE(XMeshInstance, 0x5E7AED25E5DA0DCB);
 
     GEMMETHOD_(XGfxMeshData *, GetMeshData)() = 0;
     GEMMETHOD_(void, SetMeshData)(XGfxMeshData *pMesh) = 0;
@@ -1712,7 +1768,7 @@ public:
         return AddArg(name, type, member, &Value::Text);
     }
 
-    EventTypeBuilder &Arg(const char *name, XSceneNode *TEvent::*member) { return AddArg(name, ValueType::NodeReference, member, &Value::pNode); }
+    EventTypeBuilder &Arg(const char *name, NodeReference TEvent::*member) { return AddArg(name, ValueType::NodeReference, member, &Value::Node); }
     EventTypeBuilder &Arg(const char *name, XBehaviorBinding *TEvent::*member) { return AddArg(name, ValueType::BindingReference, member, &Value::pBinding); }
     EventTypeBuilder &Arg(const char *name, XObject *TEvent::*member) { return AddArg(name, ValueType::ObjectReference, member, &Value::pObject); }
 

@@ -410,7 +410,7 @@ private:
                      const char* nameHint)
     {
         Gem::TGemPtr<Canvas::XSceneNode> pNode;
-        Gem::ThrowGemError(m_pGarden->GetRootNode()->EmplaceChildNode(nameHint, &pNode));
+        Gem::ThrowGemError(m_pGarden->GetRootSceneNode()->EmplaceChildNode(nameHint, &pNode));
         pNode->SetLocalTranslation(translation);
         pNode->SetLocalScale(scale);
         pNode->SetLocalRotation(rotation);
@@ -500,7 +500,7 @@ private:
                              const char* nodeName)
     {
         Gem::TGemPtr<Canvas::XSceneNode> pNode;
-        Gem::ThrowGemError(m_pGarden->GetRootNode()->EmplaceChildNode(nodeName, &pNode));
+        Gem::ThrowGemError(m_pGarden->GetRootSceneNode()->EmplaceChildNode(nodeName, &pNode));
         pNode->SetLocalTranslation(position);
         pNode->SetLocalRotation(rotation);
         Gem::TGemPtr<Canvas::XLight> pLight;
@@ -728,7 +728,7 @@ private:
         // The camera is a world object of its own, which the camera controls move by its root node
         Gem::TGemPtr<Canvas::XWorldObject> pCameraObject;
         Gem::ThrowGemError(m_pWorld->GetSceneGraph()->EmplaceWorldObject(nullptr, "MainCameraNode", &pCameraObject));
-        m_pCameraNode = pCameraObject->GetRootNode();
+        m_pCameraNode = pCameraObject->GetRootSceneNode();
         Gem::ThrowGemError(m_pCameraNode->EmplaceCamera(desc, "MainCamera", &m_pCamera));
 
         // Spawn well outside the grid for a wide opening view.

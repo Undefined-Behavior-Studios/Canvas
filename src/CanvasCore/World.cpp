@@ -84,7 +84,7 @@ GEMMETHODIMP CSceneGraph::EmplaceWorldObject(XWorldObjectTemplate *pTemplate, co
         Gem::ThrowGemError(TObject<XWorldObject>::CreateAndRegister(&pObject, m_pEngine, name, name));
         // A template instance's nodes go under the world object's root node, its instance root
         if (pTemplate)
-            Gem::ThrowGemError(static_cast<CWorldObjectTemplate *>(pTemplate)->Instantiate(pObject->GetRoot()));
+            Gem::ThrowGemError(static_cast<CWorldObjectTemplate *>(pTemplate)->Instantiate(pObject));
 
         // A world object starts at the top level, and active.  Nothing fails once its root node
         // is in the graph.
@@ -228,34 +228,37 @@ static Gem::Result ReparentKeepingWorld(CSceneNode *pNode, CSceneNode *pParent,
 }
 
 //------------------------------------------------------------------------------------------------
-Gem::Result CSceneGraph::AttachObject(CWorldObject *pObject, XSceneNode *pParentNode, bool keepWorldTransform)
+Gem::Result CSceneGraph::AttachObject(CWorldObject *pObject, CWorldObject *pParentObject, uint32_t node, bool keepWorldTransform)
 {
     CSceneNode *pObjectRoot = pObject->GetRoot();
     CSceneNode *pParent = m_pRoot;
-    if (pParentNode)
+    if (!pParentObject)
     {
-        if (pParentNode->GetEngine() != m_pEngine)
+        if (node != 0)
         {
-            Canvas::LogError(m_pEngine->GetLogger(), "XWorldObject::Attach: the parent node was created by another engine");
-            return Gem::Result::InvalidArg;
-        }
-
-        pParent = static_cast<CSceneNode *>(pParentNode);
-        CWorldObject *pParentObject = pParent->GetWorldObjectImpl();
-        if (!pParentObject || pParentObject->GetSceneGraphImpl() != this)
-        {
-            Canvas::LogError(m_pEngine->GetLogger(), "XWorldObject::Attach: the parent node is in another scene graph");
+            Canvas::LogError(m_pEngine->GetLogger(), "XWorldObject::Move: node %u with no world object; the top level is (nullptr, 0)", node);
             return Gem::Result::InvalidArg;
         }
     }
+    else
+    {
+        if (pParentObject->GetSceneGraphImpl() != this)
+        {
+            Canvas::LogError(m_pEngine->GetLogger(), "XWorldObject::Move: the world object is in another scene graph");
+            return Gem::Result::InvalidArg;
+        }
+        pParent = pParentObject->GetNodeImpl(node, "Move");
+        if (!pParent)
+            return Gem::Result::InvalidArg;
+    }
 
-    // The new parent must be outside the root node's subtree
+    // The new parent is in neither the world object nor a world object attached to it
     for (CSceneNode *pNode = pParent; pNode; pNode = pNode->GetParentNode())
     {
         if (pNode == pObjectRoot)
         {
             Canvas::LogError(m_pEngine->GetLogger(),
-                "XWorldObject::Attach: the parent node is in the world object's root node's subtree");
+                "XWorldObject::Move: the world object is this one or attached to it");
             return Gem::Result::InvalidArg;
         }
     }
