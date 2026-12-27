@@ -32,10 +32,10 @@ Key concepts:
 |-------------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | **XEngine**                         | Root object.  Makes game sessions, holds the asset library, and creates fonts.                                                                                     |
 | **XWorld / XWorldObject**           | A world, its scene graph, and the world objects in it.  Each world object holds its nodes' local rotation (quaternion), translation, and scale in arrays, parents first, and composes their global matrices in one pass. |
-| **XWorldObject**                    | The identity and state of something in a world, such as a template instance.  Made of the scene nodes under its root node.                                         |
-| **XCamera**                         | Perspective camera (FOV, near/far clip, aspect ratio, exposure compensation).  Attaches to a scene node for positioning.                                           |
+| **XWorldObject**                    | The identity and state of something in a world, such as a camera, light or mesh instance.  It holds a hierarchy of nodes, rooted at node 0, and the scene elements on them.     |
+| **XCamera**                         | Perspective camera (FOV, near/far clip, aspect ratio, exposure compensation).  Sits on a node of a world object, which places it.                                  |
 | **XLight**                          | Point, directional, spot, ambient, and area light types with attenuation and spot-angle parameters.                                                                |
-| **XMeshInstance**                   | Draws GPU mesh data on a scene node.                                                                                                                               |
+| **XMeshInstance**                   | Mesh data, and an optional skin, on a node of a world object, which the renderer draws.                                                                            |
 | **XUIGraph / XUINode**              | 2-D UI overlay graph with position inheritance.  Each node draws a box: a background, a border per edge, and rounded corners, anti-aliased.                        |
 | **XUITextElement**                  | Text (SDF-rendered) on a UI node.  Made by `XUINode::EmplaceUITextElement`.                                                                                        |
 | **XFont**                           | TrueType font resource providing metric access (ascender, descender, units-per-em).                                                                                |

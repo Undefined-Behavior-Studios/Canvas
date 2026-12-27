@@ -2,7 +2,7 @@
 
 A leaf on a node of a [world object](XWorldObject.md), such as a mesh, a light, or a camera. An element sits at its node, with no transform of its own, and takes its position and orientation from the node's global matrix. It belongs to its world object for its whole life. Its world object retains it, and it refers to its world object weakly.
 
-Inherits [`XObject`](XObject.md). The scene elements are [`XCamera`](XCamera.md), [`XLight`](XLight.md), [`XMeshInstance`](XMeshInstance.md), and [`XSkeletonInstance`](XSkeletonInstance.md). A world object makes each element on its nodes with its `Emplace` methods, such as [`XWorldObject::EmplaceCamera`](XWorldObject.md#emplacecamera-emplacelight-emplacemeshinstance), and [`XWorldObject::RemoveSceneElement`](XWorldObject.md#removesceneelement) takes one off.
+Inherits [`XObject`](XObject.md). The scene elements are [`XCamera`](XCamera.md), [`XLight`](XLight.md), and [`XMeshInstance`](XMeshInstance.md). A world object makes each element on its nodes with its `Emplace` methods, such as [`XWorldObject::EmplaceCamera`](XWorldObject.md#emplacecamera-emplacelight-emplacemeshinstance), and [`XWorldObject::RemoveSceneElement`](XWorldObject.md#removesceneelement) takes one off.
 
 ## Node
 
@@ -23,7 +23,7 @@ uint32_t GetNode();
 Gem::Result Update(float dtime);
 ```
 
-Brings the element up to date for `dtime` seconds since the last update. [`XWorld::Update`](XWorld.md#update) calls it for each element of an active world object, in the order they were made, after the world object's [animation controller](XAnimationController.md), so the element sees the animated values. A skeleton instance updates its pose and sockets; the other elements change nothing. `XWorld::Update` stops at the first element whose `Update` fails, and returns that element's result.
+Brings the element up to date for `dtime` seconds since the last update. [`XWorld::Update`](XWorld.md#update) calls it for each element of an active world object, in the order they were made, after the world object's [animation controller](XAnimationController.md), so the element sees the animated values. Cameras, lights, and mesh instances change nothing. `XWorld::Update` stops at the first element whose `Update` fails, and returns that element's result.
 
 ## Bounds
 

@@ -30,10 +30,10 @@ bool HasArray(const T *p, uint32_t count)
 
 // Bounds of every mesh at rest, relative to the instance root.  Nodes are listed parents
 // first, so each node's parent global is composed before the node's own.  A skinned vertex
-// blends its bones' palette matrices with its node's global, so a skinned mesh's bounds are
-// the union of its mesh bounds under each bone's rest palette matrix and under its node's
-// global.
-Math::AABB ComputeBounds(const TemplateContent &content, const std::vector<SkeletonPose> &restPoses)
+// blends its bones' palette matrices, so a skinned mesh's bounds are the union of its mesh
+// bounds under its node's global and under each bone's rest palette matrix, the bone's inverse
+// bind matrix times its node's global.
+Math::AABB ComputeBounds(const TemplateContent &content)
 {
     std::vector<Math::FloatMatrix4x4> globals(content.Nodes.size());
     for (size_t i = 0; i < content.Nodes.size(); ++i)
@@ -51,20 +51,8 @@ Math::AABB ComputeBounds(const TemplateContent &content, const std::vector<Skele
         if (local.IsEmpty())
             continue;
         bounds.ExpandToInclude(local.Transform(globals[mesh.NodeIndex]));
-        if (mesh.SkeletonIndex == InvalidIndex)
-            continue;
-
-        const uint32_t skeletonNode = content.Skeletons[mesh.SkeletonIndex].NodeIndex;
-        const Math::FloatMatrix4x4 skeletonGlobal = skeletonNode == InvalidIndex
-            ? Math::FloatMatrix4x4::Identity()
-            : globals[skeletonNode];
-        const SkeletonPose &pose = restPoses[mesh.SkeletonIndex];
-        for (size_t b = 0; b < mesh.SkeletonBoneIndices.size(); ++b)
-        {
-            const Math::FloatMatrix4x4 palette =
-                mesh.InvBindPoses[b] * pose.Matrices[mesh.SkeletonBoneIndices[b]] * skeletonGlobal;
-            bounds.ExpandToInclude(local.Transform(palette));
-        }
+        for (size_t b = 0; b < mesh.BoneNodeIndices.size(); ++b)
+            bounds.ExpandToInclude(local.Transform(mesh.InvBindPoses[b] * globals[mesh.BoneNodeIndices[b]]));
     }
     return bounds;
 }
@@ -73,17 +61,13 @@ Math::AABB ComputeBounds(const TemplateContent &content, const std::vector<Skele
 // Copies a WorldObjectTemplateDesc into a TemplateContent, table by table, validating each entry
 // against the tables it refers to.  Each method returns the result for the first entry at fault,
 // which it logs.  Tables are copied in an order where every table an entry refers to is copied
-// before it: resources, skeletons, nodes, the elements on nodes, animation targets, then clips.
+// before it: resources, nodes, the elements on nodes, animation targets, then clips.
 class CContentBuilder
 {
     XLogger *m_pLogger;
     const char *m_Name;
     const WorldObjectTemplateDesc &m_Desc;
     TemplateContent &m_Content;
-
-    // Rest pose of each skeleton, for placing sockets and computing bounds; parallel to
-    // m_Content.Skeletons.
-    std::vector<SkeletonPose> m_RestPoses;
 
     Gem::Result Fail(Gem::Result result, const char *table, size_t index, const char *problem) const
     {
@@ -122,8 +106,6 @@ public:
         m_Content(content)
     {}
 
-    const std::vector<SkeletonPose> &RestPoses() const { return m_RestPoses; }
-
     Gem::Result CheckTables() const
     {
         if (!HasArray(m_Desc.ppMeshData, m_Desc.MeshDataCount))
@@ -140,8 +122,6 @@ public:
             return FailTable("camera");
         if (!HasArray(m_Desc.pLights, m_Desc.LightCount))
             return FailTable("light");
-        if (!HasArray(m_Desc.pSkeletons, m_Desc.SkeletonCount))
-            return FailTable("skeleton");
         if (!HasArray(m_Desc.pAnimationTargets, m_Desc.AnimationTargetCount))
             return FailTable("animation target");
         if (!HasArray(m_Desc.pAnimationClips, m_Desc.AnimationClipCount))
@@ -164,88 +144,19 @@ public:
         return result;
     }
 
-    Gem::Result CopySkeletons()
-    {
-        m_Content.Skeletons.reserve(m_Desc.SkeletonCount);
-        m_RestPoses.reserve(m_Desc.SkeletonCount);
-        for (uint32_t s = 0; s < m_Desc.SkeletonCount; ++s)
-        {
-            const TemplateSkeletonDesc &src = m_Desc.pSkeletons[s];
-            if (src.BoneCount == 0)
-                return Fail(Gem::Result::InvalidArg, "skeleton", s, "has no bones");
-            if (!src.pBones)
-                return Fail(Gem::Result::BadPointer, "skeleton", s, "has a nullptr bone table");
-            if (src.NodeIndex != InvalidIndex && src.NodeIndex >= m_Desc.NodeCount)
-                return Fail(Gem::Result::OutOfRange, "skeleton", s, "is on a node that does not exist");
-
-            TemplateSkeletonData skeleton;
-            skeleton.Name      = StringOrEmpty(src.Name);
-            skeleton.NodeIndex = src.NodeIndex;
-            skeleton.Bones.reserve(src.BoneCount);
-            std::vector<Transform> rest;
-            rest.reserve(src.BoneCount);
-            for (uint32_t j = 0; j < src.BoneCount; ++j)
-            {
-                // Bones are listed parents first.
-                const TemplateBoneDesc &boneDesc = src.pBones[j];
-                if (boneDesc.ParentIndex != InvalidIndex && boneDesc.ParentIndex >= j)
-                    return Fail(Gem::Result::OutOfRange, "skeleton", s, "has a bone whose parent is not an earlier bone");
-
-                TemplateBoneData bone;
-                bone.Name          = StringOrEmpty(boneDesc.Name);
-                bone.ParentIndex   = boneDesc.ParentIndex;
-                bone.RestTransform = boneDesc.RestTransform;
-                skeleton.Bones.push_back(std::move(bone));
-                rest.push_back(boneDesc.RestTransform);
-            }
-
-            SkeletonPose pose;
-            pose.Compute(skeleton, rest.data());
-            m_Content.Skeletons.push_back(std::move(skeleton));
-            m_RestPoses.push_back(std::move(pose));
-        }
-        return Gem::Result::Success;
-    }
-
     Gem::Result CopyNodes()
     {
         m_Content.Nodes.reserve(m_Desc.NodeCount);
         for (uint32_t i = 0; i < m_Desc.NodeCount; ++i)
         {
             const TemplateNodeDesc &src = m_Desc.pNodes[i];
+            if (src.ParentIndex != InvalidIndex && src.ParentIndex >= i)
+                return Fail(Gem::Result::OutOfRange, "node", i, "has a parent that is not an earlier node");
+
             TemplateNodeData node;
-            node.Name = StringOrEmpty(src.Name);
-
-            if (src.ParentSkeletonIndex == InvalidIndex)
-            {
-                if (src.ParentIndex != InvalidIndex && src.ParentIndex >= i)
-                    return Fail(Gem::Result::OutOfRange, "node", i, "has a parent that is not an earlier node");
-                node.ParentIndex    = src.ParentIndex;
-                node.LocalTransform = src.LocalTransform;
-            }
-            else
-            {
-                // A socket is a child of its skeleton's node, placed at its bone's rest pose;
-                // each instance's skeleton instance moves it with the bone.
-                if (src.ParentIndex != InvalidIndex)
-                    return Fail(Gem::Result::InvalidArg, "node", i, "is a socket with a ParentIndex");
-                if (src.ParentSkeletonIndex >= m_Content.Skeletons.size() ||
-                    src.ParentBoneIndex >= m_Content.Skeletons[src.ParentSkeletonIndex].Bones.size())
-                    return Fail(Gem::Result::OutOfRange, "node", i, "is a socket on a bone that does not exist");
-                const uint32_t skeletonNode = m_Content.Skeletons[src.ParentSkeletonIndex].NodeIndex;
-                if (skeletonNode != InvalidIndex && skeletonNode >= i)
-                    return Fail(Gem::Result::OutOfRange, "node", i, "is a socket on a skeleton that is not on an earlier node");
-
-                node.ParentIndex    = skeletonNode;
-                node.LocalTransform = m_RestPoses[src.ParentSkeletonIndex].SocketTransform(src.ParentBoneIndex, src.LocalTransform);
-
-                TemplateSocketData socket;
-                socket.NodeIndex      = i;
-                socket.SkeletonIndex  = src.ParentSkeletonIndex;
-                socket.BoneIndex      = src.ParentBoneIndex;
-                socket.LocalTransform = src.LocalTransform;
-                m_Content.Sockets.push_back(socket);
-            }
+            node.Name           = StringOrEmpty(src.Name);
+            node.ParentIndex    = src.ParentIndex;
+            node.LocalTransform = src.LocalTransform;
             m_Content.Nodes.push_back(std::move(node));
         }
         return Gem::Result::Success;
@@ -261,35 +172,21 @@ public:
                 return Fail(Gem::Result::OutOfRange, "mesh", i, "is on a node that does not exist");
             if (src.MeshDataIndex >= m_Content.MeshData.size())
                 return Fail(Gem::Result::OutOfRange, "mesh", i, "names mesh data that does not exist");
+            if (!HasArray(src.pBoneNodeIndices, src.BoneCount) || !HasArray(src.pInvBindPoses, src.BoneCount))
+                return Fail(Gem::Result::BadPointer, "mesh", i, "has a nullptr skin table");
+            for (uint32_t b = 0; b < src.BoneCount; ++b)
+                if (src.pBoneNodeIndices[b] >= m_Content.Nodes.size())
+                    return Fail(Gem::Result::OutOfRange, "mesh", i, "has a skin bone on a node that does not exist");
 
             TemplateMeshData mesh;
             mesh.Name          = StringOrEmpty(src.Name);
             mesh.NodeIndex     = src.NodeIndex;
             mesh.MeshDataIndex = src.MeshDataIndex;
-
-            if (src.SkeletonIndex != InvalidIndex)
+            if (src.BoneCount > 0)
             {
-                if (src.SkeletonIndex >= m_Content.Skeletons.size())
-                    return Fail(Gem::Result::OutOfRange, "mesh", i, "names a skeleton that does not exist");
-                if (src.BoneCount == 0)
-                    return Fail(Gem::Result::InvalidArg, "mesh", i, "has a skeleton and no skin bones");
-                if (!src.pSkeletonBoneIndices || !src.pInvBindPoses)
-                    return Fail(Gem::Result::BadPointer, "mesh", i, "has a nullptr skin table");
-
-                const size_t skeletonBoneCount = m_Content.Skeletons[src.SkeletonIndex].Bones.size();
-                for (uint32_t b = 0; b < src.BoneCount; ++b)
-                    if (src.pSkeletonBoneIndices[b] >= skeletonBoneCount)
-                        return Fail(Gem::Result::OutOfRange, "mesh", i, "has a skin bone on a bone that does not exist");
-
-                mesh.SkeletonIndex = src.SkeletonIndex;
-                mesh.SkeletonBoneIndices.assign(src.pSkeletonBoneIndices, src.pSkeletonBoneIndices + src.BoneCount);
+                mesh.BoneNodeIndices.assign(src.pBoneNodeIndices, src.pBoneNodeIndices + src.BoneCount);
                 mesh.InvBindPoses.assign(src.pInvBindPoses, src.pInvBindPoses + src.BoneCount);
             }
-            else if (src.BoneCount != 0 || src.pSkeletonBoneIndices || src.pInvBindPoses)
-            {
-                return Fail(Gem::Result::InvalidArg, "mesh", i, "has skin data and no skeleton");
-            }
-
             m_Content.Meshes.push_back(std::move(mesh));
         }
         return Gem::Result::Success;
@@ -344,18 +241,13 @@ public:
             }
             else
             {
-                const bool isBone = IsBoneTarget(src.Type);
-                if (isBone ? (src.SkeletonIndex >= m_Content.Skeletons.size() ||
-                              src.Index >= m_Content.Skeletons[src.SkeletonIndex].Bones.size())
-                           : src.Index >= m_Content.Nodes.size())
-                    return Fail(Gem::Result::OutOfRange, "animation target", i, "has a transform that does not exist");
+                if (src.Index >= m_Content.Nodes.size())
+                    return Fail(Gem::Result::OutOfRange, "animation target", i, "is on a node that does not exist");
                 for (const AnimTarget &existing : m_Content.AnimTargets)
                 {
-                    if (existing.Type == src.Type && existing.Index == src.Index &&
-                        (!isBone || existing.SkeletonIndex == src.SkeletonIndex))
-                        return Fail(Gem::Result::AlreadyExists, "animation target", i, "has the type and transform of an earlier one");
+                    if (existing.Type == src.Type && existing.Index == src.Index)
+                        return Fail(Gem::Result::AlreadyExists, "animation target", i, "has the type and node of an earlier one");
                 }
-                target.SkeletonIndex = isBone ? src.SkeletonIndex : InvalidIndex;
                 target.Index         = src.Index;
                 target.ValueType     = TargetValueType(src.Type);
             }
@@ -441,8 +333,6 @@ Gem::Result CWorldObjectTemplate::Create(XEngine *pEngine, const WorldObjectTemp
         if (Gem::Succeeded(result))
             result = builder.CopyResources();
         if (Gem::Succeeded(result))
-            result = builder.CopySkeletons();
-        if (Gem::Succeeded(result))
             result = builder.CopyNodes();
         if (Gem::Succeeded(result))
             result = builder.CopyMeshes();
@@ -455,7 +345,7 @@ Gem::Result CWorldObjectTemplate::Create(XEngine *pEngine, const WorldObjectTemp
         if (Gem::Failed(result))
             return result;
 
-        content.Bounds = ComputeBounds(content, builder.RestPoses());
+        content.Bounds = ComputeBounds(content);
 
         Gem::TGemPtr<CWorldObjectTemplate> pTemplate = new Gem::TGenericImpl<CWorldObjectTemplate>(pEngine, content);
         if (name && name[0])
@@ -488,37 +378,19 @@ Gem::Result CWorldObjectTemplate::Instantiate(CWorldObject *pObject)
         }
         auto nodeOf = [](uint32_t templateNode) { return templateNode == InvalidIndex ? 0 : templateNode + 1; };
 
-        // One skeleton instance per skeleton, on the node whose space it is in.
-        std::vector<CSkeletonInstance *> skeletons(m_Content.Skeletons.size(), nullptr);
-        for (size_t s = 0; s < m_Content.Skeletons.size(); ++s)
-        {
-            const TemplateSkeletonData &src = m_Content.Skeletons[s];
-            CSkeletonInstance *pRaw = nullptr;
-            Gem::ThrowGemError(
-                TObject<XSkeletonInstance>::CreateAndRegister<CSkeletonInstance>(
-                    &pRaw, m_pEngine, src.Name.c_str()));
-            Gem::TGemPtr<CSkeletonInstance> pSkeleton;
-            pSkeleton.Attach(pRaw);
-            pSkeleton->Bind(this, &src);
-
-            Gem::ThrowGemError(pObject->AddSkeletonInstance(pSkeleton, nodeOf(src.NodeIndex)));
-            skeletons[s] = pSkeleton.Get();
-        }
-
-        for (const TemplateSocketData &socket : m_Content.Sockets)
-            skeletons[socket.SkeletonIndex]->AddSocket(nodeOf(socket.NodeIndex), socket.BoneIndex, socket.LocalTransform);
-
+        std::vector<uint32_t> boneNodes;
         for (const TemplateMeshData &src : m_Content.Meshes)
         {
             Gem::TGemPtr<XMeshInstance> pMesh;
             Gem::ThrowGemError(pObject->EmplaceMeshInstance(m_Content.MeshData[src.MeshDataIndex], nodeOf(src.NodeIndex), src.Name.c_str(), &pMesh));
-            if (src.SkeletonIndex != InvalidIndex)
+            if (!src.BoneNodeIndices.empty())
             {
+                boneNodes.resize(src.BoneNodeIndices.size());
+                std::transform(src.BoneNodeIndices.begin(), src.BoneNodeIndices.end(), boneNodes.begin(), nodeOf);
                 SkinBindingDesc desc{};
-                desc.pSkeleton            = skeletons[src.SkeletonIndex];
-                desc.BoneCount            = static_cast<uint32_t>(src.SkeletonBoneIndices.size());
-                desc.pSkeletonBoneIndices = src.SkeletonBoneIndices.data();
-                desc.pInvBindPoses        = src.InvBindPoses.data();
+                desc.BoneCount     = static_cast<uint32_t>(boneNodes.size());
+                desc.pBoneNodes    = boneNodes.data();
+                desc.pInvBindPoses = src.InvBindPoses.data();
                 Gem::ThrowGemError(pMesh->SetSkinBinding(&desc));
             }
         }
@@ -539,13 +411,9 @@ Gem::Result CWorldObjectTemplate::Instantiate(CWorldObject *pObject)
             Gem::TGemPtr<CAnimationController> pCtrl;
             pCtrl.Attach(pRaw);
 
-            pCtrl->BuildFromTemplate(this, m_Content.AnimTargets, m_Content.AnimClips, pObject, skeletons);
+            pCtrl->BuildFromTemplate(this, m_Content.AnimTargets, m_Content.AnimClips, pObject);
             pObject->SetAnimationController(pCtrl.Get());
         }
-
-        // Place sockets at their bones' rest pose before the first update.
-        for (CSkeletonInstance *pSkeleton : skeletons)
-            Gem::ThrowGemError(pSkeleton->Update(0.0f));
     }
     catch (const Gem::GemError &e)
     {

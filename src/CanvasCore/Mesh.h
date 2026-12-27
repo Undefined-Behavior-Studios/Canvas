@@ -14,11 +14,8 @@ class CMeshInstance :
     public TSceneElement<XMeshInstance>
 {
     Gem::TGemPtr<XGfxMeshData>                  m_pMeshData;
-    // The skeleton instance holds no reference back to the mesh, so a strong reference
-    // here forms no cycle.
-    Gem::TGemPtr<XSkeletonInstance>             m_pSkinSkeleton;
-    std::vector<uint32_t>                       m_SkinSkeletonBoneIndices;
-    std::vector<Math::FloatMatrix4x4>           m_SkinInvBindPoses;
+    std::vector<uint32_t>                       m_SkinBoneNodes;    // nodes of the world object
+    std::vector<Math::FloatMatrix4x4>           m_SkinInvBindPoses; // parallel to m_SkinBoneNodes
 
 public:
     BEGIN_GEM_INTERFACE_MAP()
@@ -62,29 +59,21 @@ public:
 
     GEMMETHOD(SetSkinBinding)(const SkinBindingDesc *pDesc) final
     {
-        // Validate before mutating so a rejected call leaves the binding intact.
-        // (pDesc == nullptr or BoneCount == 0 is the documented "clear" request.)
-        if (pDesc && pDesc->BoneCount > 0)
-        {
-            if (!pDesc->pSkeleton || !pDesc->pSkeletonBoneIndices || !pDesc->pInvBindPoses)
-                return Gem::Result::BadPointer;
-            // Every skin bone must name a bone of the skeleton.  Rendering reads each skin
-            // bone's skeleton bone unconditionally, so an out-of-range bone is rejected here
-            // rather than allowed to produce a degenerate bone matrix later.
-            const uint32_t skeletonBoneCount = pDesc->pSkeleton->GetBoneCount();
-            for (uint32_t i = 0; i < pDesc->BoneCount; ++i)
-                if (pDesc->pSkeletonBoneIndices[i] >= skeletonBoneCount)
-                    return Gem::Result::OutOfRange;
-        }
-
-        // Copy before replacing, so a failed copy also leaves the binding intact.
-        std::vector<uint32_t> boneIndices;
+        // Validate and copy before replacing, so a rejected or failed call leaves the skin intact.
+        std::vector<uint32_t> boneNodes;
         std::vector<Math::FloatMatrix4x4> invBindPoses;
         if (pDesc && pDesc->BoneCount > 0)
         {
+            if (!pDesc->pBoneNodes || !pDesc->pInvBindPoses)
+                return Gem::Result::BadPointer;
+            XWorldObject *pObject = GetWorldObjectInterface();
+            const uint32_t nodeCount = pObject ? pObject->GetNodeCount() : 0;
+            for (uint32_t i = 0; i < pDesc->BoneCount; ++i)
+                if (pDesc->pBoneNodes[i] >= nodeCount)
+                    return Gem::Result::OutOfRange;
             try
             {
-                boneIndices.assign(pDesc->pSkeletonBoneIndices, pDesc->pSkeletonBoneIndices + pDesc->BoneCount);
+                boneNodes.assign(pDesc->pBoneNodes, pDesc->pBoneNodes + pDesc->BoneCount);
                 invBindPoses.assign(pDesc->pInvBindPoses, pDesc->pInvBindPoses + pDesc->BoneCount);
             }
             catch (const std::bad_alloc &)
@@ -93,25 +82,19 @@ public:
             }
         }
 
-        m_pSkinSkeleton = boneIndices.empty() ? nullptr : pDesc->pSkeleton;
-        m_SkinSkeletonBoneIndices = std::move(boneIndices);
+        m_SkinBoneNodes = std::move(boneNodes);
         m_SkinInvBindPoses = std::move(invBindPoses);
         return Gem::Result::Success;
     }
 
     GEMMETHOD_(uint32_t, GetSkinBoneCount)() const final
     {
-        return static_cast<uint32_t>(m_SkinSkeletonBoneIndices.size());
+        return static_cast<uint32_t>(m_SkinBoneNodes.size());
     }
 
-    GEMMETHOD_(XSkeletonInstance*, GetSkinSkeleton)() const final
+    GEMMETHOD_(uint32_t, GetSkinBoneNode)(uint32_t index) const final
     {
-        return m_pSkinSkeleton.Get();
-    }
-
-    GEMMETHOD_(uint32_t, GetSkinSkeletonBoneIndex)(uint32_t index) const final
-    {
-        return index < m_SkinSkeletonBoneIndices.size() ? m_SkinSkeletonBoneIndices[index] : InvalidIndex;
+        return index < m_SkinBoneNodes.size() ? m_SkinBoneNodes[index] : InvalidIndex;
     }
 
     GEMMETHOD_(const Math::FloatMatrix4x4*, GetSkinInvBindPose)(uint32_t index) const final
@@ -121,20 +104,20 @@ public:
 
     GEMMETHOD(ComputeSkinMatrices)(Math::FloatMatrix4x4 *pMatrices, uint32_t count) final
     {
-        if (count != m_SkinSkeletonBoneIndices.size())
+        if (count != m_SkinBoneNodes.size())
             return Gem::Result::InvalidArg;
         if (count == 0)
             return Gem::Result::Success;
         if (!pMatrices)
             return Gem::Result::BadPointer;
 
-        // Row vectors: geometry -> bone space at bind -> skeleton space -> world.
-        XWorldObject *pSkeletonObject = m_pSkinSkeleton->GetWorldObject();
-        const Math::FloatMatrix4x4 skeletonToWorld = pSkeletonObject
-            ? pSkeletonObject->GetNodeGlobalMatrix(m_pSkinSkeleton->GetNode())
-            : Math::FloatMatrix4x4::Identity();
+        // Row vectors: geometry -> bone space at bind -> world.  A mesh instance on no node has
+        // no bones to follow, and its palette is its inverse bind matrices.
+        XWorldObject *pObject = GetWorldObjectInterface();
         for (uint32_t i = 0; i < count; ++i)
-            pMatrices[i] = m_SkinInvBindPoses[i] * m_pSkinSkeleton->GetBoneMatrix(m_SkinSkeletonBoneIndices[i]) * skeletonToWorld;
+            pMatrices[i] = pObject
+                ? m_SkinInvBindPoses[i] * pObject->GetNodeGlobalMatrix(m_SkinBoneNodes[i])
+                : m_SkinInvBindPoses[i];
         return Gem::Result::Success;
     }
 };

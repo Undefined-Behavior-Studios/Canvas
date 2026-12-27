@@ -18,7 +18,6 @@ add_library(CanvasCore SHARED
     SceneElement.cpp
     SceneGraph.cpp
     SceneChangeTracker.cpp
-    Skeleton.cpp
     UIElement.cpp
     FontImpl.cpp
     TextLayout.cpp
@@ -56,7 +55,6 @@ add_library(CanvasCore SHARED
     SceneElement.h
     SceneGraph.h
     SceneChangeTracker.h
-    Skeleton.h
     ScopedUtils.h
     Timeline.h
     Timer.h

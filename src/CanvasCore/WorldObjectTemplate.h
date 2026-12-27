@@ -2,8 +2,7 @@
 // WorldObjectTemplate
 //
 // TemplateContent       : the tables of one world object template - shared device resources,
-//                         template nodes, the elements on them, skeletons, sockets, and
-//                         animation clips.  CreateWorldObjectTemplate validates every index
+//                         template nodes, the elements on them, and animation clips.  CreateWorldObjectTemplate validates every index
 //                         between tables, so a template's content is always consistent.
 //
 // CWorldObjectTemplate  : an immutable template.  Its content is fixed when it is created, so
@@ -16,7 +15,6 @@
 #include "Engine.h"
 #include "Object.h"
 #include "Animation.h"
-#include "Skeleton.h"
 
 namespace Canvas
 {
@@ -32,15 +30,7 @@ struct TemplateNodeData
 {
     std::string         Name;
     uint32_t            ParentIndex = InvalidIndex;   // less than the node's own index
-    Transform           LocalTransform;               // for a socket, at its bone's rest pose
-};
-
-struct TemplateSocketData
-{
-    uint32_t            NodeIndex     = InvalidIndex;
-    uint32_t            SkeletonIndex = InvalidIndex;
-    uint32_t            BoneIndex     = InvalidIndex;
-    Transform           LocalTransform;               // relative to the bone
+    Transform           LocalTransform;
 };
 #ifdef _MSC_VER
 #pragma warning(pop)
@@ -51,9 +41,8 @@ struct TemplateMeshData
     std::string                         Name;
     uint32_t                            NodeIndex     = InvalidIndex;
     uint32_t                            MeshDataIndex = InvalidIndex;
-    uint32_t                            SkeletonIndex = InvalidIndex;
-    std::vector<uint32_t>               SkeletonBoneIndices;
-    std::vector<Math::FloatMatrix4x4>   InvBindPoses;
+    std::vector<uint32_t>               BoneNodeIndices;    // template nodes; empty when unskinned
+    std::vector<Math::FloatMatrix4x4>   InvBindPoses;       // parallel to BoneNodeIndices
 };
 
 struct TemplateCameraData
@@ -80,8 +69,6 @@ struct TemplateContent
     std::vector<TemplateMeshData>       Meshes;
     std::vector<TemplateCameraData>     Cameras;
     std::vector<TemplateLightData>      Lights;
-    std::vector<TemplateSkeletonData>   Skeletons;
-    std::vector<TemplateSocketData>     Sockets;        // one per socket node, in node order
     std::vector<AnimTarget>             AnimTargets;
     std::vector<CAnimationClip>         AnimClips;
 
@@ -168,11 +155,6 @@ public: // XWorldObjectTemplate methods
             return Gem::Result::InvalidArg;
         *pTransform = m_Content.Nodes[index].LocalTransform;
         return Gem::Result::Success;
-    }
-
-    GEMMETHOD_(uint32_t, GetSkeletonCount)() final
-    {
-        return static_cast<uint32_t>(m_Content.Skeletons.size());
     }
 
     GEMMETHOD_(uint32_t, GetCameraCount)() final
