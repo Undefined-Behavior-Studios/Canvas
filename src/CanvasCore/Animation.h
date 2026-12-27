@@ -1,8 +1,8 @@
 //================================================================================================
 // Animation - runtime clip storage and per-instance animation controller
 //
-// AnimTarget       : one animation target of a template: a property of a scene node's or bone's
-//                    local transform, or a value the application reads.
+// AnimTarget       : one animation target of a template: a property of a node's local
+//                    transform, or a value the application reads.
 //
 // CAnimationClip   : immutable, shared clip data stored on CWorldObjectTemplate.  All instances
 //                    of a template share the same clip data.  Each track drives one target,
@@ -24,12 +24,11 @@
 #include "Engine.h"
 #include "Object.h"
 #include "SceneElement.h"
-#include "Skeleton.h"
 
 namespace Canvas
 {
 
-// The property of a transform that a scene node or bone target is.
+// The property of a transform that a node target is.
 enum class TransformProperty : uint32_t
 {
     Translation,
@@ -37,23 +36,14 @@ enum class TransformProperty : uint32_t
     Scale,
 };
 
-constexpr bool IsBoneTarget(AnimationTargetType type) noexcept
-{
-    return type == AnimationTargetType::BoneTranslation ||
-           type == AnimationTargetType::BoneRotation ||
-           type == AnimationTargetType::BoneScale;
-}
-
-// Scene node and bone targets.
+// Node targets.
 constexpr TransformProperty TargetProperty(AnimationTargetType type) noexcept
 {
     switch (type)
     {
-    case AnimationTargetType::SceneNodeRotation:
-    case AnimationTargetType::BoneRotation:      return TransformProperty::Rotation;
-    case AnimationTargetType::SceneNodeScale:
-    case AnimationTargetType::BoneScale:         return TransformProperty::Scale;
-    default:                                     return TransformProperty::Translation;
+    case AnimationTargetType::NodeRotation: return TransformProperty::Rotation;
+    case AnimationTargetType::NodeScale:    return TransformProperty::Scale;
+    default:                                return TransformProperty::Translation;
     }
 }
 
@@ -69,9 +59,8 @@ constexpr AnimationValueType TargetValueType(AnimationTargetType type) noexcept
 
 struct AnimTarget
 {
-    AnimationTargetType     Type          = AnimationTargetType::SceneNodeTranslation;
-    uint32_t                SkeletonIndex = InvalidIndex;  // bone targets only
-    uint32_t                Index         = InvalidIndex;  // scene node and bone targets only
+    AnimationTargetType     Type          = AnimationTargetType::NodeTranslation;
+    uint32_t                Index         = InvalidIndex;  // node targets only: a template node
     AnimationValueType      ValueType     = AnimationValueType::Float3;
 };
 
@@ -100,16 +89,13 @@ class CAnimationController :
     public TObject<XAnimationController>
 {
     //--------------------------------------------------------------------------------------------
-    // A transform that targets write to: a node of the world object, or one bone of a skeleton
-    // instance.  Both pointers are weak; the world object retains the controller and the
-    // elements.
+    // A node of the world object that targets write to.  The pointer is weak; the world object
+    // retains the controller.
     //--------------------------------------------------------------------------------------------
     struct BoundTransform
     {
         CWorldObject*           pObject   = nullptr;
         uint32_t                Node      = 0;
-        CSkeletonInstance*      pSkeleton = nullptr;
-        uint32_t                Bone      = 0;
 
         Transform Get() const;
         void Set(const Transform &transform) const;
@@ -196,7 +182,6 @@ public:
     // targets    : pTemplate's animation targets
     // clipDefs   : pTemplate's clip list (the controller stores raw pointers into it)
     // pObject    : the instance, whose node i + 1 is template node i
-    // skeletons  : the instance's skeleton instance for each skeleton, by skeleton index
     //
     // Every target must be in range; XAssetLibrary::CreateWorldObjectTemplate checks this.
     //--------------------------------------------------------------------------------------------
@@ -204,8 +189,7 @@ public:
         XWorldObjectTemplate* pTemplate,
         const std::vector<AnimTarget>& targets,
         const std::vector<CAnimationClip>& clipDefs,
-        CWorldObject* pObject,
-        const std::vector<CSkeletonInstance*>& skeletons);
+        CWorldObject* pObject);
 
     // XAnimationController
     GEMMETHOD(Update)(float dtime) final;

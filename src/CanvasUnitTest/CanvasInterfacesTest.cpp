@@ -1576,7 +1576,6 @@ class TemplateTables
     std::string m_Name;
 
     std::deque<std::string>                             m_Strings;
-    std::deque<std::vector<Canvas::TemplateBoneDesc>>   m_Bones;
     std::deque<std::vector<uint32_t>>                   m_Indices;
     std::deque<std::vector<Canvas::Math::FloatMatrix4x4>> m_Matrices;
     std::deque<std::vector<float>>                      m_Floats;
@@ -1592,7 +1591,6 @@ class TemplateTables
     std::vector<Canvas::TemplateMeshDesc>           m_Meshes;
     std::vector<Canvas::TemplateCameraDesc>         m_Cameras;
     std::vector<Canvas::TemplateLightDesc>          m_Lights;
-    std::vector<Canvas::TemplateSkeletonDesc>       m_Skeletons;
     std::vector<Canvas::AnimationTargetDesc>        m_Targets;
     std::vector<Canvas::AnimationClipDesc>          m_Clips;
 
@@ -1650,22 +1648,11 @@ public:
         return AddNode(desc);
     }
 
-    // A socket: a node on bone of skeleton, offset by transform.
-    uint32_t AddSocket(const char *name, uint32_t skeleton, uint32_t bone, const Canvas::Transform &transform = {})
-    {
-        Canvas::TemplateNodeDesc desc{};
-        desc.Name                = name;
-        desc.ParentSkeletonIndex = skeleton;
-        desc.ParentBoneIndex     = bone;
-        desc.LocalTransform      = transform;
-        return AddNode(desc);
-    }
-
     uint32_t AddMesh(Canvas::TemplateMeshDesc desc)
     {
         desc.Name                 = Keep(desc.Name);
-        desc.pSkeletonBoneIndices = KeepArray(m_Indices, desc.pSkeletonBoneIndices, desc.BoneCount);
-        desc.pInvBindPoses        = KeepArray(m_Matrices, desc.pInvBindPoses, desc.BoneCount);
+        desc.pBoneNodeIndices = KeepArray(m_Indices, desc.pBoneNodeIndices, desc.BoneCount);
+        desc.pInvBindPoses    = KeepArray(m_Matrices, desc.pInvBindPoses, desc.BoneCount);
         return Push(m_Meshes, desc);
     }
 
@@ -1681,22 +1668,12 @@ public:
         return Push(m_Lights, desc);
     }
 
-    uint32_t AddSkeleton(Canvas::TemplateSkeletonDesc desc)
-    {
-        desc.Name = Keep(desc.Name);
-        std::vector<Canvas::TemplateBoneDesc> &bones = m_Bones.emplace_back(desc.pBones, desc.pBones + desc.BoneCount);
-        for (Canvas::TemplateBoneDesc &bone : bones)
-            bone.Name = Keep(bone.Name);
-        desc.pBones = bones.data();
-        return Push(m_Skeletons, desc);
-    }
-
     uint32_t AddAnimationTarget(const Canvas::AnimationTargetDesc &desc)
     {
         return Push(m_Targets, desc);
     }
 
-    // A scene node animation target of the given type for a template node.
+    // A node animation target of the given type for a template node.
     uint32_t AddNodeTarget(uint32_t node, Canvas::AnimationTargetType type)
     {
         Canvas::AnimationTargetDesc target{};
@@ -1747,8 +1724,6 @@ public:
         desc.pCameras             = m_Cameras.data();
         desc.LightCount           = static_cast<uint32_t>(m_Lights.size());
         desc.pLights              = m_Lights.data();
-        desc.SkeletonCount        = static_cast<uint32_t>(m_Skeletons.size());
-        desc.pSkeletons           = m_Skeletons.data();
         desc.AnimationTargetCount = static_cast<uint32_t>(m_Targets.size());
         desc.pAnimationTargets    = m_Targets.data();
         desc.AnimationClipCount   = static_cast<uint32_t>(m_Clips.size());
@@ -1882,7 +1857,6 @@ TEST(CanvasInterfacesTest, WorldObjectTemplateResources)
     EXPECT_TRUE(pTemplate->GetMaterial(0) == pMaterial.Get());
     EXPECT_EQ(0u, pTemplate->GetTextureCount());
     EXPECT_EQ(0u, pTemplate->GetCameraCount());
-    EXPECT_EQ(0u, pTemplate->GetSkeletonCount());
     EXPECT_EQ(0u, pTemplate->GetAnimationClipCount());
 
     // Bounds enclose the triangle where its node places it.
@@ -1901,42 +1875,38 @@ TEST(CanvasInterfacesTest, WorldObjectTemplateValidatesIndices)
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
     CreateTestEngineAndDevice(pEngine, pDevice);
 
-    // A valid template: a root node, with a skeleton of two bones, a socket on the second bone,
-    // and a skinned mesh, a camera, and a light.  Each case changes one entry, then restores it.
-    Canvas::TemplateBoneDesc bones[2] = {};
-    bones[1].ParentIndex = 0;
-    Canvas::TemplateSkeletonDesc skeleton{};
-    skeleton.NodeIndex = 0;
-    skeleton.BoneCount = 2;
-    skeleton.pBones    = bones;
-
-    Canvas::TemplateNodeDesc nodes[2] = {};
-    nodes[0].Name                = "Root";
-    nodes[1].Name                = "Socket";
-    nodes[1].ParentSkeletonIndex = 0;
-    nodes[1].ParentBoneIndex     = 1;
+    // A valid template: a root node, two bones under it, a socket on the second bone, and a
+    // mesh skinned to the second bone, a camera, and a light.  Each case changes one entry,
+    // then restores it.
+    Canvas::TemplateNodeDesc nodes[4] = {};
+    nodes[0].Name        = "Root";
+    nodes[1].Name        = "Bone0";
+    nodes[1].ParentIndex = 0;
+    nodes[2].Name        = "Bone1";
+    nodes[2].ParentIndex = 1;
+    nodes[3].Name        = "Socket";
+    nodes[3].ParentIndex = 2;
 
     auto pTriangle = CreateTriangle(pDevice, "Tri");
     Canvas::XGfxMeshData *const meshData[1] = { pTriangle.Get() };
-    uint32_t skinBone = 1;
+    uint32_t skinBone = 2;
     const FloatMatrix4x4 invBind = FloatMatrix4x4::Identity();
     Canvas::TemplateMeshDesc mesh{};
-    mesh.NodeIndex            = 0;
-    mesh.MeshDataIndex        = 0;
-    mesh.SkeletonIndex        = 0;
-    mesh.BoneCount            = 1;
-    mesh.pSkeletonBoneIndices = &skinBone;
-    mesh.pInvBindPoses        = &invBind;
+    mesh.NodeIndex        = 0;
+    mesh.MeshDataIndex    = 0;
+    mesh.BoneCount        = 1;
+    mesh.pBoneNodeIndices = &skinBone;
+    mesh.pInvBindPoses    = &invBind;
 
     Canvas::TemplateCameraDesc camera{};
-    camera.NodeIndex = 1;
+    camera.NodeIndex = 3;
     Canvas::TemplateLightDesc light{};
-    light.NodeIndex = 1;
+    light.NodeIndex = 3;
 
     Canvas::WorldObjectTemplateDesc desc{};
     desc.MeshDataCount = 1;
     desc.ppMeshData    = meshData;
-    desc.NodeCount     = 2;
+    desc.NodeCount     = 4;
     desc.pNodes        = nodes;
     desc.MeshCount     = 1;
     desc.pMeshes       = &mesh;
@@ -1944,54 +1914,34 @@ TEST(CanvasInterfacesTest, WorldObjectTemplateValidatesIndices)
     desc.pCameras      = &camera;
     desc.LightCount    = 1;
     desc.pLights       = &light;
-    desc.SkeletonCount = 1;
-    desc.pSkeletons    = &skeleton;
     EXPECT_TRUE(Succeeded(TryCreateTemplate(pEngine, desc)));
 
     // A node's parent is an earlier node.
     nodes[0].ParentIndex = 0;
     EXPECT_EQ(Gem::Result::OutOfRange, TryCreateTemplate(pEngine, desc));
     nodes[0].ParentIndex = InvalidIndex;
+    nodes[1].ParentIndex = 2;
+    EXPECT_EQ(Gem::Result::OutOfRange, TryCreateTemplate(pEngine, desc));
+    nodes[1].ParentIndex = 0;
 
     // A camera and a light are on nodes of the template.
     camera.NodeIndex = 5;
     EXPECT_EQ(Gem::Result::OutOfRange, TryCreateTemplate(pEngine, desc));
-    camera.NodeIndex = 1;
+    camera.NodeIndex = 3;
     light.NodeIndex = 5;
     EXPECT_EQ(Gem::Result::OutOfRange, TryCreateTemplate(pEngine, desc));
-    light.NodeIndex = 1;
+    light.NodeIndex = 3;
 
-    // A skeleton has bones, listed parents first, and is on a node of the template.
-    bones[0].ParentIndex = 1;
+    // A skinned mesh's bones are nodes of the template, and its skin tables are present.
+    skinBone = 4;
     EXPECT_EQ(Gem::Result::OutOfRange, TryCreateTemplate(pEngine, desc));
-    bones[0].ParentIndex = InvalidIndex;
-    skeleton.BoneCount = 0;
-    EXPECT_EQ(Gem::Result::InvalidArg, TryCreateTemplate(pEngine, desc));
-    skeleton.BoneCount = 2;
-    skeleton.NodeIndex = 2;
-    EXPECT_EQ(Gem::Result::OutOfRange, TryCreateTemplate(pEngine, desc));
-
-    // A socket is on a bone of a skeleton on an earlier node, and has no ParentIndex.
-    skeleton.NodeIndex = 1;
-    EXPECT_EQ(Gem::Result::OutOfRange, TryCreateTemplate(pEngine, desc));
-    skeleton.NodeIndex = 0;
-    nodes[1].ParentBoneIndex = 2;
-    EXPECT_EQ(Gem::Result::OutOfRange, TryCreateTemplate(pEngine, desc));
-    nodes[1].ParentBoneIndex = 1;
-    nodes[1].ParentSkeletonIndex = 1;
-    EXPECT_EQ(Gem::Result::OutOfRange, TryCreateTemplate(pEngine, desc));
-    nodes[1].ParentSkeletonIndex = 0;
-    nodes[1].ParentIndex = 0;
-    EXPECT_EQ(Gem::Result::InvalidArg, TryCreateTemplate(pEngine, desc));
-    nodes[1].ParentIndex = InvalidIndex;
-
-    // A skinned mesh binds bones of its skeleton, and skin data names a skeleton.
     skinBone = 2;
-    EXPECT_EQ(Gem::Result::OutOfRange, TryCreateTemplate(pEngine, desc));
-    skinBone = 1;
-    mesh.SkeletonIndex = InvalidIndex;
-    EXPECT_EQ(Gem::Result::InvalidArg, TryCreateTemplate(pEngine, desc));
-    mesh.SkeletonIndex = 0;
+    mesh.pInvBindPoses = nullptr;
+    EXPECT_EQ(Gem::Result::BadPointer, TryCreateTemplate(pEngine, desc));
+    mesh.pInvBindPoses = &invBind;
+    mesh.pBoneNodeIndices = nullptr;
+    EXPECT_EQ(Gem::Result::BadPointer, TryCreateTemplate(pEngine, desc));
+    mesh.pBoneNodeIndices = &skinBone;
 
     EXPECT_TRUE(Succeeded(TryCreateTemplate(pEngine, desc)));
 }
@@ -2272,10 +2222,9 @@ TEST(CanvasInterfacesTest, TemplateInstantiateTopLevel)
     EXPECT_EQ(0u, parentNode);
 }
 
-// A skeleton instance composes its bones parents first, in the space of its node, and
-// moves its sockets (and the content under them) with their bones.  Scene nodes
-// with the same transforms serve as the reference composition.
-TEST(CanvasInterfacesTest, SkeletonInstancePoseAndSockets)
+// A skeleton's bones are nodes of the instance, and a socket is a node under a bone, so posing a
+// bone moves the socket and the content under it as any node's content moves.
+TEST(CanvasInterfacesTest, SkeletonBonesAreNodes)
 {
     using namespace Canvas::Math;
 
@@ -2283,107 +2232,62 @@ TEST(CanvasInterfacesTest, SkeletonInstancePoseAndSockets)
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
     CreateTestEngineAndDevice(pEngine, pDevice);
 
+    Canvas::Transform kneeRest = Translation(0.0f, 0.0f, -0.5f);
+    kneeRest.Rotation = FloatQuaternion::FromEulerXYZ(0.0f, 0.0f, 0.5f);
+
     TemplateTables tables(pEngine, "Rig");
     const uint32_t armature = tables.AddNode("Armature", InvalidIndex, Translation(10.0f, 0.0f, 0.0f));
-
-    Canvas::TemplateBoneDesc bones[2] = {};
-    bones[0].Name          = "Hip";
-    bones[0].RestTransform = Translation(0.0f, 0.0f, 1.0f);
-    bones[1].Name          = "Knee";
-    bones[1].ParentIndex   = 0;
-    bones[1].RestTransform = Translation(0.0f, 0.0f, -0.5f);
-    bones[1].RestTransform.Rotation = FloatQuaternion::FromEulerXYZ(0.0f, 0.0f, 0.5f);
-
-    Canvas::TemplateSkeletonDesc skeleton{};
-    skeleton.Name      = "Legs";
-    skeleton.NodeIndex = armature;
-    skeleton.BoneCount = 2;
-    skeleton.pBones    = bones;
-    uint32_t skeletonIndex = InvalidIndex;
-    skeletonIndex = tables.AddSkeleton(skeleton);
-
-    Canvas::TemplateNodeDesc socket{};
-    socket.Name           = "KneeSocket";
-    socket.ParentSkeletonIndex  = skeletonIndex;
-    socket.ParentBoneIndex      = 1;
-    socket.LocalTransform = Translation(1.0f, 0.0f, 0.0f);
-    uint32_t socketNode = InvalidIndex;
-    socketNode = tables.AddNode(socket);
-    tables.AddNode("Prop", socketNode);
+    const uint32_t hip      = tables.AddNode("Hip", armature, Translation(0.0f, 0.0f, 1.0f));
+    const uint32_t knee     = tables.AddNode("Knee", hip, kneeRest);
+    const uint32_t socket   = tables.AddNode("KneeSocket", knee, Translation(1.0f, 0.0f, 0.0f));
+    const uint32_t prop     = tables.AddNode("Prop", socket);
 
     auto pTemplate = tables.Create();
     ASSERT_NE(pTemplate.Get(), nullptr);
-    EXPECT_EQ(1u, pTemplate->GetSkeletonCount());
-    EXPECT_EQ(3u, pTemplate->GetNodeCount());
-    EXPECT_EQ(armature, pTemplate->GetNodeParent(socketNode));
+    EXPECT_EQ(5u, pTemplate->GetNodeCount());
+    EXPECT_EQ(knee, pTemplate->GetNodeParent(socket));
 
     Gem::TGemPtr<Canvas::XWorld> pWorld;
     EXPECT_TRUE(Succeeded(CreateTestWorld(pEngine, &pWorld, "TestWorld")));
     Gem::TGemPtr<Canvas::XWorldObject> pInstance;
     EXPECT_TRUE(Succeeded(InstantiateTemplate(pWorld, pTemplate, nullptr, 0, &pInstance)));
 
-    // Template node i is node i + 1: the armature, the socket on its knee, and the prop under it
-    const uint32_t armatureNode = armature + 1, socketInstanceNode = socketNode + 1, propNode = socketNode + 2;
-    ASSERT_EQ(4u, pInstance->GetNodeCount());
-    EXPECT_STREQ("KneeSocket", pInstance->GetNodeName(socketInstanceNode));
-    EXPECT_EQ(socketInstanceNode, pInstance->GetNodeParent(propNode));
+    // Template node i is node i + 1, bones included.
+    const uint32_t hipNode = hip + 1, kneeNode = knee + 1, socketNode = socket + 1, propNode = prop + 1;
+    ASSERT_EQ(6u, pInstance->GetNodeCount());
+    EXPECT_STREQ("Knee", pInstance->GetNodeName(kneeNode));
+    EXPECT_EQ(kneeNode, pInstance->FindNode("Knee"));
+    EXPECT_EQ(hipNode, pInstance->GetNodeParent(kneeNode));
+    EXPECT_EQ(kneeNode, pInstance->GetNodeParent(socketNode));
+    EXPECT_EQ(socketNode, pInstance->GetNodeParent(propNode));
+    EXPECT_TRUE(AlmostEqual(pInstance->GetNodeTransform(kneeNode).Rotation, kneeRest.Rotation));
 
-    // Bones are not nodes: the skeleton instance on the armature holds them.
-    Canvas::XSkeletonInstance *pSkeleton = FindElement<Canvas::XSkeletonInstance>(pInstance, armatureNode);
-    ASSERT_NE(pSkeleton, nullptr);
-    EXPECT_EQ(2u, pSkeleton->GetBoneCount());
-    EXPECT_STREQ("Hip", pSkeleton->GetBoneName(0));
-    EXPECT_EQ(1u, pSkeleton->FindBone("Knee"));
-    EXPECT_EQ(InvalidIndex, pSkeleton->FindBone("Ankle"));
-    EXPECT_EQ(0u, pSkeleton->GetBoneParent(1));
-    EXPECT_EQ(InvalidIndex, pSkeleton->GetBoneParent(0));
-
-    // Reference: the same chain as nodes, in skeleton space, of a world object at the top level.
+    // Reference: the same chain as the nodes of a world object at the top level.
     Gem::TGemPtr<XWorldObject> pReference;
     EmplaceObject(pWorld, "Reference", nullptr, 0, pReference);
-    pReference->SetNodeTransform(0, bones[0].RestTransform);
-    const uint32_t refHip    = 0;
-    const uint32_t refKnee   = AppendTestNode(pReference, refHip, "Knee", bones[1].RestTransform);
-    const uint32_t refSocket = AppendTestNode(pReference, refKnee, "Socket", socket.LocalTransform);
-    const auto socketExpected = [&]()
-    {
-        return pReference->GetNodeGlobalMatrix(refSocket) * pInstance->GetNodeGlobalMatrix(armatureNode);
-    };
+    pReference->SetNodeTransform(0, Translation(10.0f, 0.0f, 0.0f));
+    const uint32_t refHip    = AppendTestNode(pReference, 0, "Hip", Translation(0.0f, 0.0f, 1.0f));
+    const uint32_t refKnee   = AppendTestNode(pReference, refHip, "Knee", kneeRest);
+    const uint32_t refSocket = AppendTestNode(pReference, refKnee, "Socket", Translation(1.0f, 0.0f, 0.0f));
+    EXPECT_TRUE(AlmostEqual(pInstance->GetNodeGlobalMatrix(socketNode), pReference->GetNodeGlobalMatrix(refSocket)));
 
-    EXPECT_TRUE(AlmostEqual(pSkeleton->GetBoneMatrix(0), pReference->GetNodeGlobalMatrix(refHip)));
-    EXPECT_TRUE(AlmostEqual(pSkeleton->GetBoneMatrix(1), pReference->GetNodeGlobalMatrix(refKnee)));
-    EXPECT_TRUE(AlmostEqual(pSkeleton->GetBoneMatrix(2), FloatMatrix4x4::Identity())); // out of range
+    // Posing a bone moves the socket, and the content under it.
+    const FloatQuaternion bent = FloatQuaternion::FromEulerXYZ(0.0f, 0.0f, 1.2f);
+    SetNodeRotation(pInstance, kneeNode, bent);
+    SetNodeRotation(pReference, refKnee, bent);
+    EXPECT_TRUE(AlmostEqual(pInstance->GetNodeGlobalMatrix(socketNode), pReference->GetNodeGlobalMatrix(refSocket)));
+    EXPECT_TRUE(AlmostEqual(pInstance->GetNodeGlobalMatrix(propNode), pInstance->GetNodeGlobalMatrix(socketNode)));
 
-    // At instantiation the socket is at its bone's rest pose: local * bone * armature.
-    EXPECT_TRUE(AlmostEqual(pInstance->GetNodeGlobalMatrix(socketInstanceNode), socketExpected()));
-
-    // Posing a bone moves the socket, and the content under it, on the next update.
-    Canvas::Transform bent = bones[1].RestTransform;
-    bent.Rotation = FloatQuaternion::FromEulerXYZ(0.0f, 0.0f, 1.2f);
-    EXPECT_TRUE(Succeeded(pSkeleton->SetBoneLocalTransform(1, &bent)));
-    SetNodeRotation(pReference, refKnee, bent.Rotation);
-    EXPECT_TRUE(AlmostEqual(pSkeleton->GetBoneMatrix(1), pReference->GetNodeGlobalMatrix(refKnee)));
-
-    EXPECT_TRUE(Succeeded(pWorld->Update(0.0f)));
-    EXPECT_TRUE(AlmostEqual(pInstance->GetNodeGlobalMatrix(socketInstanceNode), socketExpected()));
-    EXPECT_TRUE(AlmostEqual(pInstance->GetNodeGlobalMatrix(propNode), pInstance->GetNodeGlobalMatrix(socketInstanceNode)));
-
-    Canvas::Transform read;
-    EXPECT_TRUE(Succeeded(pSkeleton->GetBoneLocalTransform(1, &read)));
-    EXPECT_TRUE(AlmostEqual(read.Rotation, bent.Rotation));
-    EXPECT_EQ(Gem::Result::InvalidArg, pSkeleton->GetBoneLocalTransform(2, &read));
-    EXPECT_EQ(Gem::Result::InvalidArg, pSkeleton->SetBoneLocalTransform(2, &bent));
-
-    // Resetting returns every bone, and after an update the socket, to rest.
-    pSkeleton->ResetToRestPose();
-    SetNodeRotation(pReference, refKnee, bones[1].RestTransform.Rotation);
-    EXPECT_TRUE(Succeeded(pWorld->Update(0.0f)));
-    EXPECT_TRUE(AlmostEqual(pInstance->GetNodeGlobalMatrix(socketInstanceNode), socketExpected()));
+    // The template keeps each bone's rest transform, which returns the bone to rest.
+    Canvas::Transform rest;
+    EXPECT_TRUE(Succeeded(pTemplate->GetNodeTransform(knee, &rest)));
+    pInstance->SetNodeTransform(kneeNode, rest);
+    SetNodeRotation(pReference, refKnee, kneeRest.Rotation);
+    EXPECT_TRUE(AlmostEqual(pInstance->GetNodeGlobalMatrix(socketNode), pReference->GetNodeGlobalMatrix(refSocket)));
 }
 
-// A skinned mesh instance's palette maps its geometry through each bone's inverse bind pose,
-// bone matrix, and the skeleton node's global matrix; the mesh node's own transform plays
-// no part.
+// A skinned mesh instance's palette maps its geometry through each bone's inverse bind pose
+// and its bone node's global matrix; the mesh node's own transform plays no part.
 TEST(CanvasInterfacesTest, SkinBindingComputesPalette)
 {
     using namespace Canvas::Math;
@@ -2395,32 +2299,20 @@ TEST(CanvasInterfacesTest, SkinBindingComputesPalette)
     TemplateTables tables(pEngine, "Skinned");
     const uint32_t armature = tables.AddNode("Armature", InvalidIndex, Translation(0.0f, 5.0f, 0.0f));
     const uint32_t body     = tables.AddNode("Body", armature, Translation(3.0f, 3.0f, 3.0f));
-
-    Canvas::TemplateBoneDesc bones[2] = {};
-    bones[0].Name          = "Root";
-    bones[0].RestTransform = Translation(1.0f, 0.0f, 0.0f);
-    bones[1].Name          = "Tip";
-    bones[1].ParentIndex   = 0;
-    bones[1].RestTransform = Translation(0.0f, 2.0f, 0.0f);
-    Canvas::TemplateSkeletonDesc skeleton{};
-    skeleton.NodeIndex = armature;
-    skeleton.BoneCount = 2;
-    skeleton.pBones    = bones;
-    uint32_t skeletonIndex = InvalidIndex;
-    skeletonIndex = tables.AddSkeleton(skeleton);
+    const uint32_t root     = tables.AddNode("Root", armature, Translation(1.0f, 0.0f, 0.0f));
+    const uint32_t tip      = tables.AddNode("Tip", root, Translation(0.0f, 2.0f, 0.0f));
 
     uint32_t meshIndex = InvalidIndex;
     meshIndex = tables.AddMeshData(CreateTriangle(pDevice, "Tri"));
-    uint32_t skeletonBoneIndices[2] = { 1, 0 };
+    uint32_t boneNodeIndices[2] = { tip, root };
     FloatMatrix4x4 invBinds[2] = { FloatMatrix4x4::Identity(), FloatMatrix4x4::Identity() };
     invBinds[1][3][0] = 5.0f; // distinguish the second pose
     Canvas::TemplateMeshDesc mesh{};
-    mesh.NodeIndex            = body;
-    mesh.MeshDataIndex        = meshIndex;
-    mesh.SkeletonIndex        = skeletonIndex;
-    mesh.BoneCount            = 2;
-    mesh.pSkeletonBoneIndices = skeletonBoneIndices;
-    mesh.pInvBindPoses        = invBinds;
+    mesh.NodeIndex        = body;
+    mesh.MeshDataIndex    = meshIndex;
+    mesh.BoneCount        = 2;
+    mesh.pBoneNodeIndices = boneNodeIndices;
+    mesh.pInvBindPoses    = invBinds;
     tables.AddMesh(mesh);
 
     auto pTemplate = tables.Create();
@@ -2434,19 +2326,17 @@ TEST(CanvasInterfacesTest, SkinBindingComputesPalette)
     Gem::TGemPtr<Canvas::XWorldObject> pInstance;
     EXPECT_TRUE(Succeeded(InstantiateTemplate(pWorld, pTemplate, nullptr, 0, &pInstance)));
 
-    // Template node i is node i + 1
-    const uint32_t armatureNode = armature + 1, bodyNode = body + 1;
-    ASSERT_EQ(3u, pInstance->GetNodeCount());
-    Canvas::XSkeletonInstance *pSkeleton = FindElement<Canvas::XSkeletonInstance>(pInstance, armatureNode);
+    // Template node i is node i + 1, so the skin's bones are the instance's nodes for its
+    // template's bone nodes.
+    const uint32_t bodyNode = body + 1, rootNode = root + 1, tipNode = tip + 1;
+    ASSERT_EQ(5u, pInstance->GetNodeCount());
     Canvas::XMeshInstance *pMesh = FindElement<Canvas::XMeshInstance>(pInstance, bodyNode);
-    ASSERT_NE(pSkeleton, nullptr);
     ASSERT_NE(pMesh, nullptr);
 
     EXPECT_EQ(2u, pMesh->GetSkinBoneCount());
-    EXPECT_TRUE(pMesh->GetSkinSkeleton() == pSkeleton);
-    EXPECT_EQ(1u, pMesh->GetSkinSkeletonBoneIndex(0));
-    EXPECT_EQ(0u, pMesh->GetSkinSkeletonBoneIndex(1));
-    EXPECT_EQ(InvalidIndex, pMesh->GetSkinSkeletonBoneIndex(2)); // out of range
+    EXPECT_EQ(tipNode, pMesh->GetSkinBoneNode(0));
+    EXPECT_EQ(rootNode, pMesh->GetSkinBoneNode(1));
+    EXPECT_EQ(InvalidIndex, pMesh->GetSkinBoneNode(2)); // out of range
     ASSERT_NE(pMesh->GetSkinInvBindPose(1), nullptr);
     EXPECT_FLOAT_EQ(5.0f, (*pMesh->GetSkinInvBindPose(1))[3][0]);
     EXPECT_EQ(nullptr, pMesh->GetSkinInvBindPose(2));
@@ -2458,7 +2348,7 @@ TEST(CanvasInterfacesTest, SkinBindingComputesPalette)
         for (uint32_t b = 0; b < 2; ++b)
         {
             const FloatMatrix4x4 expected = *pMesh->GetSkinInvBindPose(b) *
-                pSkeleton->GetBoneMatrix(skeletonBoneIndices[b]) * pInstance->GetNodeGlobalMatrix(armatureNode);
+                pInstance->GetNodeGlobalMatrix(pMesh->GetSkinBoneNode(b));
             EXPECT_TRUE(AlmostEqual(palette[b], expected)) << "bone " << b;
         }
     };
@@ -2485,25 +2375,33 @@ TEST(CanvasInterfacesTest, SkinBindingComputesPalette)
 
     // Moving the instance, or posing a bone, moves the palette with it.
     SetNodeTranslation(pInstance, 0, FloatVector4(0.0f, 0.0f, 7.0f, 0.0f));
-    Canvas::Transform pose = bones[1].RestTransform;
-    pose.Rotation = FloatQuaternion::FromEulerXYZ(0.3f, 0.0f, 0.0f);
-    EXPECT_TRUE(Succeeded(pSkeleton->SetBoneLocalTransform(1, &pose)));
+    SetNodeRotation(pInstance, tipNode, FloatQuaternion::FromEulerXYZ(0.3f, 0.0f, 0.0f));
     ExpectPalette();
 
-    // A binding to a bone the skeleton lacks is rejected and leaves the binding intact.
-    const uint32_t badBone = 2;
+    // A skin's bones are nodes of the mesh instance's world object: a binding to another node
+    // is rejected and leaves the skin intact.
+    const uint32_t badBone = 5;
     Canvas::SkinBindingDesc bad{};
-    bad.pSkeleton            = pSkeleton;
-    bad.BoneCount            = 1;
-    bad.pSkeletonBoneIndices = &badBone;
-    bad.pInvBindPoses        = invBinds;
-    EXPECT_TRUE(Gem::Failed(pMesh->SetSkinBinding(&bad)));
+    bad.BoneCount     = 1;
+    bad.pBoneNodes    = &badBone;
+    bad.pInvBindPoses = invBinds;
+    EXPECT_EQ(Gem::Result::OutOfRange, pMesh->SetSkinBinding(&bad));
+    bad.pBoneNodes = nullptr;
+    EXPECT_EQ(Gem::Result::BadPointer, pMesh->SetSkinBinding(&bad));
     EXPECT_EQ(2u, pMesh->GetSkinBoneCount());
 
-    // A null descriptor clears the binding.
+    // A binding replaces the skin.
+    Canvas::SkinBindingDesc single{};
+    single.BoneCount     = 1;
+    single.pBoneNodes    = &rootNode;
+    single.pInvBindPoses = invBinds;
+    EXPECT_TRUE(Succeeded(pMesh->SetSkinBinding(&single)));
+    EXPECT_EQ(1u, pMesh->GetSkinBoneCount());
+    EXPECT_EQ(rootNode, pMesh->GetSkinBoneNode(0));
+
+    // A null descriptor clears the skin.
     EXPECT_TRUE(Succeeded(pMesh->SetSkinBinding(nullptr)));
     EXPECT_EQ(0u, pMesh->GetSkinBoneCount());
-    EXPECT_EQ(nullptr, pMesh->GetSkinSkeleton());
     EXPECT_TRUE(Succeeded(pMesh->ComputeSkinMatrices(nullptr, 0)));
 }
 
@@ -2523,7 +2421,7 @@ TEST(CanvasInterfacesTest, AnimationControllerPlaybackLoopAndReset)
     const uint32_t node = tables.AddNode("Bone", InvalidIndex, Translation(7.0f, 7.0f, 7.0f));
 
     // One clip translating X from 0 to 40 over 2 seconds.
-    const uint32_t target = tables.AddNodeTarget(node, Canvas::AnimationTargetType::SceneNodeTranslation);
+    const uint32_t target = tables.AddNodeTarget(node, Canvas::AnimationTargetType::NodeTranslation);
     const float times[2] = { 0.0f, 2.0f };
     const float values[6] = { 0.0f, 0.0f, 0.0f,  40.0f, 0.0f, 0.0f };
     const Canvas::AnimationTrackDesc track = Track(Canvas::AnimationValueType::Float3, times, values, 2);
@@ -2591,7 +2489,7 @@ TEST(CanvasInterfacesTest, WorldUpdateAdvancesTopLevelAndAttachedWorldObjects)
 
     TemplateTables tables(pEngine, "SlideTemplate");
     const uint32_t node = tables.AddNode("Body", InvalidIndex, Translation(0.0f, 0.0f, 0.0f));
-    const uint32_t target = tables.AddNodeTarget(node, Canvas::AnimationTargetType::SceneNodeTranslation);
+    const uint32_t target = tables.AddNodeTarget(node, Canvas::AnimationTargetType::NodeTranslation);
     const float times[2] = { 0.0f, 2.0f };
     const float values[6] = { 0.0f, 0.0f, 0.0f,  40.0f, 0.0f, 0.0f };
     const Canvas::AnimationTrackDesc track = Track(Canvas::AnimationValueType::Float3, times, values, 2);
@@ -2645,7 +2543,7 @@ TEST(CanvasInterfacesTest, WorldUpdateSkipsInactiveWorldObjects)
 
     TemplateTables tables(pEngine, "SlideTemplate");
     const uint32_t node = tables.AddNode("Body", InvalidIndex, Translation(0.0f, 0.0f, 0.0f));
-    const uint32_t target = tables.AddNodeTarget(node, Canvas::AnimationTargetType::SceneNodeTranslation);
+    const uint32_t target = tables.AddNodeTarget(node, Canvas::AnimationTargetType::NodeTranslation);
     const float times[2] = { 0.0f, 8.0f };
     const float values[6] = { 0.0f, 0.0f, 0.0f,  80.0f, 0.0f, 0.0f };
     const Canvas::AnimationTrackDesc track = Track(Canvas::AnimationValueType::Float3, times, values, 2);
@@ -4646,7 +4544,7 @@ TEST(CanvasInterfacesTest, AnimationControllerCrossFadeBlend)
     const uint32_t node = tables.AddNode("Bone", InvalidIndex);
 
     // Two single-key clips that hold the node at constant, distinct translations.
-    const uint32_t target = tables.AddNodeTarget(node, Canvas::AnimationTargetType::SceneNodeTranslation);
+    const uint32_t target = tables.AddNodeTarget(node, Canvas::AnimationTargetType::NodeTranslation);
     const float keyTime = 0.0f;
     const float keyA[3] = { 0.0f, 0.0f, 0.0f };
     const Canvas::AnimationTrackDesc trackA = Track(Canvas::AnimationValueType::Float3, &keyTime, keyA, 1);
@@ -4697,9 +4595,8 @@ TEST(CanvasInterfacesTest, AnimationControllerCrossFadeBlend)
                             FloatVector4(100.0f, 0.0f, 0.0f, 1.0f)));
 }
 
-// A bone track drives the bone in each instance's skeleton instance.  XWorld::Update runs the
-// world object's controller before the elements on its nodes, so the socket follows the
-// animated bone in the same update.
+// A track on a bone's node drives that node in each instance, and the content under the bone,
+// such as a socket, follows it.
 TEST(CanvasInterfacesTest, AnimationControllerDrivesBones)
 {
     using namespace Canvas::Math;
@@ -4710,30 +4607,12 @@ TEST(CanvasInterfacesTest, AnimationControllerDrivesBones)
 
     TemplateTables tables(pEngine, "ArmTemplate");
     const uint32_t armature = tables.AddNode("Armature", InvalidIndex);
-
-    Canvas::TemplateBoneDesc bone{};
-    bone.Name          = "Arm";
-    bone.RestTransform = Translation(0.0f, 0.0f, 1.0f);
-    Canvas::TemplateSkeletonDesc skeleton{};
-    skeleton.NodeIndex = armature;
-    skeleton.BoneCount = 1;
-    skeleton.pBones    = &bone;
-    uint32_t skeletonIndex = InvalidIndex;
-    skeletonIndex = tables.AddSkeleton(skeleton);
-
-    Canvas::TemplateNodeDesc socket{};
-    socket.Name          = "Hand";
-    socket.ParentSkeletonIndex = skeletonIndex;
-    socket.ParentBoneIndex     = 0;
-    tables.AddNode(socket);
+    const uint32_t arm      = tables.AddNode("Arm", armature, Translation(0.0f, 0.0f, 1.0f));
+    const uint32_t hand     = tables.AddNode("Hand", arm);
 
     // X from 0 to 4 over 2 seconds; Z held at the rest height.
-    Canvas::AnimationTargetDesc targetDesc{};
-    targetDesc.Type          = Canvas::AnimationTargetType::BoneTranslation;
-    targetDesc.SkeletonIndex = skeletonIndex;
-    targetDesc.Index         = 0;
     uint32_t target = InvalidIndex;
-    target = tables.AddAnimationTarget(targetDesc);
+    target = tables.AddNodeTarget(arm, Canvas::AnimationTargetType::NodeTranslation);
 
     const float times[2] = { 0.0f, 2.0f };
     const float values[6] = { 0.0f, 0.0f, 1.0f,  4.0f, 0.0f, 1.0f };
@@ -4750,28 +4629,21 @@ TEST(CanvasInterfacesTest, AnimationControllerDrivesBones)
     EXPECT_TRUE(Succeeded(InstantiateTemplate(pWorld, pTemplate, nullptr, 0, &pInstance)));
     ASSERT_NE(pInstance->GetAnimationController(), nullptr);
 
-    // Template node i is the instance's node i + 1: the armature, and the hand socket on its bone
-    const uint32_t armatureNode = armature + 1, handNode = armature + 2;
-    ASSERT_EQ(3u, pInstance->GetNodeCount());
-    Canvas::XSkeletonInstance *pSkeleton = FindElement<Canvas::XSkeletonInstance>(pInstance, armatureNode);
-    ASSERT_NE(pSkeleton, nullptr);
+    // Template node i is the instance's node i + 1.
+    const uint32_t armNode = arm + 1, handNode = hand + 1;
+    ASSERT_EQ(4u, pInstance->GetNodeCount());
 
     Canvas::XAnimationController *pCtrl = pInstance->GetAnimationController();
 
     EXPECT_TRUE(Succeeded(pCtrl->Play(0, 0.0f)));
     EXPECT_TRUE(Succeeded(pWorld->Update(1.0f)));
+    EXPECT_TRUE(AlmostEqual(pInstance->GetNodeTransform(armNode).Translation, FloatVector4(2.0f, 0.0f, 1.0f, 1.0f)));
+    EXPECT_TRUE(AlmostEqual(GetNodeGlobalTranslation(pInstance, handNode), FloatVector4(2.0f, 0.0f, 1.0f, 1.0f)));
 
-    Canvas::Transform pose;
-    EXPECT_TRUE(Succeeded(pSkeleton->GetBoneLocalTransform(0, &pose)));
-    EXPECT_TRUE(AlmostEqual(pose.Translation, FloatVector4(2.0f, 0.0f, 1.0f, 1.0f)));
-    EXPECT_TRUE(AlmostEqual(pInstance->GetNodeTransform(handNode).Translation, FloatVector4(2.0f, 0.0f, 1.0f, 1.0f)));
-
-    // ResetToBindPose returns the bone to rest; the socket follows on the next update.
+    // ResetToBindPose returns the bone, and the hand with it, to rest.
     pCtrl->ResetToBindPose();
-    EXPECT_TRUE(Succeeded(pSkeleton->GetBoneLocalTransform(0, &pose)));
-    EXPECT_TRUE(AlmostEqual(pose.Translation, FloatVector4(0.0f, 0.0f, 1.0f, 1.0f)));
-    EXPECT_TRUE(Succeeded(pWorld->Update(0.0f)));
-    EXPECT_TRUE(AlmostEqual(pInstance->GetNodeTransform(handNode).Translation, FloatVector4(0.0f, 0.0f, 1.0f, 1.0f)));
+    EXPECT_TRUE(AlmostEqual(pInstance->GetNodeTransform(armNode).Translation, FloatVector4(0.0f, 0.0f, 1.0f, 1.0f)));
+    EXPECT_TRUE(AlmostEqual(GetNodeGlobalTranslation(pInstance, handNode), FloatVector4(0.0f, 0.0f, 1.0f, 1.0f)));
 }
 
 // Each clip drives only the targets it has tracks for; every other target takes its value at
@@ -4795,8 +4667,8 @@ TEST(CanvasInterfacesTest, AnimationControllerFillsUntrackedTargets)
     const uint32_t node = tables.AddNode("Node", InvalidIndex, bind);
 
     // "Spin" turns from identity to 90 degrees about X over 2 seconds; "Slide" moves along X.
-    const uint32_t rotationTarget    = tables.AddNodeTarget(node, Canvas::AnimationTargetType::SceneNodeRotation);
-    const uint32_t translationTarget = tables.AddNodeTarget(node, Canvas::AnimationTargetType::SceneNodeTranslation);
+    const uint32_t rotationTarget    = tables.AddNodeTarget(node, Canvas::AnimationTargetType::NodeRotation);
+    const uint32_t translationTarget = tables.AddNodeTarget(node, Canvas::AnimationTargetType::NodeTranslation);
     const float times[2] = { 0.0f, 2.0f };
     const float spin[8]  = { 0.0f, 0.0f, 0.0f, 1.0f,  s45, 0.0f, 0.0f, s45 };
     const float slide[6] = { 0.0f, 0.0f, 0.0f,  10.0f, 0.0f, 0.0f };
@@ -4847,7 +4719,7 @@ TEST(CanvasInterfacesTest, AnimationControllerStepInterpolation)
     TemplateTables tables(pEngine, "StepTemplate");
     const uint32_t node = tables.AddNode("Node", InvalidIndex);
 
-    const uint32_t target = tables.AddNodeTarget(node, Canvas::AnimationTargetType::SceneNodeTranslation);
+    const uint32_t target = tables.AddNodeTarget(node, Canvas::AnimationTargetType::NodeTranslation);
     const float times[3] = { 0.0f, 1.0f, 2.0f };
     const float values[9] = { 0.0f, 0.0f, 0.0f,  10.0f, 0.0f, 0.0f,  20.0f, 0.0f, 0.0f };
     const Canvas::AnimationTrackDesc track =
@@ -4915,7 +4787,7 @@ TEST(CanvasInterfacesTest, AnimationControllerCubicInterpolation)
     const uint32_t linearTarget = tables.AddValueTarget(AnimationValueType::Float);
     const uint32_t packedTarget = tables.AddValueTarget(AnimationValueType::Float3);
     const uint32_t jumpTarget   = tables.AddValueTarget(AnimationValueType::Float);
-    const uint32_t nodeTarget   = tables.AddNodeTarget(node, Canvas::AnimationTargetType::SceneNodeTranslation);
+    const uint32_t nodeTarget   = tables.AddNodeTarget(node, Canvas::AnimationTargetType::NodeTranslation);
 
     // Segment 0 (1 s) eases from 0 to 10: the Hermite curve with zero tangents.  Segment 1
     // (2 s) runs from 10 to 4 along an arbitrary cubic whose coefficients sum to -6.
@@ -5135,9 +5007,9 @@ TEST(CanvasInterfacesTest, WorldObjectTemplateValidatesAnimation)
     const uint32_t translation = 0;
     const uint32_t rotation = 1;
     Canvas::AnimationTargetDesc targets[4] = {};
-    targets[translation].Type  = AnimationTargetType::SceneNodeTranslation;
+    targets[translation].Type  = AnimationTargetType::NodeTranslation;
     targets[translation].Index = node;
-    targets[rotation].Type     = AnimationTargetType::SceneNodeRotation;
+    targets[rotation].Type     = AnimationTargetType::NodeRotation;
     targets[rotation].Index    = node;
     targets[2].Type      = AnimationTargetType::Value;
     targets[2].ValueType = AnimationValueType::Float;
@@ -5160,18 +5032,18 @@ TEST(CanvasInterfacesTest, WorldObjectTemplateValidatesAnimation)
     // A target's type is known, and a Value target's value type.
     targets[translation].Type = static_cast<AnimationTargetType>(7);
     EXPECT_EQ(Gem::Result::InvalidArg, TryCreateTemplate(pEngine, desc));
-    targets[translation].Type = AnimationTargetType::SceneNodeTranslation;
+    targets[translation].Type = AnimationTargetType::NodeTranslation;
     targets[2].ValueType = static_cast<AnimationValueType>(5);
     EXPECT_EQ(Gem::Result::InvalidArg, TryCreateTemplate(pEngine, desc));
     targets[2].ValueType = AnimationValueType::Float;
 
-    // A target's transform exists, and there is one target of each type per transform.
+    // A target's node exists, and there is one target of each type per node.
     targets[translation].Index = 7;
     EXPECT_EQ(Gem::Result::OutOfRange, TryCreateTemplate(pEngine, desc));
     targets[translation].Index = node;
-    targets[rotation].Type = AnimationTargetType::SceneNodeTranslation;
+    targets[rotation].Type = AnimationTargetType::NodeTranslation;
     EXPECT_EQ(Gem::Result::AlreadyExists, TryCreateTemplate(pEngine, desc));
-    targets[rotation].Type = AnimationTargetType::SceneNodeRotation;
+    targets[rotation].Type = AnimationTargetType::NodeRotation;
 
     // A clip needs its track and target arrays, and each track its keys.
     clip.pTrackTargets = nullptr;

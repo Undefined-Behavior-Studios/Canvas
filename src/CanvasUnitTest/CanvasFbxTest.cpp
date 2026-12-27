@@ -384,8 +384,8 @@ struct ImportedFixture
         return pStack;
     }
 
-    // Builds the imported scene into a template with BuildWorldObjectTemplate, which turns skin bones into
-    // skeleton bones, and instantiates it at the origin.  With no clip, the instance stays
+    // Builds the imported scene into a template with BuildWorldObjectTemplate, which makes one
+    // template node per imported node, bones included, and instantiates it at the origin.  With no clip, the instance stays
     // at the bind pose, and every imported node's world matrix and every skin palette must
     // match the imported hierarchy's.  With a clip, the instance's animation controller plays
     // it to a key time (see ClipKeyTime), and they must match ufbx's evaluation there.  With
@@ -427,41 +427,18 @@ struct ImportedFixture
 
         const ufbx_scene *pPosed = posed.get();
 
-        // The instance's nodes by name, and its skeleton instances.
+        // The instance's nodes by name.
         std::unordered_map<std::string, uint32_t> instanceNodes;
-        std::vector<XSkeletonInstance *> skeletons;
         for (uint32_t node = 0; node < pInstance->GetNodeCount(); ++node)
         {
             const char *name = pInstance->GetNodeName(node);
             instanceNodes.emplace(name ? name : "", node);
         }
-        for (uint32_t e = 0; e < pInstance->GetElementCount(); ++e)
-        {
-            Gem::TGemPtr<XSkeletonInstance> pSkeleton;
-            if (Succeeded(pInstance->GetElement(e)->QueryInterface(&pSkeleton)))
-                skeletons.push_back(pSkeleton.Get());
-        }
 
-        // A scene with a skinned mesh builds at least one skeleton.
-        const bool anySkin = std::any_of(Scene.Meshes.begin(), Scene.Meshes.end(),
-            [](const Fbx::ImportedMesh &m) { return m.Skin.HasSkin; });
-        EXPECT_EQ(anySkin, !skeletons.empty());
-        EXPECT_EQ(skeletons.size(), pTemplate->GetSkeletonCount());
-
-        // An imported node is a bone of one of the skeletons or a node of the instance.
+        // Every imported node, bone or not, is a node of the instance.
         const auto WorldMatrix = [&](size_t ni, Math::FloatMatrix4x4 &world) -> bool
         {
-            const std::string &name = Scene.Nodes[ni].Name;
-            for (XSkeletonInstance *pSkeleton : skeletons)
-            {
-                const uint32_t bone = pSkeleton->FindBone(name.c_str());
-                if (bone != InvalidIndex)
-                {
-                    world = pSkeleton->GetBoneMatrix(bone) * pInstance->GetNodeGlobalMatrix(pSkeleton->GetNode());
-                    return true;
-                }
-            }
-            const auto it = instanceNodes.find(name);
+            const auto it = instanceNodes.find(Scene.Nodes[ni].Name);
             if (it == instanceNodes.end())
                 return false;
             world = pInstance->GetNodeGlobalMatrix(it->second);
@@ -484,8 +461,8 @@ struct ImportedFixture
             }
         }
 
-        // Each skin is bound on the first node that carries its mesh, or that node's socket
-        // when the node is a bone.
+        // Each skin is bound on the first node that carries its mesh, and its bones are the
+        // instance's nodes for the skin's bones.
         for (size_t meshIndex = 0; meshIndex < Scene.Meshes.size(); ++meshIndex)
         {
             const Fbx::ImportedSkin &skin = Scene.Meshes[meshIndex].Skin;
@@ -497,9 +474,7 @@ struct ImportedFixture
                 continue;
             const size_t ni = static_cast<size_t>(itNode - Scene.Nodes.begin());
 
-            auto itInstance = instanceNodes.find(itNode->Name);
-            if (itInstance == instanceNodes.end())
-                itInstance = instanceNodes.find(itNode->Name + "_Socket");
+            const auto itInstance = instanceNodes.find(itNode->Name);
             ASSERT_NE(instanceNodes.end(), itInstance) << "mesh node " << itNode->Name;
             XMeshInstance *pMesh = nullptr;
             for (uint32_t e = 0; e < pInstance->GetElementCount() && !pMesh; ++e)
@@ -511,6 +486,12 @@ struct ImportedFixture
             }
             ASSERT_NE(nullptr, pMesh) << "mesh node " << itNode->Name;
             ASSERT_EQ(skin.InvBindPoses.size(), pMesh->GetSkinBoneCount()) << "mesh node " << itNode->Name;
+            for (size_t b = 0; b < skin.BoneNodeIndices.size(); ++b)
+            {
+                const auto itBone = instanceNodes.find(Scene.Nodes[static_cast<size_t>(skin.BoneNodeIndices[b])].Name);
+                ASSERT_NE(instanceNodes.end(), itBone) << "mesh node " << itNode->Name << " bone " << b;
+                EXPECT_EQ(itBone->second, pMesh->GetSkinBoneNode(static_cast<uint32_t>(b))) << "mesh node " << itNode->Name << " bone " << b;
+            }
 
             std::vector<Math::FloatMatrix4x4> palette(skin.InvBindPoses.size());
             ASSERT_TRUE(Succeeded(pMesh->ComputeSkinMatrices(palette.data(), static_cast<uint32_t>(palette.size()))));
@@ -873,7 +854,7 @@ TEST(CanvasFbxTest, AnimatedSkinMatchesUfbx)
     f.ExpectClipMatchesUfbx("Walk");
 }
 
-// BuildWorldObjectTemplate's template nodes, skeletons, sockets, and skins reproduce the imported bind pose.
+// BuildWorldObjectTemplate's template nodes, bones among them, and skins reproduce the imported bind pose.
 TEST(CanvasFbxTest, BuiltTemplateMatchesBindPose)
 {
     std::vector<const char *> assets(std::begin(kAllAssets), std::end(kAllAssets));

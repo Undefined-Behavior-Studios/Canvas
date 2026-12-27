@@ -19,7 +19,6 @@ namespace Canvas
 {
 
 class CSceneGraph;
-class CSkeletonInstance;
 
 //------------------------------------------------------------------------------------------------
 class CWorldObject :
@@ -178,9 +177,6 @@ public:
     uint32_t GetElementCountImpl() const { return static_cast<uint32_t>(m_Elements.size()); }
     XSceneElement *GetElementImpl(uint32_t index) const { return m_Elements[index].pElement.Get(); }
     uint32_t GetElementNode(uint32_t index) const { return m_Elements[index].pLink->GetNodeIndex(); }
-
-    // Puts pSkeleton on node node, for template instantiation.
-    Gem::Result AddSkeletonInstance(CSkeletonInstance *pSkeleton, uint32_t node);
 
     // The controller that instantiation makes for an instance of a template with clips.
     void SetAnimationController(XAnimationController *pController) { m_pAnimationController = pController; }

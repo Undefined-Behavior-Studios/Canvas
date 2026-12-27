@@ -1,8 +1,8 @@
 # XMeshInstance
 
-A mesh placed in a world: a [scene element](XSceneElement.md) that draws mesh data at its node. Mesh data, an `XGfxMeshData` the graphics device creates, holds the geometry and materials, and many mesh instances may draw the same mesh data. A skinned mesh instance also has a **skin binding**, which deforms its geometry with the bones of a [skeleton instance](XSkeletonInstance.md).
+A mesh placed in a world: a [scene element](XSceneElement.md) that holds the mesh data the renderer draws at its node. Mesh data, an `XGfxMeshData` the graphics device creates, holds the geometry and materials, and many mesh instances may draw the same mesh data. A skinned mesh instance also has a **skin**, which deforms its geometry with its bones: [nodes](XWorldObject.md#nodes) of its own world object.
 
-Inherits [`XSceneElement`](XSceneElement.md). Made on a node by [`XWorldObject::EmplaceMeshInstance`](XWorldObject.md#emplacecamera-emplacelight-emplacemeshinstance), and by instantiating a [world object template](XWorldObjectTemplate.md) that has meshes, which gives each skinned mesh its skin binding.
+Inherits [`XSceneElement`](XSceneElement.md). Made on a node by [`XWorldObject::EmplaceMeshInstance`](XWorldObject.md#emplacecamera-emplacelight-emplacemeshinstance), and by instantiating a [world object template](XWorldObjectTemplate.md) that has meshes, which gives each skinned mesh its skin.
 
 ## Mesh Data
 
@@ -20,14 +20,13 @@ void SetMeshData(XGfxMeshData *pMesh);
 ```cpp
 struct SkinBindingDesc
 {
-    XSkeletonInstance*              pSkeleton            = nullptr;
-    uint32_t                        BoneCount            = 0;
-    const uint32_t*                 pSkeletonBoneIndices = nullptr;
-    const Math::FloatMatrix4x4*     pInvBindPoses        = nullptr;
+    uint32_t                        BoneCount     = 0;
+    const uint32_t*                 pBoneNodes    = nullptr;
+    const Math::FloatMatrix4x4*     pInvBindPoses = nullptr;
 };
 ```
 
-The mesh data's bone-index vertex stream refers to the **skin bones**, numbered from 0 in the skin binding's own order. Skin bone `i` is bone `pSkeletonBoneIndices[i]` of `pSkeleton`, and `pInvBindPoses[i]` maps the mesh's geometry space to that bone's space in the pose the mesh was bound in. Each array has `BoneCount` entries.
+The mesh data's bone-index vertex stream refers to the **skin bones**, numbered from 0 in the skin's own order. Skin bone `i` has node `pBoneNodes[i]` of the instance's world object, and `pInvBindPoses[i]` maps the mesh's geometry space to that node's space in the pose the mesh was bound in. Each array has `BoneCount` entries. A skin reads only its own world object's nodes, so the meshes of one character, such as its body and a cape, share the character's bones.
 
 ### SetSkinBinding
 
@@ -35,24 +34,23 @@ The mesh data's bone-index vertex stream refers to the **skin bones**, numbered 
 Gem::Result SetSkinBinding(const SkinBindingDesc *pDesc);
 ```
 
-Gives the instance the skin binding `*pDesc`, copying its arrays, and holds `pDesc->pSkeleton`. When `pDesc` is `nullptr` or `pDesc->BoneCount` is 0, clears the skin binding instead, and the mesh draws undeformed. A failed call leaves the skin binding unchanged.
+Gives the instance the skin `*pDesc`, copying its arrays. When `pDesc` is `nullptr` or `pDesc->BoneCount` is 0, clears the skin instead, and the mesh draws undeformed. A failed call leaves the skin unchanged.
 
-| Result        | When                                                                                          |
-|---------------|-----------------------------------------------------------------------------------------------|
-| `BadPointer`  | `BoneCount` is not 0 and `pSkeleton`, `pSkeletonBoneIndices`, or `pInvBindPoses` is `nullptr` |
-| `OutOfRange`  | An entry of `pSkeletonBoneIndices` is not less than the skeleton's bone count                 |
-| `OutOfMemory` | The arrays cannot be copied                                                                   |
+| Result        | When                                                                                   |
+|---------------|----------------------------------------------------------------------------------------|
+| `BadPointer`  | `BoneCount` is not 0 and `pBoneNodes` or `pInvBindPoses` is `nullptr`                  |
+| `OutOfRange`  | An entry of `pBoneNodes` is not a node of the instance's world object                  |
+| `OutOfMemory` | The arrays cannot be copied                                                            |
 
-### GetSkinBoneCount, GetSkinSkeleton, GetSkinSkeletonBoneIndex, GetSkinInvBindPose
+### GetSkinBoneCount, GetSkinBoneNode, GetSkinInvBindPose
 
 ```cpp
 uint32_t GetSkinBoneCount() const;
-XSkeletonInstance *GetSkinSkeleton() const;
-uint32_t GetSkinSkeletonBoneIndex(uint32_t index) const;
+uint32_t GetSkinBoneNode(uint32_t index) const;
 const Math::FloatMatrix4x4 *GetSkinInvBindPose(uint32_t index) const;
 ```
 
-`GetSkinBoneCount` returns the number of skin bones, 0 when the instance has no skin binding. `GetSkinSkeleton` returns a weak pointer to the skeleton instance, or `nullptr`. `GetSkinSkeletonBoneIndex` returns the skeleton bone of skin bone `index`, or `InvalidIndex` when `index` is out of range. `GetSkinInvBindPose` returns a pointer to the inverse bind pose of skin bone `index`, valid until the skin binding changes, or `nullptr` when `index` is out of range.
+`GetSkinBoneCount` returns the number of skin bones, 0 when the instance has no skin. `GetSkinBoneNode` returns the node of skin bone `index`, or `InvalidIndex` when `index` is out of range. `GetSkinInvBindPose` returns a pointer to the inverse bind pose of skin bone `index`, valid until the skin changes, or `nullptr` when `index` is out of range.
 
 ### ComputeSkinMatrices
 
@@ -60,7 +58,7 @@ const Math::FloatMatrix4x4 *GetSkinInvBindPose(uint32_t index) const;
 Gem::Result ComputeSkinMatrices(Math::FloatMatrix4x4 *pMatrices, uint32_t count);
 ```
 
-Writes the skin palette to `pMatrices`: for each skin bone, the matrix that maps the mesh's geometry space to world space in the skeleton's current pose. It is the skin bone's inverse bind pose, times its bone's [bone matrix](XSkeletonInstance.md#getbonematrix), times the global matrix of the skeleton instance's node, or the identity when the skeleton instance is on no node.
+Writes the skin palette to `pMatrices`: for each skin bone, the matrix that maps the mesh's geometry space to world space in the bones' current pose. It is the skin bone's inverse bind pose times its node's [global matrix](XWorldObject.md#getnodetransform-setnodetransform-getnodeglobalmatrix) (row vectors), or the inverse bind pose alone when the instance is on no node.
 
 | Result       | When                                                   |
 |--------------|--------------------------------------------------------|

@@ -26,8 +26,6 @@ struct WorldObjectTemplateDesc
     const TemplateCameraDesc*       pCameras             = nullptr;
     uint32_t                        LightCount           = 0;
     const TemplateLightDesc*        pLights              = nullptr;
-    uint32_t                        SkeletonCount        = 0;
-    const TemplateSkeletonDesc*     pSkeletons           = nullptr;
 
     uint32_t                        AnimationTargetCount = 0;
     const AnimationTargetDesc*      pAnimationTargets    = nullptr;
@@ -63,45 +61,40 @@ Each table below gives the further results of its entries.
 ```cpp
 struct TemplateNodeDesc
 {
-    const char*         Name                = nullptr;
-    uint32_t            ParentIndex         = InvalidIndex;
-    uint32_t            ParentSkeletonIndex = InvalidIndex;
-    uint32_t            ParentBoneIndex     = InvalidIndex;
+    const char*         Name           = nullptr;
+    uint32_t            ParentIndex    = InvalidIndex;
     Transform           LocalTransform;
 };
 ```
 
-A `pNodes` entry is a template node, a child of the earlier node `ParentIndex`, or a top-level node, whose scene node is a child of the instance root, when `ParentIndex` is `InvalidIndex`. `LocalTransform` is relative to the parent.
+A `pNodes` entry is a template node, a child of the earlier node `ParentIndex`, or a top-level node, whose node in an instance is a child of the instance's root node, when `ParentIndex` is `InvalidIndex`. `LocalTransform` is relative to the parent. Instantiating the template makes template node `i` the instance's node `i + 1`.
 
-A node whose `ParentSkeletonIndex` names a skeleton is a [socket](XSkeletonInstance.md#sockets): it follows the bone `ParentBoneIndex` of that skeleton, with the transform `LocalTransform` relative to the bone. A socket's `ParentIndex` is `InvalidIndex`, and its scene node is a child of the skeleton's node, which is an earlier node, or of the instance root for a skeleton in its space. The template's local transform for the socket is the socket's transform at the bone's rest pose. Content goes under a socket as it goes under any node, by the socket's index.
+Each of a skeleton's **bones** has a template node, with the bone's rest transform as its `LocalTransform`, and a **socket**, such as a hand that holds a sword, is a node whose parent is a bone's node. Animating a bone's node, or setting its transform, moves its sockets and the content under them.
 
-| Result       | When                                                                                                                  |
-|--------------|-----------------------------------------------------------------------------------------------------------------------|
-| `OutOfRange` | `ParentIndex` names no earlier node, a socket's skeleton or bone does not exist, or a socket's skeleton is on a later node |
-| `InvalidArg` | A socket has a `ParentIndex`                                                                                          |
+| Result       | When                                   |
+|--------------|----------------------------------------|
+| `OutOfRange` | `ParentIndex` names no earlier node    |
 
 ### Meshes
 
 ```cpp
 struct TemplateMeshDesc
 {
-    const char*                     Name                 = nullptr;
-    uint32_t                        NodeIndex            = InvalidIndex;
-    uint32_t                        MeshDataIndex        = InvalidIndex;
-    uint32_t                        SkeletonIndex        = InvalidIndex;
-    uint32_t                        BoneCount            = 0;
-    const uint32_t*                 pSkeletonBoneIndices = nullptr;
-    const Math::FloatMatrix4x4*     pInvBindPoses        = nullptr;
+    const char*                     Name             = nullptr;
+    uint32_t                        NodeIndex        = InvalidIndex;
+    uint32_t                        MeshDataIndex    = InvalidIndex;
+    uint32_t                        BoneCount        = 0;
+    const uint32_t*                 pBoneNodeIndices = nullptr;
+    const Math::FloatMatrix4x4*     pInvBindPoses    = nullptr;
 };
 ```
 
-A `pMeshes` entry is a mesh that draws the mesh data `MeshDataIndex` on the node `NodeIndex`. A skinned mesh names the skeleton `SkeletonIndex` and its `BoneCount` skin bones, as a [skin binding](XMeshInstance.md#skin-binding) does; an unskinned mesh has `SkeletonIndex` `InvalidIndex` and no skin bones.
+A `pMeshes` entry is a mesh that draws the mesh data `MeshDataIndex` on the node `NodeIndex`. A skinned mesh has `BoneCount` skin bones: skin bone `i` is the template node `pBoneNodeIndices[i]`, with the inverse bind matrix `pInvBindPoses[i]`, and each instance's mesh instance has the [skin](XMeshInstance.md#skin-binding) of those template nodes' nodes in the instance. An unskinned mesh has `BoneCount` 0.
 
-| Result       | When                                                                                                     |
-|--------------|----------------------------------------------------------------------------------------------------------|
-| `OutOfRange` | `NodeIndex`, `MeshDataIndex`, or `SkeletonIndex` names no entry, or a skin bone names no bone of the skeleton |
-| `InvalidArg` | A skinned mesh has `BoneCount` 0, or an unskinned mesh has skin bones or skin arrays                     |
-| `BadPointer` | A skinned mesh's `pSkeletonBoneIndices` or `pInvBindPoses` is `nullptr`                                  |
+| Result       | When                                                                              |
+|--------------|-----------------------------------------------------------------------------------|
+| `OutOfRange` | `NodeIndex` or `MeshDataIndex` names no entry, or a skin bone names no node       |
+| `BadPointer` | `BoneCount` is not 0 and `pBoneNodeIndices` or `pInvBindPoses` is `nullptr`       |
 
 ### Cameras
 
@@ -160,67 +153,36 @@ A `pLights` entry is a [light](XLight.md) of the type and with the properties in
 |--------------|-------------------------------|
 | `OutOfRange` | `NodeIndex` names no node     |
 
-### Skeletons
-
-```cpp
-struct TemplateBoneDesc
-{
-    const char*         Name          = nullptr;
-    uint32_t            ParentIndex   = InvalidIndex;
-    Transform           RestTransform;
-};
-
-struct TemplateSkeletonDesc
-{
-    const char*                 Name       = nullptr;
-    uint32_t                    NodeIndex  = InvalidIndex;
-    uint32_t                    BoneCount  = 0;
-    const TemplateBoneDesc*     pBones     = nullptr;
-};
-```
-
-A `pSkeletons` entry is a skeleton of `BoneCount` bones, in the space of the node `NodeIndex`, or of the instance root when `NodeIndex` is `InvalidIndex`. Each instance has a [skeleton instance](XSkeletonInstance.md) on that node. A bone's `ParentIndex` is a lower bone index, or `InvalidIndex` for a root bone, and its `RestTransform` is relative to its parent bone, or to the skeleton's node for a root bone.
-
-| Result        | When                                                               |
-|---------------|--------------------------------------------------------------------|
-| `InvalidArg`  | `BoneCount` is 0                                                   |
-| `BadPointer`  | `pBones` is `nullptr`                                              |
-| `OutOfRange`  | `NodeIndex` names no node, or a bone's parent is not a lower index |
-
 ## Animation
 
-A template's **animation targets** are the values its clips animate in each instance: the local translation, rotation, or scale of a scene node or of a bone, or a value the app reads from the [animation controller](XAnimationController.md). A **track** is the keys of one value over a clip's time, and a **clip** pairs each of its tracks with the target it drives. Targets and clips are shared by every instance.
+A template's **animation targets** are the values its clips animate in each instance: the local translation, rotation, or scale of a node, such as a bone, or a value the app reads from the [animation controller](XAnimationController.md). A **track** is the keys of one value over a clip's time, and a **clip** pairs each of its tracks with the target it drives. Targets and clips are shared by every instance.
 
 ### Animation Targets
 
 ```cpp
 enum class AnimationTargetType : uint32_t
 {
-    SceneNodeTranslation = 0,   // Float3
-    SceneNodeRotation    = 1,   // Quaternion
-    SceneNodeScale       = 2,   // Float3
-    BoneTranslation      = 3,   // Float3
-    BoneRotation         = 4,   // Quaternion
-    BoneScale            = 5,   // Float3
-    Value                = 6,   // ValueType
+    NodeTranslation = 0,    // Float3
+    NodeRotation    = 1,    // Quaternion
+    NodeScale       = 2,    // Float3
+    Value           = 3,    // ValueType
 };
 
 struct AnimationTargetDesc
 {
-    AnimationTargetType         Type          = AnimationTargetType::SceneNodeTranslation;
-    uint32_t                    SkeletonIndex = InvalidIndex;
+    AnimationTargetType         Type          = AnimationTargetType::NodeTranslation;
     uint32_t                    Index         = InvalidIndex;
     AnimationValueType          ValueType     = AnimationValueType::Float;
 };
 ```
 
-A `pAnimationTargets` entry is an animation target. A scene node target is a property of the scene node of template node `Index`; a bone target is a property of bone `Index` of the skeleton instance for skeleton `SkeletonIndex`. A `Value` target has the value type `ValueType`, and every other type has the value type its comment gives. A target that is not a `Value` starts each instance at the property's value when the instance is created; a `Value` target starts at zero.
+A `pAnimationTargets` entry is an animation target. A node target is a property of the instance's node for template node `Index`. A `Value` target has the value type `ValueType`, and every other type has the value type its comment gives. A target that is not a `Value` starts each instance at the property's value when the instance is created; a `Value` target starts at zero.
 
 | Result          | When                                                                                       |
 |-----------------|--------------------------------------------------------------------------------------------|
 | `InvalidArg`    | `Type` is outside the enum, or a `Value` target's `ValueType` is outside the enum          |
-| `OutOfRange`    | `Index` names no template node, or `SkeletonIndex` and `Index` no bone of a skeleton       |
-| `AlreadyExists` | An earlier target has the same type and names the same scene node, or the same bone        |
+| `OutOfRange`    | A node target's `Index` names no template node                                             |
+| `AlreadyExists` | An earlier target has the same type and names the same template node                       |
 
 ### Animation Clips
 

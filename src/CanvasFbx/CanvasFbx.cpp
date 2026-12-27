@@ -779,7 +779,7 @@ private:
 
 //------------------------------------------------------------------------------------------------
 // Global matrix of every imported node: its local transform's matrix times its parent's
-// global matrix (row vectors), as a Canvas scene node composes it.
+// global matrix (row vectors), as a Canvas node composes it.
 std::vector<Math::FloatMatrix4x4> ImportedGlobalMatrices(_In_ const std::vector<ImportedNode> &nodes)
 {
     std::vector<Math::FloatMatrix4x4> globals(nodes.size());
@@ -1656,39 +1656,14 @@ Gem::Result ImportScene(
 namespace
 {
 
-//------------------------------------------------------------------------------------------------
-// How BuildWorldObjectTemplate divides the imported hierarchy between template nodes and skeleton bones.
-//
-// The skin bones of skins that share a skin bone form one skeleton.  A skeleton is in the space
-// of its owner: the nearest common ancestor of its skin bones' parents, or the instance root
-// when they have none.  Its bones are its skin bones and every node between a skin bone and the
-// owner, so each root bone is a child of the owner.  Skeletons whose bones overlap, or whose owner is a
-// bone of another skeleton, are merged.  Every other node is a template node.
-//------------------------------------------------------------------------------------------------
-struct SkeletonLayout
-{
-    struct Skeleton
-    {
-        int32_t                 OwnerNode = -1;     // imported node index; -1: the instance root
-        std::vector<int32_t>    Bones;              // imported node indices, parents first
-    };
-
-    std::vector<Skeleton>   Skeletons;
-    std::vector<int32_t>    SkeletonOfNode;         // per imported node; -1 for a template node
-    std::vector<uint32_t>   BoneOfNode;             // per imported node; its bone index
-};
-
-// The animation target type for one property of a scene node's or bone's transform.
-AnimationTargetType TargetType(ImportedTransformProperty property, bool bone)
+// The animation target type for one property of a node's transform.
+AnimationTargetType TargetType(ImportedTransformProperty property)
 {
     switch (property)
     {
-    case ImportedTransformProperty::Rotation:
-        return bone ? AnimationTargetType::BoneRotation : AnimationTargetType::SceneNodeRotation;
-    case ImportedTransformProperty::Scale:
-        return bone ? AnimationTargetType::BoneScale : AnimationTargetType::SceneNodeScale;
-    default:
-        return bone ? AnimationTargetType::BoneTranslation : AnimationTargetType::SceneNodeTranslation;
+    case ImportedTransformProperty::Rotation: return AnimationTargetType::NodeRotation;
+    case ImportedTransformProperty::Scale:    return AnimationTargetType::NodeScale;
+    default:                                  return AnimationTargetType::NodeTranslation;
     }
 }
 
@@ -1712,131 +1687,6 @@ std::vector<int32_t> ParentsFirstOrder(_In_ const std::vector<int32_t> &parents)
         stack.insert(stack.end(), c.rbegin(), c.rend());
     }
     return order;
-}
-
-SkeletonLayout ComputeSkeletonLayout(
-    _In_ const std::vector<int32_t> &parents,
-    _In_ const std::vector<int32_t> &order,
-    _In_ const std::vector<std::vector<int32_t>> &skinBones)    // the bones of each usable skin
-{
-    const size_t nodeCount = parents.size();
-
-    std::vector<int32_t> depth(nodeCount, 0);
-    for (int32_t n : order)
-        if (parents[static_cast<size_t>(n)] >= 0)
-            depth[static_cast<size_t>(n)] = depth[static_cast<size_t>(parents[static_cast<size_t>(n)])] + 1;
-
-    // Nearest common ancestor-or-self; -1 stands above every root.
-    const auto CommonAncestor = [&](int32_t a, int32_t b)
-    {
-        while (a >= 0 && b >= 0 && a != b)
-        {
-            if (depth[static_cast<size_t>(a)] >= depth[static_cast<size_t>(b)])
-                a = parents[static_cast<size_t>(a)];
-            else
-                b = parents[static_cast<size_t>(b)];
-        }
-        return (a >= 0 && b >= 0) ? a : -1;
-    };
-
-    // Union-find over skin bones: skin bones that end up in one skeleton share a root.
-    std::vector<int32_t> uf(nodeCount);
-    for (size_t i = 0; i < nodeCount; ++i)
-        uf[i] = static_cast<int32_t>(i);
-    const auto Find = [&](int32_t n)
-    {
-        while (uf[static_cast<size_t>(n)] != n)
-            n = uf[static_cast<size_t>(n)] = uf[static_cast<size_t>(uf[static_cast<size_t>(n)])];
-        return n;
-    };
-    const auto Unite = [&](int32_t a, int32_t b)
-    {
-        a = Find(a);
-        b = Find(b);
-        if (a == b)
-            return false;
-        uf[static_cast<size_t>(std::max(a, b))] = std::min(a, b);
-        return true;
-    };
-
-    std::vector<bool> isSkinBone(nodeCount, false);
-    for (const std::vector<int32_t> &bones : skinBones)
-        for (int32_t bone : bones)
-        {
-            isSkinBone[static_cast<size_t>(bone)] = true;
-            Unite(bones.front(), bone);
-        }
-
-    std::vector<int32_t> owner(nodeCount, -1);      // per group root
-    std::vector<int32_t> groupOfNode(nodeCount, -1);
-    for (bool changed = true; changed;)
-    {
-        changed = false;
-
-        // Each group's owner: the common ancestor of its skin bones' parents.
-        std::vector<bool> seen(nodeCount, false);
-        for (int32_t n : order)
-        {
-            if (!isSkinBone[static_cast<size_t>(n)])
-                continue;
-            const int32_t g = Find(n);
-            const int32_t p = parents[static_cast<size_t>(n)];
-            owner[static_cast<size_t>(g)] = seen[static_cast<size_t>(g)] ? CommonAncestor(owner[static_cast<size_t>(g)], p) : p;
-            seen[static_cast<size_t>(g)] = true;
-        }
-
-        // Each group's bones: every node from a skin bone up to, not including, the owner.  A
-        // node claimed by two groups merges them.
-        std::fill(groupOfNode.begin(), groupOfNode.end(), -1);
-        for (int32_t n : order)
-        {
-            if (!isSkinBone[static_cast<size_t>(n)])
-                continue;
-            const int32_t g = Find(n);
-            for (int32_t j = n; j >= 0 && j != owner[static_cast<size_t>(g)]; j = parents[static_cast<size_t>(j)])
-            {
-                int32_t &claim = groupOfNode[static_cast<size_t>(j)];
-                if (claim >= 0 && claim != g)
-                    changed |= Unite(claim, g);
-                claim = g;
-            }
-        }
-
-        // An owner is a template node: one that is another group's bone merges the two.
-        for (int32_t n : order)
-        {
-            if (!isSkinBone[static_cast<size_t>(n)])
-                continue;
-            const int32_t g = Find(n);
-            const int32_t o = owner[static_cast<size_t>(g)];
-            if (o >= 0 && groupOfNode[static_cast<size_t>(o)] >= 0)
-                changed |= Unite(groupOfNode[static_cast<size_t>(o)], g);
-        }
-    }
-
-    // Number the skeletons, and their bones, in hierarchy order.
-    SkeletonLayout layout;
-    layout.SkeletonOfNode.assign(nodeCount, -1);
-    layout.BoneOfNode.assign(nodeCount, 0);
-    std::unordered_map<int32_t, int32_t> skeletonOfGroup;
-    for (int32_t n : order)
-    {
-        const int32_t claim = groupOfNode[static_cast<size_t>(n)];
-        if (claim < 0)
-            continue;
-        const int32_t g = Find(claim);
-        auto [it, inserted] = skeletonOfGroup.try_emplace(g, static_cast<int32_t>(layout.Skeletons.size()));
-        if (inserted)
-        {
-            layout.Skeletons.emplace_back();
-            layout.Skeletons.back().OwnerNode = owner[static_cast<size_t>(g)];
-        }
-        SkeletonLayout::Skeleton &skeleton = layout.Skeletons[static_cast<size_t>(it->second)];
-        layout.SkeletonOfNode[static_cast<size_t>(n)] = it->second;
-        layout.BoneOfNode[static_cast<size_t>(n)] = static_cast<uint32_t>(skeleton.Bones.size());
-        skeleton.Bones.push_back(n);
-    }
-    return layout;
 }
 
 } // anonymous namespace
@@ -1874,10 +1724,8 @@ Gem::Result BuildWorldObjectTemplate(
     std::vector<Canvas::TemplateMeshDesc>       meshTable;
     std::vector<Canvas::TemplateCameraDesc>     cameraTable;
     std::vector<Canvas::TemplateLightDesc>      lightTable;
-    std::vector<Canvas::TemplateSkeletonDesc>   skeletonTable;
     std::vector<Canvas::AnimationTargetDesc>    targetTable;
     std::vector<Canvas::AnimationClipDesc>      clipTable;
-    std::deque<std::vector<Canvas::TemplateBoneDesc>>   boneStorage;
     std::deque<std::vector<uint32_t>>                   indexStorage;
     std::deque<std::vector<float>>                      floatStorage;
     std::deque<std::vector<Canvas::AnimationTrackDesc>> trackStorage;
@@ -2046,7 +1894,7 @@ Gem::Result BuildWorldObjectTemplate(
     }
 
     // -----------------------------------------------------------------
-    // Hierarchy: which imported nodes are template nodes and which are bones
+    // Hierarchy, parents first
     // -----------------------------------------------------------------
     const size_t nodeCount = scene.Nodes.size();
     std::vector<int32_t> parents(nodeCount, -1);
@@ -2070,7 +1918,6 @@ Gem::Result BuildWorldObjectTemplate(
         if (meshIndex >= 0 && static_cast<size_t>(meshIndex) < scene.Meshes.size() && skinNode[static_cast<size_t>(meshIndex)] < 0)
             skinNode[static_cast<size_t>(meshIndex)] = static_cast<int32_t>(ni);
     }
-    std::vector<std::vector<int32_t>> skinBones;
     for (size_t meshIndex = 0; meshIndex < scene.Meshes.size(); ++meshIndex)
     {
         const ImportedSkin &skin = scene.Meshes[meshIndex].Skin;
@@ -2088,11 +1935,8 @@ Gem::Result BuildWorldObjectTemplate(
             Canvas::LogWarn(pLogger, "BuildWorldObjectTemplate: mesh '%s' has a skin bone outside the hierarchy; drawing it unskinned",
                 scene.Meshes[meshIndex].Name.c_str());
             skinNode[meshIndex] = -1;
-            continue;
         }
-        skinBones.push_back(skin.BoneNodeIndices);
     }
-    const SkeletonLayout layout = ComputeSkeletonLayout(parents, order, skinBones);
 
     const auto NodeName = [&](size_t ni)
     {
@@ -2101,81 +1945,22 @@ Gem::Result BuildWorldObjectTemplate(
 
     try
     {
+        // Template nodes, parents first: one per imported node, bones among them.
         std::vector<uint32_t> templateNodeOf(nodeCount, Canvas::InvalidIndex);
-        std::vector<uint32_t> skeletonIndex(layout.Skeletons.size(), Canvas::InvalidIndex);
-        std::vector<std::vector<uint32_t>> socketOf(layout.Skeletons.size());
-
-        // Adds the skeletons in the space of an imported node (or, for -1, the instance root).
-        const auto AddSkeletonsOwnedBy = [&](int32_t ownerNode)
-        {
-            for (size_t s = 0; s < layout.Skeletons.size(); ++s)
-            {
-                const SkeletonLayout::Skeleton &src = layout.Skeletons[s];
-                if (src.OwnerNode != ownerNode)
-                    continue;
-
-                std::vector<Canvas::TemplateBoneDesc> &bones = boneStorage.emplace_back(src.Bones.size());
-                for (size_t j = 0; j < src.Bones.size(); ++j)
-                {
-                    // A root bone's parent is the owner; every other bone's is a bone.
-                    const size_t ni = static_cast<size_t>(src.Bones[j]);
-                    const int32_t p = parents[ni];
-                    const bool parentIsBone = p >= 0 && layout.SkeletonOfNode[static_cast<size_t>(p)] == static_cast<int32_t>(s);
-                    bones[j].Name          = Keep(NodeName(ni));
-                    bones[j].ParentIndex   = parentIsBone ? layout.BoneOfNode[static_cast<size_t>(p)] : Canvas::InvalidIndex;
-                    bones[j].RestTransform = scene.Nodes[ni].LocalTransform;
-                }
-
-                Canvas::TemplateSkeletonDesc desc{};
-                desc.Name      = Keep(ownerNode >= 0 ? NodeName(static_cast<size_t>(ownerNode)) + "_Skeleton" : std::string("Skeleton"));
-                desc.NodeIndex = ownerNode >= 0 ? templateNodeOf[static_cast<size_t>(ownerNode)] : Canvas::InvalidIndex;
-                desc.BoneCount = static_cast<uint32_t>(bones.size());
-                desc.pBones    = bones.data();
-                skeletonIndex[s] = static_cast<uint32_t>(skeletonTable.size());
-                skeletonTable.push_back(desc);
-                socketOf[s].assign(bones.size(), Canvas::InvalidIndex);
-            }
-        };
-
-        // The socket node that carries a bone's content, added when first needed.
-        const auto SocketFor = [&](size_t boneNode)
-        {
-            const size_t s = static_cast<size_t>(layout.SkeletonOfNode[boneNode]);
-            const uint32_t j = layout.BoneOfNode[boneNode];
-            if (socketOf[s][j] == Canvas::InvalidIndex)
-            {
-                Canvas::TemplateNodeDesc desc{};
-                desc.Name                = Keep(NodeName(boneNode) + "_Socket");
-                desc.ParentSkeletonIndex = skeletonIndex[s];
-                desc.ParentBoneIndex     = j;
-                socketOf[s][j] = static_cast<uint32_t>(nodeTable.size());
-                nodeTable.push_back(desc);
-            }
-            return socketOf[s][j];
-        };
-
-        // Template nodes, parents first.  A template node under a bone hangs from the bone's socket.
-        AddSkeletonsOwnedBy(-1);
         for (int32_t n : order)
         {
             const size_t ni = static_cast<size_t>(n);
-            if (layout.SkeletonOfNode[ni] >= 0)
-                continue;
-
             Canvas::TemplateNodeDesc desc{};
             desc.Name           = Keep(NodeName(ni));
             desc.LocalTransform = scene.Nodes[ni].LocalTransform;
             const int32_t p = parents[ni];
             if (p >= 0)
-                desc.ParentIndex = layout.SkeletonOfNode[static_cast<size_t>(p)] >= 0
-                    ? SocketFor(static_cast<size_t>(p))
-                    : templateNodeOf[static_cast<size_t>(p)];
+                desc.ParentIndex = templateNodeOf[static_cast<size_t>(p)];
             templateNodeOf[ni] = static_cast<uint32_t>(nodeTable.size());
             nodeTable.push_back(desc);
-            AddSkeletonsOwnedBy(n);
         }
 
-        // Meshes, lights, and cameras.  Content on a bone goes on the bone's socket.
+        // Meshes, lights, and cameras.
         for (int32_t n : order)
         {
             const size_t ni = static_cast<size_t>(n);
@@ -2187,7 +1972,7 @@ Gem::Result BuildWorldObjectTemplate(
             if (!hasMesh && !hasLight && !hasCamera)
                 continue;
 
-            const uint32_t node = layout.SkeletonOfNode[ni] >= 0 ? SocketFor(ni) : templateNodeOf[ni];
+            const uint32_t node = templateNodeOf[ni];
             const std::string nodeName = NodeName(ni);
 
             if (hasMesh)
@@ -2198,17 +1983,16 @@ Gem::Result BuildWorldObjectTemplate(
                 desc.NodeIndex     = node;
                 desc.MeshDataIndex = meshDataIndex[meshIndex];
 
-                std::vector<uint32_t> &skeletonBoneIndices = indexStorage.emplace_back();
                 const ImportedSkin &skin = scene.Meshes[meshIndex].Skin;
                 if (skinNode[meshIndex] == n)
                 {
-                    skeletonBoneIndices.reserve(skin.BoneNodeIndices.size());
+                    std::vector<uint32_t> &boneNodes = indexStorage.emplace_back();
+                    boneNodes.reserve(skin.BoneNodeIndices.size());
                     for (int32_t bone : skin.BoneNodeIndices)
-                        skeletonBoneIndices.push_back(layout.BoneOfNode[static_cast<size_t>(bone)]);
-                    desc.SkeletonIndex        = skeletonIndex[static_cast<size_t>(layout.SkeletonOfNode[static_cast<size_t>(skin.BoneNodeIndices.front())])];
-                    desc.BoneCount            = static_cast<uint32_t>(skeletonBoneIndices.size());
-                    desc.pSkeletonBoneIndices = skeletonBoneIndices.data();
-                    desc.pInvBindPoses        = skin.InvBindPoses.data();
+                        boneNodes.push_back(templateNodeOf[static_cast<size_t>(bone)]);
+                    desc.BoneCount        = static_cast<uint32_t>(boneNodes.size());
+                    desc.pBoneNodeIndices = boneNodes.data();
+                    desc.pInvBindPoses    = skin.InvBindPoses.data();
                 }
                 meshTable.push_back(desc);
             }
@@ -2253,9 +2037,8 @@ Gem::Result BuildWorldObjectTemplate(
         }
 
         // -----------------------------------------------------------------
-        // Animation targets and clips.  An imported node's tracks animate its bone when the
-        // node is a bone, and its template node otherwise.  Each node property that any clip
-        // animates becomes one animation target.
+        // Animation targets and clips.  An imported node's tracks animate its template node.
+        // Each node property that any clip animates becomes one animation target.
         // -----------------------------------------------------------------
         std::map<std::pair<size_t, ImportedTransformProperty>, uint32_t> targetOf;
         for (const ImportedAnimationClip& srcClip : scene.AnimationClips)
@@ -2273,22 +2056,11 @@ Gem::Result BuildWorldObjectTemplate(
                     continue;
                 const size_t ni = static_cast<size_t>(srcTrack.NodeIndex);
 
-                Canvas::AnimationTargetDesc target{};
-                const bool bone = layout.SkeletonOfNode[ni] >= 0;
-                if (bone)
-                {
-                    target.SkeletonIndex = skeletonIndex[static_cast<size_t>(layout.SkeletonOfNode[ni])];
-                    target.Index         = layout.BoneOfNode[ni];
-                }
-                else if (templateNodeOf[ni] != Canvas::InvalidIndex)
-                {
-                    target.Index = templateNodeOf[ni];
-                }
-                else
-                {
+                if (templateNodeOf[ni] == Canvas::InvalidIndex)
                     continue;
-                }
-                target.Type = TargetType(srcTrack.Property, bone);
+                Canvas::AnimationTargetDesc target{};
+                target.Type  = TargetType(srcTrack.Property);
+                target.Index = templateNodeOf[ni];
                 const bool rotation = srcTrack.Property == ImportedTransformProperty::Rotation;
 
                 auto [it, inserted] = targetOf.try_emplace({ ni, srcTrack.Property }, Canvas::InvalidIndex);
@@ -2345,8 +2117,6 @@ Gem::Result BuildWorldObjectTemplate(
     desc.pCameras             = cameraTable.data();
     desc.LightCount           = static_cast<uint32_t>(lightTable.size());
     desc.pLights              = lightTable.data();
-    desc.SkeletonCount        = static_cast<uint32_t>(skeletonTable.size());
-    desc.pSkeletons           = skeletonTable.data();
     desc.AnimationTargetCount = static_cast<uint32_t>(targetTable.size());
     desc.pAnimationTargets    = targetTable.data();
     desc.AnimationClipCount   = static_cast<uint32_t>(clipTable.size());

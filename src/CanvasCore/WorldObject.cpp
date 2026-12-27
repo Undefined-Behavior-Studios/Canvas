@@ -8,7 +8,6 @@
 #include "Camera.h"
 #include "Light.h"
 #include "Mesh.h"
-#include "Skeleton.h"
 #include "SceneGraph.h"
 
 namespace Canvas
@@ -297,14 +296,6 @@ Gem::Result CWorldObject::AddElement(XSceneElement *pElement, CSceneElementLink 
             pListener->OnElementAdded(this, node, pElement);
     }
     return Gem::Result::Success;
-}
-
-//------------------------------------------------------------------------------------------------
-Gem::Result CWorldObject::AddSkeletonInstance(CSkeletonInstance *pSkeleton, uint32_t node)
-{
-    if (!CheckNode(node, "AddSkeletonInstance"))
-        return Gem::Result::InvalidArg;
-    return AddElement(pSkeleton, pSkeleton, node);
 }
 
 //------------------------------------------------------------------------------------------------

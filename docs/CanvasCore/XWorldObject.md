@@ -1,6 +1,6 @@
 # XWorldObject
 
-The identity and state of something in a world, such as an instance of a [world object template](XWorldObjectTemplate.md). A world object holds its own [nodes](../../src/CanvasCore/README.md#worlds-and-world-objects), packed into arrays: each a name, a local transform, and the index of its parent node, ordered parents first and addressed by index, so the world object composes their global matrices in one pass. Node 0 is its root node, whose transform is the world object's, and whose parent is a node of another world object, or none at the top level. Nodes are never removed or reparented, so an index stays valid for the world object's whole life. The scene elements on its nodes, its cameras, lights, mesh instances, and skeleton instances, belong to it for their whole lives. Its scene graph retains it, and it retains its scene elements.
+The identity and state of something in a world, such as an instance of a [world object template](XWorldObjectTemplate.md). A world object holds its [nodes](../../src/CanvasCore/README.md#worlds-and-world-objects), packed into arrays: each a name, a local transform, and the index of its parent node, ordered parents first and addressed by index, so the world object composes their global matrices in one pass. Node 0 is its root node, whose transform is the world object's, and whose parent is a node of another world object, or none at the top level. Nodes are never removed or reparented, so an index stays valid for the world object's whole life. The scene elements on its nodes, its cameras, lights, mesh instances, and skeleton instances, belong to it for their whole lives. Its scene graph retains it, and it retains its scene elements.
 
 Inherits `XObject`. Made in a world's scene graph by [`XSceneGraph::EmplaceWorldObject`](XSceneGraph.md#emplaceworldobject), and in that scene graph until it deletes it, after [`XSceneGraph::RemoveWorldObject`](XSceneGraph.md#removeworldobject) or when its world is destroyed. A world object moves itself, and its scene graph activates, names, and removes it. A world object is an [event source](XEventSource.md), which `QueryInterface` returns; its callback thread is its world's. A world object raises events only while it is active and not queued for deletion, and holds the handlers added to it at any time.
 
@@ -52,7 +52,7 @@ uint32_t GetNodeParent(uint32_t node);
 uint32_t FindNode(const char *name);
 ```
 
-Returns the index of the first of the world object's nodes whose name is `name`, compared exactly, or `InvalidIndex` when there is none or `name` is `nullptr`. The nodes of world objects attached to the world object's nodes are their own, and are left out. Node names are usually unique within a world object, but some authoring tools allow repeats, and then the lowest index is returned.
+Returns the index of the first of the world object's nodes whose name is `name`, compared exactly, or `InvalidIndex` when there is none or `name` is `nullptr`. It searches this world object's nodes alone, not those of the world objects attached to them. Node names are usually unique within a world object, but some authoring tools allow repeats, and then the lowest index is returned.
 
 ### GetNodeTransform, SetNodeTransform, GetNodeGlobalMatrix
 

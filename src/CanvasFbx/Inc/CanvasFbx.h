@@ -132,7 +132,7 @@ struct ImportedMeshPart
 //------------------------------------------------------------------------------------------------
 //------------------------------------------------------------------------------------------------
 // Skinning binding for one mesh: bone list + inverse bind-pose matrices.
-// BoneNodeIndices[i] -> ImportedScene::Nodes[i] (the scene node the bone follows).
+// BoneNodeIndices[i] -> ImportedScene::Nodes[i] (the node that is the bone).
 // InvBindPoses[i]   transforms a vertex from mesh/geometry space into bone i's local space
 //                   at the time the skin was bound.
 // When HasSkin == false the vectors are empty and SkinVertices in each mesh part is empty.
@@ -312,12 +312,9 @@ CANVASFBX_API Gem::Result ImportScene(
 // callback because image decoding is platform-specific (e.g. WIC on Windows,
 // stb_image elsewhere).
 //
-// The skin bones of skins that share a skin bone, and every node between those skin
-// bones and their nearest common ancestor, become the bones of one skeleton, in the space
-// of that ancestor.  Every other imported node becomes a template node.  Content on
-// a bone, and nodes parented to one, hang from a socket on that bone.  An
-// imported node's tracks animate its bone when the node is a bone, and its
-// template node otherwise.
+// Every imported node, bones included, becomes one template node, parents first.  A
+// skinned mesh's skin names its bones' template nodes, and an imported node's tracks
+// animate its template node.
 //
 // Behaviour on malformed data:
 //   - Out-of-range material / mesh / light / camera / parent indices are

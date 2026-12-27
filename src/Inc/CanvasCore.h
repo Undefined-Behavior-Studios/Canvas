@@ -71,7 +71,6 @@ struct XGfxMaterial;
 struct XMeshInstance;
 struct XWorldObjectTemplate;
 struct XAssetLibrary;
-struct XSkeletonInstance;
 struct XSceneElement;
 struct XAnimationController;
 struct XGfxRenderQueue;
@@ -419,7 +418,7 @@ XEventSource : public Gem::XGeneric
 
 //------------------------------------------------------------------------------------------------
 // Sentinel for an index that refers to nothing, such as the parent of a top-level template node,
-// the parent of a root bone, or a bone name that FindBone does not find.
+// or a node name that FindNode does not find.
 static constexpr uint32_t InvalidIndex = UINT32_MAX;
 
 #ifdef _MSC_VER
@@ -492,19 +491,15 @@ constexpr uint32_t AnimationValueComponents(AnimationValueType type) noexcept
     }
 }
 
-// What an animation target is, and the value type of every type but Value.  A scene node
-// target is node Index + 1 of the instance, the node XSceneGraph::EmplaceWorldObject makes for
-// template node Index; a
-// bone target is bone Index of the skeleton instance for skeleton SkeletonIndex.
+// What an animation target is, and the value type of every type but Value.  A node target is
+// a property of node Index + 1 of the instance, the node XSceneGraph::EmplaceWorldObject makes
+// for template node Index.
 enum class AnimationTargetType : uint32_t
 {
-    SceneNodeTranslation = 0,   // Float3: the local translation, a point (W = 1)
-    SceneNodeRotation    = 1,   // Quaternion: the local rotation
-    SceneNodeScale       = 2,   // Float3: the local scale, a vector (W = 0)
-    BoneTranslation      = 3,   // Float3: the local translation, a point (W = 1)
-    BoneRotation         = 4,   // Quaternion: the local rotation
-    BoneScale            = 5,   // Float3: the local scale, a vector (W = 0)
-    Value                = 6,   // ValueType: a value the application reads from the controller
+    NodeTranslation = 0,    // Float3: the local translation, a point (W = 1)
+    NodeRotation    = 1,    // Quaternion: the local rotation
+    NodeScale       = 2,    // Float3: the local scale, a vector (W = 0)
+    Value           = 3,    // ValueType: a value the application reads from the controller
 };
 
 // How a track's value changes between two keys.
@@ -518,9 +513,8 @@ enum class AnimationInterpolation : uint32_t
 // One animation target of a template.
 struct AnimationTargetDesc
 {
-    AnimationTargetType         Type          = AnimationTargetType::SceneNodeTranslation;
-    uint32_t                    SkeletonIndex = InvalidIndex;  // bone targets only
-    uint32_t                    Index         = InvalidIndex;  // scene node and bone targets only
+    AnimationTargetType         Type          = AnimationTargetType::NodeTranslation;
+    uint32_t                    Index         = InvalidIndex;  // node targets only: a template node
     AnimationValueType          ValueType     = AnimationValueType::Float;  // Value targets only
 };
 
@@ -546,8 +540,7 @@ struct AnimationTrackDesc
 // One animation clip.  Track i drives the template's animation target pTrackTargets[i], whose
 // value type is the track's.  While a clip plays, each of the template's animation targets takes
 // the value of the clip's track that drives it.  A target the clip has no track for takes its
-// value at instantiation: a scene node's or bone's transform property, or zero for a Value
-// target.
+// value at instantiation: its node's transform property, or zero for a Value target.
 struct AnimationClipDesc
 {
     const char*                 Name          = nullptr;    // null-terminated
@@ -561,8 +554,8 @@ struct AnimationClipDesc
 static constexpr uint32_t InvalidClipIndex = UINT32_MAX;
 
 //------------------------------------------------------------------------------------------------
-// XAnimationController - a behavior that animates the nodes and skeleton instances of a
-// world object template's instance from baked animation clips.  It is not a spatial element: it has no bounds and is
+// XAnimationController - a behavior that animates the nodes of a world object template's
+// instance from baked animation clips.  It is not a spatial element: it has no bounds and is
 // on no node.  The instance's world object holds it (see XWorldObject::GetAnimationController),
 // and XWorld::Update ticks it while updating that world object, before the world object's
 // scene elements, so animated values are in place before they are observed.
@@ -582,7 +575,7 @@ XAnimationController : public XObject
     GEM_INTERFACE_DECLARE(XAnimationController, 0xA7C3F2B841DE9506);
 
     // Advance playback by dtime seconds and write the resulting values onto their targets.
-    // XWorld::Update calls it for each node of an active world object that holds a controller.
+    // XWorld::Update calls it for each active world object that holds a controller.
     GEMMETHOD(Update)(float dtime) = 0;
 
     // Query clips available from the world object template (indices 0..GetClipCount()-1).
@@ -959,7 +952,7 @@ XGameSession : public XObject
 
 //------------------------------------------------------------------------------------------------
 // XWorldObject - the identity and state of something in a world, such as an instance of a
-// world object template.  A world object holds its own nodes, each a name, a local transform,
+// world object template.  A world object holds its nodes, each a name, a local transform,
 // and a parent, in an array ordered parents first and addressed by index.  Node 0 is its root
 // node, whose transform is the world object's, and whose parent is a node of another world
 // object, or none at the top level.  Nodes are never removed or reparented, so an index stays
@@ -1037,75 +1030,37 @@ XWorldObject : public XObject
 };
 
 //------------------------------------------------------------------------------------------------
-// XSkeletonInstance - the pose of one skeleton in one instance of a world object template.
-//
-// A skeleton instance is on a node of its world object, the node whose space the skeleton is in:
-// bone matrices are relative to that node, and a bone's world matrix is its bone matrix
-// times the node's global matrix.  Bones are not nodes.  Each bone holds a local
-// transform relative to its parent bone (or, for a root bone, to the node): the position and
-// rotation of its joint, the point it pivots about.  Bone matrices compose them parents first.
-//
-// Each socket is a node of the world object, a child of the skeleton instance's node, with a
-// local transform relative to a bone; the skeleton instance composes it with the bone's matrix to
-// set the socket node's transform.  Content under a socket follows the bone.  Update(dtime),
-// which XWorld::Update calls while updating the skeleton instance's world object, recomputes the bone matrices and socket transforms when the pose changed.
-//------------------------------------------------------------------------------------------------
-struct
-XSkeletonInstance : public XSceneElement
-{
-    GEM_INTERFACE_DECLARE(XSkeletonInstance, 0x8BEA06D0488A9D23);
-
-    GEMMETHOD_(uint32_t, GetBoneCount)() const = 0;
-    GEMMETHOD_(const char *, GetBoneName)(uint32_t index) const = 0;
-    GEMMETHOD_(uint32_t, GetBoneParent)(uint32_t index) const = 0;    // InvalidIndex for a root bone
-    GEMMETHOD_(uint32_t, FindBone)(const char *name) const = 0;        // InvalidIndex when absent
-
-    // A bone's local transform, relative to its parent bone.
-    // Return InvalidArg for an index out of range.
-    GEMMETHOD(GetBoneLocalTransform)(uint32_t index, Transform *pTransform) const = 0;
-    GEMMETHOD(SetBoneLocalTransform)(uint32_t index, const Transform *pTransform) = 0;
-
-    // Restores every bone to the skeleton's rest transform.
-    GEMMETHOD_(void, ResetToRestPose)() = 0;
-
-    // A bone's matrix in skeleton space: relative to the skeleton instance's node.
-    // Returns identity for an index out of range.
-    GEMMETHOD_(Math::FloatMatrix4x4, GetBoneMatrix)(uint32_t index) = 0;
-};
-
-//------------------------------------------------------------------------------------------------
-// Skin binding: connects a mesh instance to the bones of a skeleton instance.  The skin's bones
-// are the skeleton bones the mesh's bone-index vertex stream references, in the skin's own
-// order: skin bone i is skeleton bone pSkeletonBoneIndices[i], and pInvBindPoses[i] maps the
-// mesh's geometry space to that bone's space at bind time.  BoneCount entries each; they are
-// copied on SetSkinBinding.
+// Skin binding: the bones a skinned mesh instance deforms with, each with a node of the mesh
+// instance's world object.  Skin bone i, the bone the mesh's bone-index vertex stream names as i,
+// has node pBoneNodes[i], and pInvBindPoses[i] maps the mesh's geometry space to that node's space
+// at bind time.  BoneCount entries each; they are copied on SetSkinBinding.
 struct SkinBindingDesc
 {
-    XSkeletonInstance*              pSkeleton            = nullptr;
-    uint32_t                        BoneCount            = 0;
-    const uint32_t*                 pSkeletonBoneIndices = nullptr;
-    const Math::FloatMatrix4x4*     pInvBindPoses        = nullptr;
+    uint32_t                        BoneCount     = 0;
+    const uint32_t*                 pBoneNodes    = nullptr;
+    const Math::FloatMatrix4x4*     pInvBindPoses = nullptr;
 };
 
 //------------------------------------------------------------------------------------------------
 struct
 XMeshInstance : public XSceneElement
 {
-    GEM_INTERFACE_DECLARE(XMeshInstance, 0x1558D8EE4BFF2CB2);
+    GEM_INTERFACE_DECLARE(XMeshInstance, 0x727732B23F343908);
 
     GEMMETHOD_(XGfxMeshData *, GetMeshData)() = 0;
     GEMMETHOD_(void, SetMeshData)(XGfxMeshData *pMesh) = 0;
 
-    // Skin binding; pass nullptr or BoneCount==0 to clear.
+    // Sets the skin; pass nullptr or BoneCount 0 to clear it.  Returns Gem::Result::BadPointer
+    // when BoneCount is nonzero and a table is nullptr, and Gem::Result::OutOfRange when a bone
+    // is not a node of the mesh instance's world object, changing nothing on failure.
     GEMMETHOD(SetSkinBinding)(const SkinBindingDesc *pDesc) = 0;
     GEMMETHOD_(uint32_t, GetSkinBoneCount)() const = 0;
-    GEMMETHOD_(XSkeletonInstance*, GetSkinSkeleton)() const = 0;
-    GEMMETHOD_(uint32_t, GetSkinSkeletonBoneIndex)(uint32_t index) const = 0;     // InvalidIndex out of range
+    GEMMETHOD_(uint32_t, GetSkinBoneNode)(uint32_t index) const = 0;     // InvalidIndex out of range
     GEMMETHOD_(const Math::FloatMatrix4x4*, GetSkinInvBindPose)(uint32_t index) const = 0;
 
     // Writes the skin palette: for each skin bone, the matrix that maps the mesh's geometry space
-    // to world space in the skeleton's current pose (InvBindPose * bone matrix * the skeleton
-    // node's global matrix).  count must equal GetSkinBoneCount().
+    // to world space in the bones' current pose, its inverse bind matrix times its node's global
+    // matrix (row vectors).  count must equal GetSkinBoneCount().
     GEMMETHOD(ComputeSkinMatrices)(Math::FloatMatrix4x4 *pMatrices, uint32_t count) = 0;
 };
 
@@ -1113,18 +1068,18 @@ XMeshInstance : public XSceneElement
 // XWorldObjectTemplate - an asset that XSceneGraph::EmplaceWorldObject instantiates as a world object,
 // created by XAssetLibrary::CreateWorldObjectTemplate.
 //
-// A template holds tables, indexed from 0: template nodes, the meshes, cameras, and lights on
-// them, skeletons, animation targets, and animation clips.  Template nodes are listed parents
-// first.  Instantiating a template creates one scene node per template node, under an instance
-// root, with its elements; one skeleton instance per skeleton; and, when the template has clips,
-// one animation controller.  Every instance shares the template's device resources (mesh data,
+// A template holds tables, indexed from 0: template nodes, the bones of its skeletons among them,
+// the meshes, cameras, and lights on them, animation targets, and animation clips.  Template
+// nodes are listed parents first.  Instantiating a template appends one node per template node
+// under the instance's root node, with its elements, and, when the template has clips, makes one
+// animation controller.  Every instance shares the template's device resources (mesh data,
 // materials, textures), which the template retains.  A template does not change once created, and
 // any thread may call its methods.
 //------------------------------------------------------------------------------------------------
 struct
 XWorldObjectTemplate : public XObject
 {
-    GEM_INTERFACE_DECLARE(XWorldObjectTemplate, 0x4D02B0BE96647D59);
+    GEM_INTERFACE_DECLARE(XWorldObjectTemplate, 0xA93FF4B07A1AAD03);
 
     // The device resources the template retains, which every instance shares.
     GEMMETHOD_(uint32_t, GetMeshDataCount)() = 0;
@@ -1134,16 +1089,14 @@ XWorldObjectTemplate : public XObject
     GEMMETHOD_(uint32_t, GetTextureCount)() = 0;
     GEMMETHOD_(XGfxSurface *, GetTexture)(uint32_t index) = 0;
 
-    // Template nodes.  GetNodeParent returns InvalidIndex for a top-level node or a socket on
-    // a skeleton in the space of the instance root, whose scene nodes are children of the
-    // instance root.  GetNodeTransform writes a socket's transform at its bone's rest pose, and
-    // returns InvalidArg for an index out of range.
+    // Template nodes.  GetNodeParent returns InvalidIndex for a top-level node, whose node in an
+    // instance is a child of the instance's root node.  GetNodeTransform writes the node's local
+    // transform, a bone's rest transform, and returns InvalidArg for an index out of range.
     GEMMETHOD_(uint32_t, GetNodeCount)() = 0;
     GEMMETHOD_(const char *, GetNodeName)(uint32_t index) = 0;
     GEMMETHOD_(uint32_t, GetNodeParent)(uint32_t index) = 0;
     GEMMETHOD(GetNodeTransform)(uint32_t index, Transform *pTransform) = 0;
 
-    GEMMETHOD_(uint32_t, GetSkeletonCount)() = 0;
     GEMMETHOD_(uint32_t, GetCameraCount)() = 0;
 
     GEMMETHOD_(uint32_t, GetAnimationClipCount)() = 0;
@@ -1161,35 +1114,27 @@ XWorldObjectTemplate : public XObject
 //------------------------------------------------------------------------------------------------
 
 // A template node.  ParentIndex is the index of an earlier node, or InvalidIndex for a top-level
-// node, whose scene node is a child of the instance root.
-//
-// A node whose ParentSkeletonIndex names a skeleton is a socket: its transform follows bone
-// ParentBoneIndex of that skeleton, offset by LocalTransform, which is relative to the bone.  A
-// socket's ParentIndex is InvalidIndex, and its scene node is a child of the skeleton's node,
-// which is an earlier node, or of the instance root for a skeleton in its space.  Like every
-// Canvas transform, a socket's transform is a translation, rotation, and scale, with no shear:
-// it composes the rotations and the scales of the bone and its ancestors separately.
+// node, whose node in an instance is a child of the instance's root node.  A bone has a template
+// node, with its rest transform as its LocalTransform, and a socket is a node whose parent is a
+// bone's node.
 struct TemplateNodeDesc
 {
-    const char*         Name                = nullptr;
-    uint32_t            ParentIndex         = InvalidIndex;
-    uint32_t            ParentSkeletonIndex = InvalidIndex;  // InvalidIndex: not a socket
-    uint32_t            ParentBoneIndex     = InvalidIndex;
+    const char*         Name           = nullptr;
+    uint32_t            ParentIndex    = InvalidIndex;
     Transform           LocalTransform;
 };
 
-// A mesh on a template node: mesh data of the template, placed on the node.  A skinned mesh
-// names a skeleton and binds its BoneCount skin bones to the skeleton's bones (see
-// SkinBindingDesc).
+// A mesh on a template node: mesh data of the template, placed on the node.  A skinned mesh has
+// BoneCount skin bones, template nodes named by index, whose nodes in each instance become its
+// skin (see SkinBindingDesc); an unskinned mesh has BoneCount 0.
 struct TemplateMeshDesc
 {
-    const char*                     Name                 = nullptr;
-    uint32_t                        NodeIndex            = InvalidIndex;
-    uint32_t                        MeshDataIndex        = InvalidIndex;
-    uint32_t                        SkeletonIndex        = InvalidIndex;  // InvalidIndex: unskinned
-    uint32_t                        BoneCount            = 0;
-    const uint32_t*                 pSkeletonBoneIndices = nullptr;
-    const Math::FloatMatrix4x4*     pInvBindPoses        = nullptr;
+    const char*                     Name             = nullptr;
+    uint32_t                        NodeIndex        = InvalidIndex;
+    uint32_t                        MeshDataIndex    = InvalidIndex;
+    uint32_t                        BoneCount        = 0;
+    const uint32_t*                 pBoneNodeIndices = nullptr;
+    const Math::FloatMatrix4x4*     pInvBindPoses    = nullptr;
 };
 
 // What XWorldObject::EmplaceCamera makes a camera from: the properties XCamera gets and sets.
@@ -1239,26 +1184,6 @@ struct TemplateLightDesc
     LightDesc           Light;
 };
 
-// A skeleton bone.  ParentIndex is a bone index in the same skeleton, less than the bone's
-// own index, or InvalidIndex for a root bone.  RestTransform is relative to the parent
-// bone, or for a root bone to the skeleton's node.
-struct TemplateBoneDesc
-{
-    const char*         Name          = nullptr;
-    uint32_t            ParentIndex   = InvalidIndex;
-    Transform           RestTransform;
-};
-
-// A skeleton, in the space of a template node, whose scene node holds each instance's skeleton
-// instance.  NodeIndex InvalidIndex puts the skeleton in the space of the instance root.
-struct TemplateSkeletonDesc
-{
-    const char*                 Name       = nullptr;
-    uint32_t                    NodeIndex  = InvalidIndex;
-    uint32_t                    BoneCount  = 0;
-    const TemplateBoneDesc*     pBones     = nullptr;
-};
-
 #ifdef _MSC_VER
 #pragma warning(pop)
 #endif // _MSC_VER
@@ -1285,8 +1210,6 @@ struct WorldObjectTemplateDesc
     const TemplateCameraDesc*       pCameras             = nullptr;
     uint32_t                        LightCount           = 0;
     const TemplateLightDesc*        pLights              = nullptr;
-    uint32_t                        SkeletonCount        = 0;
-    const TemplateSkeletonDesc*     pSkeletons           = nullptr;
 
     uint32_t                        AnimationTargetCount = 0;
     const AnimationTargetDesc*      pAnimationTargets    = nullptr;
@@ -1302,7 +1225,7 @@ struct WorldObjectTemplateDesc
 struct
 XAssetLibrary : public XObject
 {
-    GEM_INTERFACE_DECLARE(XAssetLibrary, 0x3B0F98F862D81F8F);
+    GEM_INTERFACE_DECLARE(XAssetLibrary, 0xA8541A54665CCF3F);
 
     // Creates a world object template from desc, which it copies, and writes a strong reference
     // to it to *ppTemplate.  name, which may be nullptr, becomes the template's name.  On
@@ -1310,15 +1233,12 @@ XAssetLibrary : public XObject
     //   - Gem::Result::BadPointer: a table, a nested array, or a resource of ppMeshData,
     //     ppMaterials, or ppTextures is nullptr where its count requires one.
     //   - Gem::Result::OutOfRange: an index names no entry of its table, a node's parent is not
-    //     an earlier node, a bone's parent is not an earlier bone, a socket's skeleton is on a
-    //     later node, or a clip's track drives a target that does not exist.
-    //   - Gem::Result::AlreadyExists: a scene node or bone animation target has the same type
-    //     and transform as an earlier one.
-    //   - Gem::Result::InvalidArg: the template has no nodes, a socket has a ParentIndex, a
-    //     skeleton has no bones, a mesh's skin data is inconsistent with its skeleton, an
-    //     animation target or track has an unknown type or interpolation, a track's key times are
-    //     out of order, or a clip drives a target with a track of another value type or with more
-    //     than one track.
+    //     an earlier node, or a clip's track drives a target that does not exist.
+    //   - Gem::Result::AlreadyExists: a node animation target has the same type and node as an
+    //     earlier one.
+    //   - Gem::Result::InvalidArg: the template has no nodes, an animation target or track has an
+    //     unknown type or interpolation, a track's key times are out of order, or a clip drives a
+    //     target with a track of another value type or with more than one track.
     GEMMETHOD(CreateWorldObjectTemplate)(const WorldObjectTemplateDesc &desc, _In_opt_z_ const char *name,
         _Out_ XWorldObjectTemplate **ppTemplate) = 0;
 };

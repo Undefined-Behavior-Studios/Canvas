@@ -113,20 +113,11 @@ void CAnimationController::EvaluateTrack(const AnimTrack& track, float t, Math::
 
 Transform CAnimationController::BoundTransform::Get() const
 {
-    if (pSkeleton)
-        return pSkeleton->LocalTransform(Bone);
-
     return pObject->GetNodeTransform(Node);
 }
 
 void CAnimationController::BoundTransform::Set(const Transform &transform) const
 {
-    if (pSkeleton)
-    {
-        pSkeleton->SetLocalTransform(Bone, transform);
-        return;
-    }
-
     pObject->SetNodeTransform(Node, transform);
 }
 
@@ -215,8 +206,7 @@ void CAnimationController::BuildFromTemplate(
     XWorldObjectTemplate* pTemplate,
     const std::vector<AnimTarget>& targets,
     const std::vector<CAnimationClip>& clipDefs,
-    CWorldObject* pObject,
-    const std::vector<CSkeletonInstance*>& skeletons)
+    CWorldObject* pObject)
 {
     m_pTemplate = pTemplate;     // keep the shared clip data alive for the controller's lifetime
     m_pClipDefs = &clipDefs;
@@ -225,9 +215,8 @@ void CAnimationController::BuildFromTemplate(
     m_BindValues.clear();
     m_BlendFromPose.clear();
 
-    // One bound transform per transform any target writes, keyed by (skeleton + 1, index);
-    // 0 in the high half of the key stands for template nodes.
-    std::unordered_map<uint64_t, uint32_t> transformSlots;
+    // One bound transform per node any target writes, keyed by template node.
+    std::unordered_map<uint32_t, uint32_t> transformSlots;
 
     m_Targets.reserve(targets.size());
     m_BindValues.reserve(targets.size());
@@ -243,24 +232,12 @@ void CAnimationController::BuildFromTemplate(
             continue;
         }
 
-        const bool isBone = IsBoneTarget(def.Type);
-        const uint64_t owner = isBone ? static_cast<uint64_t>(def.SkeletonIndex) + 1 : 0;
-        const uint64_t key = (owner << 32) | def.Index;
-
-        auto [it, inserted] = transformSlots.try_emplace(key, static_cast<uint32_t>(m_Transforms.size()));
+        auto [it, inserted] = transformSlots.try_emplace(def.Index, static_cast<uint32_t>(m_Transforms.size()));
         if (inserted)
         {
             BoundTransform transform;
-            if (isBone)
-            {
-                transform.pSkeleton = skeletons[def.SkeletonIndex];
-                transform.Bone      = def.Index;
-            }
-            else
-            {
-                transform.pObject = pObject;
-                transform.Node    = def.Index + 1;
-            }
+            transform.pObject = pObject;
+            transform.Node    = def.Index + 1;
             m_Transforms.push_back(transform);
         }
 
