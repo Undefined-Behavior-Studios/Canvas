@@ -604,7 +604,7 @@ Each listed node appears once. A node's export name is its asset name, so export
 
 ### CpkgSkeletonData (AssetType::Skeleton)
 
-A skeleton: a hierarchy of bones, each with a name, a parent bone, and a rest transform. A skeleton is a shared asset, used by any number of bundles much as an image is. A skeleton's bones are data within the asset, not nodes. A bundle poses a skeleton through a [`SkeletonInstance`](#cpkgskeletoninstancedata-assettypeskeletoninstance), and a [socket](#cpkgtransformnodedata-assettypetransformnode) attaches to a bone by naming the skeleton instance as its parent. Skins, skeletal animations, and sockets reference a skeleton's bones by name (see [`CpkgMeshSkinData`](#cpkgmeshskindata-assettypemeshskin) and [`CpkgSkeletalAnimationData`](#cpkgskeletalanimationdata-assettypeskeletalanimation)).
+A skeleton: a hierarchy of bones, each with a name, a parent bone, and a rest transform. A skeleton is a shared asset, used by any number of bundles much as an image is. A bundle poses a skeleton through a [`SkeletonInstance`](#cpkgskeletoninstancedata-assettypeskeletoninstance), and a [socket](#cpkgtransformnodedata-assettypetransformnode) attaches to a bone by naming the skeleton instance as its parent. Skins, skeletal animations, and sockets reference a skeleton's bones by name (see [`CpkgMeshSkinData`](#cpkgmeshskindata-assettypemeshskin) and [`CpkgSkeletalAnimationData`](#cpkgskeletalanimationdata-assettypeskeletalanimation)).
 
 **Bones and joints.** A **bone** is one entry of a skeleton: a rigid part that moves as one body, such as a forearm. Its local transform places it relative to its parent bone, and gives the position and rotation of its **joint**, the point it pivots about, such as the elbow. Animation moves a bone about its joint, and a skin's vertices follow the bones they are weighted to.
 
@@ -926,7 +926,7 @@ struct CpkgAnimationClipData
 };
 ```
 
-**Node tracks move rigid content.** A node track animates one property of a `TransformNode`'s `LocalTransform`, relative to the node's parent, so the node moves as one rigid body with its attachments and descendants: a door on its hinge, a windmill's blades, a vehicle's wheels, or a prop moving in a character's hand. A node track's node is a `TransformNode` whose `ParentIndex` references a node or is `-1`, and its effective [mobility](#mobility) is `Movable`. A socket's `LocalTransform` is its fixed offset from its bone, so content that moves relative to a bone is a child of a socket on that bone, and its node tracks animate it relative to the socket.
+**Node tracks move rigid content.** A node track animates one property of a `TransformNode`'s `LocalTransform`, relative to the node's parent, so the node moves as one rigid body with its attachments and descendants: a door on its hinge, a windmill's blades, a vehicle's wheels, or a prop moving in a character's hand. A node track's node is a `TransformNode`, and its effective [mobility](#mobility) is `Movable`. A track on a [socket](#cpkgtransformnodedata-assettypetransformnode) animates the socket relative to its bone, so the content on it moves relative to the bone, such as a prop turning in a character's hand.
 
 **A clip animates each property once.** No two of its node tracks have the same `NodeIndex` and `Property`, and no two of its bindings reference the same skeleton instance. A binding's `Animation` path resolves to a skeletal animation whose `Skeleton` path resolves to the same skeleton as the skeleton instance's `Skeleton` path, and the skeletal animation's tracks animate that skeleton instance's bones over the clip's time.
 
@@ -934,7 +934,7 @@ A clip declares values only for the properties its tracks animate. The [Canvas e
 
 ### CpkgSkeletalAnimationData (AssetType::SkeletalAnimation)
 
-Corresponds to the bone tracks of an `AnimationClipDesc`. A skeletal animation animates the bones of a shared [`Skeleton`](#cpkgskeletondata-assettypeskeleton), such as a walk cycle or an attack. It is a shared asset: it declares the skeleton it animates, and each track targets one bone by name, so a [clip](#cpkganimationclipdata-assettypeanimationclip) in any bundle can bind it to any skeleton instance of that skeleton. A skeleton's skeletal animations typically live in the skeleton's bundle.
+Corresponds to the tracks of an `AnimationClipDesc` that animate a skeleton's bones. A skeletal animation animates the bones of a shared [`Skeleton`](#cpkgskeletondata-assettypeskeleton), such as a walk cycle or an attack. It is a shared asset: it declares the skeleton it animates, and each track targets one bone by name, so a [clip](#cpkganimationclipdata-assettypeanimationclip) in any bundle can bind it to any skeleton instance of that skeleton. A skeleton's skeletal animations typically live in the skeleton's bundle.
 
 Variable size. The payload's header is one `CpkgSkeletalAnimationData`. Its `Skeleton` span refers to the skeleton path and its `Tracks` span to an array of `CpkgBoneTrack` in the data area, each with spans referring to its bone's name and its keys:
 
