@@ -153,7 +153,6 @@ private:
         each(bundle.Skyboxes, &CPackageWriter::WriteSkybox);
         each(bundle.Materials, &CPackageWriter::WriteMaterial);
         each(bundle.Meshes, &CPackageWriter::WriteMesh);
-        each(bundle.Skeletons, &CPackageWriter::WriteSkeleton);
         each(bundle.Skins, &CPackageWriter::WriteSkin);
         each(bundle.SkeletalAnimations, &CPackageWriter::WriteSkeletalAnimation);
 
@@ -308,40 +307,11 @@ private:
         return Append(AssetType::MeshData, asset.Name, encoder, header);
     }
 
-    // The bone index of the earlier bone named name, which Validate found.
-    static int32_t BoneIndex(const SourceSkeleton &skeleton, std::string_view name)
-    {
-        for (size_t i = 0; i < skeleton.Bones.size(); ++i)
-        {
-            if (skeleton.Bones[i].Name.Text == name)
-                return int32_t(i);
-        }
-        return -1;
-    }
-
-    Canvas::CpkgResult WriteSkeleton(const SourceBundle &, const SourceNamed<SourceSkeleton> &asset)
-    {
-        const SourceSkeleton &skeleton = asset.Value;
-        CEncoder<CpkgSkeletonData> encoder;
-        std::vector<CpkgSkeletonBone> bones;
-        for (const SourceBone &source : skeleton.Bones)
-        {
-            CpkgSkeletonBone &bone = bones.emplace_back();
-            bone.ParentIndex = source.Parent ? BoneIndex(skeleton, source.Parent->Text) : -1;
-            bone.Name = encoder.AppendText(source.Name.Text);
-            bone.RestTransform = ToCpkgTransform(source.Rest);
-        }
-        CpkgSkeletonData header;
-        header.Bones = encoder.Append(bones);
-        return Append(AssetType::Skeleton, asset.Name, encoder, header);
-    }
-
     Canvas::CpkgResult WriteSkin(const SourceBundle &, const SourceNamed<SourceSkin> &asset)
     {
         const SourceSkin &skin = asset.Value;
         CEncoder<CpkgMeshSkinData> encoder;
         CpkgMeshSkinData header;
-        header.Skeleton = encoder.AppendText(skin.Skeleton.Text);
 
         std::vector<CpkgSpan<char>> bones;
         for (const SourceString &bone : skin.Bones)
@@ -384,7 +354,6 @@ private:
         const SourceSkeletalAnimation &animation = asset.Value;
         CEncoder<CpkgSkeletalAnimationData> encoder;
         CpkgSkeletalAnimationData header;
-        header.Skeleton = encoder.AppendText(animation.Skeleton.Text);
 
         std::vector<CpkgBoneTrack> tracks;
         for (const SourceTrack &source : animation.Tracks)
@@ -418,8 +387,6 @@ private:
             CpkgTransformNodeData header;
             header.ParentIndex = asset.Reference;
             header.Mobility = node.Mobility.value_or(CpkgMobility::Static);
-            if (node.Bone)
-                header.ParentBone = encoder.AppendText(node.Bone->Text);
             header.LocalTransform = ToCpkgTransform(node.Transform);
             return Append(asset.Type, name, encoder, header);
         }
@@ -447,22 +414,12 @@ private:
             return Append(asset.Type, name, encoder, header);
         }
 
-        case AssetType::SkeletonInstance:
-        {
-            CEncoder<CpkgSkeletonInstanceData> encoder;
-            CpkgSkeletonInstanceData header;
-            header.NodeIndex = asset.Reference;
-            header.Skeleton = encoder.AppendText(SourceOf<SourceSkeletonInstance>(asset).Skeleton.Text);
-            return Append(asset.Type, name, encoder, header);
-        }
-
         case AssetType::MeshInstance:
         {
             const SourceMeshInstance &instance = SourceOf<SourceMeshInstance>(asset);
             CEncoder<CpkgMeshInstanceData> encoder;
             CpkgMeshInstanceData header;
             header.NodeIndex = asset.Reference;
-            header.SkeletonInstanceIndex = asset.SkeletonInstance;
             header.MeshData = encoder.AppendText(instance.Mesh.Text);
             if (instance.Skin)
                 header.Skin = encoder.AppendText(instance.Skin->Text);
@@ -570,20 +527,18 @@ private:
         }
         header.Tracks = encoder.Append(tracks);
 
-        std::vector<CpkgSkeletalAnimationBinding> bindings;
-        for (const SourceClipBinding &source : clip.SkeletalAnimations)
+        std::vector<CpkgSpan<char>> animations;
+        for (const SourceString &path : clip.SkeletalAnimations)
         {
-            CpkgSkeletalAnimationBinding &binding = bindings.emplace_back();
-            binding.SkeletonInstanceIndex = layout.FindNamed(source.SkeletonInstance.Text)->SkeletonInstance;
-            binding.Animation = encoder.AppendText(source.Animation.Text);
-            const AssetTarget target = m_Lookup.ResolveAssetPath(layout.GetBundle(), source.Animation.Text);
+            animations.push_back(encoder.AppendText(path.Text));
+            const AssetTarget target = m_Lookup.ResolveAssetPath(layout.GetBundle(), path.Text);
             if (target.State == AssetTarget::Kind::Asset)
             {
                 for (const SourceTrack &track : target.pBundle->SkeletalAnimations[target.Index].Value.Tracks)
                     duration = std::max(duration, track.Times.Values.back());
             }
         }
-        header.SkeletalAnimations = encoder.Append(bindings);
+        header.SkeletalAnimations = encoder.Append(animations);
 
         header.Duration = clip.Duration.value_or(duration);
         return Append(asset.Type, name, encoder, header);

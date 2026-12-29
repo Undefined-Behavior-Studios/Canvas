@@ -29,7 +29,6 @@ constexpr KindInfo kKinds[] = {
     { SourceImportKind::Images,             "texture",              "{name}.image",     "Image",                false },
     { SourceImportKind::Materials,          "material",             "{name}.material",  "Material",             false },
     { SourceImportKind::Meshes,             "mesh",                 "{name}.mesh",      "Mesh",                 false },
-    { SourceImportKind::Skeletons,          "skeleton",             "{name}.skeleton",  "Skeleton",             false },
     { SourceImportKind::Skins,              "skin",                 "{name}.skin",      "Skin",                 false },
     { SourceImportKind::SkeletalAnimations, "skeletal animation",   "{name}.anim",      "SkeletalAnimation",    false },
     { SourceImportKind::Clips,              "clip",                 "{name}",           "Clip",                 true },
@@ -135,7 +134,7 @@ std::string CImportBuilder::Describe(SourceImportKind kind, std::string_view nam
     return std::string("the ") + m_pFormat + " " + kKinds[size_t(kind)].pNoun + " " + Quoted(name);
 }
 
-SourceString CImportBuilder::BuiltName(SourceImportKind kind, const std::string &fileName, std::string_view skeleton)
+SourceString CImportBuilder::BuiltName(SourceImportKind kind, const std::string &fileName)
 {
     if (const SourceString *pRenamed = Find(m_Import.Rename[size_t(kind)], m_RenameUsed[size_t(kind)], fileName))
         return *pRenamed;
@@ -145,18 +144,14 @@ SourceString CImportBuilder::BuiltName(SourceImportKind kind, const std::string 
     const std::optional<SourceString> &pattern = m_Import.Names[size_t(kind)];
     const std::string_view text = pattern ? std::string_view(pattern->Text) : std::string_view(kKinds[size_t(kind)].pDefaultTemplate);
     constexpr std::string_view kName = "{name}";
-    constexpr std::string_view kSkeleton = "{skeleton}";
-    const bool skeletal = kind == SourceImportKind::SkeletalAnimations;
     for (size_t start = 0;;)
     {
-        const size_t name = text.find(kName, start);
-        const size_t field = skeletal ? std::min(name, text.find(kSkeleton, start)) : name;
+        const size_t field = text.find(kName, start);
         built.Text += text.substr(start, field - start);
         if (field == std::string_view::npos)
             break;
-        const bool isName = field == name;
-        built.Text += isName ? std::string_view(fileName) : skeleton;
-        start = field + (isName ? kName : kSkeleton).size();
+        built.Text += fileName;
+        start = field + kName.size();
     }
 
     if (!IsAssetName(built.Text))
@@ -351,8 +346,7 @@ bool ExpandImports(SourcePackage &package, CDiagnostics &diagnostics)
 {
     const size_t errorCount = diagnostics.GetErrorCount();
 
-    // Every import builds its content but its clips before any builds its clips, so a clip finds
-    // a skeleton "skeleton" names that an import of a later bundle builds.
+    // Every import builds its content but its clips before any builds its clips.
     struct Expansion
     {
         std::unique_ptr<CImportBuilder> pBuilder;

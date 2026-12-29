@@ -15,7 +15,7 @@ CBundleLayout::CBundleLayout(const SourceBundle &bundle) :
     m_ImportNodeAdded(bundle.ImportNodes.size(), false)
 {
     m_FirstIndex = int32_t(bundle.Images.size() + bundle.Skyboxes.size() + bundle.Materials.size() + bundle.Meshes.size()
-        + bundle.Skeletons.size() + bundle.Skins.size() + bundle.SkeletalAnimations.size());
+        + bundle.Skins.size() + bundle.SkeletalAnimations.size());
 
     // The hierarchy assets, in pre-order.
     for (const SourceNode &node : bundle.Nodes)
@@ -43,10 +43,7 @@ CBundleLayout::CBundleLayout(const SourceBundle &bundle) :
     for (const Owner &owner : m_Owners)
     {
         for (const SourceMeshInstance &instance : owner.pAttachments->MeshInstances)
-        {
-            const int32_t binding = BindSkeletonInstance(instance, owner.Node);
-            Add(AssetType::MeshInstance, &instance, std::nullopt, owner.Node).SkeletonInstance = binding;
-        }
+            Add(AssetType::MeshInstance, &instance, std::nullopt, owner.Node);
     }
     for (const Owner &owner : m_Owners)
     {
@@ -116,25 +113,16 @@ LocalAsset &CBundleLayout::Add(AssetType type, LocalAsset::Source pSource, const
     return Add(type, pSource, name ? &*name : nullptr, reference);
 }
 
-// Adds a node, then what it holds: its skeleton instance, its placements, and its children.
-void CBundleLayout::AddNode(const SourceNode &node, int32_t treeParent)
+// Adds a node, then what it holds: its placements and its children.
+void CBundleLayout::AddNode(const SourceNode &node, int32_t parent)
 {
-    int32_t parent = treeParent;
-    if (node.Bone)
-        parent = treeParent == -1 ? -1 : GetAsset(treeParent).SkeletonInstance;
     const int32_t index = Add(AssetType::TransformNode, &node, node.Name, parent).Index;
-    At(index).TreeParent = treeParent;
     AddAttachments(index, node.Attachments);
 }
 
 void CBundleLayout::AddAttachments(int32_t node, const SourceAttachments &attachments)
 {
     m_Owners.push_back({ node, &attachments });
-    if (attachments.SkeletonInstance)
-    {
-        const int32_t instance = Add(AssetType::SkeletonInstance, &*attachments.SkeletonInstance, std::nullopt, node).Index;
-        At(node).SkeletonInstance = instance;
-    }
     for (const SourcePlacement &placement : attachments.Placements)
         AddPlacement(placement, node);
     for (const SourceNode &child : attachments.Children)
@@ -160,23 +148,6 @@ void CBundleLayout::AddImportNode(size_t importIndex, int32_t placement)
     const SourceImportNode &importNode = m_Bundle.ImportNodes[importIndex];
     const int32_t index = Add(AssetType::ImportNode, &importNode, importNode.Name, placement).Index;
     AddAttachments(index, importNode.Attachments);
-}
-
-int32_t CBundleLayout::BindSkeletonInstance(const SourceMeshInstance &instance, int32_t node) const
-{
-    if (!instance.Skin)
-        return -1;
-    if (instance.SkeletonInstance)
-    {
-        const LocalAsset *pNode = FindNamed(instance.SkeletonInstance->Text);
-        return pNode && IsNode(pNode->Type) ? pNode->SkeletonInstance : -1;
-    }
-    for (int32_t at = node; at != -1; at = GetAsset(at).TreeParent)
-    {
-        if (GetAsset(at).SkeletonInstance != -1)
-            return GetAsset(at).SkeletonInstance;
-    }
-    return -1;
 }
 
 } // namespace CpkgTool

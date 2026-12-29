@@ -36,7 +36,7 @@ struct AssetTarget
     Kind State = Kind::NotFound;
     const SourceBundle *pBundle = nullptr;
     Canvas::AssetType Type = Canvas::AssetType::Unknown;
-    size_t Index = 0;       // in the bundle's member of that type, such as SourceBundle::Skeletons
+    size_t Index = 0;       // in the bundle's member of that type, such as SourceBundle::Skins
 };
 
 // The names of a well-formed path, in order.
@@ -69,7 +69,7 @@ private:
 struct LocalAsset
 {
     using Source = std::variant<const SourceNode *, const SourceImportNode *, const SourcePlacement *,
-        const SourceSkeletonInstance *, const SourceMeshInstance *, const SourceMeshField *, const SourceCamera *,
+        const SourceMeshInstance *, const SourceMeshField *, const SourceCamera *,
         const SourceLight *, const SourceClip *, const std::vector<SourceString> *, const SourceWorld *>;
 
     Canvas::AssetType Type = Canvas::AssetType::Unknown;
@@ -80,14 +80,6 @@ struct LocalAsset
     // The asset index of the asset it is relative to or attaches to: a TransformNode's
     // ParentIndex, an ImportNode's PlacementIndex, or the NodeIndex of any other. -1 for none.
     int32_t Reference = -1;
-
-    // For a node, the SkeletonInstance attached to it; for a mesh instance, the one it binds.
-    // -1 for none.
-    int32_t SkeletonInstance = -1;
-
-    // For a node, its parent node in the source: the node whose children or the import node whose
-    // children hold it. -1 for a root node or an import node.
-    int32_t TreeParent = -1;
 };
 
 // The Resolve stage for one bundle's local assets: places them in CanvasPkg's canonical order, as
@@ -95,12 +87,9 @@ struct LocalAsset
 // it to check references by name, and Write to encode them. Every reference that resolves is
 // resolved, so Validate can report each one that does not, and Write can rely on the result for
 // a bundle that passed Validate:
-// - A node with "bone" refers to its tree parent's skeleton instance; -1 when it has none.
 // - An import node's placement is the placement of that name, wherever it is. An import node
 //   whose placement is not found, or attaches within the import node, follows the other
 //   hierarchy assets, with Reference -1 or a later index.
-// - A mesh instance with a skin binds the skeleton instance of the node its "skeletonInstance"
-//   names, or else of the nearest node with one from its own node toward its root node.
 class CBundleLayout
 {
 public:
@@ -130,14 +119,12 @@ private:
         const SourceAttachments *pAttachments;
     };
 
-    LocalAsset &At(int32_t index) { return m_Assets[size_t(index - m_FirstIndex)]; }
     LocalAsset &Add(Canvas::AssetType type, LocalAsset::Source pSource, const SourceString *pName, int32_t reference);
     LocalAsset &Add(Canvas::AssetType type, LocalAsset::Source pSource, const std::optional<SourceString> &name, int32_t reference);
-    void AddNode(const SourceNode &node, int32_t treeParent);
+    void AddNode(const SourceNode &node, int32_t parent);
     void AddAttachments(int32_t node, const SourceAttachments &attachments);
     void AddPlacement(const SourcePlacement &placement, int32_t node);
     void AddImportNode(size_t importIndex, int32_t placement);
-    int32_t BindSkeletonInstance(const SourceMeshInstance &instance, int32_t node) const;
 
     const SourceBundle &m_Bundle;
     int32_t m_FirstIndex = 0;

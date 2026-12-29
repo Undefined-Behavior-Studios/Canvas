@@ -454,7 +454,6 @@ void CProject::Read(size_t index, ProjectPackageNames *pNames) const
             add(bundle.Skyboxes, AssetType::Skybox);
             add(bundle.Materials, AssetType::Material);
             add(bundle.Meshes, AssetType::MeshData);
-            add(bundle.Skeletons, AssetType::Skeleton);
             add(bundle.Skins, AssetType::MeshSkin);
             add(bundle.SkeletalAnimations, AssetType::SkeletalAnimation);
         }

@@ -395,14 +395,11 @@ TEST_F(CpkgBuild, WritesSharedAssets)
     },
     {
       "name": "Rig",
-      "skeletons": { "Goblin": { "bones": [
-        { "name": "Hips", "rest": { "translation": [0, 0, 1] } },
-        { "name": "Spine", "parent": "Hips", "rest": { "translation": [0, 0, 0.5], "rotation": [0, 0, 0, 1] } } ] } },
       "skins": {
-        "GoblinSkin": { "skeleton": "Goblin", "bones": ["Spine", "Hips"], "bindPoses": [ { "translation": [0, 0, 1.5] }, { "translation": [0, 0, 1] } ] },
-        "BorrowedSkin": { "skeleton": "Others/Rigs/Troll", "bones": ["Root"], "bindPoses": [ { "rotation": [1, 0, 0, 0], "scale": [2, 2, 2] } ] }
+        "GoblinSkin": { "bones": ["Spine", "Hips"], "bindPoses": [ { "translation": [0, 0, 1.5] }, { "translation": [0, 0, 1] } ] },
+        "TrollSkin": { "bones": ["Root"], "bindPoses": [ { "rotation": [1, 0, 0, 0], "scale": [2, 2, 2] } ] }
       },
-      "skeletalAnimations": { "Walk": { "skeleton": "Goblin", "tracks": [
+      "skeletalAnimations": { "Walk": { "tracks": [
         { "bone": "Hips", "property": "rotation", "times": [0, 1], "values": [0, 0, 0, 1, 0, 0, 1, 0] },
         { "bone": "Spine", "property": "translation", "times": [0, 1], "values": [0, 0, 0, 0, 0, 1], "interpolation": "step" },
         { "bone": "Spine", "property": "scale", "times": [0, 1], "values": [1, 1, 1, 2, 2, 2],
@@ -498,26 +495,13 @@ TEST_F(CpkgBuild, WritesSharedAssets)
         EXPECT_EQ(unbounded.Header<CpkgMeshData>().LocalBounds.Max[0], -FLT_MAX);
     }
 
-    ASSERT_EQ(reader.GetAssetCount(1), 4u);
-    EXPECT_EQ(reader.GetAssetType(1, 0), AssetType::Skeleton);
-    EXPECT_EQ(reader.GetAssetType(1, 1), AssetType::MeshSkin);
-    EXPECT_EQ(reader.GetAssetName(1, 2), "BorrowedSkin");
-    EXPECT_EQ(reader.GetAssetType(1, 3), AssetType::SkeletalAnimation);
+    ASSERT_EQ(reader.GetAssetCount(1), 3u);
+    EXPECT_EQ(reader.GetAssetType(1, 0), AssetType::MeshSkin);
+    EXPECT_EQ(reader.GetAssetName(1, 1), "TrollSkin");
+    EXPECT_EQ(reader.GetAssetType(1, 2), AssetType::SkeletalAnimation);
     {
         const CPayload payload(reader, 1, 0);
-        const std::span<const CpkgSkeletonBone> bones = payload.Elements<CpkgSkeletonData>(payload.Header<CpkgSkeletonData>().Bones);
-        ASSERT_EQ(bones.size(), 2u);
-        EXPECT_EQ(bones[0].ParentIndex, -1);
-        EXPECT_EQ(bones[1].ParentIndex, 0);
-        EXPECT_EQ(payload.Text<CpkgSkeletonData>(bones[1].Name), "Spine");
-        EXPECT_EQ(bones[1].RestTransform.Translation[2], 0.5f);
-        EXPECT_EQ(bones[1].RestTransform.Rotation[3], 1.0f);
-        EXPECT_EQ(bones[0].RestTransform.Scale[0], 1.0f);
-    }
-    {
-        const CPayload payload(reader, 1, 1);
         const CpkgMeshSkinData &skin = payload.Header<CpkgMeshSkinData>();
-        EXPECT_EQ(payload.Text<CpkgMeshSkinData>(skin.Skeleton), "Goblin");
         const std::span<const CpkgSpan<char>> bones = payload.Elements<CpkgMeshSkinData>(skin.Bones);
         ASSERT_EQ(bones.size(), 2u);
         EXPECT_EQ(payload.Text<CpkgMeshSkinData>(bones[0]), "Spine");
@@ -529,7 +513,7 @@ TEST_F(CpkgBuild, WritesSharedAssets)
         EXPECT_EQ(poses[1].Translation[2], 1.0f);
     }
     {
-        const CPayload payload(reader, 1, 2);
+        const CPayload payload(reader, 1, 1);
         const std::span<const CpkgTransform> poses = payload.Elements<CpkgMeshSkinData>(payload.Header<CpkgMeshSkinData>().BindPoses);
         ASSERT_EQ(poses.size(), 1u);
         EXPECT_EQ(poses[0].Rotation[0], 1.0f);
@@ -537,9 +521,8 @@ TEST_F(CpkgBuild, WritesSharedAssets)
         EXPECT_EQ(poses[0].Scale[1], 2.0f);
     }
     {
-        const CPayload payload(reader, 1, 3);
+        const CPayload payload(reader, 1, 2);
         const CpkgSkeletalAnimationData &walk = payload.Header<CpkgSkeletalAnimationData>();
-        EXPECT_EQ(payload.Text<CpkgSkeletalAnimationData>(walk.Skeleton), "Goblin");
         const std::span<const CpkgBoneTrack> tracks = payload.Elements<CpkgSkeletalAnimationData>(walk.Tracks);
         ASSERT_EQ(tracks.size(), 3u);
 
@@ -650,15 +633,13 @@ TEST_F(CpkgBuild, WritesBundleStructure)
     {
       "name": "Goblin",
       "meshes": { "Body": { "groups": [ { "positions": [0, 0, 0], "normals": [0, 0, 1], "boneIndices": [0, 0, 0, 0], "boneWeights": [1, 0, 0, 0] } ] } },
-      "skeletons": { "Skeleton": { "bones": [ { "name": "Hips" }, { "name": "Hand_R", "parent": "Hips" } ] } },
-      "skins": { "Skin": { "skeleton": "Skeleton", "bones": ["Hips"], "bindPoses": [ {} ] } },
+      "skins": { "Skin": { "bones": ["Hips"], "bindPoses": [ {} ] } },
       "nodes": [
         {
           "name": "Goblin", "mobility": "movable",
-          "skeletonInstance": { "skeleton": "Skeleton" },
-          "meshInstances": [ { "mesh": "Body", "skin": "Skin", "skeletonInstance": "Goblin" } ],
+          "meshInstances": [ { "mesh": "Body", "skin": "Skin" } ],
           "children": [
-            { "name": "Hand_R", "bone": "Hand_R", "rotation": [0, 0, 0, 1] },
+            { "name": "Hips", "translation": [0, 0, 1], "children": [ { "name": "Hand_R", "rotation": [0, 0, 0, 1] } ] },
             { "name": "Eyes", "translation": [0.1, 0, 1.6],
               "meshInstances": [ { "mesh": "Body", "skin": "Skin" }, { "mesh": "Body" } ],
               "camera": { "fovAngle": 1.2 },
@@ -709,67 +690,62 @@ TEST_F(CpkgBuild, WritesBundleStructure)
         }
     };
 
-    // The shared assets, then the hierarchy in pre-order: a node, its skeleton instance, then its
-    // children. Then each kind of attachment in the order of its nodes, then the exports.
+    // The shared assets, then the hierarchy in pre-order: a node, then its children. Then each
+    // kind of attachment in the order of its nodes, then the exports.
     expectAssets(0, {
-        { AssetType::MeshData, "Body" }, { AssetType::Skeleton, "Skeleton" }, { AssetType::MeshSkin, "Skin" },
-        { AssetType::TransformNode, "Goblin" }, { AssetType::SkeletonInstance, "" }, { AssetType::TransformNode, "Hand_R" },
+        { AssetType::MeshData, "Body" }, { AssetType::MeshSkin, "Skin" },
+        { AssetType::TransformNode, "Goblin" }, { AssetType::TransformNode, "Hips" }, { AssetType::TransformNode, "Hand_R" },
         { AssetType::TransformNode, "Eyes" }, { AssetType::MeshInstance, "" }, { AssetType::MeshInstance, "" },
         { AssetType::MeshInstance, "" }, { AssetType::Camera, "" }, { AssetType::Light, "" }, { AssetType::ExportList, "" },
     });
     {
-        const CPayload payload(reader, 0, 3);
+        const CPayload payload(reader, 0, 2);
         const CpkgTransformNodeData &goblin = payload.Header<CpkgTransformNodeData>();
         EXPECT_EQ(goblin.ParentIndex, -1);
         EXPECT_EQ(goblin.Mobility, CpkgMobility::Movable);
-        EXPECT_EQ(goblin.ParentBone.Count, 0u);
+    }
+    {
+        // A bone is a node, whose local transform is its rest transform.
+        const CPayload payload(reader, 0, 3);
+        const CpkgTransformNodeData &hips = payload.Header<CpkgTransformNodeData>();
+        EXPECT_EQ(hips.ParentIndex, 2);
+        EXPECT_EQ(hips.LocalTransform.Translation[2], 1.0f);
     }
     {
         const CPayload payload(reader, 0, 4);
-        const CpkgSkeletonInstanceData &instance = payload.Header<CpkgSkeletonInstanceData>();
-        EXPECT_EQ(instance.NodeIndex, 3);
-        EXPECT_EQ(payload.Text<CpkgSkeletonInstanceData>(instance.Skeleton), "Skeleton");
-    }
-    {
-        // A socket's parent is its parent node's skeleton instance.
-        const CPayload payload(reader, 0, 5);
         const CpkgTransformNodeData &hand = payload.Header<CpkgTransformNodeData>();
-        EXPECT_EQ(hand.ParentIndex, 4);
+        EXPECT_EQ(hand.ParentIndex, 3);
         EXPECT_EQ(hand.Mobility, CpkgMobility::Static);
-        EXPECT_EQ(payload.Text<CpkgTransformNodeData>(hand.ParentBone), "Hand_R");
         EXPECT_EQ(hand.LocalTransform.Rotation[3], 1.0f);
     }
     {
-        const CPayload payload(reader, 0, 6);
+        const CPayload payload(reader, 0, 5);
         const CpkgTransformNodeData &eyes = payload.Header<CpkgTransformNodeData>();
-        EXPECT_EQ(eyes.ParentIndex, 3);
+        EXPECT_EQ(eyes.ParentIndex, 2);
         EXPECT_EQ(eyes.LocalTransform.Translation[2], 1.6f);
     }
     {
-        // A skinned mesh instance binds the skeleton instance it names, or the nearest one toward
-        // its root.
-        const std::pair<int32_t, int32_t> instances[] = { { 3, 4 }, { 6, 4 }, { 6, -1 } };
+        const int32_t nodes[] = { 2, 5, 5 };
         for (uint32_t i = 0; i < 3; ++i)
         {
-            const CPayload payload(reader, 0, 7 + i);
+            const CPayload payload(reader, 0, 6 + i);
             const CpkgMeshInstanceData &instance = payload.Header<CpkgMeshInstanceData>();
-            EXPECT_EQ(instance.NodeIndex, instances[i].first) << i;
-            EXPECT_EQ(instance.SkeletonInstanceIndex, instances[i].second) << i;
+            EXPECT_EQ(instance.NodeIndex, nodes[i]) << i;
             EXPECT_EQ(payload.Text<CpkgMeshInstanceData>(instance.MeshData), "Body") << i;
             EXPECT_EQ(payload.Text<CpkgMeshInstanceData>(instance.Skin), i < 2 ? "Skin" : "") << i;
         }
     }
     {
-        const CPayload payload(reader, 0, 10);
+        const CPayload payload(reader, 0, 9);
         const CpkgCameraData &camera = payload.Header<CpkgCameraData>();
-        EXPECT_EQ(camera.NodeIndex, 6);
+        EXPECT_EQ(camera.NodeIndex, 5);
         EXPECT_EQ(camera.FovAngle, 1.2f);
         EXPECT_EQ(camera.NearClip, 0.1f);
     }
     {
-        const CPayload payload(reader, 0, 11);
+        const CPayload payload(reader, 0, 10);
         const CpkgLightData &light = payload.Header<CpkgLightData>();
-        EXPECT_EQ(light.NodeIndex, 6);
+        EXPECT_EQ(light.NodeIndex, 5);
         EXPECT_EQ(light.Type, CpkgLightType::Spot);
         EXPECT_EQ(light.Color[2], 0.25f);
         EXPECT_EQ(light.Color[3], 1.0f);
@@ -777,10 +753,10 @@ TEST_F(CpkgBuild, WritesBundleStructure)
         EXPECT_EQ(light.Range, 100.0f);
     }
     {
-        const CPayload payload(reader, 0, 12);
+        const CPayload payload(reader, 0, 11);
         const std::span<const int32_t> nodes = payload.Elements<CpkgExportListData>(payload.Header<CpkgExportListData>().NodeIndices);
         ASSERT_EQ(nodes.size(), 1u);
-        EXPECT_EQ(nodes[0], 5);
+        EXPECT_EQ(nodes[0], 4);
     }
 
     expectAssets(1, { { AssetType::MeshData, "Blade" } });
@@ -850,11 +826,10 @@ TEST_F(CpkgBuild, WritesClipsAndWorlds)
   "bundles": [
     {
       "name": "Door",
-      "skeletons": { "Rig": { "bones": [ { "name": "Root" } ] } },
-      "skeletalAnimations": { "Open": { "skeleton": "Rig", "tracks": [ { "bone": "Root", "property": "translation", "times": [0, 2.5], "values": [0, 0, 0, 0, 0, 1] } ] } },
+      "skeletalAnimations": { "Open": { "tracks": [ { "bone": "Latch", "property": "translation", "times": [0, 2.5], "values": [0, 0, 0, 0, 0, 1] } ] } },
       "nodes": [
         { "name": "Frame", "children": [ { "name": "Hinge", "mobility": "movable", "children": [ { "name": "Panel" } ] } ] },
-        { "name": "Latch", "skeletonInstance": { "skeleton": "Rig" } }
+        { "name": "Latch", "mobility": "movable" }
       ],
       "clips": {
         "Swing": {
@@ -862,10 +837,10 @@ TEST_F(CpkgBuild, WritesClipsAndWorlds)
             { "node": "Hinge", "property": "rotation", "times": [0, 1.5], "values": [0, 0, 0, 1, 0, 0, 1, 0] },
             { "node": "Panel", "property": "scale", "times": [0.5], "values": [1, 1, 1] }
           ],
-          "skeletalAnimations": [ { "skeletonInstance": "Latch", "animation": "Open" } ]
+          "skeletalAnimations": ["Open"]
         },
         "Fixed": { "duration": 4, "tracks": [ { "node": "Hinge", "property": "translation", "times": [0, 1], "values": [0, 0, 0, 1, 0, 0] } ] },
-        "Remote": { "duration": 3, "skeletalAnimations": [ { "skeletonInstance": "Latch", "animation": "Others/Rigs/Wave" } ] }
+        "Remote": { "duration": 3, "skeletalAnimations": ["Others/Rigs/Wave"] }
       }
     },
     {
@@ -899,10 +874,9 @@ TEST_F(CpkgBuild, WritesClipsAndWorlds)
 
     // Clips follow the attachments, in source order.
     const std::pair<AssetType, std::string_view> door[] = {
-        { AssetType::Skeleton, "Rig" }, { AssetType::SkeletalAnimation, "Open" }, { AssetType::TransformNode, "Frame" },
-        { AssetType::TransformNode, "Hinge" }, { AssetType::TransformNode, "Panel" }, { AssetType::TransformNode, "Latch" },
-        { AssetType::SkeletonInstance, "" }, { AssetType::AnimationClip, "Swing" }, { AssetType::AnimationClip, "Fixed" },
-        { AssetType::AnimationClip, "Remote" },
+        { AssetType::SkeletalAnimation, "Open" }, { AssetType::TransformNode, "Frame" }, { AssetType::TransformNode, "Hinge" },
+        { AssetType::TransformNode, "Panel" }, { AssetType::TransformNode, "Latch" }, { AssetType::AnimationClip, "Swing" },
+        { AssetType::AnimationClip, "Fixed" }, { AssetType::AnimationClip, "Remote" },
     };
     ASSERT_EQ(reader.GetAssetCount(0), std::size(door));
     for (uint32_t i = 0; i < std::size(door); ++i)
@@ -913,26 +887,25 @@ TEST_F(CpkgBuild, WritesClipsAndWorlds)
     {
         // The default duration is the latest key time of the clip's tracks and the skeletal
         // animations it binds.
-        const CPayload payload(reader, 0, 7);
+        const CPayload payload(reader, 0, 5);
         const CpkgAnimationClipData &swing = payload.Header<CpkgAnimationClipData>();
         EXPECT_EQ(swing.Duration, 2.5f);
         const std::span<const CpkgNodeTrack> tracks = payload.Elements<CpkgAnimationClipData>(swing.Tracks);
         ASSERT_EQ(tracks.size(), 2u);
-        EXPECT_EQ(tracks[0].NodeIndex, 3);
+        EXPECT_EQ(tracks[0].NodeIndex, 2);
         EXPECT_EQ(tracks[0].Property, CpkgAnimationProperty::Rotation);
         EXPECT_EQ(payload.Elements<CpkgAnimationClipData>(tracks[0].Values)[6], 1.0f);
-        EXPECT_EQ(tracks[1].NodeIndex, 4);
+        EXPECT_EQ(tracks[1].NodeIndex, 3);
         EXPECT_EQ(payload.Elements<CpkgAnimationClipData>(tracks[1].Times)[0], 0.5f);
-        const std::span<const CpkgSkeletalAnimationBinding> bindings = payload.Elements<CpkgAnimationClipData>(swing.SkeletalAnimations);
-        ASSERT_EQ(bindings.size(), 1u);
-        EXPECT_EQ(bindings[0].SkeletonInstanceIndex, 6);
-        EXPECT_EQ(payload.Text<CpkgAnimationClipData>(bindings[0].Animation), "Open");
+        const std::span<const CpkgSpan<char>> animations = payload.Elements<CpkgAnimationClipData>(swing.SkeletalAnimations);
+        ASSERT_EQ(animations.size(), 1u);
+        EXPECT_EQ(payload.Text<CpkgAnimationClipData>(animations[0]), "Open");
     }
     {
-        const CPayload fixed(reader, 0, 8);
+        const CPayload fixed(reader, 0, 6);
         EXPECT_EQ(fixed.Header<CpkgAnimationClipData>().Duration, 4.0f);
         EXPECT_EQ(fixed.Header<CpkgAnimationClipData>().SkeletalAnimations.Count, 0u);
-        const CPayload remote(reader, 0, 9);
+        const CPayload remote(reader, 0, 7);
         EXPECT_EQ(remote.Header<CpkgAnimationClipData>().Duration, 3.0f);
         EXPECT_EQ(remote.Header<CpkgAnimationClipData>().Tracks.Count, 0u);
     }
@@ -975,8 +948,15 @@ TEST_F(CpkgBuild, ReportsClipAndWorldErrors)
   "bundles": [
     {
       "name": "Door",
-      "skeletons": { "Rig": { "bones": [ { "name": "Root" } ] }, "Other": { "bones": [ { "name": "Root" } ] } },
-      "skeletalAnimations": { "Open": { "skeleton": "Other", "tracks": [ { "bone": "Root", "property": "scale", "times": [0], "values": [1, 1, 1] } ] } },
+      "skeletalAnimations": {
+        "Open": { "tracks": [ { "bone": "Sock", "property": "scale", "times": [0], "values": [1, 1, 1] } ] },
+        "Reopen": { "tracks": [ { "bone": "Sock", "property": "scale", "times": [0], "values": [1, 1, 1] } ] },
+        "Lock": { "tracks": [
+          { "bone": "Still", "property": "rotation", "times": [0], "values": [0, 0, 0, 1] },
+          { "bone": "Gone", "property": "rotation", "times": [0], "values": [0, 0, 0, 1] },
+          { "bone": "Handle", "property": "rotation", "times": [0], "values": [0, 0, 0, 1] },
+          { "bone": "Pin1", "property": "rotation", "times": [0], "values": [0, 0, 0, 1] } ] }
+      },
       "placements": [ { "name": "Pin1", "bundle": "Pin", "mobility": "movable" }, { "name": "Pin2", "bundle": "Pin" }, { "name": "Peg1", "bundle": "Peg" } ],
       "importNodes": [
         { "name": "Handle", "placement": "Pin1", "export": "Tip", "children": [ { "name": "Knob1" } ] },
@@ -984,7 +964,7 @@ TEST_F(CpkgBuild, ReportsClipAndWorldErrors)
         { "placement": "Peg1", "export": "Tip", "children": [ { "name": "Knob3" } ] }
       ],
       "nodes": [
-        { "name": "Frame", "skeletonInstance": { "skeleton": "Rig" }, "children": [ { "name": "Sock", "bone": "Root", "mobility": "movable" } ] },
+        { "name": "Frame", "children": [ { "name": "Sock", "mobility": "movable" } ] },
         { "name": "Still" }
       ],
       "clips": {
@@ -1000,13 +980,9 @@ TEST_F(CpkgBuild, ReportsClipAndWorldErrors)
             { "node": "Knob3", "property": "scale", "times": [0], "values": [1, 1, 1] },
             { "node": "Knob1", "property": "scale", "times": [0], "values": [1, 1, 1] }
           ],
-          "skeletalAnimations": [
-            { "skeletonInstance": "Frame", "animation": "Open" },
-            { "skeletonInstance": "Frame", "animation": "Open" },
-            { "skeletonInstance": "Still", "animation": "Rig" }
-          ]
+          "skeletalAnimations": ["Open", "Reopen", "Lock", "Still"]
         },
-        "Remote": { "skeletalAnimations": [ { "skeletonInstance": "Frame", "animation": "Others/Rigs/Wave" } ] }
+        "Remote": { "skeletalAnimations": ["Others/Rigs/Wave"] }
       }
     },
     { "name": "Pin", "nodes": [ { "name": "Tip", "mobility": "movable" } ], "exports": ["Tip"] },
@@ -1030,26 +1006,29 @@ TEST_F(CpkgBuild, ReportsClipAndWorldErrors)
     EXPECT_EQ(result.Status, CpkgTool::kExitError);
 
     // Knob1 moves with its placement and Knob2 with the node it is under, which its placed
-    // bundle exports; Knob3 moves with neither.  Sock, a movable socket, animates like any node.
+    // bundle exports; Knob3 moves with neither.
     EXPECT_EQ(result.Err,
-        "levels.cpkg.json:22:23: error: the clip animates \"Still\", whose effective mobility is not \"movable\" [/bundles/0/clips/Swing/tracks/0/node]\n"
-        "levels.cpkg.json:24:23: error: \"Handle\" is an import node, which a clip track cannot animate [/bundles/0/clips/Swing/tracks/2/node]\n"
-        "levels.cpkg.json:25:23: error: \"Pin1\" is a placement, not a node [/bundles/0/clips/Swing/tracks/3/node]\n"
-        "levels.cpkg.json:26:23: error: the bundle has no node \"Gone\" [/bundles/0/clips/Swing/tracks/4/node]\n"
-        "levels.cpkg.json:26:61: error: expected nondecreasing times; key 1 is earlier than key 0 [/bundles/0/clips/Swing/tracks/4/times]\n"
-        "levels.cpkg.json:29:23: error: the clip animates \"Knob3\", whose effective mobility is not \"movable\" [/bundles/0/clips/Swing/tracks/7/node]\n"
-        "levels.cpkg.json:30:23: error: the clip already has a \"scale\" track for \"Knob1\" [/bundles/0/clips/Swing/tracks/8/node]\n"
-        "levels.cpkg.json:33:57: error: the animation's skeleton \"Other\" is not the skeleton instance's \"Rig\" [/bundles/0/clips/Swing/skeletalAnimations/0/animation]\n"
-        "levels.cpkg.json:34:35: error: the clip already binds the skeleton instance of \"Frame\" [/bundles/0/clips/Swing/skeletalAnimations/1/skeletonInstance]\n"
-        "levels.cpkg.json:35:35: error: the node \"Still\" has no \"skeletonInstance\" [/bundles/0/clips/Swing/skeletalAnimations/2/skeletonInstance]\n"
-        "levels.cpkg.json:35:57: error: \"Rig\" is a skeleton, not a skeletal animation [/bundles/0/clips/Swing/skeletalAnimations/2/animation]\n"
-        "levels.cpkg.json:38:19: error: a clip that binds a skeletal animation in another package needs \"duration\" [/bundles/0/clips/Remote]\n"
-        "levels.cpkg.json:47:34: error: \"Arena\" is a world bundle, which a bundle path cannot name [/bundles/3/world/regions/0/region]\n"
-        "levels.cpkg.json:47:53: error: expected \"min\" <= \"max\" on every axis [/bundles/3/world/regions/0/bounds]\n"
-        "levels.cpkg.json:47:107: error: the package has no bundle \"Nowhere\" [/bundles/3/world/regions/1/region]\n"
-        "levels.cpkg.json:48:22: error: \"Door/Open\" is a skeletal animation, not a skybox [/bundles/3/world/skyboxes/0]\n"
-        "levels.cpkg.json:49:26: error: \"Night\" is not one of the world's \"skyboxes\" [/bundles/3/world/defaultSkybox]\n"
-        "levels.cpkg.json:50:25: error: the node \"Plain\" has no \"camera\" [/bundles/3/world/activeCamera]\n");
+        "levels.cpkg.json:29:23: error: the clip animates \"Still\", whose effective mobility is not \"movable\" [/bundles/0/clips/Swing/tracks/0/node]\n"
+        "levels.cpkg.json:31:23: error: \"Handle\" is an import node, which a clip track cannot animate [/bundles/0/clips/Swing/tracks/2/node]\n"
+        "levels.cpkg.json:32:23: error: \"Pin1\" is a placement, not a node [/bundles/0/clips/Swing/tracks/3/node]\n"
+        "levels.cpkg.json:33:23: error: the bundle has no node \"Gone\" [/bundles/0/clips/Swing/tracks/4/node]\n"
+        "levels.cpkg.json:33:61: error: expected nondecreasing times; key 1 is earlier than key 0 [/bundles/0/clips/Swing/tracks/4/times]\n"
+        "levels.cpkg.json:36:23: error: the clip animates \"Knob3\", whose effective mobility is not \"movable\" [/bundles/0/clips/Swing/tracks/7/node]\n"
+        "levels.cpkg.json:37:23: error: the clip already has a \"scale\" track for \"Knob1\" [/bundles/0/clips/Swing/tracks/8/node]\n"
+        "levels.cpkg.json:39:42: error: the clip already animates \"scale\" of \"Sock\" [/bundles/0/clips/Swing/skeletalAnimations/1]\n"
+        "levels.cpkg.json:39:52: error: the animation animates \"Still\", whose effective mobility is not \"movable\" [/bundles/0/clips/Swing/skeletalAnimations/2]\n"
+        "levels.cpkg.json:39:52: error: the clip already animates \"rotation\" of \"Still\" [/bundles/0/clips/Swing/skeletalAnimations/2]\n"
+        "levels.cpkg.json:39:52: warning: the animation's bone \"Gone\" names no node of the bundle; the clip leaves out its track [/bundles/0/clips/Swing/skeletalAnimations/2]\n"
+        "levels.cpkg.json:39:52: error: the animation's bone \"Handle\" names an import node, which cannot be a bone [/bundles/0/clips/Swing/skeletalAnimations/2]\n"
+        "levels.cpkg.json:39:52: error: the animation's bone \"Pin1\" names a placement, not a node [/bundles/0/clips/Swing/skeletalAnimations/2]\n"
+        "levels.cpkg.json:39:60: error: the bundle has no asset \"Still\" [/bundles/0/clips/Swing/skeletalAnimations/3]\n"
+        "levels.cpkg.json:41:19: error: a clip that binds a skeletal animation in another package needs \"duration\" [/bundles/0/clips/Remote]\n"
+        "levels.cpkg.json:50:34: error: \"Arena\" is a world bundle, which a bundle path cannot name [/bundles/3/world/regions/0/region]\n"
+        "levels.cpkg.json:50:53: error: expected \"min\" <= \"max\" on every axis [/bundles/3/world/regions/0/bounds]\n"
+        "levels.cpkg.json:50:107: error: the package has no bundle \"Nowhere\" [/bundles/3/world/regions/1/region]\n"
+        "levels.cpkg.json:51:22: error: \"Door/Open\" is a skeletal animation, not a skybox [/bundles/3/world/skyboxes/0]\n"
+        "levels.cpkg.json:52:26: error: \"Night\" is not one of the world's \"skyboxes\" [/bundles/3/world/defaultSkybox]\n"
+        "levels.cpkg.json:53:25: error: the node \"Plain\" has no \"camera\" [/bundles/3/world/activeCamera]\n");
 }
 
 //------------------------------------------------------------------------------------------------
@@ -1061,19 +1040,19 @@ TEST_F(CpkgBuild, ReportsBundleStructureErrors)
   "bundles": [
     {
       "name": "Goblin",
-      "skeletons": { "Skeleton": { "bones": [ { "name": "Hips" } ] }, "Other": { "bones": [ { "name": "Root" } ] } },
-      "skins": { "Skin": { "skeleton": "Other", "bones": ["Root"], "bindPoses": [ {} ] } },
+      "skins": {
+        "Skin": { "bones": ["Root", "Hips", "Spot"], "bindPoses": [ {}, {}, {} ] },
+        "Tail": { "bones": ["Loop"], "bindPoses": [ {} ] }
+      },
       "meshes": { "Body": { "groups": [ { "positions": [0, 0, 0], "normals": [0, 0, 1] } ] } },
       "nodes": [
-        { "name": "Root", "bone": "Hips" },
-        { "name": "Body", "children": [ { "bone": "Hips" } ] },
-        { "name": "Rig", "skeletonInstance": { "skeleton": "Skeleton" }, "meshInstances": [ { "mesh": "Body", "skin": "Skin" } ],
-          "children": [ { "bone": "Tail", "rotation": [0, 0, 0, 0] } ] },
-        { "name": "Plain", "meshInstances": [ { "mesh": "Skin", "skin": "Skin" }, { "mesh": "Body", "skin": "Skin", "skeletonInstance": "Plain" },
-                                              { "mesh": "Body", "skin": "Skin", "skeletonInstance": "Spot" } ] }
+        { "name": "Root" },
+        { "name": "Body", "children": [ { "name": "Neck" } ] },
+        { "name": "Rig", "meshInstances": [ { "mesh": "Body", "skin": "Skin" } ], "children": [ { "rotation": [0, 0, 0, 0] } ] },
+        { "name": "Plain", "meshInstances": [ { "mesh": "Skin", "skin": "Tail" } ] }
       ],
       "placements": [ { "name": "Spot", "bundle": "Goblin" }, { "bundle": "Arena" }, { "bundle": "Nowhere" }, { "bundle": "Levels/Camp" } ],
-      "meshFields": [ { "mesh": "Skeleton", "transforms": [ { "rotation": [0, 0, 0.7071, 0.7071] } ] } ],
+      "meshFields": [ { "mesh": "Skin", "transforms": [ { "rotation": [0, 0, 0.7071, 0.7071] } ] } ],
       "exports": ["Rig", "Spot", "Missing"]
     },
     {
@@ -1085,7 +1064,7 @@ TEST_F(CpkgBuild, ReportsBundleStructureErrors)
         { "placement": "Nope", "export": "Rig" },
         { "name": "Loop", "placement": "Inner", "export": "Rig", "placements": [ { "name": "Inner", "bundle": "Sword" } ] }
       ],
-      "nodes": [ { "name": "Fire" } ]
+      "nodes": [ { "name": "Fire", "meshInstances": [ { "mesh": "Goblin/Body", "skin": "Goblin/Tail" } ] } ]
     },
     { "name": "Sword" },
     { "name": "Arena", "world": {} }
@@ -1097,29 +1076,26 @@ TEST_F(CpkgBuild, ReportsBundleStructureErrors)
     EXPECT_TRUE(MatchesSchema(CanvasSchema::PackageSource, "levels.cpkg.json"));
     EXPECT_EQ(result.Status, CpkgTool::kExitError);
     EXPECT_EQ(result.Err,
-        "levels.cpkg.json:11:35: error: a node with \"bone\" needs a parent node with a \"skeletonInstance\" [/bundles/0/nodes/0/bone]\n"
-        "levels.cpkg.json:12:19: error: the bundle already uses the name \"Body\" [/bundles/0/nodes/1/name]\n"
-        "levels.cpkg.json:12:51: error: a node with \"bone\" needs a parent node with a \"skeletonInstance\" [/bundles/0/nodes/1/children/0/bone]\n"
-        "levels.cpkg.json:13:119: error: the skin's skeleton \"Other\" is not the skeleton instance's \"Skeleton\" [/bundles/0/nodes/2/meshInstances/0/skin]\n"
-        "levels.cpkg.json:14:35: error: the skeleton \"Skeleton\" has no bone \"Tail\" [/bundles/0/nodes/2/children/0/bone]\n"
-        "levels.cpkg.json:14:55: error: expected a unit quaternion; its squared length is 0 [/bundles/0/nodes/2/children/0/rotation]\n"
-        "levels.cpkg.json:15:47: error: no node from this mesh instance's node to its root has a \"skeletonInstance\" for the skin to bind to [/bundles/0/nodes/3/meshInstances/0]\n"
-        "levels.cpkg.json:15:57: error: \"Skin\" is a skin, not a mesh [/bundles/0/nodes/3/meshInstances/0/mesh]\n"
-        "levels.cpkg.json:15:137: error: the node \"Plain\" has no \"skeletonInstance\" [/bundles/0/nodes/3/meshInstances/1/skeletonInstance]\n"
-        "levels.cpkg.json:16:101: error: \"Spot\" is a placement, not a node [/bundles/0/nodes/3/meshInstances/2/skeletonInstance]\n"
+        "levels.cpkg.json:14:19: error: the bundle already uses the name \"Body\" [/bundles/0/nodes/1/name]\n"
+        "levels.cpkg.json:15:71: error: the skin's bone \"Hips\" names no node of the bundle [/bundles/0/nodes/2/meshInstances/0/skin]\n"
+        "levels.cpkg.json:15:71: error: the skin's bone \"Spot\" names a placement, not a node [/bundles/0/nodes/2/meshInstances/0/skin]\n"
+        "levels.cpkg.json:15:111: error: expected a unit quaternion; its squared length is 0 [/bundles/0/nodes/2/children/0/rotation]\n"
+        "levels.cpkg.json:16:57: error: \"Skin\" is a skin, not a mesh [/bundles/0/nodes/3/meshInstances/0/mesh]\n"
+        "levels.cpkg.json:16:73: error: the skin's bone \"Loop\" names no node of the bundle [/bundles/0/nodes/3/meshInstances/0/skin]\n"
         "levels.cpkg.json:18:51: error: the bundle places itself [/bundles/0/placements/0/bundle]\n"
         "levels.cpkg.json:18:75: error: \"Arena\" is a world bundle, which a bundle path cannot name [/bundles/0/placements/1/bundle]\n"
         "levels.cpkg.json:18:98: error: the package has no bundle \"Nowhere\" [/bundles/0/placements/2/bundle]\n"
         "levels.cpkg.json:18:123: error: \"Levels/Camp\" places this bundle, directly or through the bundles it places [/bundles/0/placements/3/bundle]\n"
-        "levels.cpkg.json:19:33: error: \"Skeleton\" is a skeleton, not a mesh [/bundles/0/meshFields/0/mesh]\n"
-        "levels.cpkg.json:19:75: error: expected a unit quaternion; its squared length is 0.999981 [/bundles/0/meshFields/0/transforms/0/rotation]\n"
+        "levels.cpkg.json:19:33: error: \"Skin\" is a skin, not a mesh [/bundles/0/meshFields/0/mesh]\n"
+        "levels.cpkg.json:19:71: error: expected a unit quaternion; its squared length is 0.999981 [/bundles/0/meshFields/0/transforms/0/rotation]\n"
         "levels.cpkg.json:20:26: error: \"Spot\" is a placement, not a node [/bundles/0/exports/1]\n"
         "levels.cpkg.json:20:34: error: the bundle has no node \"Missing\" [/bundles/0/exports/2]\n"
         "levels.cpkg.json:24:48: error: \"Goblin\" places this bundle, directly or through the bundles it places [/bundles/1/placements/0/bundle]\n"
         "levels.cpkg.json:26:39: error: the bundle \"Goblin\" exports no node \"Hand\" [/bundles/1/importNodes/0/export]\n"
         "levels.cpkg.json:27:24: error: \"Fire\" is a node, not a placement [/bundles/1/importNodes/1/placement]\n"
         "levels.cpkg.json:28:24: error: the bundle has no placement \"Nope\" [/bundles/1/importNodes/2/placement]\n"
-        "levels.cpkg.json:29:40: error: the placement \"Inner\" attaches within this import node [/bundles/1/importNodes/3/placement]\n");
+        "levels.cpkg.json:29:40: error: the placement \"Inner\" attaches within this import node [/bundles/1/importNodes/3/placement]\n"
+        "levels.cpkg.json:31:88: error: the skin's bone \"Loop\" names an import node, which cannot be a bone [/bundles/1/nodes/0/meshInstances/0/skin]\n");
 }
 
 //------------------------------------------------------------------------------------------------
@@ -1147,12 +1123,11 @@ TEST_F(CpkgBuild, ReportsValidationErrorsInDocumentOrder)
     },
     {
       "name": "Rig",
-      "skeletons": { "Goblin": { "bones": [ { "name": "Hips", "parent": "Spine" }, { "name": "Spine" }, { "name": "Spine", "parent": "Tail" } ] } },
       "skins": {
-        "Skin": { "skeleton": "Goblin", "bones": ["Hips", "Head"], "bindPoses": [ {} ] },
-        "Borrowed": { "skeleton": "Others/Rigs/Troll", "bones": ["Root"], "bindPoses": [ { "rotation": [0, 0, 0, 0] } ] }
+        "Skin": { "bones": ["Hips", "Hips"], "bindPoses": [ {} ] },
+        "Borrowed": { "bones": ["Root"], "bindPoses": [ { "rotation": [0, 0, 0, 0] } ] }
       },
-      "skeletalAnimations": { "Walk": { "skeleton": "Goblin", "tracks": [
+      "skeletalAnimations": { "Walk": { "tracks": [
         { "bone": "Hips", "property": "rotation", "times": [1, 0], "values": [0, 0, 0, 1, 0, 0, 0, 0] },
         { "bone": "Hips", "property": "rotation", "times": [0], "values": [0, 0, 0, 1, 0], "interpolation": ["cubic", "step"] },
         { "bone": "Neck", "property": "scale", "times": [], "values": [], "tangents": [1, 1, 1] } ] } }
@@ -1180,21 +1155,17 @@ TEST_F(CpkgBuild, ReportsValidationErrorsInDocumentOrder)
         "levels.cpkg.json:13:30: error: a group of a \"patchList4CP\" mesh needs \"uv0\" [/bundles/0/meshes/Tri/groups/1]\n"
         "levels.cpkg.json:13:30: error: a group of a skinned mesh needs \"boneIndices\" and \"boneWeights\" [/bundles/0/meshes/Tri/groups/1]\n"
         "levels.cpkg.json:13:45: error: expected at least one vertex [/bundles/0/meshes/Tri/groups/1/positions]\n"
-        "levels.cpkg.json:18:73: error: \"Spine\" is not an earlier bone [/bundles/1/skeletons/Goblin/bones/0/parent]\n"
-        "levels.cpkg.json:18:115: error: the skeleton already has a bone named \"Spine\" [/bundles/1/skeletons/Goblin/bones/2/name]\n"
-        "levels.cpkg.json:18:134: error: the skeleton has no bone \"Tail\" [/bundles/1/skeletons/Goblin/bones/2/parent]\n"
-        "levels.cpkg.json:20:59: error: the skeleton \"Goblin\" has no bone \"Head\" [/bundles/1/skins/Skin/bones/1]\n"
-        "levels.cpkg.json:20:81: error: expected 2 bind poses, one per bone; found 1 [/bundles/1/skins/Skin/bindPoses]\n"
-        "levels.cpkg.json:21:104: error: expected a unit quaternion; its squared length is 0 [/bundles/1/skins/Borrowed/bindPoses/0/rotation]\n"
-        "levels.cpkg.json:24:60: error: expected nondecreasing times; key 1 is earlier than key 0 [/bundles/1/skeletalAnimations/Walk/tracks/0/times]\n"
-        "levels.cpkg.json:24:78: error: expected unit quaternions; key 1 has squared length 0 [/bundles/1/skeletalAnimations/Walk/tracks/0/values]\n"
-        "levels.cpkg.json:25:9: error: a track with a \"cubic\" key needs \"tangents\" [/bundles/1/skeletalAnimations/Walk/tracks/1]\n"
-        "levels.cpkg.json:25:19: error: the animation already has a \"rotation\" track for \"Hips\" [/bundles/1/skeletalAnimations/Walk/tracks/1/bone]\n"
-        "levels.cpkg.json:25:75: error: expected 4 numbers, 4 for each of 1 key; found 5 [/bundles/1/skeletalAnimations/Walk/tracks/1/values]\n"
-        "levels.cpkg.json:25:109: error: expected 1 interpolation, one per key; found 2 [/bundles/1/skeletalAnimations/Walk/tracks/1/interpolation]\n"
-        "levels.cpkg.json:26:19: error: the skeleton \"Goblin\" has no bone \"Neck\" [/bundles/1/skeletalAnimations/Walk/tracks/2/bone]\n"
-        "levels.cpkg.json:26:57: error: expected at least one key [/bundles/1/skeletalAnimations/Walk/tracks/2/times]\n"
-        "levels.cpkg.json:26:87: error: expected no tangents, since no key is \"cubic\"; found 3 [/bundles/1/skeletalAnimations/Walk/tracks/2/tangents]\n"
+        "levels.cpkg.json:19:37: error: the skin already has a bone named \"Hips\" [/bundles/1/skins/Skin/bones/1]\n"
+        "levels.cpkg.json:19:59: error: expected 2 bind poses, one per bone; found 1 [/bundles/1/skins/Skin/bindPoses]\n"
+        "levels.cpkg.json:20:71: error: expected a unit quaternion; its squared length is 0 [/bundles/1/skins/Borrowed/bindPoses/0/rotation]\n"
+        "levels.cpkg.json:23:60: error: expected nondecreasing times; key 1 is earlier than key 0 [/bundles/1/skeletalAnimations/Walk/tracks/0/times]\n"
+        "levels.cpkg.json:23:78: error: expected unit quaternions; key 1 has squared length 0 [/bundles/1/skeletalAnimations/Walk/tracks/0/values]\n"
+        "levels.cpkg.json:24:9: error: a track with a \"cubic\" key needs \"tangents\" [/bundles/1/skeletalAnimations/Walk/tracks/1]\n"
+        "levels.cpkg.json:24:19: error: the animation already has a \"rotation\" track for \"Hips\" [/bundles/1/skeletalAnimations/Walk/tracks/1/bone]\n"
+        "levels.cpkg.json:24:75: error: expected 4 numbers, 4 for each of 1 key; found 5 [/bundles/1/skeletalAnimations/Walk/tracks/1/values]\n"
+        "levels.cpkg.json:24:109: error: expected 1 interpolation, one per key; found 2 [/bundles/1/skeletalAnimations/Walk/tracks/1/interpolation]\n"
+        "levels.cpkg.json:25:57: error: expected at least one key [/bundles/1/skeletalAnimations/Walk/tracks/2/times]\n"
+        "levels.cpkg.json:25:87: error: expected no tangents, since no key is \"cubic\"; found 3 [/bundles/1/skeletalAnimations/Walk/tracks/2/tangents]\n"
         "parts.cbundle.json:3:23: error: the package already has a bundle named \"Looks\" [/bundle/name]\n"
         "parts.cbundle.json:3:82: error: the bundle has no asset \"Sky\" [/bundle/materials/Steel/textures/normal]\n"
         "parts.cbundle.json:3:107: error: the bundle already uses the name \"Steel\" [/bundle/meshes/Steel]\n"
@@ -1584,7 +1555,7 @@ TEST_F(CpkgBuild, ImportsNodes)
 }
 
 //------------------------------------------------------------------------------------------------
-TEST_F(CpkgBuild, ImportsSkeletonsAndSkins)
+TEST_F(CpkgBuild, ImportsBonesAndSkins)
 {
     WriteText("goblin.fbx", SkinnedFbx());
     WriteText("levels.cpkg.json", R"({
@@ -1595,7 +1566,7 @@ TEST_F(CpkgBuild, ImportsSkeletonsAndSkins)
       "name": "Goblin",
       "imports": [
         { "file": "goblin.fbx" },
-        { "file": "goblin.fbx", "nodes": false, "skeleton": "Hips.skeleton", "names": { "meshes": "B_{name}.mesh", "skins": "B_{name}.skin" } }
+        { "file": "goblin.fbx", "nodes": false, "names": { "meshes": "B_{name}.mesh", "skins": "B_{name}.skin" } }
       ]
     }
   ]
@@ -1607,28 +1578,43 @@ TEST_F(CpkgBuild, ImportsSkeletonsAndSkins)
     ASSERT_EQ(reader.Open("levels.cpkg"), CpkgResult::Success);
     const uint32_t count = reader.GetAssetCount(0);
 
-    // Each tree of bones builds a skeleton, named after its root bone, with its bones' rest
-    // transforms where the skin bound them. The second import builds none, and its skin uses
-    // the first's skeleton.
-    const uint32_t hips = AssetIndex(reader, 0, "Hips.skeleton");
-    ASSERT_LT(hips, count);
-    ASSERT_LT(AssetIndex(reader, 0, "Tail.skeleton"), count);
+    // A bone builds a node, whose local transform is its rest transform, where the skin bound
+    // it, and content on a bone is under its node. A bone that is a root node of the file builds
+    // a root node.
+    const uint32_t armature = AssetIndex(reader, 0, "Armature");
+    const uint32_t hips = AssetIndex(reader, 0, "Hips");
+    const uint32_t hand = AssetIndex(reader, 0, "Hand");
+    const uint32_t sword = AssetIndex(reader, 0, "Sword");
+    const uint32_t tail = AssetIndex(reader, 0, "Tail");
+    const uint32_t body = AssetIndex(reader, 0, "Body");
+    ASSERT_TRUE(armature < count && hips < count && hand < count && sword < count && tail < count && body < count);
     {
         const CPayload payload(reader, 0, hips);
-        const std::span<const CpkgSkeletonBone> bones = payload.Elements<CpkgSkeletonData>(payload.Header<CpkgSkeletonData>().Bones);
-        ASSERT_EQ(bones.size(), 2u);
-        EXPECT_EQ(payload.Text<CpkgSkeletonData>(bones[0].Name), "Hips");
-        EXPECT_EQ(bones[0].ParentIndex, -1);
-        EXPECT_NEAR(bones[0].RestTransform.Translation[2], 1.0f, 1e-6f);
-        EXPECT_EQ(payload.Text<CpkgSkeletonData>(bones[1].Name), "Hand");
-        EXPECT_EQ(bones[1].ParentIndex, 0);
-        EXPECT_NEAR(bones[1].RestTransform.Translation[0], 0.5f, 1e-6f);
+        const CpkgTransformNodeData &node = payload.Header<CpkgTransformNodeData>();
+        EXPECT_EQ(node.ParentIndex, int32_t(armature));
+        EXPECT_NEAR(node.LocalTransform.Translation[2], 1.0f, 1e-6f);
+    }
+    {
+        const CPayload payload(reader, 0, hand);
+        const CpkgTransformNodeData &node = payload.Header<CpkgTransformNodeData>();
+        EXPECT_EQ(node.ParentIndex, int32_t(hips));
+        EXPECT_NEAR(node.LocalTransform.Translation[0], 0.5f, 1e-6f);
+    }
+    {
+        const CPayload payload(reader, 0, sword);
+        const CpkgTransformNodeData &node = payload.Header<CpkgTransformNodeData>();
+        EXPECT_EQ(node.ParentIndex, int32_t(hand));
+        EXPECT_NEAR(node.LocalTransform.Translation[1], 0.25f, 1e-6f);
+    }
+    {
+        const CPayload payload(reader, 0, tail);
+        EXPECT_EQ(payload.Header<CpkgTransformNodeData>().ParentIndex, -1);
     }
 
-    // A skin's bind poses are its bones' transforms in the mesh's space when bound, and its
-    // mesh's bone streams name its bones, strongest first, with the weights the file gives them.
-    // Without nodes, the mesh's space is
-    // turned to Canvas's axes, so the file's +X is +Y.
+    // A skin names its bones by their nodes' names, with or without nodes. Its bind poses are its
+    // bones' transforms in the mesh's space when bound, and its mesh's bone streams name its
+    // bones, strongest first, with the weights the file gives them. Without nodes, the mesh's
+    // space is turned to Canvas's axes, so the file's +X is +Y.
     for (const bool nodes : { true, false })
     {
         const char *pSkin = nodes ? "Body.skin" : "B_Body.skin";
@@ -1636,9 +1622,9 @@ TEST_F(CpkgBuild, ImportsSkeletonsAndSkins)
         ASSERT_LT(skin, count) << pSkin;
         const CPayload payload(reader, 0, skin);
         const CpkgMeshSkinData &data = payload.Header<CpkgMeshSkinData>();
-        EXPECT_EQ(payload.Text<CpkgMeshSkinData>(data.Skeleton), "Hips.skeleton");
         const std::span<const CpkgSpan<char>> bones = payload.Elements<CpkgMeshSkinData>(data.Bones);
         ASSERT_EQ(bones.size(), 2u);
+        EXPECT_EQ(payload.Text<CpkgMeshSkinData>(bones[0]), "Hips");
         EXPECT_EQ(payload.Text<CpkgMeshSkinData>(bones[1]), "Hand");
         const std::span<const CpkgTransform> poses = payload.Elements<CpkgMeshSkinData>(data.BindPoses);
         ASSERT_EQ(poses.size(), 2u);
@@ -1661,47 +1647,11 @@ TEST_F(CpkgBuild, ImportsSkeletonsAndSkins)
         EXPECT_NEAR(weights[2].Weight[1], 0.25f, 1e-6f);
     }
 
-    // A skeleton instance attaches to the root bone's parent node, or to a node built to carry
-    // it, and the skinned mesh instance binds to it. Bones build no nodes; the bone that holds
-    // Sword has a socket, under the skeleton instance's node, that holds it.
-    const uint32_t armature = AssetIndex(reader, 0, "Armature");
-    const uint32_t tail = AssetIndex(reader, 0, "Tail");
-    const uint32_t body = AssetIndex(reader, 0, "Body");
-    const uint32_t socket = AssetIndex(reader, 0, "Hand_Socket");
-    const uint32_t sword = AssetIndex(reader, 0, "Sword");
-    ASSERT_TRUE(armature < count && tail < count && body < count && socket < count && sword < count);
-    EXPECT_EQ(AssetIndex(reader, 0, "Hips"), count);
-    EXPECT_EQ(AssetIndex(reader, 0, "Hand"), count);
-
-    const uint32_t instance = AttachedIndex<CpkgSkeletonInstanceData>(reader, 0, AssetType::SkeletonInstance, armature);
-    ASSERT_LT(instance, count);
-    {
-        const CPayload payload(reader, 0, instance);
-        EXPECT_EQ(payload.Text<CpkgSkeletonInstanceData>(payload.Header<CpkgSkeletonInstanceData>().Skeleton), "Hips.skeleton");
-    }
-    ASSERT_LT((AttachedIndex<CpkgSkeletonInstanceData>(reader, 0, AssetType::SkeletonInstance, tail)), count);
-    {
-        const CPayload payload(reader, 0, tail);
-        EXPECT_EQ(payload.Header<CpkgTransformNodeData>().ParentIndex, -1);
-    }
-    {
-        const CPayload payload(reader, 0, socket);
-        const CpkgTransformNodeData &node = payload.Header<CpkgTransformNodeData>();
-        EXPECT_EQ(node.ParentIndex, int32_t(instance));
-        EXPECT_EQ(payload.Text<CpkgTransformNodeData>(node.ParentBone), "Hand");
-    }
-    {
-        const CPayload payload(reader, 0, sword);
-        const CpkgTransformNodeData &node = payload.Header<CpkgTransformNodeData>();
-        EXPECT_EQ(node.ParentIndex, int32_t(socket));
-        EXPECT_NEAR(node.LocalTransform.Translation[1], 0.25f, 1e-6f);
-    }
     const uint32_t meshInstance = AttachedIndex<CpkgMeshInstanceData>(reader, 0, AssetType::MeshInstance, body);
     ASSERT_LT(meshInstance, count);
     {
         const CPayload payload(reader, 0, meshInstance);
         const CpkgMeshInstanceData &data = payload.Header<CpkgMeshInstanceData>();
-        EXPECT_EQ(data.SkeletonInstanceIndex, int32_t(instance));
         EXPECT_EQ(payload.Text<CpkgMeshInstanceData>(data.Skin), "Body.skin");
     }
 }
@@ -1718,7 +1668,7 @@ TEST_F(CpkgBuild, ImportsClips)
       "name": "Goblin",
       "imports": [
         { "file": "goblin.fbx" },
-        { "file": "goblin.fbx", "nodes": false, "skeleton": "Hips.skeleton",
+        { "file": "goblin.fbx", "nodes": false,
           "names": { "meshes": "B_{name}.mesh", "skins": "B_{name}.skin", "skeletalAnimations": "B_{name}.anim" } }
       ]
     }
@@ -1736,9 +1686,9 @@ TEST_F(CpkgBuild, ImportsClips)
     ASSERT_EQ(reader.Open("levels.cpkg"), CpkgResult::Success);
     const uint32_t count = reader.GetAssetCount(0);
 
-    // The two stacks of the action Wave build one clip, named after the action. Its bone
-    // track builds a skeletal animation for the skeleton it animates, which the clip binds to
-    // the skeleton's instance; its node track is the clip's, and the node it animates is movable.
+    // The two stacks of the action Wave build one clip, named after the action. Its bone track
+    // builds a skeletal animation, which the clip binds, and its node track is the clip's. The
+    // nodes the clip animates, bones and others, are movable.
     const uint32_t clip = AssetIndex(reader, 0, "Wave");
     const uint32_t wave = AssetIndex(reader, 0, "Wave.anim");
     ASSERT_LT(clip, count);
@@ -1747,7 +1697,6 @@ TEST_F(CpkgBuild, ImportsClips)
     {
         const CPayload payload(reader, 0, wave);
         const CpkgSkeletalAnimationData &animation = payload.Header<CpkgSkeletalAnimationData>();
-        EXPECT_EQ(payload.Text<CpkgSkeletalAnimationData>(animation.Skeleton), "Hips.skeleton");
         const std::span<const CpkgBoneTrack> tracks = payload.Elements<CpkgSkeletalAnimationData>(animation.Tracks);
         ASSERT_EQ(tracks.size(), 1u);
         EXPECT_EQ(payload.Text<CpkgSkeletalAnimationData>(tracks[0].Bone), "Hips");
@@ -1777,13 +1726,14 @@ TEST_F(CpkgBuild, ImportsClips)
         ASSERT_EQ(interpolations.size(), 2u);
         EXPECT_EQ(interpolations[0], CpkgInterpolation::Step);
 
-        const std::span<const CpkgSkeletalAnimationBinding> bindings = payload.Elements<CpkgAnimationClipData>(data.SkeletalAnimations);
-        ASSERT_EQ(bindings.size(), 1u);
-        EXPECT_EQ(payload.Text<CpkgAnimationClipData>(bindings[0].Animation), "Wave.anim");
+        const std::span<const CpkgSpan<char>> animations = payload.Elements<CpkgAnimationClipData>(data.SkeletalAnimations);
+        ASSERT_EQ(animations.size(), 1u);
+        EXPECT_EQ(payload.Text<CpkgAnimationClipData>(animations[0]), "Wave.anim");
     }
+    for (const char *pNode : { "Sword", "Hips" })
     {
-        const CPayload payload(reader, 0, AssetIndex(reader, 0, "Sword"));
-        EXPECT_EQ(payload.Header<CpkgTransformNodeData>().Mobility, CpkgMobility::Movable);
+        const CPayload payload(reader, 0, AssetIndex(reader, 0, pNode));
+        EXPECT_EQ(payload.Header<CpkgTransformNodeData>().Mobility, CpkgMobility::Movable) << pNode;
     }
     {
         const CPayload payload(reader, 0, AssetIndex(reader, 0, "Armature"));
@@ -1792,45 +1742,26 @@ TEST_F(CpkgBuild, ImportsClips)
 }
 
 //------------------------------------------------------------------------------------------------
-// With "skeleton", a track on a bone the named skeleton lacks is left out, wherever in the package
-// the skeleton is. The skin's bone the skeleton lacks is an error, as for any skin.
-TEST_F(CpkgBuild, ReportsTracksASharedSkeletonLacks)
+// A skeletal animation that an import without nodes builds binds by its bones' names to the
+// nodes of the bundle of a clip in another bundle. The clip leaves out the track of a bone the
+// bundle lacks, with a warning, and plays the rest.
+TEST_F(CpkgBuild, LeavesOutTracksOfBonesAClipsBundleLacks)
 {
     WriteText("goblin.fbx", SkinnedFbx(true));
     WriteText("levels.cpkg.json", R"({
   "formatVersion": 1,
   "packageName": "Levels",
   "bundles": [
-    { "name": "Rig", "skeletons": { "Arm": { "bones": [ { "name": "Hand" } ] } } },
-    { "name": "Moves", "imports": [ { "file": "goblin.fbx", "nodes": false, "skeleton": "Rig/Arm" } ] }
+    { "name": "Moves", "imports": [ { "file": "goblin.fbx", "nodes": false } ] },
+    { "name": "Arm", "nodes": [ { "name": "Hand", "mobility": "movable" } ], "clips": { "Wave": { "skeletalAnimations": ["Moves/Wave.anim"] } } }
   ]
 }
 )");
     const RunResult result = RunCpkg({ "build", "levels.cpkg.json" });
-    EXPECT_EQ(result.Status, CpkgTool::kExitError);
+    EXPECT_EQ(result.Status, CpkgTool::kExitSuccess);
     EXPECT_EQ(result.Err,
-        "levels.cpkg.json:6:37: warning: the FBX clip \"Wave\" animates the FBX node \"Sword\", which builds no track, since the import builds no nodes [/bundles/1/imports/0]\n"
-        "levels.cpkg.json:6:37: warning: the FBX clip \"Wave\" animates the FBX bone \"Hips\", which the skeleton \"Rig/Arm\" lacks; its track is left out [/bundles/1/imports/0]\n"
-        "levels.cpkg.json:6:37: error: the skeleton \"Rig/Arm\" has no bone \"Hips\" [/bundles/1/imports/0]\n");
-
-    // A skeleton that an import of a later bundle builds is found too: every import builds the
-    // rest of its content before any builds its clips.
-    WriteText("hand.fbx", FbxFile(FbxBone(520, "Hand", "0,0,0"), FbxConnection(520, 521) + FbxConnection(521, 0)));
-    WriteText("levels.cpkg.json", R"({
-  "formatVersion": 1,
-  "packageName": "Levels",
-  "bundles": [
-    { "name": "Moves", "imports": [ { "file": "goblin.fbx", "nodes": false, "skeleton": "Rig/Hand.skeleton" } ] },
-    { "name": "Rig", "imports": [ { "file": "hand.fbx", "nodes": false } ] }
-  ]
-}
-)");
-    const RunResult later = RunCpkg({ "build", "levels.cpkg.json" });
-    EXPECT_EQ(later.Status, CpkgTool::kExitError);
-    EXPECT_EQ(later.Err,
         "levels.cpkg.json:5:37: warning: the FBX clip \"Wave\" animates the FBX node \"Sword\", which builds no track, since the import builds no nodes [/bundles/0/imports/0]\n"
-        "levels.cpkg.json:5:37: warning: the FBX clip \"Wave\" animates the FBX bone \"Hips\", which the skeleton \"Rig/Hand.skeleton\" lacks; its track is left out [/bundles/0/imports/0]\n"
-        "levels.cpkg.json:5:37: error: the skeleton \"Rig/Hand.skeleton\" has no bone \"Hips\" [/bundles/0/imports/0]\n");
+        "levels.cpkg.json:6:122: warning: the animation's bone \"Hips\" names no node of the bundle; the clip leaves out its track [/bundles/1/clips/Wave/skeletalAnimations/0]\n");
 }
 
 //------------------------------------------------------------------------------------------------

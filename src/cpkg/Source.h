@@ -53,7 +53,7 @@ struct SourceLocation
     std::string Pointer;
 };
 
-// A string value: a name, a path, or a bone reference.
+// A string value: a name, a path, or a bone name.
 struct SourceString
 {
     std::string Text;
@@ -213,23 +213,8 @@ struct SourceMesh
     SourceLocation Where;
 };
 
-struct SourceBone
-{
-    SourceString Name;
-    std::optional<SourceString> Parent;
-    SourceTransform Rest;
-    SourceLocation Where;
-};
-
-struct SourceSkeleton
-{
-    std::vector<SourceBone> Bones;
-    SourceLocation Where;
-};
-
 struct SourceSkin
 {
-    SourceString Skeleton;
     std::vector<SourceString> Bones;
     std::vector<SourceTransform> BindPoses;             // one per bone, in the mesh's space
     SourceLocation BindPosesWhere;
@@ -252,7 +237,6 @@ struct SourceTrack
 
 struct SourceSkeletalAnimation
 {
-    SourceString Skeleton;
     std::vector<SourceTrack> Tracks;
     SourceLocation Where;
 };
@@ -268,17 +252,10 @@ struct SourceSkybox
 //------------------------------------------------------------------------------------------------
 // Bundle structure
 
-struct SourceSkeletonInstance
-{
-    SourceString Skeleton;
-    SourceLocation Where;
-};
-
 struct SourceMeshInstance
 {
     SourceString Mesh;
     std::optional<SourceString> Skin;
-    std::optional<SourceString> SkeletonInstance;   // a node name
     SourceLocation Where;
 };
 
@@ -334,10 +311,9 @@ struct SourcePlacement
 
 struct SourceNode;
 
-// What a node, an import node, or an edit attaches. An edit holds no skeleton instance.
+// What a node, an import node, or an edit attaches.
 struct SourceAttachments
 {
-    std::optional<SourceSkeletonInstance> SkeletonInstance;
     std::vector<SourceMeshInstance> MeshInstances;
     std::vector<SourceMeshField> MeshFields;
     std::optional<SourceCamera> Camera;
@@ -351,7 +327,6 @@ struct SourceNode
     std::optional<SourceString> Name;
     SourceTransform Transform;
     std::optional<Canvas::CpkgMobility> Mobility;
-    std::optional<SourceString> Bone;
     SourceAttachments Attachments;
     SourceLocation Where;
 };
@@ -366,18 +341,11 @@ struct SourceImportNode
     SourceLocation Where;
 };
 
-struct SourceClipBinding
-{
-    SourceString SkeletonInstance;  // a node name
-    SourceString Animation;
-    SourceLocation Where;
-};
-
 struct SourceClip
 {
     std::optional<float> Duration;
     std::vector<SourceTrack> Tracks;
-    std::vector<SourceClipBinding> SkeletalAnimations;
+    std::vector<SourceString> SkeletalAnimations;  // asset paths
     SourceLocation Where;
 };
 
@@ -407,7 +375,6 @@ enum class SourceImportKind
     Images,
     Materials,
     Meshes,
-    Skeletons,
     Skins,
     SkeletalAnimations,
     Clips,
@@ -433,7 +400,6 @@ struct SourceImport
     std::optional<SourceRotation> Rotation;
     bool Nodes = true;
     std::optional<SourceString> Parent;
-    std::optional<SourceString> Skeleton;
     std::array<std::optional<SourceString>, size_t(SourceImportKind::Count)> Names;
     std::array<SourceStringMap, size_t(SourceImportKind::Count)> Rename;
     SourceStringMap ReplaceImages;
@@ -452,7 +418,6 @@ struct SourceBundle
     std::vector<SourceNamed<SourceImage>> Images;
     std::vector<SourceNamed<SourceMaterial>> Materials;
     std::vector<SourceNamed<SourceMesh>> Meshes;
-    std::vector<SourceNamed<SourceSkeleton>> Skeletons;
     std::vector<SourceNamed<SourceSkin>> Skins;
     std::vector<SourceNamed<SourceSkeletalAnimation>> SkeletalAnimations;
     std::vector<SourceNamed<SourceSkybox>> Skyboxes;
@@ -568,7 +533,6 @@ inline constexpr ImportKindKey kImportKinds[] = {
     { SourceImportKind::Images,             "images" },
     { SourceImportKind::Materials,          "materials" },
     { SourceImportKind::Meshes,             "meshes" },
-    { SourceImportKind::Skeletons,          "skeletons" },
     { SourceImportKind::Skins,              "skins" },
     { SourceImportKind::SkeletalAnimations, "skeletalAnimations" },
     { SourceImportKind::Clips,              "clips" },

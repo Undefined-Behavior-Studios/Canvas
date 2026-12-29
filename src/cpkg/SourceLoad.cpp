@@ -1020,7 +1020,7 @@ private:
     {
         pBundle->Where = At(value, pointer);
         if (!ExpectObject(value, pointer,
-            { "name", "images", "materials", "meshes", "skeletons", "skins", "skeletalAnimations", "skyboxes", "nodes",
+            { "name", "images", "materials", "meshes", "skins", "skeletalAnimations", "skyboxes", "nodes",
               "placements", "meshFields", "importNodes", "clips", "exports", "world", "imports" },
             { "name" }))
         {
@@ -1031,7 +1031,6 @@ private:
         ReadAssetMap(value, "images", pointer, &pBundle->Images, &CSourceLoader::ReadImage);
         ReadAssetMap(value, "materials", pointer, &pBundle->Materials, &CSourceLoader::ReadMaterial);
         ReadAssetMap(value, "meshes", pointer, &pBundle->Meshes, &CSourceLoader::ReadMesh);
-        ReadAssetMap(value, "skeletons", pointer, &pBundle->Skeletons, &CSourceLoader::ReadSkeleton);
         ReadAssetMap(value, "skins", pointer, &pBundle->Skins, &CSourceLoader::ReadSkin);
         ReadAssetMap(value, "skeletalAnimations", pointer, &pBundle->SkeletalAnimations, &CSourceLoader::ReadSkeletalAnimation);
         ReadAssetMap(value, "skyboxes", pointer, &pBundle->Skyboxes, &CSourceLoader::ReadSkybox);
@@ -1230,32 +1229,12 @@ private:
         });
     }
 
-    void ReadSkeleton(const Json &value, const std::string &pointer, SourceSkeleton *pSkeleton)
-    {
-        pSkeleton->Where = At(value, pointer);
-        if (!ExpectObject(value, pointer, { "bones" }, { "bones" }))
-            return;
-
-        ReadRequiredList(value, "bones", pointer, "bone", [&](const Json &entry, const std::string &entryPointer)
-        {
-            SourceBone &bone = pSkeleton->Bones.emplace_back();
-            bone.Where = At(entry, entryPointer);
-            if (!ExpectObject(entry, entryPointer, { "name", "parent", "rest" }, { "name" }))
-                return;
-            ReadRequiredString(entry, "name", entryPointer, &CSourceLoader::ReadName, &bone.Name);
-            ReadOptionalString(entry, "parent", entryPointer, &CSourceLoader::ReadName, &bone.Parent);
-            if (const Json *pRest = Member(entry, "rest"))
-                ReadTransform(*pRest, Child(entryPointer, "rest"), &bone.Rest);
-        });
-    }
-
     void ReadSkin(const Json &value, const std::string &pointer, SourceSkin *pSkin)
     {
         pSkin->Where = At(value, pointer);
-        if (!ExpectObject(value, pointer, { "skeleton", "bones", "bindPoses" }, { "skeleton", "bones", "bindPoses" }))
+        if (!ExpectObject(value, pointer, { "bones", "bindPoses" }, { "bones", "bindPoses" }))
             return;
 
-        ReadRequiredString(value, "skeleton", pointer, &CSourceLoader::ReadAssetPath, &pSkin->Skeleton);
         ReadRequiredList(value, "bones", pointer, "bone", [&](const Json &entry, const std::string &entryPointer)
         {
             SourceString bone;
@@ -1322,11 +1301,10 @@ private:
     void ReadSkeletalAnimation(const Json &value, const std::string &pointer, SourceSkeletalAnimation *pAnimation)
     {
         pAnimation->Where = At(value, pointer);
-        if (!ExpectObject(value, pointer, { "skeleton", "tracks" }, { "skeleton", "tracks" }))
+        if (!ExpectObject(value, pointer, { "tracks" }, { "tracks" }))
             return;
 
-        ReadRequiredString(value, "skeleton", pointer, &CSourceLoader::ReadAssetPath, &pAnimation->Skeleton);
-        ReadOptionalList(value, "tracks", pointer, [&](const Json &entry, const std::string &entryPointer)
+        ReadRequiredList(value, "tracks", pointer, "track", [&](const Json &entry, const std::string &entryPointer)
         {
             ReadTrack(entry, entryPointer, "bone", &pAnimation->Tracks.emplace_back());
         });
@@ -1346,30 +1324,17 @@ private:
     //--------------------------------------------------------------------------------------------
     // Bundle structure
 
-    // Reads the attachment members of a node, an import node, or an edit, which holds no
-    // skeleton instance.
+    // Reads the attachment members of a node, an import node, or an edit.
     void ReadAttachments(const Json &object, const std::string &pointer, bool edit, SourceAttachments *pAttachments)
     {
-        if (const Json *pInstance = Member(object, "skeletonInstance"); pInstance && !edit)
-        {
-            const std::string instancePointer = Child(pointer, "skeletonInstance");
-            SourceSkeletonInstance &instance = pAttachments->SkeletonInstance.emplace();
-            instance.Where = At(*pInstance, instancePointer);
-            if (ExpectObject(*pInstance, instancePointer, { "skeleton" }, { "skeleton" }))
-                ReadRequiredString(*pInstance, "skeleton", instancePointer, &CSourceLoader::ReadAssetPath, &instance.Skeleton);
-        }
-
         ReadOptionalList(object, "meshInstances", pointer, [&](const Json &entry, const std::string &entryPointer)
         {
             SourceMeshInstance &instance = pAttachments->MeshInstances.emplace_back();
             instance.Where = At(entry, entryPointer);
-            if (!ExpectObject(entry, entryPointer, { "mesh", "skin", "skeletonInstance" }, { "mesh" }))
+            if (!ExpectObject(entry, entryPointer, { "mesh", "skin" }, { "mesh" }))
                 return;
             ReadRequiredString(entry, "mesh", entryPointer, &CSourceLoader::ReadAssetPath, &instance.Mesh);
             ReadOptionalString(entry, "skin", entryPointer, &CSourceLoader::ReadAssetPath, &instance.Skin);
-            ReadOptionalString(entry, "skeletonInstance", entryPointer, &CSourceLoader::ReadName, &instance.SkeletonInstance);
-            if (instance.SkeletonInstance && !instance.Skin)
-                Error(entry, entryPointer, "a mesh instance with \"skeletonInstance\" needs \"skin\"");
         });
 
         ReadOptionalList(object, "meshFields", pointer, [&](const Json &entry, const std::string &entryPointer)
@@ -1409,7 +1374,7 @@ private:
     {
         pNode->Where = At(value, pointer);
         if (!ExpectObject(value, pointer,
-            { "name", "translation", "rotation", "scale", "mobility", "bone", "skeletonInstance", "meshInstances", "meshFields",
+            { "name", "translation", "rotation", "scale", "mobility", "meshInstances", "meshFields",
               "camera", "light", "placements", "children" }))
         {
             return;
@@ -1418,7 +1383,6 @@ private:
         ReadOptionalString(value, "name", pointer, &CSourceLoader::ReadName, &pNode->Name);
         ReadTransformMembers(value, pointer, &pNode->Transform);
         ReadOptionalEnum(value, "mobility", pointer, kMobilities, std::optional(CpkgMobility::Static), &pNode->Mobility);
-        ReadOptionalString(value, "bone", pointer, &CSourceLoader::ReadName, &pNode->Bone);
         ReadAttachments(value, pointer, false, &pNode->Attachments);
     }
 
@@ -1426,7 +1390,7 @@ private:
     {
         pNode->Where = At(value, pointer);
         if (!ExpectObject(value, pointer,
-            { "name", "placement", "export", "translation", "rotation", "scale", "skeletonInstance", "meshInstances", "meshFields",
+            { "name", "placement", "export", "translation", "rotation", "scale", "meshInstances", "meshFields",
               "camera", "light", "placements", "children" },
             { "placement", "export" }))
         {
@@ -1541,15 +1505,7 @@ private:
         {
             ReadTrack(entry, entryPointer, "node", &pClip->Tracks.emplace_back());
         });
-        ReadOptionalList(value, "skeletalAnimations", pointer, [&](const Json &entry, const std::string &entryPointer)
-        {
-            SourceClipBinding &binding = pClip->SkeletalAnimations.emplace_back();
-            binding.Where = At(entry, entryPointer);
-            if (!ExpectObject(entry, entryPointer, { "skeletonInstance", "animation" }, { "skeletonInstance", "animation" }))
-                return;
-            ReadRequiredString(entry, "skeletonInstance", entryPointer, &CSourceLoader::ReadName, &binding.SkeletonInstance);
-            ReadRequiredString(entry, "animation", entryPointer, &CSourceLoader::ReadAssetPath, &binding.Animation);
-        });
+        ReadUniqueNames(value, "skeletalAnimations", pointer, "is already listed", &CSourceLoader::ReadAssetPath, &pClip->SkeletalAnimations);
     }
 
     void ReadWorld(const Json &value, const std::string &pointer, SourceWorld *pWorld)
@@ -1614,7 +1570,7 @@ private:
     {
         pImport->Where = At(value, pointer);
         if (!ExpectObject(value, pointer,
-            { "file", "scale", "rotation", "nodes", "parent", "skeleton", "names", "rename", "replace", "clips", "edits" },
+            { "file", "scale", "rotation", "nodes", "parent", "names", "rename", "replace", "clips", "edits" },
             { "file" }))
         {
             return;
@@ -1635,12 +1591,11 @@ private:
                 Defaulted(Child(pointer, "nodes"));
         }
         ReadOptionalString(value, "parent", pointer, &CSourceLoader::ReadName, &pImport->Parent);
-        ReadOptionalString(value, "skeleton", pointer, &CSourceLoader::ReadAssetPath, &pImport->Skeleton);
 
         if (const Json *pNames = Member(value, "names"))
         {
             const std::string namesPointer = Child(pointer, "names");
-            if (ExpectObject(*pNames, namesPointer, { "images", "materials", "meshes", "skeletons", "skins", "skeletalAnimations", "clips", "nodes" }))
+            if (ExpectObject(*pNames, namesPointer, { "images", "materials", "meshes", "skins", "skeletalAnimations", "clips", "nodes" }))
             {
                 for (size_t kind = 0; kind < std::size(kImportKinds); ++kind)
                     ReadOptionalString(*pNames, kImportKinds[kind].pKey, namesPointer, &CSourceLoader::ReadNameTemplate, &pImport->Names[kind]);
@@ -1650,7 +1605,7 @@ private:
         if (const Json *pRename = Member(value, "rename"))
         {
             const std::string renamePointer = Child(pointer, "rename");
-            if (ExpectObject(*pRename, renamePointer, { "images", "materials", "meshes", "skeletons", "skins", "skeletalAnimations", "clips", "nodes" }))
+            if (ExpectObject(*pRename, renamePointer, { "images", "materials", "meshes", "skins", "skeletalAnimations", "clips", "nodes" }))
             {
                 for (size_t kind = 0; kind < std::size(kImportKinds); ++kind)
                 {

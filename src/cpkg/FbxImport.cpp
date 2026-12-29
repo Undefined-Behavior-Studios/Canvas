@@ -165,9 +165,8 @@ public:
             m_Builder.Unsupported(m_Import.Where, "the nodes of an FBX file in a left-handed axis system");
         FindBones();
         if (!m_Bones.empty() && !m_Import.Nodes && Mirrors(m_AxisChange))
-            m_Builder.Unsupported(m_Import.Where, "the skeletons of an FBX file in a left-handed axis system");
+            m_Builder.Unsupported(m_Import.Where, "the bones of an FBX file in a left-handed axis system");
         BuildMaterials();
-        BuildSkeletons();
         BuildMeshes();
         if (m_Import.Nodes)
             BuildNodes();
@@ -435,7 +434,7 @@ private:
     }
 
     //--------------------------------------------------------------------------------------------
-    // Skeletons and skins
+    // Bones and skins
 
     // Finds the file's bones: the nodes it marks as bones, and those a skin deforms with, and
     // where each was when the file's meshes were bound to them.
@@ -484,70 +483,26 @@ private:
         return "the FBX bone " + Quoted(View(bone.name));
     }
 
-    // Builds a skeleton from each tree of bones, or with "skeleton", records that every tree uses it.
-    void BuildSkeletons()
+    // The local transform node builds: for a bone, its rest transform, where it was bound,
+    // relative to its parent; otherwise its local transform in the file.
+    SourceTransform LocalTransform(const ufbx_node &node, const std::string &described)
     {
-        for (const ufbx_node *pNode : m_pScene->nodes)
-        {
-            if (!IsBone(pNode) || IsBone(pNode->parent))
-                continue;
-
-            if (m_Import.Skeleton)
-            {
-                m_SkeletonPaths.emplace(pNode, *m_Import.Skeleton);
-                MarkTree(*pNode, *pNode);
-                continue;
-            }
-
-            SourceSkeleton skeleton;
-            skeleton.Where = m_Import.Where;
-            AddBones(*pNode, *pNode, &skeleton);
-            const std::string name = CImportBuilder::FileName(SourceImportKind::Skeletons, View(pNode->name), m_SkeletonCount++);
-            SourceNamed<SourceSkeleton> &asset = m_Builder.GetBundle().Skeletons.emplace_back();
-            asset.Name = m_Builder.BuiltName(SourceImportKind::Skeletons, name);
-            asset.Value = std::move(skeleton);
-            m_SkeletonPaths.emplace(pNode, asset.Name);
-        }
+        const bool isRoot = node.parent && node.parent->is_root;
+        if (!IsBone(&node))
+            return Transform(node.local_transform, isRoot, described);
+        const ufbx_matrix parentToWorld = ufbx_matrix_invert(&BindWorld(*node.parent));
+        const ufbx_matrix local = ufbx_matrix_mul(&parentToWorld, &BindWorld(node));
+        return Transform(Decompose(local, described), isRoot, described);
     }
 
-    // Records root as the root bone of bone and of its descendant bones.
-    void MarkTree(const ufbx_node &bone, const ufbx_node &root)
+    // The name a skin gives bone: the name its node builds with. Reports an unnamed bone as
+    // what, the content that names it, which cpkg cannot build.
+    std::optional<SourceString> BoneName(const ufbx_node &bone, const std::string &what)
     {
-        m_RootBones.emplace(&bone, &root);
-        for (const ufbx_node *pChild : bone.children)
-        {
-            if (IsBone(pChild))
-                MarkTree(*pChild, root);
-        }
-    }
-
-    // Adds bone and its descendant bones, depth first, to the skeleton of the tree whose root bone is root.
-    void AddBones(const ufbx_node &bone, const ufbx_node &root, SourceSkeleton *pSkeleton)
-    {
-        m_RootBones.emplace(&bone, &root);
-        SourceBone &built = pSkeleton->Bones.emplace_back();
-        built.Where = m_Import.Where;
-        built.Name.Text = std::string(View(bone.name));
-        built.Name.Where = m_Import.Where;
-        if (built.Name.Text.empty())
-            m_Builder.Error(m_Import.Where, "a bone of the FBX file has no name, which a skeleton's bones need");
-        if (&bone != &root)
-        {
-            built.Parent.emplace();
-            built.Parent->Text = std::string(View(bone.parent->name));
-            built.Parent->Where = m_Import.Where;
-        }
-
-        // Its rest transform is where it was bound, relative to its parent.
-        const ufbx_matrix parentToWorld = ufbx_matrix_invert(&BindWorld(*bone.parent));
-        const ufbx_matrix local = ufbx_matrix_mul(&parentToWorld, &BindWorld(bone));
-        built.Rest = Transform(Decompose(local, DescribeBone(bone)), false, DescribeBone(bone));
-
-        for (const ufbx_node *pChild : bone.children)
-        {
-            if (IsBone(pChild))
-                AddBones(*pChild, root, pSkeleton);
-        }
+        const std::optional<SourceString> &name = NodeName(bone);
+        if (!name)
+            m_Builder.Unsupported(m_Import.Where, what + ", which deforms with an unnamed FBX bone,");
+        return name;
     }
 
     // Builds the skin of mesh, named name in the file, which skin deforms, and returns its path.
@@ -557,7 +512,6 @@ private:
         SourceSkin built;
         built.Where = m_Import.Where;
         built.BindPosesWhere = m_Import.Where;
-        const ufbx_node *pRoot = nullptr;
         for (const ufbx_skin_cluster *pCluster : skin.clusters)
         {
             const ufbx_node *pBone = pCluster->bone_node;
@@ -566,32 +520,25 @@ private:
                 m_Builder.Error(m_Import.Where, "a skin cluster of " + described + " deforms with no bone");
                 return std::nullopt;
             }
-            const ufbx_node *pTree = m_RootBones.at(pBone);
-            if (pRoot && pTree != pRoot)
-            {
-                m_Builder.Unsupported(m_Import.Where, "the skin of " + described + ", which deforms with the bones of more than one skeleton,");
+            std::optional<SourceString> bone = BoneName(*pBone, "the skin of " + described);
+            if (!bone)
                 return std::nullopt;
-            }
-            pRoot = pTree;
-            SourceString &bone = built.Bones.emplace_back();
-            bone.Text = std::string(View(pBone->name));
-            bone.Where = m_Import.Where;
+            built.Bones.push_back(std::move(*bone));
 
             // A bind pose is the bone's transform when bound, in the mesh's space.
             const ufbx_matrix boneToGeometry = ufbx_matrix_invert(&pCluster->geometry_to_bone);
             built.BindPoses.push_back(Transform(Decompose(boneToGeometry, DescribeBone(*pBone)), false, DescribeBone(*pBone)));
         }
-        if (!pRoot)
+        if (built.Bones.empty())
         {
             m_Builder.Error(m_Import.Where, "the skin of " + described + " deforms with no bones");
             return std::nullopt;
         }
-        built.Skeleton = m_SkeletonPaths.at(pRoot);
 
         SourceNamed<SourceSkin> &asset = m_Builder.GetBundle().Skins.emplace_back();
         asset.Name = m_Builder.BuiltName(SourceImportKind::Skins, CImportBuilder::FileName(SourceImportKind::Skins, name, mesh.typed_id));
         asset.Value = std::move(built);
-        m_Skins.emplace(&mesh, SkinOf{ asset.Name, pRoot });
+        m_Skins.emplace(&mesh, asset.Name);
         return asset.Name;
     }
 
@@ -785,21 +732,9 @@ private:
         return clips;
     }
 
-    // The name of the node that holds the skeleton instance of the tree whose root bone is root.
-    // None when that node is unnamed, which it reports as the content what names that cpkg cannot
-    // build.
-    std::optional<SourceString> InstanceNodeName(const ufbx_node &root, const std::string &what)
-    {
-        const ufbx_node &holder = root.parent && !root.parent->is_root ? *root.parent : root;
-        const std::optional<SourceString> &name = NodeName(holder);
-        if (!name)
-            m_Builder.Unsupported(m_Import.Where, what + ", whose skeleton instance is on an unnamed node,");
-        return name;
-    }
-
 public:
-    // Builds the clips "clips" lists, or every clip in the file, with the skeletal animations of
-    // each, and makes the nodes their node tracks animate "movable".
+    // Builds the clips "clips" lists, or every clip in the file, with the skeletal animation of
+    // each, and makes the nodes they animate "movable".
     void BuildClips() override
     {
         const std::vector<ClipInFile> clips = FindClips();
@@ -836,8 +771,8 @@ private:
         SourceTrack Track;
     };
 
-    // Builds clip, at index among the file's clips, and its skeletal animations: one per skeleton
-    // its bone tracks animate. With "nodes" false it builds the skeletal animations alone.
+    // Builds clip, at index among the file's clips, and the skeletal animation of its bone tracks,
+    // when it has any. With "nodes" false it builds the skeletal animation alone.
     void BuildClip(const ClipInFile &clip, size_t index)
     {
         const std::string name = CImportBuilder::FileName(SourceImportKind::Clips, clip.Name, index);
@@ -868,53 +803,25 @@ private:
         SourceClip built;
         built.Where = m_Import.Where;
         built.Duration = duration;
-        std::vector<const ufbx_node *> roots;   // of the skeletons the clip animates, in the order it first animates them
+        SourceSkeletalAnimation animation;
+        animation.Where = m_Import.Where;
         for (const AnimatedProperty &property : animated)
         {
             if (IsBone(property.pNode))
-            {
-                const ufbx_node *pRoot = m_RootBones.at(property.pNode);
-                if (std::find(roots.begin(), roots.end(), pRoot) == roots.end())
-                    roots.push_back(pRoot);
-            }
+                animation.Tracks.push_back(property.Track);
             else
-            {
                 built.Tracks.push_back(property.Track);
+            if (m_Import.Nodes)
                 m_Animated.insert(property.pNode);
-            }
         }
 
-        const SourceSkeleton *pShared = SharedSkeleton();
-        for (const ufbx_node *pRoot : roots)
+        if (!animation.Tracks.empty())
         {
-            SourceSkeletalAnimation animation;
-            animation.Where = m_Import.Where;
-            animation.Skeleton = m_SkeletonPaths.at(pRoot);
-            for (const AnimatedProperty &property : animated)
-            {
-                if (!IsBone(property.pNode) || m_RootBones.at(property.pNode) != pRoot)
-                    continue;
-                if (pShared && std::none_of(pShared->Bones.begin(), pShared->Bones.end(),
-                    [&](const SourceBone &bone) { return bone.Name.Text == property.Track.Target.Text; }))
-                {
-                    m_Builder.Warning(m_Import.Where, described + " animates " + DescribeBone(*property.pNode) + ", which the skeleton "
-                        + Quoted(animation.Skeleton.Text) + " lacks; its track is left out");
-                    continue;
-                }
-                animation.Tracks.push_back(property.Track);
-            }
-
             SourceNamed<SourceSkeletalAnimation> &asset = m_Builder.GetBundle().SkeletalAnimations.emplace_back();
-            asset.Name = m_Builder.BuiltName(SourceImportKind::SkeletalAnimations, name, View(pRoot->name));
+            asset.Name = m_Builder.BuiltName(SourceImportKind::SkeletalAnimations, name);
             asset.Value = std::move(animation);
             if (m_Import.Nodes)
-            {
-                SourceClipBinding &binding = built.SkeletalAnimations.emplace_back();
-                binding.Where = m_Import.Where;
-                binding.Animation = asset.Name;
-                if (std::optional<SourceString> holder = InstanceNodeName(*pRoot, "the skeletal animation of " + described))
-                    binding.SkeletonInstance = *holder;
-            }
+                built.SkeletalAnimations.push_back(asset.Name);
         }
 
         if (m_Import.Nodes)
@@ -925,18 +832,6 @@ private:
         }
     }
 
-    // The skeleton "skeleton" names, when it is a skeleton of the import's package, against whose
-    // bones a skeletal animation's tracks are checked; otherwise null.
-    const SourceSkeleton *SharedSkeleton()
-    {
-        if (!m_Import.Skeleton)
-            return nullptr;
-        const AssetTarget target = CPackageLookup(m_Builder.GetPackage()).ResolveAssetPath(m_Builder.GetBundle(), m_Import.Skeleton->Text);
-        if (target.State != AssetTarget::Kind::Asset || target.Type != Canvas::AssetType::Skeleton)
-            return nullptr;
-        return &target.pBundle->Skeletons[target.Index].Value;
-    }
-
     // Adds a track to *pAnimated for each property of node that stack animates, from the keys of
     // baked. Reports a property another stack of the clip animates too, and, with "nodes" false,
     // a node that is not a bone, which builds no track.
@@ -944,7 +839,7 @@ private:
         std::vector<AnimatedProperty> *pAnimated)
     {
         const bool bone = IsBone(&node);
-        const bool isRoot = !bone && node.parent && node.parent->is_root;
+        const bool isRoot = node.parent && node.parent->is_root;
         const std::string nodeDescribed = bone ? DescribeBone(node) : m_Builder.Describe(SourceImportKind::Nodes, View(node.name));
         bool reported = false;
         constexpr Canvas::CpkgAnimationProperty kAnimated[] = {
@@ -980,9 +875,7 @@ private:
             track.Where = m_Import.Where;
             track.Property = property;
             track.Target.Where = m_Import.Where;
-            if (bone)
-                track.Target.Text = std::string(View(node.name));
-            else if (const std::optional<SourceString> &nodeName = NodeName(node))
+            if (const std::optional<SourceString> &nodeName = NodeName(node))
                 track.Target = *nodeName;
             else
                 m_Builder.Unsupported(m_Import.Where, "the animation of an unnamed FBX node");
@@ -1059,12 +952,12 @@ private:
     {
         std::vector<SourceNode> roots;
         for (const ufbx_node *pNode : m_pScene->root_node->children)
-            roots.push_back(IsBone(pNode) ? BuildCarrier(*pNode) : BuildNode(*pNode, true));
+            roots.push_back(BuildNode(*pNode));
         m_Builder.AddNodes(std::move(roots));
     }
 
-    // The built name of node, a node that builds a node, or a root bone that a node carries; empty
-    // for an unnamed node. Each is named once, so "rename" and the name rules apply once.
+    // The built name of node; empty for an unnamed node. Each is named once, so "rename" and the
+    // name rules apply once.
     const std::optional<SourceString> &NodeName(const ufbx_node &node)
     {
         auto found = m_NodeNames.find(&node);
@@ -1078,81 +971,17 @@ private:
         return found->second;
     }
 
-    SourceNode BuildNode(const ufbx_node &node, bool isRoot)
+    SourceNode BuildNode(const ufbx_node &node)
     {
         SourceNode built;
         built.Where = m_Import.Where;
         built.Name = NodeName(node);
-        const std::string described = m_Builder.Describe(SourceImportKind::Nodes, View(node.name));
-        built.Transform = Transform(node.local_transform, isRoot, described);
+        const std::string described = IsBone(&node) ? DescribeBone(node) : m_Builder.Describe(SourceImportKind::Nodes, View(node.name));
+        built.Transform = LocalTransform(node, described);
         Attach(node, described, &built.Attachments);
-
         for (const ufbx_node *pChild : node.children)
-        {
-            if (!IsBone(pChild))
-            {
-                built.Attachments.Children.push_back(BuildNode(*pChild, false));
-                continue;
-            }
-
-            // A root bone's skeleton instance attaches to its parent node.
-            if (built.Attachments.SkeletonInstance)
-            {
-                m_Builder.Unsupported(m_Import.Where, "the second skeleton of " + described);
-                continue;
-            }
-            AttachSkeleton(*pChild, &built.Attachments);
-        }
+            built.Attachments.Children.push_back(BuildNode(*pChild));
         return built;
-    }
-
-    // The node built to carry the skeleton instance of root, a root bone that is a root node of
-    // the file, named after it.
-    SourceNode BuildCarrier(const ufbx_node &root)
-    {
-        SourceNode built;
-        built.Where = m_Import.Where;
-        built.Name = NodeName(root);
-        built.Transform = Transform(ufbx_transform{ ufbx_zero_vec3, ufbx_identity_quat, ufbx_vec3{ 1, 1, 1 } }, true, DescribeBone(root));
-        AttachSkeleton(root, &built.Attachments);
-        return built;
-    }
-
-    // Attaches the skeleton instance of the tree of bones whose root bone is root to the node
-    // whose attachments pAttachments holds, with the sockets its bones need.
-    void AttachSkeleton(const ufbx_node &root, SourceAttachments *pAttachments)
-    {
-        SourceSkeletonInstance &instance = pAttachments->SkeletonInstance.emplace();
-        instance.Skeleton = m_SkeletonPaths.at(&root);
-        instance.Where = m_Import.Where;
-        AddSockets(root, pAttachments);
-    }
-
-    // Adds a socket for bone, when it carries content, and for each of its descendant bones that
-    // does, to the attachments of the node that holds their skeleton instance.
-    void AddSockets(const ufbx_node &bone, SourceAttachments *pAttachments)
-    {
-        const bool carries = bone.mesh || bone.camera || bone.light
-            || std::any_of(bone.children.begin(), bone.children.end(), [&](const ufbx_node *pChild) { return !IsBone(pChild); });
-        if (carries)
-        {
-            SourceNode &socket = pAttachments->Children.emplace_back();
-            socket.Where = m_Import.Where;
-            socket.Name = SourceString{ std::string(View(bone.name)) + "_Socket", m_Import.Where };
-            socket.Bone = SourceString{ std::string(View(bone.name)), m_Import.Where };
-            const std::string described = DescribeBone(bone);
-            Attach(bone, described, &socket.Attachments);
-            for (const ufbx_node *pChild : bone.children)
-            {
-                if (!IsBone(pChild))
-                    socket.Attachments.Children.push_back(BuildNode(*pChild, false));
-            }
-        }
-        for (const ufbx_node *pChild : bone.children)
-        {
-            if (IsBone(pChild))
-                AddSockets(*pChild, pAttachments);
-        }
     }
 
     // Attaches the mesh, camera, and light node holds to the node whose attachments pAttachments
@@ -1175,12 +1004,7 @@ private:
                 instance.Mesh = mesh->second;
                 instance.Where = m_Import.Where;
                 if (auto skin = m_Skins.find(node.mesh); skin != m_Skins.end())
-                {
-                    // It binds to the instance of its skin's skeleton, on the root bone's parent
-                    // node, or on the node that carries the root bone.
-                    instance.Skin = skin->second.Path;
-                    instance.SkeletonInstance = InstanceNodeName(*skin->second.Root, "the skinned mesh of " + described);
-                }
+                    instance.Skin = skin->second;
             }
         }
         if (node.camera)
@@ -1262,18 +1086,9 @@ private:
 
     std::unordered_set<const ufbx_node *> m_Bones;
     std::unordered_map<const ufbx_node *, ufbx_matrix> m_BindWorld;          // where each bone was bound
-    std::unordered_map<const ufbx_node *, const ufbx_node *> m_RootBones;   // the root bone of each bone's tree
-    std::unordered_map<const ufbx_node *, SourceString> m_SkeletonPaths;    // by root bone
-    size_t m_SkeletonCount = 0;
-
-    struct SkinOf
-    {
-        SourceString Path;
-        const ufbx_node *Root = nullptr;    // the root bone of the bones it deforms with
-    };
-    std::unordered_map<const ufbx_mesh *, SkinOf> m_Skins;
+    std::unordered_map<const ufbx_mesh *, SourceString> m_Skins;            // the path of each mesh's skin
     std::unordered_map<const ufbx_node *, std::optional<SourceString>> m_NodeNames;
-    std::unordered_set<const ufbx_node *> m_Animated;   // the nodes a built clip's node tracks animate
+    std::unordered_set<const ufbx_node *> m_Animated;   // the nodes a built clip animates
 };
 
 } // namespace

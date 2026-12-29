@@ -122,19 +122,18 @@ TEST_F(CpkgSource, LoadsEveryMember)
                                "boneIndices": [0, 1, 2, 3, 0, 0, 0, 0, 1, 1, 1, 1] } ] },
         "Empty": { "bounds": "none", "groups": [ { "positions": [] } ] }
       },
-      "skeletons": { "Rig": { "bones": [ { "name": "Hips" }, { "name": "Spine", "parent": "Hips", "rest": { "translation": [0, 0, 0.12] } } ] } },
-      "skins": { "Skin": { "skeleton": "Rig", "bones": ["Hips", "Spine"], "bindPoses": [ {}, { "translation": [0, 0, 0.12] } ] } },
+      "skins": { "Skin": { "bones": ["Hips", "Spine"], "bindPoses": [ {}, { "translation": [0, 0, 0.12] } ] } },
       "skeletalAnimations": {
-        "Walk": { "skeleton": "Rig", "tracks": [ { "bone": "Hips", "property": "rotation", "times": [0, 1], "values": [0, 0, 0, 1, 0, 0, 0, 1],
-                                                   "interpolation": ["step", "cubic"], "tangents": [] } ] }
+        "Walk": { "tracks": [ { "bone": "Hips", "property": "rotation", "times": [0, 1], "values": [0, 0, 0, 1, 0, 0, 0, 1],
+                                "interpolation": ["step", "cubic"], "tangents": [] } ] }
       },
       "skyboxes": { "Day": { "image": "Sky", "orientation": { "degrees": [90, 0, 90] }, "intensity": 2 } },
       "nodes": [
         {
-          "name": "Goblin", "mobility": "movable", "skeletonInstance": { "skeleton": "Rig" },
+          "name": "Goblin", "mobility": "movable",
           "meshInstances": [ { "mesh": "Tri", "skin": "Skin" } ],
           "children": [
-            { "name": "Hand", "bone": "Spine", "placements": [ { "bundle": "Weapons/Sword" } ] },
+            { "name": "Hand", "placements": [ { "bundle": "Weapons/Sword" } ] },
             { "name": "Eyes", "translation": [0.1, 0, 1.6], "camera": { "fovAngle": 1.2 } },
             { "name": "Lamp", "light": { "type": "spot", "color": [1, 0.5, 0], "castsShadows": true, "shadowResolution": 1024 } }
           ]
@@ -144,7 +143,7 @@ TEST_F(CpkgSource, LoadsEveryMember)
       "meshFields": [ { "mesh": "Tri", "cullDistance": 60, "transforms": [ {}, { "translation": [3, 1, 0] } ] } ],
       "importNodes": [ { "name": "RiderHand", "placement": "Rider", "export": "Hand_R", "placements": [ { "bundle": "Sword" } ] } ],
       "clips": { "Wave": { "duration": 2, "tracks": [ { "node": "Eyes", "property": "scale", "times": [0], "values": [1, 1, 1] } ],
-                           "skeletalAnimations": [ { "skeletonInstance": "Goblin", "animation": "Walk" } ] } },
+                           "skeletalAnimations": ["Walk"] } },
       "exports": ["Hand", "RiderHand"],
       "world": { "regions": [ { "region": "Village", "bounds": { "min": [0, 0, -10], "max": [64, 64, 50] } } ],
                  "skyboxes": ["Day"], "defaultSkybox": "Day", "activeCamera": "Eyes", "backgroundColor": [0.1, 0.2, 0.3, 1] },
@@ -152,7 +151,7 @@ TEST_F(CpkgSource, LoadsEveryMember)
         { "file": "art/goblin.fbx", "scale": 0.01, "nodes": false, "names": { "meshes": "G_{name}.mesh" },
           "rename": { "meshes": { "$comment": "from the artist", "Cube.001": "Body" } }, "replace": { "materials": { "Skin": "Shared/Skin" } },
           "clips": [ "Idle", "Take 001" ],
-          "edits": { "$extras": null, "Armature": { "mobility": "movable", "light": { "intensity": 3 }, "children": [ { "name": "Grip", "bone": "Hand_R" } ] } } }
+          "edits": { "$extras": null, "Armature": { "mobility": "movable", "light": { "intensity": 3 }, "children": [ { "name": "Grip", "translation": [0, 0, 1] } ] } } }
       ]
     },
     { "include": "parts/village.cbundle.json" }
@@ -213,10 +212,8 @@ TEST_F(CpkgSource, LoadsEveryMember)
     EXPECT_FALSE(tri.Groups[0].UV0);
     EXPECT_EQ(props.Meshes[1].Value.BoundsForm, SourceBoundsForm::None);
 
-    ASSERT_EQ(props.Skeletons.size(), 1u);
-    ASSERT_EQ(props.Skeletons[0].Value.Bones.size(), 2u);
-    EXPECT_EQ(props.Skeletons[0].Value.Bones[1].Parent->Text, "Hips");
-    EXPECT_EQ((*props.Skeletons[0].Value.Bones[1].Rest.Translation)[2], 0.12f);
+    ASSERT_EQ(props.Skins[0].Value.Bones.size(), 2u);
+    EXPECT_EQ(props.Skins[0].Value.Bones[1].Text, "Spine");
     ASSERT_EQ(props.Skins[0].Value.BindPoses.size(), 2u);
     EXPECT_FALSE(props.Skins[0].Value.BindPoses[0].Translation);
     EXPECT_EQ((*props.Skins[0].Value.BindPoses[1].Translation)[2], 0.12f);
@@ -239,11 +236,8 @@ TEST_F(CpkgSource, LoadsEveryMember)
     ASSERT_EQ(props.Nodes.size(), 1u);
     const SourceNode &goblin = props.Nodes[0];
     EXPECT_EQ(goblin.Mobility, CpkgMobility::Movable);
-    ASSERT_TRUE(goblin.Attachments.SkeletonInstance);
-    EXPECT_EQ(goblin.Attachments.SkeletonInstance->Skeleton.Text, "Rig");
     EXPECT_EQ(goblin.Attachments.MeshInstances[0].Skin->Text, "Skin");
     ASSERT_EQ(goblin.Attachments.Children.size(), 3u);
-    EXPECT_EQ(goblin.Attachments.Children[0].Bone->Text, "Spine");
     EXPECT_EQ(goblin.Attachments.Children[0].Attachments.Placements[0].Bundle.Text, "Weapons/Sword");
     EXPECT_EQ(goblin.Attachments.Children[1].Attachments.Camera->FovAngle, 1.2f);
     EXPECT_FALSE(goblin.Attachments.Children[1].Attachments.Camera->NearClip);
@@ -258,7 +252,7 @@ TEST_F(CpkgSource, LoadsEveryMember)
     EXPECT_EQ(props.MeshFields[0].Transforms.size(), 2u);
     EXPECT_EQ(props.ImportNodes[0].Export.Text, "Hand_R");
     EXPECT_EQ(props.Clips[0].Value.Duration, 2.0f);
-    EXPECT_EQ(props.Clips[0].Value.SkeletalAnimations[0].SkeletonInstance.Text, "Goblin");
+    EXPECT_EQ(props.Clips[0].Value.SkeletalAnimations[0].Text, "Walk");
     ASSERT_TRUE(props.Exports);
     EXPECT_EQ(props.Exports->size(), 2u);
     ASSERT_TRUE(props.World);
@@ -281,7 +275,7 @@ TEST_F(CpkgSource, LoadsEveryMember)
     ASSERT_EQ(import.Edits.size(), 1u);
     EXPECT_EQ(import.Edits[0].Name.Text, "Armature");
     EXPECT_FALSE(import.Edits[0].Value.Attachments.Light->Type);
-    EXPECT_EQ(import.Edits[0].Value.Attachments.Children[0].Bone->Text, "Hand_R");
+    EXPECT_EQ(import.Edits[0].Value.Attachments.Children[0].Name->Text, "Grip");
 
     // A map from names may hold format keys.
     const SourceBundle &village = package.Bundles[1];
@@ -551,13 +545,14 @@ TEST_F(CpkgSource, RejectsWhatTheSchemaRejects)
         { "number as a string", inBundle(R"({ "name": "B", "materials": { "M": { "roughness": "high" } } })") },
         { "vector of the wrong length", inBundle(R"({ "name": "B", "materials": { "M": { "baseColor": [1, 1, 1] } } })") },
         { "missing required key", inBundle(R"({ "name": "B", "meshes": { "T": {} } })") },
-        { "skin without bind poses", inBundle(R"({ "name": "B", "skins": { "S": { "skeleton": "K", "bones": ["A"] } } })") },
-        { "bind pose with an unknown key", inBundle(R"({ "name": "B", "skins": { "S": { "skeleton": "K", "bones": ["A"], "bindPoses": [ { "matrix": [] } ] } } })") },
+        { "skin without bind poses", inBundle(R"({ "name": "B", "skins": { "S": { "bones": ["A"] } } })") },
+        { "bind pose with an unknown key", inBundle(R"({ "name": "B", "skins": { "S": { "bones": ["A"], "bindPoses": [ { "matrix": [] } ] } } })") },
         { "value outside an enum", inBundle(R"({ "name": "B", "nodes": [ { "name": "N", "mobility": "moving" } ] })") },
         { "degrees of the wrong length", inBundle(R"({ "name": "B", "nodes": [ { "name": "N", "rotation": { "degrees": [1, 2] } } ] })") },
         { "repeated export", inBundle(R"({ "name": "B", "nodes": [ { "name": "N" } ], "exports": ["N", "N"] })") },
+        { "repeated skeletal animation of a clip", inBundle(R"({ "name": "B", "clips": { "C": { "skeletalAnimations": ["A", "A"] } } })") },
         { "negative cull distance", inBundle(R"({ "name": "B", "meshFields": [ { "mesh": "M", "cullDistance": -1, "transforms": [ {} ] } ] })") },
-        { "skeleton instance without a skin", inBundle(R"({ "name": "B", "nodes": [ { "name": "N", "meshInstances": [ { "mesh": "M", "skeletonInstance": "N" } ] } ] })") },
+        { "skeletal animation without tracks", inBundle(R"({ "name": "B", "skeletalAnimations": { "A": {} } })") },
         { "include without .cbundle.json", inBundle(R"({ "include": "village.json" })") },
         { "binary offset not a multiple of 4", inBundle(R"({ "name": "B", "meshes": { "T": { "groups": [ { "positions": { "file": "p.bin", "offset": 2 } } ] } } })") },
         { "negative binary count", inBundle(R"({ "name": "B", "meshes": { "T": { "groups": [ { "positions": { "file": "p.bin", "count": -1 } } ] } } })") },
