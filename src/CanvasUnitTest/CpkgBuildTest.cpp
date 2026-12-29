@@ -1030,10 +1030,9 @@ TEST_F(CpkgBuild, ReportsClipAndWorldErrors)
     EXPECT_EQ(result.Status, CpkgTool::kExitError);
 
     // Knob1 moves with its placement and Knob2 with the node it is under, which its placed
-    // bundle exports; Knob3 moves with neither.
+    // bundle exports; Knob3 moves with neither.  Sock, a movable socket, animates like any node.
     EXPECT_EQ(result.Err,
         "levels.cpkg.json:22:23: error: the clip animates \"Still\", whose effective mobility is not \"movable\" [/bundles/0/clips/Swing/tracks/0/node]\n"
-        "levels.cpkg.json:23:23: error: \"Sock\" is a socket, which a clip track cannot animate [/bundles/0/clips/Swing/tracks/1/node]\n"
         "levels.cpkg.json:24:23: error: \"Handle\" is an import node, which a clip track cannot animate [/bundles/0/clips/Swing/tracks/2/node]\n"
         "levels.cpkg.json:25:23: error: \"Pin1\" is a placement, not a node [/bundles/0/clips/Swing/tracks/3/node]\n"
         "levels.cpkg.json:26:23: error: the bundle has no node \"Gone\" [/bundles/0/clips/Swing/tracks/4/node]\n"

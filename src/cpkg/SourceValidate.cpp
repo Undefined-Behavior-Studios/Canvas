@@ -914,8 +914,6 @@ private:
             {
                 if (pNode->Type == AssetType::ImportNode)
                     Error(track.Target.Where, Quoted(track.Target.Text) + " is an import node, which a clip track cannot animate");
-                else if (std::get<const SourceNode *>(pNode->pSource)->Bone)
-                    Error(track.Target.Where, Quoted(track.Target.Text) + " is a socket, which a clip track cannot animate");
                 else if (!MayMove(bundleIndex, pNode->Index))
                     Error(track.Target.Where, "the clip animates " + Quoted(track.Target.Text) + ", whose effective mobility is not \"movable\"");
             }
