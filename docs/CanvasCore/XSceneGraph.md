@@ -54,7 +54,7 @@ Puts `pObject` in this scene graph's [deletion queue](../../src/CanvasCore/READM
 
 The scene graph deletes it at its world's next [`XWorld::Update`](XWorld.md#update), at the deletion point:
 
-1. Each world object attached to one of `pObject`'s nodes is due for removal: the scene graph raises [`ParentRemoved`](#events) for it, and queues it unless a handler moved it, which makes the world objects attached to its nodes due in turn.
+1. Each world object attached to one of `pObject`'s nodes is due for removal: the scene graph raises [`ParentRemoved`](#events) for it, and queues it unless a handler attached it elsewhere or detached it, which makes the world objects attached to its nodes due in turn.
 2. The scene graph raises [`ObjectRemoved`](#events) for `pObject` and each other queued world object, in the order they were queued.
 3. The scene graph deletes them, which frees their unique names and releases their nodes.
 
@@ -93,7 +93,7 @@ A scene graph raises its removal events from inside its world's `XWorld::Update`
 
 | Event type | Struct | Arguments | Raised when |
 |---|---|---|---|
-| `ParentRemoved` | `ParentRemovedEvent` | `Object`: the world object | A world object is due for removal: it is attached to a node of a queued world object. After the event's handlers return, the scene graph queues the world object unless a handler moved it, with [`XWorldObject::Move`](XWorldObject.md#move). A world object queued before its event is due has none. |
+| `ParentRemoved` | `ParentRemovedEvent` | `Object`: the world object | A world object is due for removal: it is attached to a node of a queued world object. After the event's handlers return, the scene graph queues the world object unless a handler attached it elsewhere or detached it, with [`XWorldObject::Attach` or `Detach`](XWorldObject.md#attach-detach). A world object queued before its event is due has none. |
 | `ObjectRemoved` | `ObjectRemovedEvent` | `Object`: the world object | A queued world object is about to be deleted. Its handlers drop their references to it and its nodes, and may still read it, such as its final position. |
 
 ## Background

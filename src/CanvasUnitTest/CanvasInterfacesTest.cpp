@@ -58,7 +58,7 @@ Gem::Result InstantiateTemplate(Canvas::XWorld *pWorld, Canvas::XWorldObjectTemp
     Gem::TGemPtr<Canvas::XWorldObject> pObject;
     Gem::Result result = pWorld->GetSceneGraph()->EmplaceWorldObject(pTemplate, nullptr, &pObject);
     if (Gem::Succeeded(result) && pParent)
-        result = pObject->Move(pParent, node, false);
+        result = pObject->Attach(pParent, node, false);
     if (Gem::Succeeded(result))
         *ppObject = pObject.Detach();
     return result;
@@ -71,7 +71,7 @@ void EmplaceObject(Canvas::XWorld *pWorld, const char *name, Canvas::XWorldObjec
 {
     EXPECT_TRUE(Succeeded(pWorld->GetSceneGraph()->EmplaceWorldObject(nullptr, name, &pObject)));
     if (pObject && pParent)
-        EXPECT_TRUE(Succeeded(pObject->Move(pParent, node, false)));
+        EXPECT_TRUE(Succeeded(pObject->Attach(pParent, node, false)));
 }
 
 // The world-space translation of node, row 3 of its global matrix.
@@ -389,7 +389,7 @@ TEST(CanvasInterfacesTest, WorldObjectNodes)
     pArrow->GetParent(&pParent, &parentNode);
     EXPECT_EQ(nullptr, pParent);
     EXPECT_EQ(0u, parentNode);
-    ASSERT_TRUE(Succeeded(pArrow->Move(pWindmill, blade2, false)));
+    ASSERT_TRUE(Succeeded(pArrow->Attach(pWindmill, blade2, false)));
     EXPECT_TRUE(AlmostEqual(FloatVector4(10.0f, 0.0f, 6.0f, 1.0f), pArrow->GetNodeGlobalMatrix(tip)[3]));
     pArrow->GetParent(&pParent, &parentNode);
     EXPECT_EQ(pWindmill.Get(), pParent);
@@ -445,7 +445,7 @@ TEST(CanvasInterfacesTest, WorldObjectFindNode)
     const uint32_t blade2 = append(pWindmill, shaft, "Blade");
     append(pWindmill, frame, "Blade");
     ASSERT_TRUE(Succeeded(pScene->EmplaceWorldObject(nullptr, "Arrow", &pArrow)));
-    ASSERT_TRUE(Succeeded(pArrow->Move(pWindmill, blade2, false)));
+    ASSERT_TRUE(Succeeded(pArrow->Attach(pWindmill, blade2, false)));
     const uint32_t tip = append(pArrow, 0, "Tip");
 
     // The world object's own nodes, root node included, first by index
@@ -496,7 +496,7 @@ TEST(CanvasInterfacesTest, WorldObjectTopLevelAndAttached)
 
     Gem::TGemPtr<Canvas::XWorldObject> pLauncher;
     EmplaceObject(pWorld, "Launcher", nullptr, 0, pLauncher);
-    ASSERT_TRUE(Succeeded(pProjectile->Move(pLauncher, 0, false)));
+    ASSERT_TRUE(Succeeded(pProjectile->Attach(pLauncher, 0, false)));
     pProjectile->GetParent(&pParent, &parentNode);
     EXPECT_EQ(pLauncher.Get(), pParent);
     EXPECT_EQ(0u, parentNode);
@@ -525,7 +525,7 @@ TEST(CanvasInterfacesTest, WorldObjectEmplaceErrors)
     uint32_t parentNode = InvalidIndex;
     auto parentOf = [&]() { pObject->GetParent(&pParent, &parentNode); return pParent; };
     EXPECT_EQ(nullptr, parentOf());
-    EXPECT_TRUE(Succeeded(pObject->Move(nullptr, 0, false)));
+    pObject->Detach(false);
     EXPECT_EQ(nullptr, parentOf());
 
     // Another world takes nothing of a world object it did not make
@@ -541,20 +541,20 @@ TEST(CanvasInterfacesTest, WorldObjectEmplaceErrors)
     ASSERT_TRUE(Succeeded(CreateTestWorld(pForeignEngine, &pForeignWorld)));
     Gem::TGemPtr<Canvas::XWorldObject> pForeign, pOther, pHolder;
     EmplaceObject(pForeignWorld, "Foreign", nullptr, 0, pForeign);
-    EXPECT_EQ(Gem::Result::InvalidArg, pObject->Move(pForeign, 0, false));
+    EXPECT_EQ(Gem::Result::InvalidArg, pObject->Attach(pForeign, 0, false));
 
     // A world object is attached to a node of another world object of its own world
     EmplaceObject(pOtherWorld, "Other", nullptr, 0, pOther);
-    EXPECT_EQ(Gem::Result::InvalidArg, pObject->Move(pOther, 0, false));
+    EXPECT_EQ(Gem::Result::InvalidArg, pObject->Attach(pOther, 0, false));
     EXPECT_EQ(nullptr, parentOf());
-    EXPECT_EQ(Gem::Result::InvalidArg, pObject->Move(nullptr, 1, false));
-    EXPECT_EQ(Gem::Result::InvalidArg, pObject->Move(pObject, 0, false));
+    EXPECT_EQ(Gem::Result::BadPointer, pObject->Attach(nullptr, 0, false));
+    EXPECT_EQ(Gem::Result::InvalidArg, pObject->Attach(pObject, 0, false));
     EmplaceObject(pWorld, "Holder", nullptr, 0, pHolder);
-    EXPECT_EQ(Gem::Result::InvalidArg, pObject->Move(pHolder, 1, false));
+    EXPECT_EQ(Gem::Result::InvalidArg, pObject->Attach(pHolder, 1, false));
     EXPECT_EQ(nullptr, parentOf());
-    EXPECT_TRUE(Succeeded(pObject->Move(pHolder, 0, false)));
+    EXPECT_TRUE(Succeeded(pObject->Attach(pHolder, 0, false)));
     EXPECT_EQ(pHolder.Get(), parentOf());
-    EXPECT_TRUE(Succeeded(pObject->Move(nullptr, 0, false)));
+    pObject->Detach(false);
     EXPECT_EQ(nullptr, parentOf());
 }
 
@@ -1151,14 +1151,14 @@ TEST(CanvasInterfacesTest, CameraNodeReparenting)
     pRig->SetNodeTransform(0, offset);
     Gem::TGemPtr<XCamera> pCamera;
     ASSERT_TRUE(Succeeded(pRig->EmplaceCamera(Canvas::CameraDesc{}, 0, nullptr, &pCamera)));
-    ASSERT_TRUE(Succeeded(pRig->Move(pBase, nodeA, false)));
+    ASSERT_TRUE(Succeeded(pRig->Attach(pBase, nodeA, false)));
 
     EXPECT_TRUE(Succeeded(pWorld->Update(0.0f)));
     auto viewMatrix1 = pCamera->GetViewMatrix();
     auto viewProjMatrix1 = pCamera->GetViewProjectionMatrix();
 
     // Moving the camera's world object from A to B moves the camera, whose matrices follow
-    ASSERT_TRUE(Succeeded(pRig->Move(pBase, nodeB, false)));
+    ASSERT_TRUE(Succeeded(pRig->Attach(pBase, nodeB, false)));
     EXPECT_TRUE(Succeeded(pWorld->Update(0.0f)));
     auto viewMatrix2 = pCamera->GetViewMatrix();
     auto viewProjMatrix2 = pCamera->GetViewProjectionMatrix();
@@ -1180,7 +1180,7 @@ TEST(CanvasInterfacesTest, CameraNodeReparenting)
     EXPECT_TRUE(std::abs(cameraViewPos.W - 1.0f) < 1e-4f);
 
     // At the top level, the camera's world matrix is its node's local matrix
-    ASSERT_TRUE(Succeeded(pRig->Move(nullptr, 0, false)));
+    pRig->Detach(false);
     EXPECT_TRUE(Succeeded(pWorld->Update(0.0f)));
     auto viewMatrix3 = pCamera->GetViewMatrix();
     EXPECT_FALSE(AlmostEqual(viewMatrix2, viewMatrix3));
@@ -1349,7 +1349,7 @@ TEST(CanvasInterfacesTest, LightNodeReparenting)
     pLamp->SetNodeTransform(0, offset);
     Gem::TGemPtr<XLight> pLight;
     ASSERT_TRUE(Succeeded(pLamp->EmplaceLight(LightDesc{ LightType::Spot }, 0, nullptr, &pLight)));
-    ASSERT_TRUE(Succeeded(pLamp->Move(pBase, nodeA, false)));
+    ASSERT_TRUE(Succeeded(pLamp->Attach(pBase, nodeA, false)));
     EXPECT_EQ(pLamp.Get(), pLight->GetWorldObject());
     EXPECT_EQ(0u, pLight->GetNode());
 
@@ -1357,13 +1357,13 @@ TEST(CanvasInterfacesTest, LightNodeReparenting)
     const FloatMatrix4x4 underA = pLamp->GetNodeGlobalMatrix(0);
 
     // Moving the light's world object from A to B moves the light
-    ASSERT_TRUE(Succeeded(pLamp->Move(pBase, nodeB, false)));
+    ASSERT_TRUE(Succeeded(pLamp->Attach(pBase, nodeB, false)));
     EXPECT_TRUE(Succeeded(pWorld->Update(0.0f)));
     const FloatMatrix4x4 underB = pLamp->GetNodeGlobalMatrix(0);
     EXPECT_FALSE(AlmostEqual(underA, underB));
 
     // At the top level, the light's world matrix is its node's local matrix
-    ASSERT_TRUE(Succeeded(pLamp->Move(nullptr, 0, false)));
+    pLamp->Detach(false);
     EXPECT_TRUE(Succeeded(pWorld->Update(0.0f)));
     EXPECT_TRUE(AlmostEqual(offset.ToMatrix(), pLamp->GetNodeGlobalMatrix(0)));
 }
@@ -2215,7 +2215,7 @@ TEST(CanvasInterfacesTest, TemplateInstantiateTopLevel)
     // Attaching the instance puts its root node under another world object's node
     Gem::TGemPtr<XWorldObject> pStage;
     EmplaceObject(pWorld, "Stage", nullptr, 0, pStage);
-    EXPECT_TRUE(Succeeded(pInstance->Move(pStage, 0, false)));
+    EXPECT_TRUE(Succeeded(pInstance->Attach(pStage, 0, false)));
     uint32_t parentNode = InvalidIndex;
     pInstance->GetParent(&pParent, &parentNode);
     EXPECT_EQ(pStage.Get(), pParent);
@@ -2668,7 +2668,7 @@ TEST(CanvasInterfacesTest, WorldObjectPlace)
     // The driver at (11, 6, 0.5) gets out onto the ground, keeping its world transform
     const uint32_t ground = AppendTestNode(pScene, 0, "Ground", Translation(0.0f, -1.0f, 0.0f));
     EXPECT_TRUE(AlmostEqual(GetNodeGlobalTranslation(w.pDriver, 0), FloatVector4(11.0f, 6.0f, 0.5f, 1.0f)));
-    ASSERT_TRUE(Succeeded(w.pDriver->Move(pScene, ground, true)));
+    ASSERT_TRUE(Succeeded(w.pDriver->Attach(pScene, ground, true)));
     EXPECT_TRUE(IsAttachedTo(w.pDriver, pScene, ground));
     EXPECT_TRUE(AlmostEqual(GetNodeGlobalTranslation(w.pDriver, 0), FloatVector4(11.0f, 6.0f, 0.5f, 1.0f)));
     EXPECT_TRUE(AlmostEqual(w.pDriver->GetNodeTransform(0).Translation, FloatVector4(11.0f, 7.0f, 0.5f, 1.0f)));
@@ -2678,7 +2678,7 @@ TEST(CanvasInterfacesTest, WorldObjectPlace)
     ASSERT_TRUE(Succeeded(CreateTestWorld(pEngine, &pOtherWorld, "OtherWorld")));
     Gem::TGemPtr<XWorldObject> pOther;
     MakeObject(pOtherWorld, nullptr, 0, "Other", 0.0f, 0.0f, 0.0f, pOther);
-    EXPECT_EQ(Gem::Result::InvalidArg, w.pCar->Move(pOther, 0, false));
+    EXPECT_EQ(Gem::Result::InvalidArg, w.pCar->Attach(pOther, 0, false));
     EXPECT_TRUE(IsAttachedTo(w.pCar, w.pElevator, w.platform));
     EXPECT_TRUE(IsAttachedTo(pScene, nullptr, 0));
 
@@ -2689,31 +2689,31 @@ TEST(CanvasInterfacesTest, WorldObjectPlace)
     const uint32_t turntable = AppendTestNode(pScene, 0, "Turntable", turn);
     SetNodeRotation(w.pDriver, 0, QuaternionFromAngleAxis(FloatVector4(1.0f, 0.0f, 0.0f, 0.4f)));
     const FloatMatrix4x4 before = w.pDriver->GetNodeGlobalMatrix(0);
-    ASSERT_TRUE(Succeeded(w.pDriver->Move(pScene, turntable, true)));
+    ASSERT_TRUE(Succeeded(w.pDriver->Attach(pScene, turntable, true)));
     const FloatMatrix4x4 after = w.pDriver->GetNodeGlobalMatrix(0);
     for (int r = 0; r < 4; ++r)
         EXPECT_TRUE(AlmostEqual(after[r], before[r])) << "row " << r;
 
     // Back in the seat, keeping its local transform
     w.pDriver->SetNodeTransform(0, Translation(11.0f, 7.0f, 0.5f));
-    ASSERT_TRUE(Succeeded(w.pDriver->Move(w.pCar, w.seat, false)));
+    ASSERT_TRUE(Succeeded(w.pDriver->Attach(w.pCar, w.seat, false)));
     EXPECT_TRUE(AlmostEqual(w.pDriver->GetNodeTransform(0).Translation, FloatVector4(11.0f, 7.0f, 0.5f, 1.0f)));
     EXPECT_TRUE(IsAttachedTo(w.pDriver, w.pCar, w.seat));
 
     // Moving the car moves the driver attached to its seat
-    ASSERT_TRUE(Succeeded(w.pCar->Move(pScene, ground, false)));
+    ASSERT_TRUE(Succeeded(w.pCar->Attach(pScene, ground, false)));
     EXPECT_TRUE(IsAttachedTo(w.pCar, pScene, ground));
     EXPECT_TRUE(IsAttachedTo(w.pDriver, w.pCar, w.seat));
 
     // A world object is placed only outside itself and the world objects attached to it
-    EXPECT_EQ(Gem::Result::InvalidArg, w.pCar->Move(w.pCar, 0, false));
-    EXPECT_EQ(Gem::Result::InvalidArg, w.pCar->Move(w.pDriver, 0, false));
-    EXPECT_EQ(Gem::Result::InvalidArg, w.pCar->Move(nullptr, 1, false));
+    EXPECT_EQ(Gem::Result::InvalidArg, w.pCar->Attach(w.pCar, 0, false));
+    EXPECT_EQ(Gem::Result::InvalidArg, w.pCar->Attach(w.pDriver, 0, false));
+    EXPECT_EQ(Gem::Result::BadPointer, w.pCar->Attach(nullptr, 0, false));
 
     // A world object made with no template is placed like any other
     Gem::TGemPtr<Canvas::XWorldObject> pRules;
     ASSERT_TRUE(Succeeded(w.pWorld->GetSceneGraph()->EmplaceWorldObject(nullptr, nullptr, &pRules)));
-    EXPECT_TRUE(Succeeded(pRules->Move(pScene, ground, false)));
+    EXPECT_TRUE(Succeeded(pRules->Attach(pScene, ground, false)));
     EXPECT_TRUE(IsAttachedTo(pRules, pScene, ground));
 }
 
@@ -2728,20 +2728,20 @@ TEST(CanvasInterfacesTest, WorldObjectAttachToWorld)
 
     // Returning the car to the top level takes its driver with it, keeping the car's local
     // transform
-    ASSERT_TRUE(Succeeded(w.pCar->Move(nullptr, 0, false)));
+    w.pCar->Detach(false);
     EXPECT_TRUE(IsAttachedTo(w.pCar, nullptr, 0));
     EXPECT_EQ(w.pWorld->GetSceneGraph(), w.pCar->GetSceneGraph());
     EXPECT_TRUE(AlmostEqual(w.pCar->GetNodeTransform(0).Translation, FloatVector4(1.0f, 0.0f, 0.0f, 1.0f)));
     EXPECT_TRUE(IsAttachedTo(w.pDriver, w.pCar, w.seat));
 
     // Keeping the world transform at the top level makes the world transform the local one
-    ASSERT_TRUE(Succeeded(w.pCar->Move(w.pElevator, w.platform, false)));
-    ASSERT_TRUE(Succeeded(w.pCar->Move(nullptr, 0, true)));
+    ASSERT_TRUE(Succeeded(w.pCar->Attach(w.pElevator, w.platform, false)));
+    w.pCar->Detach(true);
     EXPECT_TRUE(AlmostEqual(w.pCar->GetNodeTransform(0).Translation, FloatVector4(11.0f, 5.0f, 0.0f, 1.0f)));
     EXPECT_TRUE(AlmostEqual(GetNodeGlobalTranslation(w.pDriver, 0), FloatVector4(11.0f, 6.0f, 0.5f, 1.0f)));
 
     // Attaching it puts it back
-    ASSERT_TRUE(Succeeded(w.pCar->Move(w.pElevator, w.platform, true)));
+    ASSERT_TRUE(Succeeded(w.pCar->Attach(w.pElevator, w.platform, true)));
     EXPECT_TRUE(IsAttachedTo(w.pCar, w.pElevator, w.platform));
     EXPECT_TRUE(AlmostEqual(GetNodeGlobalTranslation(w.pDriver, 0), FloatVector4(11.0f, 6.0f, 0.5f, 1.0f)));
 }
@@ -2854,7 +2854,7 @@ TEST(CanvasInterfacesTest, WorldObjectRemovalKeepsMovedObjects)
     listener.onEvent = [&]
     {
         if (listener.events.back() == "parent removed Car")
-            EXPECT_TRUE(Succeeded(w.pCar->Move(pScene, ground, true)));
+            EXPECT_TRUE(Succeeded(w.pCar->Attach(pScene, ground, true)));
     };
     ASSERT_TRUE(Succeeded(w.pWorld->GetSceneGraph()->RemoveWorldObject(w.pElevator)));
     ASSERT_TRUE(Succeeded(w.pWorld->Update(0.0f)));
@@ -2869,7 +2869,7 @@ TEST(CanvasInterfacesTest, WorldObjectRemovalKeepsMovedObjects)
     listener.onEvent = nullptr;
     ASSERT_TRUE(Succeeded(w.pWorld->GetSceneGraph()->RemoveWorldObject(w.pCar)));
     EXPECT_TRUE(IsAttachedTo(w.pDriver, w.pCar, w.seat));
-    ASSERT_TRUE(Succeeded(w.pDriver->Move(nullptr, 0, true)));
+    w.pDriver->Detach(true);
     ASSERT_TRUE(Succeeded(w.pWorld->Update(0.0f)));
     EXPECT_EQ(std::vector<std::string>({ "parent removed Car", "object removed Elevator", "object removed Car" }), listener.events);
     EXPECT_EQ(w.pWorld->GetSceneGraph(), w.pDriver->GetSceneGraph());
@@ -4411,18 +4411,18 @@ TEST(CanvasInterfacesTest, WorldObjectMovesAmongNodes)
     // changes neither world object's nodes
     const uint32_t elevatorNodes = w.pElevator->GetNodeCount();
     const uint32_t shaft = AppendTestNode(w.pElevator, 0, "Shaft");
-    ASSERT_TRUE(Succeeded(w.pCar->Move(w.pElevator, shaft, false)));
+    ASSERT_TRUE(Succeeded(w.pCar->Attach(w.pElevator, shaft, false)));
     EXPECT_TRUE(IsAttachedTo(w.pCar, w.pElevator, shaft));
     EXPECT_TRUE(IsAttachedTo(w.pDriver, w.pCar, w.seat));
     EXPECT_EQ(elevatorNodes + 1, w.pElevator->GetNodeCount());
     EXPECT_EQ(2u, w.pCar->GetNodeCount());
-    ASSERT_TRUE(Succeeded(w.pCar->Move(w.pElevator, w.platform, false)));
+    ASSERT_TRUE(Succeeded(w.pCar->Attach(w.pElevator, w.platform, false)));
     EXPECT_TRUE(AlmostEqual(GetNodeGlobalTranslation(w.pDriver, 0), FloatVector4(11.0f, 6.0f, 0.5f, 1.0f)));
 
     // A world object is attached only outside itself and the world objects attached to it
-    EXPECT_EQ(Gem::Result::InvalidArg, w.pCar->Move(w.pCar, w.seat, false));
-    EXPECT_EQ(Gem::Result::InvalidArg, w.pCar->Move(w.pDriver, 0, false));
-    EXPECT_EQ(Gem::Result::InvalidArg, w.pElevator->Move(w.pCar, w.seat, false));
+    EXPECT_EQ(Gem::Result::InvalidArg, w.pCar->Attach(w.pCar, w.seat, false));
+    EXPECT_EQ(Gem::Result::InvalidArg, w.pCar->Attach(w.pDriver, 0, false));
+    EXPECT_EQ(Gem::Result::InvalidArg, w.pElevator->Attach(w.pCar, w.seat, false));
     EXPECT_TRUE(IsAttachedTo(w.pCar, w.pElevator, w.platform));
 
     // No world object was due for removal
@@ -4444,9 +4444,9 @@ TEST(CanvasInterfacesTest, WorldObjectRemovalFromTopLevel)
     listener.onEvent = [&]
     {
         if (listener.events.back() == "parent removed Driver")
-            EXPECT_TRUE(Succeeded(w.pDriver->Move(nullptr, 0, true)));
+            w.pDriver->Detach(true);
     };
-    ASSERT_TRUE(Succeeded(w.pCar->Move(nullptr, 0, false)));
+    w.pCar->Detach(false);
     ASSERT_TRUE(Succeeded(w.pWorld->GetSceneGraph()->RemoveWorldObject(w.pCar)));
     ASSERT_TRUE(Succeeded(w.pWorld->Update(0.0f)));
     EXPECT_EQ(std::vector<std::string>({ "parent removed Driver", "object removed Car" }), listener.events);

@@ -117,7 +117,7 @@ TEST(SceneChangeTrackerTest, ReportsDescendantsOfMovedAncestors)
 
     Gem::TGemPtr<XWorldObject> pPassenger;
     EXPECT_TRUE(Succeeded(pWorld->GetSceneGraph()->EmplaceWorldObject(nullptr, "Passenger", &pPassenger)));
-    EXPECT_TRUE(Succeeded(pPassenger->Move(parent.pObject, parent.Index, false)));
+    EXPECT_TRUE(Succeeded(pPassenger->Attach(parent.pObject, parent.Index, false)));
     const NodeReference passenger{ pPassenger, 0 };
 
     SceneChangeTracker tracker;
@@ -266,7 +266,7 @@ TEST(SceneStructureListenerTest, ReportsStructureChanges)
     Gem::TGemPtr<XWorldObject> pOther;
     EXPECT_TRUE(Succeeded(pWorld->GetSceneGraph()->EmplaceWorldObject(nullptr, "Other", &pOther)));
     EXPECT_EQ(listener.Take(), Calls{ "Added Other" });
-    EXPECT_TRUE(Succeeded(pOther->Move(pObject, leafB.Index, false)));
+    EXPECT_TRUE(Succeeded(pOther->Attach(pObject, leafB.Index, false)));
     EXPECT_EQ(listener.Take(), Calls{}) << "A move";
 
     Gem::TGemPtr<XMeshInstance> pMesh;

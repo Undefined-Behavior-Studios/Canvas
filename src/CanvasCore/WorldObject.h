@@ -144,7 +144,7 @@ public:
     const std::vector<CWorldObject *> &GetAttachedObjects() const { return m_AttachedObjects; }
 
     // Attaches the object to node node of pParent, or to the top level when pParent is nullptr,
-    // for the scene graph, which checks the move first.  Throws std::bad_alloc, and changes
+    // for the scene graph, which checks the attachment first.  Throws std::bad_alloc, and changes
     // nothing, when pParent cannot list the object.
     void AttachTo(CWorldObject *pParent, uint32_t node);
 
@@ -201,7 +201,8 @@ public: // XWorldObject methods
     GEMMETHOD_(uint32_t, GetElementCount)() final { return static_cast<uint32_t>(m_Elements.size()); }
     GEMMETHOD_(XSceneElement *, GetElement)(uint32_t index) final;
     GEMMETHOD_(XAnimationController *, GetAnimationController)() final { return m_pAnimationController.Get(); }
-    GEMMETHOD(Move)(_In_opt_ XWorldObject *pObject, uint32_t node, bool keepWorldTransform) final;
+    GEMMETHOD(Attach)(_In_ XWorldObject *pObject, uint32_t node, bool keepWorldTransform) final;
+    GEMMETHOD_(void, Detach)(bool keepWorldTransform) final;
     GEMMETHOD_(void, GetParent)(_Out_opt_ XWorldObject **ppObject, _Out_opt_ uint32_t *pNode) final;
     GEMMETHOD_(const char *, GetUniqueName)() final { return m_pUniqueName ? m_pUniqueName->c_str() : nullptr; }
 };
