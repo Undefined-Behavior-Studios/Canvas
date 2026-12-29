@@ -100,8 +100,6 @@ enum class AssetType : uint32_t
     MeshInstance      = 12,
     ImportNode        = 13,  // see Exports and Imports
     ExportList        = 14,  // see Exports and Imports
-    Skeleton          = 15,  // see CpkgSkeletonData
-    SkeletonInstance  = 16,
     SkeletalAnimation = 17,  // see CpkgSkeletalAnimationData
     MeshField         = 18,  // see CpkgMeshFieldData
 };
@@ -115,7 +113,6 @@ constexpr bool CpkgIsSharedAssetType(AssetType type)
     case AssetType::Material:
     case AssetType::MeshData:
     case AssetType::MeshSkin:
-    case AssetType::Skeleton:
     case AssetType::SkeletalAnimation:
     case AssetType::Skybox:
         return true;
@@ -229,10 +226,9 @@ struct CpkgWorldSettingsData
 
 struct CpkgTransformNodeData
 {
-    int32_t         ParentIndex = -1;                    // asset index of the parent node or SkeletonInstance; -1 = instance transform
+    int32_t         ParentIndex = -1;                    // asset index of the parent node; -1 = instance transform
     CpkgMobility    Mobility    = CpkgMobility::Static;  // inherited by descendants
-    CpkgSpan<char>  ParentBone;                          // name of the parent bone when ParentIndex is a SkeletonInstance; otherwise empty
-    CpkgTransform   LocalTransform;                      // relative to the parent node or bone
+    CpkgTransform   LocalTransform;                      // relative to the parent node; a bone's rest transform
 };
 
 struct CpkgImportNodeData
@@ -249,37 +245,14 @@ struct CpkgExportListData
 };
 
 //------------------------------------------------------------------------------------------------
-// Skeletons
-
-struct CpkgSkeletonBone
-{
-    int32_t         ParentIndex = -1;  // bone index of the parent bone; -1 = root
-    uint32_t        Padding     = 0;
-    CpkgSpan<char>  Name;              // required; unique within the skeleton
-    CpkgTransform   RestTransform;     // relative to the parent bone, or for a root to the skeleton instance's node
-};
-
-struct CpkgSkeletonData
-{
-    CpkgSpan<CpkgSkeletonBone>  Bones;  // at least one
-};
-
-struct CpkgSkeletonInstanceData
-{
-    int32_t         NodeIndex = -1;  // asset index of the node this skeleton instance attaches to; -1 = instance transform
-    uint32_t        Padding   = 0;
-    CpkgSpan<char>  Skeleton;        // asset path to a Skeleton; required
-};
-
-//------------------------------------------------------------------------------------------------
 // Mesh attachments
 
 struct CpkgMeshInstanceData
 {
-    int32_t         NodeIndex             = -1;  // asset index of the node this mesh instance attaches to; required
-    int32_t         SkeletonInstanceIndex = -1;  // asset index of the SkeletonInstance that poses the skin; -1 = not skinned
-    CpkgSpan<char>  MeshData;                    // asset path to a MeshData; required
-    CpkgSpan<char>  Skin;                        // asset path to a MeshSkin; null = not skinned
+    int32_t         NodeIndex = -1;  // asset index of the node this mesh instance attaches to; required
+    uint32_t        Padding   = 0;
+    CpkgSpan<char>  MeshData;        // asset path to a MeshData; required
+    CpkgSpan<char>  Skin;            // asset path to a MeshSkin; null = not skinned; its bones bind to this bundle's nodes by name
 };
 
 struct CpkgMeshFieldData
@@ -428,19 +401,12 @@ struct CpkgNodeTrack
     CpkgSpan<float>                   Tangents;
 };
 
-struct CpkgSkeletalAnimationBinding
-{
-    int32_t         SkeletonInstanceIndex = -1;  // asset index of the SkeletonInstance the animation poses; required
-    uint32_t        Padding               = 0;
-    CpkgSpan<char>  Animation;                   // asset path to a SkeletalAnimation; required
-};
-
 struct CpkgAnimationClipData
 {
-    float                                   Duration = 0.0f;  // seconds
-    uint32_t                                Padding = 0;
-    CpkgSpan<CpkgNodeTrack>                 Tracks;
-    CpkgSpan<CpkgSkeletalAnimationBinding>  SkeletalAnimations;
+    float                       Duration = 0.0f;     // seconds
+    uint32_t                    Padding = 0;
+    CpkgSpan<CpkgNodeTrack>     Tracks;
+    CpkgSpan<CpkgSpan<char>>    SkeletalAnimations;  // asset paths to SkeletalAnimation assets; each required; their bones bind to this bundle's nodes by name
 };
 
 struct CpkgBoneTrack
@@ -456,8 +422,7 @@ struct CpkgBoneTrack
 
 struct CpkgSkeletalAnimationData
 {
-    CpkgSpan<char>           Skeleton;  // asset path to the Skeleton this animation poses; required
-    CpkgSpan<CpkgBoneTrack>  Tracks;
+    CpkgSpan<CpkgBoneTrack>  Tracks;  // at least one
 };
 
 //------------------------------------------------------------------------------------------------
@@ -465,8 +430,7 @@ struct CpkgSkeletalAnimationData
 
 struct CpkgMeshSkinData
 {
-    CpkgSpan<char>              Skeleton;   // asset path to the Skeleton this skin is built for; required
-    CpkgSpan<CpkgSpan<char>>    Bones;      // per skin bone, the name of the skeleton bone it follows; at least one
+    CpkgSpan<CpkgSpan<char>>    Bones;      // per skin bone, its name; at least one
     CpkgSpan<CpkgTransform>     BindPoses;  // per skin bone, same order as Bones: the bone's transform at bind time, in the mesh's space
 };
 
@@ -576,20 +540,13 @@ CPKG_ASSERT_ON_DISK(CpkgWorldSettingsData,
     &CpkgWorldSettingsData::BackgroundColor);
 CPKG_ASSERT_ON_DISK(CpkgTransformNodeData,
     &CpkgTransformNodeData::ParentIndex, &CpkgTransformNodeData::Mobility,
-    &CpkgTransformNodeData::ParentBone, &CpkgTransformNodeData::LocalTransform);
+    &CpkgTransformNodeData::LocalTransform);
 CPKG_ASSERT_ON_DISK(CpkgImportNodeData,
     &CpkgImportNodeData::PlacementIndex, &CpkgImportNodeData::Padding,
     &CpkgImportNodeData::ExportName, &CpkgImportNodeData::LocalTransform);
 CPKG_ASSERT_ON_DISK(CpkgExportListData, &CpkgExportListData::NodeIndices);
-CPKG_ASSERT_ON_DISK(CpkgSkeletonBone,
-    &CpkgSkeletonBone::ParentIndex, &CpkgSkeletonBone::Padding,
-    &CpkgSkeletonBone::Name, &CpkgSkeletonBone::RestTransform);
-CPKG_ASSERT_ON_DISK(CpkgSkeletonData, &CpkgSkeletonData::Bones);
-CPKG_ASSERT_ON_DISK(CpkgSkeletonInstanceData,
-    &CpkgSkeletonInstanceData::NodeIndex, &CpkgSkeletonInstanceData::Padding,
-    &CpkgSkeletonInstanceData::Skeleton);
 CPKG_ASSERT_ON_DISK(CpkgMeshInstanceData,
-    &CpkgMeshInstanceData::NodeIndex, &CpkgMeshInstanceData::SkeletonInstanceIndex,
+    &CpkgMeshInstanceData::NodeIndex, &CpkgMeshInstanceData::Padding,
     &CpkgMeshInstanceData::MeshData, &CpkgMeshInstanceData::Skin);
 CPKG_ASSERT_ON_DISK(CpkgMeshFieldData,
     &CpkgMeshFieldData::NodeIndex, &CpkgMeshFieldData::CullDistance,
@@ -629,9 +586,6 @@ CPKG_ASSERT_ON_DISK(CpkgSkyboxData,
 CPKG_ASSERT_ON_DISK(CpkgNodeTrack,
     &CpkgNodeTrack::NodeIndex, &CpkgNodeTrack::Property, &CpkgNodeTrack::Times,
     &CpkgNodeTrack::Values, &CpkgNodeTrack::Interpolations, &CpkgNodeTrack::Tangents);
-CPKG_ASSERT_ON_DISK(CpkgSkeletalAnimationBinding,
-    &CpkgSkeletalAnimationBinding::SkeletonInstanceIndex, &CpkgSkeletalAnimationBinding::Padding,
-    &CpkgSkeletalAnimationBinding::Animation);
 CPKG_ASSERT_ON_DISK(CpkgAnimationClipData,
     &CpkgAnimationClipData::Duration, &CpkgAnimationClipData::Padding,
     &CpkgAnimationClipData::Tracks, &CpkgAnimationClipData::SkeletalAnimations);
@@ -640,9 +594,9 @@ CPKG_ASSERT_ON_DISK(CpkgBoneTrack,
     &CpkgBoneTrack::Times, &CpkgBoneTrack::Values, &CpkgBoneTrack::Interpolations,
     &CpkgBoneTrack::Tangents);
 CPKG_ASSERT_ON_DISK(CpkgSkeletalAnimationData,
-    &CpkgSkeletalAnimationData::Skeleton, &CpkgSkeletalAnimationData::Tracks);
+    &CpkgSkeletalAnimationData::Tracks);
 CPKG_ASSERT_ON_DISK(CpkgMeshSkinData,
-    &CpkgMeshSkinData::Skeleton, &CpkgMeshSkinData::Bones, &CpkgMeshSkinData::BindPoses);
+    &CpkgMeshSkinData::Bones, &CpkgMeshSkinData::BindPoses);
 CPKG_ASSERT_ON_DISK(CpkgCameraData,
     &CpkgCameraData::NodeIndex, &CpkgCameraData::NearClip, &CpkgCameraData::FarClip,
     &CpkgCameraData::FovAngle, &CpkgCameraData::ExposureStops);

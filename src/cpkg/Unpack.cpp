@@ -328,8 +328,6 @@ struct ArrayFile
 struct Local
 {
     int32_t Owner = -1;             // for an attachment, the node it attaches to
-    int32_t TreeParent = -1;        // for a node, the node whose children hold it
-    int32_t SkeletonInstance = -1;
     int32_t Camera = -1;
     int32_t Light = -1;
     std::vector<int32_t> Placements;
@@ -433,7 +431,6 @@ private:
         case AssetType::Skybox:
         case AssetType::Material:
         case AssetType::MeshData:
-        case AssetType::Skeleton:
         case AssetType::MeshSkin:
         case AssetType::SkeletalAnimation:
         case AssetType::AnimationClip:
@@ -446,29 +443,12 @@ private:
             const CView<CpkgTransformNodeData> view(Asset().Payload);
             const CpkgTransformNodeData &node = view.Header();
             const int32_t parent = node.ParentIndex;
-            int32_t treeParent = -1;
-            if (node.ParentBone.Count != 0)
+            if (parent != -1 && (!IsNode(parent) || parent > index))
             {
-                // A socket: its tree parent is the node its skeleton instance attaches to.
-                if (!IsType(parent, AssetType::SkeletonInstance) || parent > index || m_Locals[size_t(parent)].Owner >= index
-                    || m_Locals[size_t(parent)].Owner == -1)
-                {
-                    Problem("it names a parent bone, and its parent is not a skeleton instance on a node before it");
-                    break;
-                }
-                treeParent = m_Locals[size_t(parent)].Owner;
+                Problem("its parent is not a node before it");
+                break;
             }
-            else if (parent != -1)
-            {
-                if (!IsNode(parent) || parent > index)
-                {
-                    Problem("its parent is not a node before it");
-                    break;
-                }
-                treeParent = parent;
-            }
-            This().TreeParent = treeParent;
-            (treeParent == -1 ? m_Roots : m_Locals[size_t(treeParent)].Children).push_back(index);
+            (parent == -1 ? m_Roots : m_Locals[size_t(parent)].Children).push_back(index);
             break;
         }
 
@@ -488,13 +468,6 @@ private:
         {
             const CView<CpkgPlacementData> view(Asset().Payload);
             Attach(view.Header().NodeIndex, &Local::Placements, &m_Placements);
-            break;
-        }
-
-        case AssetType::SkeletonInstance:
-        {
-            const CView<CpkgSkeletonInstanceData> view(Asset().Payload);
-            AttachOne(view.Header().NodeIndex, &Local::SkeletonInstance, "skeleton instance");
             break;
         }
 
@@ -541,7 +514,7 @@ private:
             return;
         }
 
-        const bool sourceNames = type != AssetType::SkeletonInstance && type != AssetType::MeshInstance && type != AssetType::Camera
+        const bool sourceNames = type != AssetType::MeshInstance && type != AssetType::Camera
             && type != AssetType::Light && type != AssetType::ExportList && type != AssetType::WorldSettings;
         if (named && !sourceNames)
             Problem("it is named, and a source names no asset of its type");
@@ -776,9 +749,6 @@ private:
         case AssetType::MeshData:
             m_Meshes[name] = Mesh();
             break;
-        case AssetType::Skeleton:
-            m_Skeletons[name] = Skeleton();
-            break;
         case AssetType::MeshSkin:
             m_Skins[name] = Skin();
             break;
@@ -794,12 +764,6 @@ private:
         case AssetType::Placement:
             This().Object = Placement();
             break;
-        case AssetType::SkeletonInstance:
-        {
-            const CView<CpkgSkeletonInstanceData> view(Asset().Payload);
-            This().Object["skeleton"] = view.Text(view.Header().Skeleton);
-            break;
-        }
         case AssetType::MeshInstance:
             This().Object = MeshInstance();
             break;
@@ -1016,39 +980,11 @@ private:
         return json;
     }
 
-    Json Skeleton()
-    {
-        const CView<CpkgSkeletonData> view(Asset().Payload);
-        const std::span<const CpkgSkeletonBone> bones = view.Elements(view.Header().Bones);
-        Json bonesJson = Json::array();
-        for (size_t i = 0; i < bones.size(); ++i)
-        {
-            const CpkgSkeletonBone &bone = bones[i];
-            Json json = Json::object();
-            json["name"] = view.Text(bone.Name);
-            if (bone.ParentIndex != -1)
-            {
-                if (bone.ParentIndex < 0 || size_t(bone.ParentIndex) >= i)
-                    Problem("a bone's parent is not an earlier bone");
-                else
-                    json["parent"] = view.Text(bones[size_t(bone.ParentIndex)].Name);
-            }
-            Json rest = Transform(bone.RestTransform);
-            if (!rest.empty())
-                json["rest"] = std::move(rest);
-            bonesJson.push_back(std::move(json));
-        }
-        Json json = Json::object();
-        json["bones"] = std::move(bonesJson);
-        return json;
-    }
-
     Json Skin()
     {
         const CView<CpkgMeshSkinData> view(Asset().Payload);
         const CpkgMeshSkinData &skin = view.Header();
         Json json = Json::object();
-        json["skeleton"] = view.Text(skin.Skeleton);
         Json bones = Json::array();
         for (const CpkgSpan<char> &bone : view.Elements(skin.Bones))
             bones.push_back(view.Text(bone));
@@ -1071,7 +1007,6 @@ private:
         ArrayFile *pFile = BeginArrays(numbers, arrays, ".anim.bin");
 
         Json json = Json::object();
-        json["skeleton"] = view.Text(view.Header().Skeleton);
         Json tracksJson = Json::array();
         for (const CpkgBoneTrack &track : tracks)
             tracksJson.push_back(Track(view, track, "bone", view.Text(track.Bone), pFile));
@@ -1088,8 +1023,6 @@ private:
             json["name"] = Asset().Name;
         AddTransform(json, node.LocalTransform);
         AddMobility(json, node.Mobility);
-        if (node.ParentBone.Count != 0)
-            json["bone"] = view.Text(node.ParentBone);
         return json;
     }
 
@@ -1119,37 +1052,14 @@ private:
         return json;
     }
 
-    // The skeleton instance a build binds a skinned mesh instance on node to by default: the one
-    // on the nearest node, from node toward its root node, that has one.
-    int32_t DefaultSkeletonInstance(int32_t node) const
-    {
-        for (int32_t at = node; at != -1; at = m_Locals[size_t(at)].TreeParent)
-        {
-            if (m_Locals[size_t(at)].SkeletonInstance != -1)
-                return m_Locals[size_t(at)].SkeletonInstance;
-        }
-        return -1;
-    }
-
     Json MeshInstance()
     {
         const CView<CpkgMeshInstanceData> view(Asset().Payload);
         const CpkgMeshInstanceData &instance = view.Header();
         Json json = Json::object();
         json["mesh"] = view.Text(instance.MeshData);
-        if (instance.Skin.Count == 0)
-        {
-            if (instance.SkeletonInstanceIndex != -1)
-                Problem("it binds a skeleton instance but has no skin, which no source expresses");
-            return json;
-        }
-
-        json["skin"] = view.Text(instance.Skin);
-        const int32_t bound = instance.SkeletonInstanceIndex;
-        if (!IsType(bound, AssetType::SkeletonInstance))
-            Problem("it has a skin but binds no skeleton instance");
-        else if (This().Owner != -1 && bound != DefaultSkeletonInstance(This().Owner) && m_Locals[size_t(bound)].Owner != -1)
-            json["skeletonInstance"] = NodeName(m_Locals[size_t(bound)].Owner, "the node of the skeleton instance it binds");
+        if (instance.Skin.Count != 0)
+            json["skin"] = view.Text(instance.Skin);
         return json;
     }
 
@@ -1301,22 +1211,15 @@ private:
                 duration = std::max(duration, times.back());
         }
 
-        Json bindings = Json::array();
-        for (const CpkgSkeletalAnimationBinding &binding : view.Elements(clip.SkeletalAnimations))
+        Json animations = Json::array();
+        for (const CpkgSpan<char> &path : view.Elements(clip.SkeletalAnimations))
         {
-            Json json = Json::object();
-            const int32_t instance = binding.SkeletonInstanceIndex;
-            if (!IsType(instance, AssetType::SkeletonInstance) || m_Locals[size_t(instance)].Owner == -1)
-                Problem("a skeletal animation binding's skeleton instance is not a skeleton instance on a node of the bundle");
-            else
-                json["skeletonInstance"] = NodeName(m_Locals[size_t(instance)].Owner, "the node of a binding's skeleton instance");
-            const std::string animation = view.Text(binding.Animation);
-            json["animation"] = animation;
+            const std::string animation = view.Text(path);
             if (const std::optional<float> end = AnimationEnd(animation))
                 duration = std::max(duration, *end);
             else
                 computable = false;
-            bindings.push_back(std::move(json));
+            animations.push_back(animation);
         }
 
         Json json = Json::object();
@@ -1324,8 +1227,8 @@ private:
             json["duration"] = Number(clip.Duration);
         if (!tracksJson.empty())
             json["tracks"] = std::move(tracksJson);
-        if (!bindings.empty())
-            json["skeletalAnimations"] = std::move(bindings);
+        if (!animations.empty())
+            json["skeletalAnimations"] = std::move(animations);
         return json;
     }
 
@@ -1407,8 +1310,6 @@ private:
     {
         Local &local = m_Locals[size_t(index)];
         Json node = std::move(local.Object);
-        if (local.SkeletonInstance != -1)
-            node["skeletonInstance"] = std::move(m_Locals[size_t(local.SkeletonInstance)].Object);
         if (!local.MeshInstances.empty())
             node["meshInstances"] = TakeObjects(local.MeshInstances);
         if (!local.MeshFields.empty())
@@ -1441,7 +1342,6 @@ private:
         map("images", m_Images);
         map("materials", m_Materials);
         map("meshes", m_Meshes);
-        map("skeletons", m_Skeletons);
         map("skins", m_Skins);
         map("skeletalAnimations", m_SkeletalAnimations);
         map("skyboxes", m_Skyboxes);
@@ -1488,7 +1388,6 @@ private:
     Json m_Images = Json::object();
     Json m_Materials = Json::object();
     Json m_Meshes = Json::object();
-    Json m_Skeletons = Json::object();
     Json m_Skins = Json::object();
     Json m_SkeletalAnimations = Json::object();
     Json m_Skyboxes = Json::object();

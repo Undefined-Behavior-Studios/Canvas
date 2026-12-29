@@ -28,7 +28,6 @@ const char *AssetTypeNoun(AssetType type)
     case AssetType::Skybox: return "a skybox";
     case AssetType::Material: return "a material";
     case AssetType::MeshData: return "a mesh";
-    case AssetType::Skeleton: return "a skeleton";
     case AssetType::MeshSkin: return "a skin";
     case AssetType::SkeletalAnimation: return "a skeletal animation";
     case AssetType::TransformNode: return "a node";
@@ -108,14 +107,19 @@ public:
         {
             return a.Where.File != b.Where.File ? a.Where.File < b.Where.File : a.Where.Offset < b.Where.Offset;
         });
+        bool valid = true;
         for (const Finding &finding : m_Findings)
-            ReportAt(diagnostics, m_Package, Severity::Error, finding.Where, finding.Message);
-        return m_Findings.empty();
+        {
+            ReportAt(diagnostics, m_Package, finding.Level, finding.Where, finding.Message);
+            valid = valid && finding.Level != Severity::Error;
+        }
+        return valid;
     }
 
 private:
     struct Finding
     {
+        Severity Level = Severity::Error;
         SourceLocation Where;
         std::string Message;
     };
@@ -123,7 +127,12 @@ private:
     // Records an error at where, to report in document order when Run finishes.
     void Error(const SourceLocation &where, std::string message)
     {
-        m_Findings.push_back({ where, std::move(message) });
+        m_Findings.push_back({ Severity::Error, where, std::move(message) });
+    }
+
+    void Warning(const SourceLocation &where, std::string message)
+    {
+        m_Findings.push_back({ Severity::Warning, where, std::move(message) });
     }
 
     //--------------------------------------------------------------------------------------------
@@ -154,7 +163,6 @@ private:
         add(bundle.Images);
         add(bundle.Materials);
         add(bundle.Meshes);
-        add(bundle.Skeletons);
         add(bundle.Skins);
         add(bundle.SkeletalAnimations);
         add(bundle.Skyboxes);
@@ -287,38 +295,6 @@ private:
         }
     }
 
-    // The skeleton a skeleton path resolves to within the package, or null.
-    const SourceSkeleton *CheckSkeletonPath(const SourceBundle &bundle, const SourceString &path)
-    {
-        const AssetTarget target = CheckAssetPath(bundle, path, AssetType::Skeleton);
-        if (target.State != AssetTarget::Kind::Asset)
-            return nullptr;
-        return &target.pBundle->Skeletons[target.Index].Value;
-    }
-
-    // The skeleton path resolves to within the package, or null. Reports nothing.
-    const SourceSkeleton *FindSkeleton(const SourceBundle &bundle, const SourceString &path) const
-    {
-        const AssetTarget target = m_Lookup.ResolveAssetPath(bundle, path.Text);
-        if (target.State != AssetTarget::Kind::Asset || target.Type != AssetType::Skeleton)
-            return nullptr;
-        return &target.pBundle->Skeletons[target.Index].Value;
-    }
-
-    // Reports a bone name the skeleton lacks. A null pSkeleton, from a path that did not resolve
-    // within the package, is not checked.
-    void CheckBone(const SourceSkeleton *pSkeleton, const SourceString &skeletonPath, const SourceString &bone)
-    {
-        if (!pSkeleton)
-            return;
-        for (const SourceBone &candidate : pSkeleton->Bones)
-        {
-            if (candidate.Name.Text == bone.Text)
-                return;
-        }
-        Error(bone.Where, "the skeleton " + Quoted(skeletonPath.Text) + " has no bone " + Quoted(bone.Text));
-    }
-
     // The quaternion whose x, y, z and w are at pValues.
     static Canvas::Math::FloatQuaternion Quaternion(const float *pValues)
     {
@@ -376,12 +352,10 @@ private:
             CheckMaterial(bundle, material.Value);
         for (const auto &mesh : bundle.Meshes)
             CheckMesh(bundle, mesh.Value);
-        for (const auto &skeleton : bundle.Skeletons)
-            CheckSkeleton(skeleton.Value);
         for (const auto &skin : bundle.Skins)
-            CheckSkin(bundle, skin.Value);
+            CheckSkin(skin.Value);
         for (const auto &animation : bundle.SkeletalAnimations)
-            CheckSkeletalAnimation(bundle, animation.Value);
+            CheckSkeletalAnimation(animation.Value);
         for (const auto &skybox : bundle.Skyboxes)
             CheckSkybox(bundle, skybox.Value);
         CheckLocalAssets(bundleIndex, layout);
@@ -569,42 +543,15 @@ private:
         }
     }
 
-    void CheckSkeleton(const SourceSkeleton &skeleton)
+    void CheckSkin(const SourceSkin &skin)
     {
-        for (size_t i = 0; i < skeleton.Bones.size(); ++i)
+        for (size_t i = 0; i < skin.Bones.size(); ++i)
         {
-            const SourceBone &bone = skeleton.Bones[i];
-            for (size_t j = 0; j < i; ++j)
-            {
-                if (skeleton.Bones[j].Name.Text == bone.Name.Text)
-                {
-                    Error(bone.Name.Where, "the skeleton already has a bone named " + Quoted(bone.Name.Text));
-                    break;
-                }
-            }
-
-            if (bone.Parent)
-            {
-                auto named = [&](const SourceBone &candidate) { return candidate.Name.Text == bone.Parent->Text; };
-                if (std::none_of(skeleton.Bones.begin(), skeleton.Bones.begin() + i, named))
-                {
-                    if (std::any_of(skeleton.Bones.begin() + i, skeleton.Bones.end(), named))
-                        Error(bone.Parent->Where, Quoted(bone.Parent->Text) + " is not an earlier bone");
-                    else
-                        Error(bone.Parent->Where, "the skeleton has no bone " + Quoted(bone.Parent->Text));
-                }
-            }
-
-            if (bone.Rest.Rotation)
-                CheckRotation(*bone.Rest.Rotation);
+            const SourceString &bone = skin.Bones[i];
+            const auto same = [&](const SourceString &other) { return other.Text == bone.Text; };
+            if (std::any_of(skin.Bones.begin(), skin.Bones.begin() + i, same))
+                Error(bone.Where, "the skin already has a bone named " + Quoted(bone.Text));
         }
-    }
-
-    void CheckSkin(const SourceBundle &bundle, const SourceSkin &skin)
-    {
-        const SourceSkeleton *pSkeleton = CheckSkeletonPath(bundle, skin.Skeleton);
-        for (const SourceString &bone : skin.Bones)
-            CheckBone(pSkeleton, skin.Skeleton, bone);
 
         if (skin.BindPoses.size() != skin.Bones.size())
         {
@@ -680,13 +627,11 @@ private:
         }
     }
 
-    void CheckSkeletalAnimation(const SourceBundle &bundle, const SourceSkeletalAnimation &animation)
+    void CheckSkeletalAnimation(const SourceSkeletalAnimation &animation)
     {
-        const SourceSkeleton *pSkeleton = CheckSkeletonPath(bundle, animation.Skeleton);
         for (size_t i = 0; i < animation.Tracks.size(); ++i)
         {
             const SourceTrack &track = animation.Tracks[i];
-            CheckBone(pSkeleton, animation.Skeleton, track.Target);
             CheckTrack(track);
             for (size_t j = 0; j < i; ++j)
             {
@@ -718,7 +663,7 @@ private:
             switch (asset.Type)
             {
             case AssetType::TransformNode:
-                CheckNode(bundle, layout, asset);
+                CheckTransform(std::get<const SourceNode *>(asset.pSource)->Transform);
                 break;
             case AssetType::ImportNode:
                 CheckImportNode(layout, asset);
@@ -726,11 +671,8 @@ private:
             case AssetType::Placement:
                 CheckPlacement(bundleIndex, *std::get<const SourcePlacement *>(asset.pSource));
                 break;
-            case AssetType::SkeletonInstance:
-                CheckSkeletonPath(bundle, std::get<const SourceSkeletonInstance *>(asset.pSource)->Skeleton);
-                break;
             case AssetType::MeshInstance:
-                CheckMeshInstance(bundle, layout, asset);
+                CheckMeshInstance(bundle, layout, *std::get<const SourceMeshInstance *>(asset.pSource));
                 break;
             case AssetType::MeshField:
             {
@@ -753,21 +695,6 @@ private:
                 break;
             }
         }
-    }
-
-    void CheckNode(const SourceBundle &bundle, const CBundleLayout &layout, const LocalAsset &asset)
-    {
-        const SourceNode &node = *std::get<const SourceNode *>(asset.pSource);
-        CheckTransform(node.Transform);
-        if (!node.Bone)
-            return;
-        if (asset.Reference == -1)
-        {
-            Error(node.Bone->Where, "a node with \"bone\" needs a parent node with a \"skeletonInstance\"");
-            return;
-        }
-        const SourceSkeletonInstance &instance = *std::get<const SourceSkeletonInstance *>(layout.GetAsset(asset.Reference).pSource);
-        CheckBone(FindSkeleton(bundle, instance.Skeleton), instance.Skeleton, *node.Bone);
     }
 
     void CheckImportNode(const CBundleLayout &layout, const LocalAsset &asset)
@@ -840,60 +767,40 @@ private:
             Error(placement.Bundle.Where, Quoted(placement.Bundle.Text) + " places this bundle, directly or through the bundles it places");
     }
 
-    void CheckMeshInstance(const SourceBundle &bundle, const CBundleLayout &layout, const LocalAsset &asset)
+    void CheckMeshInstance(const SourceBundle &bundle, const CBundleLayout &layout, const SourceMeshInstance &instance)
     {
-        const SourceMeshInstance &instance = *std::get<const SourceMeshInstance *>(asset.pSource);
         CheckAssetPath(bundle, instance.Mesh, AssetType::MeshData);
         if (!instance.Skin)
             return;
+
+        // The bones of a skin in this package each name a node of the bundle; the loader checks
+        // those of a skin in another package.
         const AssetTarget skin = CheckAssetPath(bundle, *instance.Skin, AssetType::MeshSkin);
-
-        if (asset.SkeletonInstance == -1)
-        {
-            if (!instance.SkeletonInstance)
-                Error(instance.Where, "no node from this mesh instance's node to its root has a \"skeletonInstance\" for the skin to bind to");
-            else
-                CheckSkeletonInstanceName(layout, *instance.SkeletonInstance);
+        if (skin.State != AssetTarget::Kind::Asset)
             return;
-        }
-
-        if (skin.State == AssetTarget::Kind::Asset)
-        {
-            CheckSameSkeleton(*skin.pBundle, skin.pBundle->Skins[skin.Index].Value.Skeleton, bundle, layout.GetAsset(asset.SkeletonInstance),
-                instance.Skin->Where, "skin");
-        }
+        for (const SourceString &bone : skin.pBundle->Skins[skin.Index].Value.Bones)
+            CheckBoneNode(layout, bone, instance.Skin->Where, true);
     }
 
-    // Reports at where when the skeleton path, written in pathBundle, and the skeleton of the
-    // skeleton instance both resolve within the package, to different skeletons. what names what
-    // the skeleton path belongs to, such as "skin".
-    void CheckSameSkeleton(const SourceBundle &pathBundle, const SourceString &path, const SourceBundle &bundle, const LocalAsset &skeletonInstance,
-        const SourceLocation &where, const char *what)
+    // The TransformNode of the bundle named by bone, a bone of a skin, or else of a skeletal
+    // animation, or null after reporting at where, the reference to that asset. A bone of a
+    // skeletal animation that names nothing of the bundle is a warning: the clip leaves out its
+    // track.
+    const LocalAsset *CheckBoneNode(const CBundleLayout &layout, const SourceString &bone, const SourceLocation &where, bool skin)
     {
-        const SourceSkeletonInstance &instance = *std::get<const SourceSkeletonInstance *>(skeletonInstance.pSource);
-        const AssetTarget a = m_Lookup.ResolveAssetPath(pathBundle, path.Text);
-        const AssetTarget b = m_Lookup.ResolveAssetPath(bundle, instance.Skeleton.Text);
-        if (a.State == AssetTarget::Kind::Asset && b.State == AssetTarget::Kind::Asset
-            && (a.pBundle != b.pBundle || a.Type != b.Type || a.Index != b.Index))
-        {
-            Error(where, std::string("the ") + what + "'s skeleton " + Quoted(path.Text) + " is not the skeleton instance's "
-                + Quoted(instance.Skeleton.Text));
-        }
-    }
-
-    // Reports a name that does not name a node of the bundle with a skeleton instance. Returns
-    // that skeleton instance, or null.
-    const LocalAsset *CheckSkeletonInstanceName(const CBundleLayout &layout, const SourceString &name)
-    {
-        const LocalAsset *pNode = CheckNodeName(layout, name);
-        if (!pNode)
-            return nullptr;
-        if (pNode->SkeletonInstance == -1)
-        {
-            Error(name.Where, "the node " + Quoted(name.Text) + " has no \"skeletonInstance\"");
-            return nullptr;
-        }
-        return &layout.GetAsset(pNode->SkeletonInstance);
+        const LocalAsset *pNamed = layout.FindNamed(bone.Text);
+        if (pNamed && pNamed->Type == AssetType::TransformNode)
+            return pNamed;
+        const std::string named = std::string(skin ? "the skin's bone " : "the animation's bone ") + Quoted(bone.Text);
+        if (!pNamed && skin)
+            Error(where, named + " names no node of the bundle");
+        else if (!pNamed)
+            Warning(where, named + " names no node of the bundle; the clip leaves out its track");
+        else if (pNamed->Type == AssetType::ImportNode)
+            Error(where, named + " names an import node, which cannot be a bone");
+        else
+            Error(where, named + " names " + AssetTypeNoun(pNamed->Type) + ", not a node");
+        return nullptr;
     }
 
     // Each export names a node. Load reports a repeated export.
@@ -906,6 +813,7 @@ private:
     void CheckClip(size_t bundleIndex, const CBundleLayout &layout, const SourceClip &clip)
     {
         const SourceBundle &bundle = m_Package.Bundles[bundleIndex];
+        std::vector<std::pair<int32_t, Canvas::CpkgAnimationProperty>> animated;    // by the clip's tracks
         for (size_t i = 0; i < clip.Tracks.size(); ++i)
         {
             const SourceTrack &track = clip.Tracks[i];
@@ -916,6 +824,7 @@ private:
                     Error(track.Target.Where, Quoted(track.Target.Text) + " is an import node, which a clip track cannot animate");
                 else if (!MayMove(bundleIndex, pNode->Index))
                     Error(track.Target.Where, "the clip animates " + Quoted(track.Target.Text) + ", whose effective mobility is not \"movable\"");
+                animated.emplace_back(pNode->Index, track.Property);
             }
             for (size_t j = 0; j < i; ++j)
             {
@@ -929,27 +838,37 @@ private:
         }
 
         bool reportedDuration = false;
-        for (size_t i = 0; i < clip.SkeletalAnimations.size(); ++i)
+        for (const SourceString &path : clip.SkeletalAnimations)
         {
-            const SourceClipBinding &binding = clip.SkeletalAnimations[i];
-            const AssetTarget animation = CheckAssetPath(bundle, binding.Animation, AssetType::SkeletalAnimation);
+            const AssetTarget animation = CheckAssetPath(bundle, path, AssetType::SkeletalAnimation);
             if (animation.State == AssetTarget::Kind::OtherPackage && !clip.Duration && !reportedDuration)
             {
                 Error(clip.Where, "a clip that binds a skeletal animation in another package needs \"duration\"");
                 reportedDuration = true;
             }
 
-            const auto earlier = [&](const SourceClipBinding &other) { return other.SkeletonInstance.Text == binding.SkeletonInstance.Text; };
-            if (std::any_of(clip.SkeletalAnimations.begin(), clip.SkeletalAnimations.begin() + i, earlier))
-            {
-                Error(binding.SkeletonInstance.Where, "the clip already binds the skeleton instance of " + Quoted(binding.SkeletonInstance.Text));
+            // The tracks of an animation in this package each animate a movable node of the
+            // bundle, and a node property the clip animates no other way; the loader checks
+            // those of an animation in another package.
+            if (animation.State != AssetTarget::Kind::Asset)
                 continue;
-            }
-            const LocalAsset *pInstance = CheckSkeletonInstanceName(layout, binding.SkeletonInstance);
-            if (pInstance && animation.State == AssetTarget::Kind::Asset)
+            for (const SourceTrack &track : animation.pBundle->SkeletalAnimations[animation.Index].Value.Tracks)
             {
-                CheckSameSkeleton(*animation.pBundle, animation.pBundle->SkeletalAnimations[animation.Index].Value.Skeleton, bundle, *pInstance,
-                    binding.Animation.Where, "animation");
+                const LocalAsset *pNode = CheckBoneNode(layout, track.Target, path.Where, false);
+                if (!pNode)
+                    continue;
+                if (!MayMove(bundleIndex, pNode->Index))
+                    Error(path.Where, "the animation animates " + Quoted(track.Target.Text) + ", whose effective mobility is not \"movable\"");
+                const std::pair<int32_t, Canvas::CpkgAnimationProperty> property(pNode->Index, track.Property);
+                if (std::find(animated.begin(), animated.end(), property) != animated.end())
+                {
+                    Error(path.Where, std::string("the clip already animates \"") + PropertyName(track.Property)
+                        + "\" of " + Quoted(track.Target.Text));
+                }
+                else
+                {
+                    animated.push_back(property);
+                }
             }
         }
     }
@@ -983,7 +902,7 @@ private:
             {
                 if (std::get<const SourceNode *>(asset.pSource)->Mobility == Canvas::CpkgMobility::Movable)
                     return true;
-                at = asset.TreeParent;
+                at = asset.Reference;
                 continue;
             }
 
@@ -1131,8 +1050,6 @@ AssetTarget CPackageLookup::ResolveAssetPath(const SourceBundle &from, std::stri
         target.Type = AssetType::Material;
     else if (FindNamed(pBundle->Meshes, name, &target.Index))
         target.Type = AssetType::MeshData;
-    else if (FindNamed(pBundle->Skeletons, name, &target.Index))
-        target.Type = AssetType::Skeleton;
     else if (FindNamed(pBundle->Skins, name, &target.Index))
         target.Type = AssetType::MeshSkin;
     else if (FindNamed(pBundle->SkeletalAnimations, name, &target.Index))

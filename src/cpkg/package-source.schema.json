@@ -125,7 +125,6 @@
         "images": { "type": "object", "propertyNames": { "$ref": "#/$defs/nameKey" }, "patternProperties": { "^\\$comment$": { "type": "string" }, "^\\$extras$": true }, "additionalProperties": { "$ref": "#/$defs/image" } },
         "materials": { "type": "object", "propertyNames": { "$ref": "#/$defs/nameKey" }, "patternProperties": { "^\\$comment$": { "type": "string" }, "^\\$extras$": true }, "additionalProperties": { "$ref": "#/$defs/material" } },
         "meshes": { "type": "object", "propertyNames": { "$ref": "#/$defs/nameKey" }, "patternProperties": { "^\\$comment$": { "type": "string" }, "^\\$extras$": true }, "additionalProperties": { "$ref": "#/$defs/mesh" } },
-        "skeletons": { "type": "object", "propertyNames": { "$ref": "#/$defs/nameKey" }, "patternProperties": { "^\\$comment$": { "type": "string" }, "^\\$extras$": true }, "additionalProperties": { "$ref": "#/$defs/skeleton" } },
         "skins": { "type": "object", "propertyNames": { "$ref": "#/$defs/nameKey" }, "patternProperties": { "^\\$comment$": { "type": "string" }, "^\\$extras$": true }, "additionalProperties": { "$ref": "#/$defs/skin" } },
         "skeletalAnimations": { "type": "object", "propertyNames": { "$ref": "#/$defs/nameKey" }, "patternProperties": { "^\\$comment$": { "type": "string" }, "^\\$extras$": true }, "additionalProperties": { "$ref": "#/$defs/skeletalAnimation" } },
         "skyboxes": { "type": "object", "propertyNames": { "$ref": "#/$defs/nameKey" }, "patternProperties": { "^\\$comment$": { "type": "string" }, "^\\$extras$": true }, "additionalProperties": { "$ref": "#/$defs/skybox" } },
@@ -251,37 +250,12 @@
       }
     },
 
-    "skeleton": {
-      "type": "object",
-      "required": ["bones"],
-      "patternProperties": { "^\\$comment$": { "type": "string" }, "^\\$extras$": true },
-      "additionalProperties": false,
-      "properties": {
-        "bones": {
-          "type": "array",
-          "minItems": 1,
-          "items": {
-            "type": "object",
-            "required": ["name"],
-            "patternProperties": { "^\\$comment$": { "type": "string" }, "^\\$extras$": true },
-            "additionalProperties": false,
-            "properties": {
-              "name": { "$ref": "#/$defs/name" },
-              "parent": { "$ref": "#/$defs/boneRef" },
-              "rest": { "$ref": "#/$defs/transform" }
-            }
-          }
-        }
-      }
-    },
-
     "skin": {
       "type": "object",
-      "required": ["skeleton", "bones", "bindPoses"],
+      "required": ["bones", "bindPoses"],
       "patternProperties": { "^\\$comment$": { "type": "string" }, "^\\$extras$": true },
       "additionalProperties": false,
       "properties": {
-        "skeleton": { "$ref": "#/$defs/assetPath" },
         "bones": { "type": "array", "items": { "$ref": "#/$defs/boneRef" }, "minItems": 1 },
         "bindPoses": { "type": "array", "items": { "$ref": "#/$defs/transform" }, "minItems": 1 }
       }
@@ -308,13 +282,13 @@
 
     "skeletalAnimation": {
       "type": "object",
-      "required": ["skeleton", "tracks"],
+      "required": ["tracks"],
       "patternProperties": { "^\\$comment$": { "type": "string" }, "^\\$extras$": true },
       "additionalProperties": false,
       "properties": {
-        "skeleton": { "$ref": "#/$defs/assetPath" },
         "tracks": {
           "type": "array",
+          "minItems": 1,
           "items": {
             "type": "object",
             "required": ["bone"],
@@ -348,19 +322,7 @@
             }
           }
         },
-        "skeletalAnimations": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "required": ["skeletonInstance", "animation"],
-            "patternProperties": { "^\\$comment$": { "type": "string" }, "^\\$extras$": true },
-            "additionalProperties": false,
-            "properties": {
-              "skeletonInstance": { "$ref": "#/$defs/name" },
-              "animation": { "$ref": "#/$defs/assetPath" }
-            }
-          }
-        }
+        "skeletalAnimations": { "type": "array", "items": { "$ref": "#/$defs/assetPath" }, "uniqueItems": true }
       }
     },
 
@@ -383,10 +345,8 @@
       "additionalProperties": false,
       "properties": {
         "mesh": { "$ref": "#/$defs/assetPath" },
-        "skin": { "$ref": "#/$defs/assetPath" },
-        "skeletonInstance": { "$ref": "#/$defs/name" }
-      },
-      "dependentRequired": { "skeletonInstance": ["skin"] }
+        "skin": { "$ref": "#/$defs/assetPath" }
+      }
     },
 
     "camera": {
@@ -436,13 +396,6 @@
 
     "attachments": {
       "properties": {
-        "skeletonInstance": {
-          "type": "object",
-          "required": ["skeleton"],
-          "patternProperties": { "^\\$comment$": { "type": "string" }, "^\\$extras$": true },
-          "additionalProperties": false,
-          "properties": { "skeleton": { "$ref": "#/$defs/assetPath" } }
-        },
         "meshInstances": { "type": "array", "items": { "$ref": "#/$defs/meshInstance" } },
         "meshFields": { "type": "array", "items": { "$ref": "#/$defs/meshField" } },
         "camera": { "$ref": "#/$defs/camera" },
@@ -462,8 +415,7 @@
         "translation": { "$ref": "#/$defs/vec3" },
         "rotation": { "$ref": "#/$defs/rotation" },
         "scale": { "$ref": "#/$defs/vec3" },
-        "mobility": { "$ref": "#/$defs/mobility" },
-        "bone": { "$ref": "#/$defs/boneRef" }
+        "mobility": { "$ref": "#/$defs/mobility" }
       }
     },
 
@@ -551,7 +503,6 @@
         "rotation": { "$ref": "#/$defs/rotation" },
         "nodes": { "type": "boolean" },
         "parent": { "$ref": "#/$defs/name" },
-        "skeleton": { "$ref": "#/$defs/assetPath" },
         "names": {
           "type": "object",
           "patternProperties": { "^\\$comment$": { "type": "string" }, "^\\$extras$": true },
@@ -560,7 +511,6 @@
             "images": { "$ref": "#/$defs/nameTemplate" },
             "materials": { "$ref": "#/$defs/nameTemplate" },
             "meshes": { "$ref": "#/$defs/nameTemplate" },
-            "skeletons": { "$ref": "#/$defs/nameTemplate" },
             "skins": { "$ref": "#/$defs/nameTemplate" },
             "skeletalAnimations": { "$ref": "#/$defs/nameTemplate" },
             "clips": { "$ref": "#/$defs/nameTemplate" },
@@ -575,7 +525,6 @@
             "images": { "$ref": "#/$defs/renameMap" },
             "materials": { "$ref": "#/$defs/renameMap" },
             "meshes": { "$ref": "#/$defs/renameMap" },
-            "skeletons": { "$ref": "#/$defs/renameMap" },
             "skins": { "$ref": "#/$defs/renameMap" },
             "skeletalAnimations": { "$ref": "#/$defs/renameMap" },
             "clips": { "$ref": "#/$defs/renameMap" },

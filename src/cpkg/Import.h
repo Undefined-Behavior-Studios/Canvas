@@ -51,9 +51,8 @@ public:
     std::string Describe(SourceImportKind kind, std::string_view name) const;
 
     // The built name of the content of kind that FileName names: its "rename" entry, or else its
-    // kind's name template applied to it, and for a skeletal animation, to the name of its
-    // skeleton in the file. Reports a built name that is not a name.
-    SourceString BuiltName(SourceImportKind kind, const std::string &fileName, std::string_view skeleton = {});
+    // kind's name template applied to it. Reports a built name that is not a name.
+    SourceString BuiltName(SourceImportKind kind, const std::string &fileName);
 
     // The asset path "replace" gives the image or material named name in the file, or null.
     const SourceString *ReplacementImage(std::string_view name);
@@ -109,7 +108,7 @@ private:
 };
 
 // An import's file, read, whose clips are built once every import of the package has built the
-// rest of its content, so a clip finds a skeleton that a later import builds.
+// rest of its content.
 class CImportReader
 {
 public:

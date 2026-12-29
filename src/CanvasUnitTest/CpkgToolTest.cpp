@@ -199,8 +199,8 @@ TEST_F(CpkgCli, DumpListsBundlesAndAssets)
         "Bundle 1: \"Empty\" (0 assets)\n"
         "\n"
         "Bundle 2: \"Goblin\" (3 assets)\n"
-        "  0  TransformNode  64 bytes\n"
-        "  1  TransformNode  64 bytes  \"Hand_R\"\n"
+        "  0  TransformNode  48 bytes\n"
+        "  1  TransformNode  48 bytes  \"Hand_R\"\n"
         "  2  Camera         20 bytes\n");
 }
 
@@ -234,18 +234,16 @@ TEST_F(CpkgCli, DumpPayloads)
         "Bundles: 3\n"
         "\n"
         "Bundle 2: \"Goblin\" (3 assets)\n"
-        "  0  TransformNode  64 bytes\n"
+        "  0  TransformNode  48 bytes\n"
         "    ParentIndex: -1\n"
         "    Mobility: Static\n"
-        "    ParentBone: \"\"\n"
         "    LocalTransform:\n"
         "      Scale: 1, 1, 1\n"
         "      Rotation: 0, 0, 0, 1\n"
         "      Translation: 0, 0, 0\n"
-        "  1  TransformNode  64 bytes  \"Hand_R\"\n"
+        "  1  TransformNode  48 bytes  \"Hand_R\"\n"
         "    ParentIndex: 0\n"
         "    Mobility: Movable\n"
-        "    ParentBone: \"\"\n"
         "    LocalTransform:\n"
         "      Scale: 1, 1, 1\n"
         "      Rotation: 0, 0, 0, 1\n"
@@ -265,17 +263,6 @@ TEST_F(CpkgCli, DumpPayloadArrays)
         ASSERT_EQ(writer.Open("hero.cpkg", "Hero"), CpkgResult::Success);
         ASSERT_EQ(writer.BeginBundle("Hero"), CpkgResult::Success);
 
-        CCpkgPayloadBuilder<CpkgSkeletonData> skeleton;
-        CpkgSkeletonBone bones[2];
-        AppendString(skeleton, "Root", &bones[0].Name);
-        AppendString(skeleton, "Arm", &bones[1].Name);
-        bones[1].ParentIndex = 0;
-        bones[1].RestTransform.Rotation[2] = -0.25f;
-        CpkgSkeletonData skeletonData;
-        ASSERT_EQ(skeleton.Append(std::span(bones), &skeletonData.Bones), CpkgResult::Success);
-        ASSERT_EQ(skeleton.SetHeader(skeletonData), CpkgResult::Success);
-        ASSERT_EQ(writer.AppendAsset(AssetType::Skeleton, "Rig", CpkgCodec::None, skeleton.GetPayload()), CpkgResult::Success);
-
         CCpkgPayloadBuilder<CpkgMeshData> mesh;
         const CpkgVertexPosition positions[3] = {};
         const CpkgVertexNormal normals[3] = {};
@@ -292,7 +279,6 @@ TEST_F(CpkgCli, DumpPayloadArrays)
         CCpkgPayloadBuilder<CpkgMeshSkinData> skin;
         CpkgMeshSkinData skinData;
         CpkgSpan<char> boneNames[2];
-        AppendString(skin, "Rig", &skinData.Skeleton);
         AppendString(skin, "Root", &boneNames[0]);
         AppendString(skin, "Arm \"left\"", &boneNames[1]);
         ASSERT_EQ(skin.Append(std::span(boneNames), &skinData.Bones), CpkgResult::Success);
@@ -331,29 +317,13 @@ TEST_F(CpkgCli, DumpPayloadArrays)
     EXPECT_EQ(result.Err, "");
 
     // Compare from the first payload field on; the asset lines hold the payload sizes.
-    const size_t start = result.Out.find("    Bones: 2\n");
+    const size_t start = result.Out.find("    Topology: TriangleList\n");
     ASSERT_NE(start, std::string::npos) << result.Out;
     std::string fields;
     std::istringstream lines(result.Out.substr(start));
     for (std::string line; std::getline(lines, line);)
         fields += line.rfind("    ", 0) == 0 ? line + "\n" : "--\n";
     EXPECT_EQ(fields,
-        "    Bones: 2\n"
-        "      [0]:\n"
-        "        ParentIndex: -1\n"
-        "        Name: \"Root\"\n"
-        "        RestTransform:\n"
-        "          Scale: 1, 1, 1\n"
-        "          Rotation: 0, 0, 0, 1\n"
-        "          Translation: 0, 0, 0\n"
-        "      [1]:\n"
-        "        ParentIndex: 0\n"
-        "        Name: \"Arm\"\n"
-        "        RestTransform:\n"
-        "          Scale: 1, 1, 1\n"
-        "          Rotation: 0, 0, -0.25, 1\n"
-        "          Translation: 0, 0, 0\n"
-        "--\n"
         "    Topology: TriangleList\n"
         "    LocalBounds:\n"
         "      Min: -1, 0, -1\n"
@@ -368,7 +338,6 @@ TEST_F(CpkgCli, DumpPayloadArrays)
         "        BoneIndices: 0\n"
         "        BoneWeights: 0\n"
         "--\n"
-        "    Skeleton: \"Rig\"\n"
         "    Bones: 2\n"
         "      [0]: \"Root\"\n"
         "      [1]: \"Arm \\\"left\\\"\"\n"
@@ -418,9 +387,9 @@ TEST_F(CpkgCli, DumpReportsDamagedPayloads)
         ASSERT_EQ(writer.Open("damaged.cpkg", "Damaged"), CpkgResult::Success);
         ASSERT_EQ(writer.BeginBundle("Things"), CpkgResult::Success);
         ASSERT_EQ(writer.AppendAsset(AssetType::Image, "Short", CpkgCodec::None, AsBytes("not really a png")), CpkgResult::Success);
-        CpkgTransformNodeData node;
-        node.ParentBone = { 1000, 3 };
-        ASSERT_EQ(writer.AppendAsset(AssetType::TransformNode, "Node", CpkgCodec::None, BytesOf(node)), CpkgResult::Success);
+        CpkgMeshInstanceData instance;
+        instance.MeshData = { 1000, 3 };
+        ASSERT_EQ(writer.AppendAsset(AssetType::MeshInstance, "", CpkgCodec::None, BytesOf(instance)), CpkgResult::Success);
         CpkgCameraData camera;
         ASSERT_EQ(writer.AppendAsset(AssetType::Camera, "", CpkgCodec::None, BytesOf(camera)), CpkgResult::Success);
         ASSERT_EQ(writer.EndBundle(), CpkgResult::Success);
@@ -431,10 +400,10 @@ TEST_F(CpkgCli, DumpReportsDamagedPayloads)
     EXPECT_EQ(result.Status, 1);
     EXPECT_EQ(result.Err,
         "damaged.cpkg: error: bundle \"Things\", asset 0 (Image): the payload is too small for its CpkgImageData header\n"
-        "damaged.cpkg: error: bundle \"Things\", asset 1 (TransformNode): ParentBone breaks the payload layout rules\n");
+        "damaged.cpkg: error: bundle \"Things\", asset 1 (MeshInstance): MeshData breaks the payload layout rules\n");
 
     // Each asset is still listed, and an asset whose payload is whole still shows its fields.
-    EXPECT_NE(result.Out.find("  0  Image          16 bytes  \"Short\"\n  1  TransformNode  64 bytes  \"Node\"\n  2  Camera         20 bytes\n    NodeIndex: -1\n"),
+    EXPECT_NE(result.Out.find("  0  Image         16 bytes  \"Short\"\n  1  MeshInstance  40 bytes\n  2  Camera        20 bytes\n    NodeIndex: -1\n"),
         std::string::npos) << result.Out;
 }
 

@@ -172,26 +172,25 @@ TEST_F(CpkgUnpack, WritesSourceThatBuildsThePackage)
     },
     {
       "name": "Rig",
-      "skeletons": { "Skeleton": { "bones": [ { "name": "Hips" }, { "name": "Hand", "parent": "Hips", "rest": { "rotation": [0, 0, 0.70710678, 0.70710678] } } ] } },
-      "skins": { "Skin": { "skeleton": "Skeleton", "bones": ["Hips"], "bindPoses": [ { "translation": [0, 0, 1] } ] } },
+      "skins": { "Skin": { "bones": ["Hips"], "bindPoses": [ { "translation": [0, 0, 1] } ] } },
       "meshes": { "Body": { "groups": [ { "positions": [0, 0, 0], "normals": [0, 0, 1], "boneIndices": [0, 0, 0, 0], "boneWeights": [1, 0, 0, 0] } ] } },
       "skeletalAnimations": {
-        "Stride": { "skeleton": "Skeleton", "tracks": [ { "bone": "Hips", "property": "translation", "times": [)" + times
+        "Stride": { "tracks": [ { "bone": "Hips", "property": "translation", "times": [)" + times
         + R"(], "values": [)" + values + R"(], "interpolation": "step" } ] }
       },
       "nodes": [
-        { "name": "Goblin", "mobility": "movable", "skeletonInstance": { "skeleton": "Skeleton" },
+        { "name": "Goblin", "mobility": "movable",
           "children": [
-            { "name": "Grip", "bone": "Hand", "children": [ { "name": "Blade", "meshInstances": [ { "mesh": "Body", "skin": "Skin" } ] } ] },
-            { "name": "Twin", "skeletonInstance": { "skeleton": "Skeleton" },
-              "meshInstances": [ { "mesh": "Body", "skin": "Skin", "skeletonInstance": "Goblin" } ], "camera": { "fovAngle": 1.2 } }
+            { "name": "Hips", "children": [ { "name": "Hand", "rotation": [0, 0, 0.70710678, 0.70710678], "children": [
+              { "name": "Grip", "children": [ { "name": "Blade", "meshInstances": [ { "mesh": "Body", "skin": "Skin" } ] } ] } ] } ] },
+            { "name": "Twin", "meshInstances": [ { "mesh": "Body", "skin": "Skin" } ], "camera": { "fovAngle": 1.2 } }
           ] }
       ],
       "clips": {
-        "Walk": { "skeletalAnimations": [ { "skeletonInstance": "Goblin", "animation": "Stride" } ] },
+        "Walk": { "skeletalAnimations": ["Stride"] },
         "Spin": { "duration": 2, "tracks": [ { "node": "Goblin", "property": "rotation", "times": [0, 1], "values": [0, 0, 0, 1, 0, 0, 1, 0],
                   "interpolation": ["cubic", "linear"], "tangents": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] } ] },
-        "Far": { "duration": 3, "skeletalAnimations": [ { "skeletonInstance": "Twin", "animation": "Others/Rigs/Wave" } ] }
+        "Far": { "duration": 3, "skeletalAnimations": ["Others/Rigs/Wave"] }
       },
       "exports": ["Grip"]
     },
@@ -296,12 +295,10 @@ TEST_F(CpkgUnpack, WritesSourceThatBuildsThePackage)
 }
 )");
 
-    // A mesh instance binds the nearest skeleton instance unless it names another.
     const std::string rig = ReadBytes("out/Rig/Rig.cbundle.json");
     EXPECT_NE(rig.find(R"("meshInstances": [{ "mesh": "Body", "skin": "Skin" }])"), std::string::npos) << rig;
-    EXPECT_NE(rig.find(R"("meshInstances": [{ "mesh": "Body", "skin": "Skin", "skeletonInstance": "Goblin" }])"), std::string::npos) << rig;
     EXPECT_NE(rig.find(R"("times": { "file": "Stride.anim.bin", "count": 100 })"), std::string::npos) << rig;
-    EXPECT_NE(rig.find(R"("Walk": { "skeletalAnimations": [{ "skeletonInstance": "Goblin", "animation": "Stride" }] })"), std::string::npos) << rig;
+    EXPECT_NE(rig.find(R"("Walk": { "skeletalAnimations": ["Stride"] })"), std::string::npos) << rig;
     EXPECT_NE(rig.find(R"("duration": 3)"), std::string::npos) << rig;
 
     // Unpacking what the source builds writes the same source.

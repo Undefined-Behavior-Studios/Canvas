@@ -340,7 +340,6 @@ namespace
             const auto &h = p.Header("CpkgTransformNodeData");
             p.Field("ParentIndex", int64_t(h.ParentIndex));
             p.Field("Mobility", EnumText(h.Mobility, MobilityName));
-            p.String("ParentBone", h.ParentBone);
             p.Transform("LocalTransform", h.LocalTransform);
             break;
         }
@@ -419,18 +418,13 @@ namespace
                 p.Count("Interpolations", track.Interpolations);
                 p.Count("Tangents", track.Tangents);
             });
-            p.Elements("SkeletalAnimations", h.SkeletalAnimations, [&p](const CpkgSkeletalAnimationBinding &binding)
-            {
-                p.Field("SkeletonInstanceIndex", int64_t(binding.SkeletonInstanceIndex));
-                p.String("Animation", binding.Animation);
-            });
+            p.Strings("SkeletalAnimations", h.SkeletalAnimations);
             break;
         }
         case AssetType::MeshSkin:
         {
             CPayloadPrinter<CpkgMeshSkinData> p(payload, out, 4);
             const auto &h = p.Header("CpkgMeshSkinData");
-            p.String("Skeleton", h.Skeleton);
             p.Strings("Bones", h.Bones);
             p.Elements("BindPoses", h.BindPoses, [&p](const CpkgTransform &pose)
             {
@@ -511,7 +505,6 @@ namespace
             CPayloadPrinter<CpkgMeshInstanceData> p(payload, out, 4);
             const auto &h = p.Header("CpkgMeshInstanceData");
             p.Field("NodeIndex", int64_t(h.NodeIndex));
-            p.Field("SkeletonInstanceIndex", int64_t(h.SkeletonInstanceIndex));
             p.String("MeshData", h.MeshData);
             p.String("Skin", h.Skin);
             break;
@@ -539,31 +532,10 @@ namespace
             p.Field("NodeIndices", indices);
             break;
         }
-        case AssetType::Skeleton:
-        {
-            CPayloadPrinter<CpkgSkeletonData> p(payload, out, 4);
-            const auto &h = p.Header("CpkgSkeletonData");
-            p.Elements("Bones", h.Bones, [&p](const CpkgSkeletonBone &bone)
-            {
-                p.Field("ParentIndex", int64_t(bone.ParentIndex));
-                p.String("Name", bone.Name);
-                p.Transform("RestTransform", bone.RestTransform);
-            });
-            break;
-        }
-        case AssetType::SkeletonInstance:
-        {
-            CPayloadPrinter<CpkgSkeletonInstanceData> p(payload, out, 4);
-            const auto &h = p.Header("CpkgSkeletonInstanceData");
-            p.Field("NodeIndex", int64_t(h.NodeIndex));
-            p.String("Skeleton", h.Skeleton);
-            break;
-        }
         case AssetType::SkeletalAnimation:
         {
             CPayloadPrinter<CpkgSkeletalAnimationData> p(payload, out, 4);
             const auto &h = p.Header("CpkgSkeletalAnimationData");
-            p.String("Skeleton", h.Skeleton);
             p.Elements("Tracks", h.Tracks, [&p](const CpkgBoneTrack &track)
             {
                 p.String("Bone", track.Bone);
@@ -697,8 +669,6 @@ const char *AssetTypeName(AssetType type)
     case AssetType::MeshInstance:       return "MeshInstance";
     case AssetType::ImportNode:         return "ImportNode";
     case AssetType::ExportList:         return "ExportList";
-    case AssetType::Skeleton:           return "Skeleton";
-    case AssetType::SkeletonInstance:   return "SkeletonInstance";
     case AssetType::SkeletalAnimation:  return "SkeletalAnimation";
     case AssetType::MeshField:          return "MeshField";
     default:                            return nullptr;
