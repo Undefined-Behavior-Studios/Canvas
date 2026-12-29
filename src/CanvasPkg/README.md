@@ -1,6 +1,6 @@
 # CanvasPkg
 
-A CanvasPkg (Cpkg) is a package file containing world data - including models, geometry, materials, textures, lights, cameras, animations, (and eventually scripts, sounds, and other world data). The file is organized into bundles which contain related assets. A shared asset, such as a mesh or a texture, may be referenced by path from any bundle of any package in the same [project](#projects); a bundle's local assets reference each other by asset index. For example, a bundle might contain model data with a node hierarchy and skeleton, meshes, materials, textures, animation clips. Other bundles might contain sky-box texture, scripts, music or sound effects.
+A CanvasPkg (Cpkg) is a package file containing world data - including models, geometry, materials, textures, lights, cameras, animations, (and eventually scripts, sounds, and other world data). The file is organized into bundles which contain related assets. A shared asset, such as a mesh or a texture, may be referenced by path from any bundle of any package in the same [project](#projects); a bundle's local assets reference each other by asset index. For example, a bundle might contain model data with a node hierarchy and its bones, meshes, materials, textures, animation clips. Other bundles might contain sky-box texture, scripts, music or sound effects.
 
 CanvasPkg is a static library. A call that can fail returns a `CpkgResult`.
 
@@ -65,8 +65,8 @@ Every asset type is one of two classes, fixed by its `AssetType`. The class deci
 
 | Class | Asset types | Referenced by | Across instances |
 |---|---|---|---|
-| **Shared** | `Image`, `Material`, `MeshData`, `MeshSkin`, `Skeleton`, `SkeletalAnimation`, `Skybox` | [Asset path](#paths) only | One asset, common to every instance |
-| **Local** | `TransformNode`, `Placement`, `ImportNode`, `SkeletonInstance`, `MeshInstance`, `MeshField`, `Camera`, `Light`, `AnimationClip`, `ExportList`, `WorldSettings` | Asset index within its bundle | Part of each instance |
+| **Shared** | `Image`, `Material`, `MeshData`, `MeshSkin`, `SkeletalAnimation`, `Skybox` | [Asset path](#paths) only | One asset, common to every instance |
+| **Local** | `TransformNode`, `Placement`, `ImportNode`, `MeshInstance`, `MeshField`, `Camera`, `Light`, `AnimationClip`, `ExportList`, `WorldSettings` | Asset index within its bundle | Part of each instance |
 
 **A shared asset's payload cannot reference other assets by index.** It references other assets only by path, so its meaning does not depend on the bundle that holds it, and any bundle of any package in its project may reference it. A bundle may hold only shared assets, such as a material library that other bundles reference. A shared asset is always named, since a path finds it by name.
 
@@ -87,14 +87,13 @@ A producer satisfies the rule by appending each asset after every asset it index
 
 | Field | Held by | References |
 |---|---|---|
-| `ParentIndex` | `TransformNode` | [node](#cpkgtransformnodedata-assettypetransformnode) or `SkeletonInstance` |
-| `NodeIndex` | `Placement`, `SkeletonInstance`, `MeshInstance`, `MeshField`, `Camera`, `Light`, `AnimationClip` (per node track) | node |
+| `ParentIndex` | `TransformNode` | [node](#cpkgtransformnodedata-assettypetransformnode) |
+| `NodeIndex` | `Placement`, `MeshInstance`, `MeshField`, `Camera`, `Light`, `AnimationClip` (per node track) | node |
 | `PlacementIndex` | `ImportNode` | `Placement` |
-| `SkeletonInstanceIndex` | `MeshInstance`, `AnimationClip` (per skeletal animation binding) | `SkeletonInstance` |
 | `NodeIndices` | `ExportList` | node |
 | `ActiveCameraIndex` | `WorldSettings` | `Camera` |
 
-The canonical order is: `Image`, `Skybox`, `Material`, `MeshData`, `Skeleton`, `MeshSkin`, `SkeletalAnimation`, the hierarchy assets, `MeshInstance`, `MeshField`, `Camera`, `Light`, `AnimationClip`, `ExportList`, `WorldSettings`. The **hierarchy assets** are `TransformNode`, `Placement`, `ImportNode`, and `SkeletonInstance`: each is relative to one other asset (a node's parent, a placement's node, an import node's placement, a skeleton instance's node), so together they form one hierarchy. Appending them together in pre-order satisfies the rule for every index among them and guarantees parent-before-child, so an asset's parent always precedes it.
+The canonical order is: `Image`, `Skybox`, `Material`, `MeshData`, `MeshSkin`, `SkeletalAnimation`, the hierarchy assets, `MeshInstance`, `MeshField`, `Camera`, `Light`, `AnimationClip`, `ExportList`, `WorldSettings`. The **hierarchy assets** are `TransformNode`, `Placement`, and `ImportNode`: each is relative to one other asset (a node's parent, a placement's node, an import node's placement), so together they form one hierarchy. Appending them together in pre-order satisfies the rule for every index among them and guarantees parent-before-child, so an asset's parent always precedes it.
 
 `AppendAsset` takes an opaque payload and does not interpret indices out of it, so the writer cannot enforce this rule. It is a contract on whoever produces the payloads, and a package that violates it is malformed.
 
@@ -198,7 +197,7 @@ This section describes, at a high level, how the content of a package becomes ob
 
 ### Instances
 
-The engine can **instantiate** any bundle any number of times, and each resulting **instance** is independent of the others. An instance is built from the bundle's [local assets](#shared-and-local-assets): its hierarchy of nodes, placements, and skeleton instances, the attachments on its nodes, such as mesh instances and [mesh fields](#cpkgmeshfielddata-assettypemeshfield), and its clips. A bundle that holds only shared assets, such as an image library, contributes no structure: other bundles reference its assets by path. How the engine represents an instance is defined by the [Canvas engine spec](../CanvasCore/README.md).
+The engine can **instantiate** any bundle any number of times, and each resulting **instance** is independent of the others. An instance is built from the bundle's [local assets](#shared-and-local-assets): its hierarchy of nodes and placements, the attachments on its nodes, such as mesh instances and [mesh fields](#cpkgmeshfielddata-assettypemeshfield), and its clips. A bundle that holds only shared assets, such as an image library, contributes no structure: other bundles reference its assets by path. How the engine represents an instance is defined by the [Canvas engine spec](../CanvasCore/README.md).
 
 The engine instantiates a bundle as a nested instance of a bundle that places it (see [Placements](#placements)), as a [world bundle](#worlds) or one of its [world regions](#world-regions), or when the engine user requests one at runtime, for example to spawn an enemy. Nothing in a bundle records how it is used, and one bundle may be both placed and used as a region.
 
@@ -235,9 +234,9 @@ The bundles that placements reference must form an acyclic graph: no bundle plac
 
 ### Exports and Imports
 
-A bundle may **export** nodes, which lets a bundle that places it attach content to those nodes in its nested instance. For example, a goblin bundle exports `Hand_R`, a [socket](#cpkgtransformnodedata-assettypetransformnode) on its hand bone, and a region that places the goblin bundle attaches a sword there.
+A bundle may **export** nodes, which lets a bundle that places it attach content to those nodes in its nested instance. For example, a goblin bundle exports `Hand_R`, its hand [bone](#cpkgtransformnodedata-assettypetransformnode), and a region that places the goblin bundle attaches a sword there.
 
-A placed bundle such as a sword is placed wherever it is used. A goblin bundle that places the sword bundle on its own `Hand_R` socket arms every goblin. A region that places the sword bundle on one goblin's exported `Hand_R` arms only that goblin, and an orc or rabbit bundle can carry the same sword bundle.
+A placed bundle such as a sword is placed wherever it is used. A goblin bundle that places the sword bundle on its own `Hand_R` bone arms every goblin. A region that places the sword bundle on one goblin's exported `Hand_R` arms only that goblin, and an orc or rabbit bundle can carry the same sword bundle.
 
 **Exports.** A bundle's [`ExportList`](#cpkgexportlistdata-assettypeexportlist) lists the nodes it exports, which are nodes of that bundle. Each exported node is named, and its name is its **export name**. A bundle's exports are exactly the nodes its `ExportList` lists, and a bundle holds at most one `ExportList`.
 
@@ -296,23 +295,25 @@ enum class CpkgMobility : uint32_t
 };
 ```
 
-A node's transform is its local transform, and its attributes are those of the assets attached to it, such as a light's color or a skeleton instance's pose. An instance's transform is its instance transform.
+A node's transform is its local transform, and its attributes are those of the assets attached to it, such as a light's color. An instance's transform is its instance transform.
 
 | Mobility | Example | What the engine may do |
 |---|---|---|
 | `Static` | A wall, a boulder, terrain | Bake lighting and shadows, merge or batch geometry, add it to static acceleration structures, and skip it in per-frame updates |
-| `Stationary` | A flickering lamp, a flag waving on its skeleton | Add it to static spatial structures, using bounds that enclose any skeleton animation, and skip transform updates for it |
+| `Stationary` | A flickering lamp, a sign whose light changes color | Add it to static spatial structures, and skip transform updates for it |
 | `Movable` | A door's hinge, a cart, a goblin | Update it every frame |
 
 The two declarations describe different things. A placement's mobility describes how the placing bundle uses the placed bundle: one chair bundle can be placed `Static` as decor in one room and `Movable` as a throwable prop in another. A node's mobility describes motion within its own bundle wherever that bundle is placed: a door bundle declares its hinge node `Movable`, so every door swings, while the door frame stays `Static`.
 
 **Mobility is inherited from parent to child.** Mobility values are ordered `Static` < `Stationary` < `Movable`, and each node and instance has an **effective mobility**, the most mobile of its declared mobility and its parent's effective mobility:
 
-- A `TransformNode` whose `ParentIndex` references a node has that node as its parent. A [socket](#cpkgtransformnodedata-assettypetransformnode) has, as its parent, the node its skeleton instance attaches to, or its instance when the skeleton instance's `NodeIndex` is `-1`. One with `ParentIndex = -1` has its instance as its parent.
+- A `TransformNode` whose `ParentIndex` references a node has that node as its parent. One with `ParentIndex = -1` has its instance as its parent.
 - A nested instance has, as its parent, the node its placement attaches to, or the instance holding the placement when `NodeIndex` is `-1`. Its declared mobility is its placement's.
 - A world bundle or world region instance has the effective mobility `Static`, because its instance transform is the world origin.
 - An instance the engine user requests at runtime has the mobility the engine user supplies along with its instance transform.
 - An [import node](#exports-and-imports) has the effective mobility of the exported node it represents, so a sword attached to a `Movable` goblin's hand is effectively `Movable`.
+
+A skinned [mesh instance](#cpkgmeshinstancedata-assettypemeshinstance)'s vertices follow its bones, so the mesh instance is as mobile as the most mobile of its node and its bone nodes: a flag whose pole is `Static` and whose bones are `Movable` waves while the pole stays baked.
 
 Mobility passes only from parent to child. A region's `Movable` camera rig makes the nodes below it effectively `Movable` and leaves the terrain beside it `Static`, so the engine can bake the terrain. A house placed `Movable` on a ship moves with the ship, and so does the `Static` furniture placed inside the house bundle. A `Static` windmill placement whose blade node is declared `Movable` bakes the building and updates only the blades. A bundle can therefore be placed anywhere, regardless of the mobility its nodes and nested placements declare.
 
@@ -326,7 +327,7 @@ Mobility passes only from parent to child. A region's `Movable` camera rig makes
 
 **Every payload has the same shape: a header struct at offset 0, followed by a data area holding the payload's variable-length arrays.** The `AssetType` determines the header struct (`CpkgMeshData` for `AssetType::MeshData`, and so on). The header refers to each array through a `CpkgSpan<T>` member, and an array's elements may themselves hold spans. An asset type with no variable-length data (`TransformNode`, `Camera`, `Light`) has a payload that is exactly its header, with no data area. The structs in this section follow the [On-Disk Encoding](#on-disk-encoding) rules, and [Payload Layout](#payload-layout) defines spans and the data area.
 
-A relationship between assets is stored according to the referenced asset's [class](#shared-and-local-assets). A field referencing a shared asset - the mesh a mesh instance draws, the skin that deforms it, the skeleton a skeleton instance poses, the material a mesh group draws with, an image a material samples - is an asset path (see [Paths](#paths)). A field referencing a local asset - a node's parent, the node an asset attaches to, the skeleton instance whose bone is a socket's parent - is the intra-bundle asset index of that asset. A field referencing a bone - a skin's bone, a bone track's bone, a socket's parent bone - is the bone's name: bones are data within a shared [`Skeleton`](#cpkgskeletondata-assettypeskeleton), and a bone name is resolved within the skeleton that the referencing asset's `Skeleton` path names, or for a socket, its skeleton instance's. An import node names an export of a placed bundle (see [Exports and Imports](#exports-and-imports)). Records correspond to the descriptors in `CanvasCore.h`/`CanvasGfx.h`: `MeshDataDesc`, `TemplateSkeletonDesc`, `AnimationClipDesc`, and so on.
+A relationship between assets is stored according to the referenced asset's [class](#shared-and-local-assets). A field referencing a shared asset - the mesh a mesh instance draws, the skin that deforms it, the material a mesh group draws with, an image a material samples - is an asset path (see [Paths](#paths)). A field referencing a local asset - a node's parent, the node an asset attaches to - is the intra-bundle asset index of that asset. A shared asset that deforms or animates bones - a skin, a skeletal animation - names each bone, and the name binds to the node of that name in each bundle that uses it (see [Bones](#cpkgtransformnodedata-assettypetransformnode)). An import node names an export of a placed bundle (see [Exports and Imports](#exports-and-imports)). Records correspond to the descriptors in `CanvasCore.h`/`CanvasGfx.h`: `MeshDataDesc`, `TemplateMeshDesc`, `AnimationClipDesc`, and so on.
 
 ### Conventions
 
@@ -344,7 +345,7 @@ Every payload stores values in the Canvas engine's own conventions, so they need
 - `CpkgVertexTangent::XYZW[3]` is +1 or -1, and the bitangent is `XYZW[3] * cross(N, T)`.
 - Angles are radians and times are seconds.
 
-**Transforms.** Every transform a payload stores is a `CpkgTransform`. `CpkgTransformNodeData`, `CpkgImportNodeData`, `CpkgPlacementData`, `CpkgMeshFieldData`, and `CpkgSkeletonBone` use it for local transforms, `CpkgMeshSkinData` for bind poses, and an [animation track](#animation-tracks) animates one of a local transform's properties.
+**Transforms.** Every transform a payload stores is a `CpkgTransform`. `CpkgTransformNodeData`, `CpkgImportNodeData`, `CpkgPlacementData`, and `CpkgMeshFieldData` use it for local transforms, `CpkgMeshSkinData` for bind poses, and an [animation track](#animation-tracks) animates one of a local transform's properties.
 
 ```cpp
 struct CpkgTransform
@@ -394,8 +395,6 @@ enum class AssetType : uint32_t
     MeshInstance      = 12,
     ImportNode        = 13,  // see Exports and Imports
     ExportList        = 14,  // see Exports and Imports
-    Skeleton          = 15,  // see CpkgSkeletonData
-    SkeletonInstance  = 16,
     SkeletalAnimation = 17,  // see CpkgSkeletalAnimationData
     MeshField         = 18,  // see CpkgMeshFieldData
 };
@@ -547,29 +546,28 @@ The helpers check only structure. Schema rules - parallel counts, the streams ea
 
 ### CpkgTransformNodeData (AssetType::TransformNode)
 
-One node of a bundle's node hierarchy: a parent and a local transform. `ParentIndex` links a node to its parent by asset index. The parent is another node, or one bone of a [skeleton instance](#cpkgskeletoninstancedata-assettypeskeletoninstance).
+One node of a bundle's node hierarchy: a parent and a local transform. `ParentIndex` links a node to its parent by asset index.
 
-The payload is a `CpkgTransformNodeData` header followed by a data area holding the parent bone's name, if any.
+The payload is exactly a `CpkgTransformNodeData`.
 
 ```cpp
 struct CpkgTransformNodeData
 {
-    int32_t         ParentIndex = -1;                    // asset index of the parent node or SkeletonInstance; -1 = instance transform
+    int32_t         ParentIndex = -1;                    // asset index of the parent node; -1 = instance transform
     CpkgMobility    Mobility    = CpkgMobility::Static;  // see Mobility; inherited by descendants
-    CpkgSpan<char>  ParentBone;                          // name of the parent bone when ParentIndex is a SkeletonInstance; otherwise empty
-    CpkgTransform   LocalTransform;                      // relative to the parent node or bone (see Conventions)
+    CpkgTransform   LocalTransform;                      // relative to the parent node (see Conventions)
 };
 ```
 
 `Mobility` declares whether the node's local transform and its attachments may change after instantiation. The node's effective mobility is the most mobile of its declared `Mobility` and its parent's effective mobility, so `Static`, the default, makes the node exactly as mobile as its parent (see [Mobility](#mobility)).
 
-**A node parented to a bone is a socket.** When `ParentIndex` references a `SkeletonInstance`, `ParentBone` names a bone of its `Skeleton`, and the node follows that bone in the skeleton instance's pose, offset by its `LocalTransform`. When `ParentIndex` references a node or is `-1`, `ParentBone` is empty.
+**Bones.** A **bone** is a node that a skin or a skeletal animation binds to: a rigid part of a character or a rig that moves as one body, such as a forearm. Its `LocalTransform` is its **rest transform**, and gives the position and rotation of its **joint**, the point it pivots about, such as the elbow. A [skin](#cpkgmeshskindata-assettypemeshskin) or a [skeletal animation](#cpkgskeletalanimationdata-assettypeskeletalanimation) names each of its bones, and each name binds to the `TransformNode` of that name in the bundle of the [mesh instance](#cpkgmeshinstancedata-assettypemeshinstance) or [clip](#cpkganimationclipdata-assettypeanimationclip) that uses it, so one skin or animation serves every bundle whose nodes carry its bone names.
 
-**A socket attaches content to its bone**, such as a sword in a hand or a helmet on a head. Placements and other attachments attach to the socket, other nodes may use it as their parent, and an `ExportList` may export it, which lets a bundle that places this one attach content to the bone (see [Exports and Imports](#exports-and-imports)). Only bones that content attaches to need a socket.
+Content may attach to a bone, such as a sword in a hand or a helmet on a head. A **socket** is a child node of a bone, for content that sits at an offset from the bone, moves relative to it, or carries a name of its own, such as a grip exported as `Weapon_R`.
 
-A node's name is the optional `name` it was appended with. A socket has its own name, separate from its bone's name in the skeleton; when the socket is exported, its own name is its export name.
+A node's name is the optional `name` it was appended with.
 
-A **node** is a `TransformNode` or an [`ImportNode`](#cpkgimportnodedata-assettypeimportnode). `SkeletonInstance`, `MeshInstance`, `MeshField`, `Camera`, `Light`, and [`Placement`](#placements) assets each attach to one node through a `NodeIndex` field. A node may have any number of attachments, of any types, or none; a node with none is a pure transform, such as a pivot. `NodeIndex` is required, except that a placement's, a mesh field's, or a skeleton instance's may be `-1`, which makes it relative to the instance transform. Like every asset index, a `NodeIndex` references an earlier asset, so attachments are appended after the nodes they attach to.
+A **node** is a `TransformNode` or an [`ImportNode`](#cpkgimportnodedata-assettypeimportnode). `MeshInstance`, `MeshField`, `Camera`, `Light`, and [`Placement`](#placements) assets each attach to one node through a `NodeIndex` field. A node may have any number of attachments, of any types, or none; a node with none is a pure transform, such as a pivot. `NodeIndex` is required, except that a placement's or a mesh field's may be `-1`, which makes it relative to the instance transform. Like every asset index, a `NodeIndex` references an earlier asset, so attachments are appended after the nodes they attach to.
 
 ### CpkgImportNodeData (AssetType::ImportNode)
 
@@ -602,49 +600,6 @@ struct CpkgExportListData
 
 Each listed node appears once. A node's export name is its asset name, so export names are unique within the bundle.
 
-### CpkgSkeletonData (AssetType::Skeleton)
-
-A skeleton: a hierarchy of bones, each with a name, a parent bone, and a rest transform. A skeleton is a shared asset, used by any number of bundles much as an image is. A bundle poses a skeleton through a [`SkeletonInstance`](#cpkgskeletoninstancedata-assettypeskeletoninstance), and a [socket](#cpkgtransformnodedata-assettypetransformnode) attaches to a bone by naming the skeleton instance as its parent. Skins, skeletal animations, and sockets reference a skeleton's bones by name (see [`CpkgMeshSkinData`](#cpkgmeshskindata-assettypemeshskin) and [`CpkgSkeletalAnimationData`](#cpkgskeletalanimationdata-assettypeskeletalanimation)).
-
-**Bones and joints.** A **bone** is one entry of a skeleton: a rigid part that moves as one body, such as a forearm. Its local transform places it relative to its parent bone, and gives the position and rotation of its **joint**, the point it pivots about, such as the elbow. Animation moves a bone about its joint, and a skin's vertices follow the bones they are weighted to.
-
-Variable size. The payload's header is one `CpkgSkeletonData`. Its `Bones` span refers to an array of `CpkgSkeletonBone` in the data area, and each bone's `Name` span refers to that bone's name:
-
-```cpp
-struct CpkgSkeletonBone
-{
-    int32_t         ParentIndex = -1;  // bone index of the parent bone; -1 = root
-    uint32_t        Padding     = 0;
-    CpkgSpan<char>  Name;              // required; unique within the skeleton
-    CpkgTransform   RestTransform;     // relative to the parent bone, or for a root to the skeleton instance's node
-};
-
-struct CpkgSkeletonData
-{
-    CpkgSpan<CpkgSkeletonBone>  Bones;  // at least one
-};
-```
-
-The skeleton's bone count is `Bones.Count`, and a bone's **bone index** is its position in `Bones`. Every bone's `ParentIndex` is less than its own bone index, so a bone's parent always precedes it and the bones form one or more trees. Bone indices are internal to the skeleton; every other asset references a bone by its name, so a skeleton can gain, lose, or reorder bones while the assets that reference its other bones remain valid.
-
-### CpkgSkeletonInstanceData (AssetType::SkeletonInstance)
-
-Describes a skeleton attached to a node: the node carries a pose of a shared `Skeleton`, with its root bones relative to the node. Each instance of the bundle has its own skeleton instance, and so its own pose. Skinned [mesh instances](#cpkgmeshinstancedata-assettypemeshinstance) bind to a skeleton instance, and [sockets](#cpkgtransformnodedata-assettypetransformnode) on its bones follow them. Several mesh instances, such as a character's body and armor, may bind to one skeleton instance and share its pose.
-
-The payload is a `CpkgSkeletonInstanceData` header followed by a data area holding the skeleton path.
-
-```cpp
-struct CpkgSkeletonInstanceData
-{
-    int32_t         NodeIndex = -1;  // asset index of the node this skeleton instance attaches to; -1 = instance transform
-    uint32_t        Padding   = 0;
-    CpkgSpan<char>  Skeleton;        // asset path to a Skeleton; required
-};
-```
-
-With `NodeIndex = -1`, the skeleton instance's root bones are relative to the instance transform. A skeleton instance's pose is animated by the [clips](#cpkganimationclipdata-assettypeanimationclip) of its bundle that bind a skeletal animation to it.
-
-
 ### CpkgMeshInstanceData (AssetType::MeshInstance)
 
 Describes mesh data attached to a node: the node it attaches to draws a shared `MeshData`, optionally deformed by a shared `MeshSkin`. Each instance of the bundle has its own mesh instance, and all of them draw the same mesh.
@@ -654,14 +609,14 @@ The payload is a `CpkgMeshInstanceData` header followed by a data area holding t
 ```cpp
 struct CpkgMeshInstanceData
 {
-    int32_t         NodeIndex             = -1;  // asset index of the node this mesh instance attaches to; required
-    int32_t         SkeletonInstanceIndex = -1;  // asset index of the SkeletonInstance that poses the skin; -1 = not skinned
-    CpkgSpan<char>  MeshData;                    // asset path to a MeshData; required
-    CpkgSpan<char>  Skin;                        // asset path to a MeshSkin; null = not skinned
+    int32_t         NodeIndex = -1;  // asset index of the node this mesh instance attaches to; required
+    uint32_t        Padding   = 0;
+    CpkgSpan<char>  MeshData;        // asset path to a MeshData; required
+    CpkgSpan<char>  Skin;            // asset path to a MeshSkin; null = not skinned
 };
 ```
 
-**A skinned mesh instance binds its skin to a skeleton instance.** When `Skin` is not null, `SkeletonInstanceIndex` references a [`SkeletonInstance`](#cpkgskeletoninstancedata-assettypeskeletoninstance) whose `Skeleton` path resolves to the same skeleton as the skin's `Skeleton` path, and the skin's bones follow the bones of that skeleton instance that they name. When `Skin` is null, `SkeletonInstanceIndex` is `-1`.
+**A skinned mesh instance binds its skin's bones to nodes.** When `Skin` is not null, each bone of the skin follows the node of the mesh instance's bundle that has the bone's name, such as the bone nodes of a character's body and cape rigs.
 
 ### CpkgMeshFieldData (AssetType::MeshField)
 
@@ -737,7 +692,7 @@ struct CpkgMeshData
 
 A skinned mesh holds no asset index, so like any shared asset it may live in any bundle. `BoneIndices` references bones without naming an asset: each entry is a bone of the [`MeshSkin`](#cpkgmeshskindata-assettypemeshskin) that deforms the mesh, an index into its `Bones` and `BindPoses`. This matches the runtime skinning convention. An unused influence is encoded as weight 0 in `BoneWeights`, with its `BoneIndices` slot ignored; there is no reserved "none" bone-index sentinel. Each weight is at least 0, and a vertex's four weights sum to at most 1. The share of a vertex that its weights leave, 1 minus their sum, follows the mesh instance's node, as an unskinned vertex does: a vertex with no weight is rigid with the node, and one with weights summing to 1 follows its bones alone.
 
-**A mesh drawn with a `MeshSkin` carries bone streams in every group.** The mesh of a mesh instance whose `Skin` is not null must be a skinned mesh in the sense above, and each `BoneIndices` entry of an influence with a nonzero weight must be less than the skin's bone count. A rigid part of a skinned model is weighted 1.0 to a single bone; a separate rigid object is its own unskinned mesh, drawn by a mesh instance attached to a socket on the bone. A mesh instance whose skin deforms a mesh that lacks bone streams is malformed.
+**A mesh drawn with a `MeshSkin` carries bone streams in every group.** The mesh of a mesh instance whose `Skin` is not null must be a skinned mesh in the sense above, and each `BoneIndices` entry of an influence with a nonzero weight must be less than the skin's bone count. A rigid part of a skinned model is weighted 1.0 to a single bone; a separate rigid object is its own unskinned mesh, drawn by a mesh instance attached to the bone's node or to a socket on it. A mesh instance whose skin deforms a mesh that lacks bone streams is malformed.
 
 ### CpkgMaterialData (AssetType::Material)
 
@@ -895,9 +850,9 @@ The Hermite basis functions are `h00(u) = 2u^3 - 3u^2 + 1`, `h10(u) = u^3 - 2u^2
 
 ### CpkgAnimationClipData (AssetType::AnimationClip)
 
-Corresponds to `AnimationClipDesc`. An animation clip is one animation of its bundle, such as a door swinging open, a windmill turning its blades, or a goblin's walk. It is a local asset: its node tracks animate nodes of its bundle by asset index, and it binds shared [skeletal animations](#cpkgskeletalanimationdata-assettypeskeletalanimation) to the bundle's skeleton instances, so one clip can move a character's skeleton and the nodes around it together. A bundle's clips are the `AnimationClip` assets it holds, and a clip's name is its asset name. Which clip plays, and when, is supplied by the engine user.
+Corresponds to `AnimationClipDesc`. An animation clip is one animation of its bundle, such as a door swinging open, a windmill turning its blades, or a goblin's walk. It is a local asset: its node tracks animate nodes of its bundle by asset index, and it binds shared [skeletal animations](#cpkgskeletalanimationdata-assettypeskeletalanimation) to the bundle's bone nodes, so one clip can move a character's bones and the nodes around it together. A bundle's clips are the `AnimationClip` assets it holds, and a clip's name is its asset name. Which clip plays, and when, is supplied by the engine user.
 
-Variable size. The payload's header is one `CpkgAnimationClipData`. Its `Tracks` span refers to an array of `CpkgNodeTrack` in the data area, each with spans referring to its keys, and its `SkeletalAnimations` span refers to an array of `CpkgSkeletalAnimationBinding`, each with a span referring to its path:
+Variable size. The payload's header is one `CpkgAnimationClipData`. Its `Tracks` span refers to an array of `CpkgNodeTrack` in the data area, each with spans referring to its keys, and its `SkeletalAnimations` span refers to an array of spans, each referring to the asset path of a skeletal animation the clip plays:
 
 ```cpp
 struct CpkgNodeTrack
@@ -910,33 +865,28 @@ struct CpkgNodeTrack
     CpkgSpan<float>                   Tangents;
 };
 
-struct CpkgSkeletalAnimationBinding
-{
-    int32_t         SkeletonInstanceIndex = -1;  // asset index of the SkeletonInstance the animation poses; required
-    uint32_t        Padding               = 0;
-    CpkgSpan<char>  Animation;                   // asset path to a SkeletalAnimation; required
-};
-
 struct CpkgAnimationClipData
 {
-    float                                   Duration = 0.0f;  // seconds
-    uint32_t                                Padding = 0;
-    CpkgSpan<CpkgNodeTrack>                 Tracks;
-    CpkgSpan<CpkgSkeletalAnimationBinding>  SkeletalAnimations;
+    float                       Duration = 0.0f;     // seconds
+    uint32_t                    Padding = 0;
+    CpkgSpan<CpkgNodeTrack>     Tracks;
+    CpkgSpan<CpkgSpan<char>>    SkeletalAnimations;  // asset paths to SkeletalAnimation assets; each required
 };
 ```
 
 **Node tracks move rigid content.** A node track animates one property of a `TransformNode`'s `LocalTransform`, relative to the node's parent, so the node moves as one rigid body with its attachments and descendants: a door on its hinge, a windmill's blades, a vehicle's wheels, or a prop moving in a character's hand. A node track's node is a `TransformNode`, and its effective [mobility](#mobility) is `Movable`. A track on a [socket](#cpkgtransformnodedata-assettypetransformnode) animates the socket relative to its bone, so the content on it moves relative to the bone, such as a prop turning in a character's hand.
 
-**A clip animates each property once.** No two of its node tracks have the same `NodeIndex` and `Property`, and no two of its bindings reference the same skeleton instance. A binding's `Animation` path resolves to a skeletal animation whose `Skeleton` path resolves to the same skeleton as the skeleton instance's `Skeleton` path, and the skeletal animation's tracks animate that skeleton instance's bones over the clip's time.
+**A clip plays its skeletal animations on bone nodes.** Each track of each of its skeletal animations animates, over the clip's time, the node of the clip's bundle that has the track's bone name. Each of those nodes is a `TransformNode` whose effective mobility is `Movable`. A track whose bone name no node of the bundle has animates nothing in that bundle, so one skeletal animation serves rigs that share only some of its bones, such as goblins with and without a tail.
+
+**A clip animates each property once.** No two of its node tracks, and of the tracks its skeletal animations play, animate the same property of the same node.
 
 A clip declares values only for the properties its tracks animate. The [Canvas engine spec](../CanvasCore/README.md) defines the value of every other property while the clip plays.
 
 ### CpkgSkeletalAnimationData (AssetType::SkeletalAnimation)
 
-Corresponds to the tracks of an `AnimationClipDesc` that animate a skeleton's bones. A skeletal animation animates the bones of a shared [`Skeleton`](#cpkgskeletondata-assettypeskeleton), such as a walk cycle or an attack. It is a shared asset: it declares the skeleton it animates, and each track targets one bone by name, so a [clip](#cpkganimationclipdata-assettypeanimationclip) in any bundle can bind it to any skeleton instance of that skeleton. A skeleton's skeletal animations typically live in the skeleton's bundle.
+Corresponds to the tracks of an `AnimationClipDesc` that animate bones. A skeletal animation animates the [bones](#cpkgtransformnodedata-assettypetransformnode) of a character or a rig, such as a walk cycle or an attack. It is a shared asset: each track names the bone it animates, and a [clip](#cpkganimationclipdata-assettypeanimationclip) in any bundle binds each track to one of its nodes, so one walk cycle plays on every character whose bones it binds to. A character's skeletal animations typically live beside its meshes.
 
-Variable size. The payload's header is one `CpkgSkeletalAnimationData`. Its `Skeleton` span refers to the skeleton path and its `Tracks` span to an array of `CpkgBoneTrack` in the data area, each with spans referring to its bone's name and its keys:
+Variable size. The payload's header is one `CpkgSkeletalAnimationData`. Its `Tracks` span refers to an array of `CpkgBoneTrack` in the data area, each with spans referring to its bone's name and its keys:
 
 ```cpp
 struct CpkgBoneTrack
@@ -952,33 +902,31 @@ struct CpkgBoneTrack
 
 struct CpkgSkeletalAnimationData
 {
-    CpkgSpan<char>           Skeleton;  // asset path to the Skeleton this animation poses; required
-    CpkgSpan<CpkgBoneTrack>  Tracks;
+    CpkgSpan<CpkgBoneTrack>  Tracks;  // at least one
 };
 ```
 
-Each track's `Bone` names a bone of the skeleton, and no two tracks have the same `Bone` and `Property`. A track animates the bone's local transform, which is relative to its parent bone, or for a root bone to the skeleton instance's node: the motion of the bone about its joint.
+No two tracks have the same `Bone` and `Property`. A track animates the local transform of the node it is bound to, relative to that node's parent: the motion of the bone about its joint.
 
 ### CpkgMeshSkinData (AssetType::MeshSkin)
 
-Corresponds to the skin of a `TemplateMeshDesc`. A skin deforms a skinned mesh by the bones of a [skeleton](#cpkgskeletondata-assettypeskeleton). It references the skeleton by asset path and its bones by name, so it holds no asset index and may live in any bundle, typically beside the mesh it deforms. A [mesh instance](#cpkgmeshinstancedata-assettypemeshinstance) selects the skin and binds it to a skeleton instance. Several meshes of one character may share one skin.
+Corresponds to the skin of a `TemplateMeshDesc`. A skin deforms a skinned mesh by [bones](#cpkgtransformnodedata-assettypetransformnode). It names its bones, so it holds no asset index and may live in any bundle, typically beside the mesh it deforms. A [mesh instance](#cpkgmeshinstancedata-assettypemeshinstance) selects the skin and binds each of its bones to a node. Several meshes of one character may share one skin.
 
-A skin's **bones** are the skeleton bones it binds, in the skin's own order: the entries of its parallel `Bones` and `BindPoses` arrays. Skin bone `i` follows the skeleton bone named `Bones[i]`. A skinned mesh's `BoneIndices` stream references the skin's bones.
+A skin's **bones** are the entries of its parallel `Bones` and `BindPoses` arrays, in the skin's own order. `Bones[i]` names skin bone `i`, and it follows the node of that name in the bundle of the mesh instance that uses the skin. A skinned mesh's `BoneIndices` stream references the skin's bones.
 
 **A bind pose records where a bone was when the mesh was bound to it.** `BindPoses[i]` is skin bone `i`'s transform at bind time in the mesh's space, so its inverse maps a vertex of the mesh into that bone's space as it was at bind time. 
 
-Variable size. The payload's header is one `CpkgMeshSkinData`, whose spans refer to the skeleton path and the two per-bone arrays in the data area, and each `Bones` entry to a bone name:
+Variable size. The payload's header is one `CpkgMeshSkinData`, whose spans refer to the two per-bone arrays in the data area, and each `Bones` entry to a bone name:
 
 ```cpp
 struct CpkgMeshSkinData
 {
-    CpkgSpan<char>              Skeleton;   // asset path to the Skeleton this skin is built for; required
-    CpkgSpan<CpkgSpan<char>>    Bones;      // per skin bone, the name of the skeleton bone it follows; at least one
+    CpkgSpan<CpkgSpan<char>>    Bones;      // per skin bone, its name; at least one
     CpkgSpan<CpkgTransform>     BindPoses;  // per skin bone, same order as Bones: the bone's transform at bind time, in the mesh's space
 };
 ```
 
-The skin's bone count is `Bones.Count`; `BindPoses.Count` must equal it. Every `Bones` entry names a bone of the skeleton.
+The skin's bone count is `Bones.Count`; `BindPoses.Count` must equal it.
 
 ### CpkgCameraData (AssetType::Camera)
 
@@ -1296,11 +1244,10 @@ Directions the current design leaves room for, by area. This section is not part
 
 ### Animation
 
-- **Proportional skeleton variants**: characters of different proportions sharing one skeleton and its skeletal animations, each skin with its own bind poses, with per-bone translation retargeting.
-- **Root motion**: clips that move a character through the world from its animation, such as a walk cycle whose root bone travels so that each planted foot stays fixed on the ground. A clip's skeletal animation binding would declare the bone that carries the motion and the parts of it, such as horizontal translation and rotation about +Z, that move the instance's transform, with the rest of the motion staying in the pose.
-- **Compatible skeletons**: a skeletal animation that plays on any skeleton whose bones share the names its tracks reference, such as one walk cycle shared by several humanoid skeletons, in place of the rule that a binding's skeletal animation and skeleton instance name the same skeleton.
+- **Proportional variants**: characters of different proportions sharing skeletal animations, each with its own bone rest transforms and bind poses, with per-bone translation retargeting.
+- **Root motion**: clips that move a character through the world from its animation, such as a walk cycle whose root bone travels so that each planted foot stays fixed on the ground. A clip would declare, for a skeletal animation it plays, the bone that carries the motion and the parts of it, such as horizontal translation and rotation about +Z, that move the instance's transform, with the rest of the motion staying in the pose.
 - **Animated attributes**: tracks for properties other than local transforms, such as a light's color and intensity, a camera's field of view, or a material parameter. `CpkgAnimationProperty` and the packed track values leave room for them.
-- **Named value tracks**: tracks whose values the engine user reads by name while a clip plays, such as a footstep weight, a muzzle-flash intensity, or a facial expression weight, keyed alongside the transform tracks they go with. Each would carry a name and a value width, and the engine would expose the value under that name. A value track could live in an `AnimationClip`, or in a `SkeletalAnimation` so that it is shared with the skeleton's motion, such as footstep timing traveling with a walk cycle. Imported source formats such as FBX rarely carry such values; they come mainly from an editor that authors package content directly.
+- **Named value tracks**: tracks whose values the engine user reads by name while a clip plays, such as a footstep weight, a muzzle-flash intensity, or a facial expression weight, keyed alongside the transform tracks they go with. Each would carry a name and a value width, and the engine would expose the value under that name. A value track could live in an `AnimationClip`, or in a `SkeletalAnimation` so that it is shared with a character's motion, such as footstep timing traveling with a walk cycle. Imported source formats such as FBX rarely carry such values; they come mainly from an editor that authors package content directly.
 
 ### Behaviors
 
