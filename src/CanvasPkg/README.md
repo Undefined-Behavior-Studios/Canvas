@@ -66,11 +66,11 @@ Every asset type is one of two classes, fixed by its `AssetType`. The class deci
 | Class | Asset types | Referenced by | Across instances |
 |---|---|---|---|
 | **Shared** | `Image`, `Material`, `MeshData`, `MeshSkin`, `SkeletalAnimation`, `Skybox` | [Asset path](#paths) only | One asset, common to every instance |
-| **Local** | `TransformNode`, `Placement`, `ImportNode`, `MeshInstance`, `MeshField`, `Camera`, `Light`, `AnimationClip`, `ExportList`, `WorldSettings` | Asset index within its bundle | Part of each instance |
+| **Local** | `TransformNode`, `Placement`, `MeshInstance`, `MeshField`, `Camera`, `Light`, `AnimationClip`, `WorldSettings` | Asset index within its bundle | Part of each instance |
 
 **A shared asset's payload cannot reference other assets by index.** It references other assets only by path, so its meaning does not depend on the bundle that holds it, and any bundle of any package in its project may reference it. A bundle may hold only shared assets, such as a material library that other bundles reference. A shared asset is always named, since a path finds it by name.
 
-**A local asset is part of its bundle's structure.** Its payload may itself reference earlier local assets in the same bundle by index. For example, `CpkgTransformNodeData::ParentIndex` references the node's parent. A local asset may be unnamed, except an [exported](#exports-and-imports) node, whose name is its export name.
+**A local asset is part of its bundle's structure.** Its payload may itself reference earlier local assets in the same bundle by index. For example, `CpkgTransformNodeData::ParentIndex` references the node's parent. A local asset may be unnamed.
 
 `CanvasPkg.h` classifies each type with a `constexpr` helper, so every writer and reader classifies them identically:
 
@@ -89,11 +89,10 @@ A producer satisfies the rule by appending each asset after every asset it index
 |---|---|---|
 | `ParentIndex` | `TransformNode` | [node](#cpkgtransformnodedata-assettypetransformnode) |
 | `NodeIndex` | `Placement`, `MeshInstance`, `MeshField`, `Camera`, `Light`, `AnimationClip` (per node track) | node |
-| `PlacementIndex` | `ImportNode` | `Placement` |
-| `NodeIndices` | `ExportList` | node |
+| `PlacementIndex` | `Placement` | `Placement` |
 | `ActiveCameraIndex` | `WorldSettings` | `Camera` |
 
-The canonical order is: `Image`, `Skybox`, `Material`, `MeshData`, `MeshSkin`, `SkeletalAnimation`, the hierarchy assets, `MeshInstance`, `MeshField`, `Camera`, `Light`, `AnimationClip`, `ExportList`, `WorldSettings`. The **hierarchy assets** are `TransformNode`, `Placement`, and `ImportNode`: each is relative to one other asset (a node's parent, a placement's node, an import node's placement), so together they form one hierarchy. Appending them together in pre-order satisfies the rule for every index among them and guarantees parent-before-child, so an asset's parent always precedes it.
+The canonical order is: `Image`, `Skybox`, `Material`, `MeshData`, `MeshSkin`, `SkeletalAnimation`, the hierarchy assets, `MeshInstance`, `MeshField`, `Camera`, `Light`, `AnimationClip`, `WorldSettings`. The **hierarchy assets** are `TransformNode` and `Placement`: each is relative to at most one other asset (a node's parent, a placement's node, or the placement whose nested instance a placement attaches into), so together they form one hierarchy. Appending them together in pre-order satisfies the rule for every index among them and guarantees parent-before-child, so an asset's parent always precedes it.
 
 `AppendAsset` takes an opaque payload and does not interpret indices out of it, so the writer cannot enforce this rule. It is a contract on whoever produces the payloads, and a package that violates it is malformed.
 
@@ -193,7 +192,7 @@ A package's **declared name** is the name `CCpkgWriter::Open` stores in its file
 
 This section describes, at a high level, how the content of a package becomes objects in a Canvas world. The [Canvas engine spec](../CanvasCore/README.md) defines the actual mapping to engine objects (world objects and their nodes, `XWorldObjectTemplate`, GPU resources, physics bodies). What this section defines is what a package *declares*, so that any conforming engine instantiates it the same way.
 
-**The package declares structural roles; the engine user supplies gameplay meaning.** A package says what its content is and how the engine may treat it: which bundles a bundle places, which nodes it exports, whether placed content may move, and (later) what collision or scripts are attached.
+**The package declares structural roles; the engine user supplies gameplay meaning.** A package says what its content is and how the engine may treat it: which bundles a bundle places and where they attach, whether placed content may move, and (later) what collision or scripts are attached.
 
 ### Instances
 
@@ -209,20 +208,23 @@ Each instance has an **instance transform**, which depends on what the instance 
 
 A bundle may **place** other bundles. Each **placement** (`AssetType::Placement`) it holds declares one **nested instance** of one **placed bundle** within the bundle's space, with the placement's declared [mobility](#mobility). When the engine instantiates a bundle, it also instantiates each bundle it places, once per placement.
 
-A placement's `Transform` is relative to the [node](#cpkgtransformnodedata-assettypetransformnode) the placement attaches to, or to the instance transform of the bundle holding the placement when `NodeIndex` is `-1`. That transform, composed with what it is relative to, is the nested instance's **placement transform**, which serves as its instance transform. A placement references the placed bundle by [bundle path](#paths): `bundle` for a bundle in the same package, or `package/bundle` for a bundle in another package, where `package` names that package as the [project](#projects) resolves it. Placed bundles are therefore shared across packages: world regions in several packages can each place a goblin bundle stored once in a shared characters package.
+A placement attaches to one of three things: a [node](#cpkgtransformnodedata-assettypetransformnode) of its own bundle (`NodeIndex`), a node of another placement's nested instance (`PlacementIndex` and `TargetNode`, see [Attaching to Nested Instances](#attaching-to-nested-instances)), or, when both indices are `-1`, the instance transform of the bundle holding the placement. At most one of `NodeIndex` and `PlacementIndex` references an asset. The placement's `Transform` is relative to what it attaches to, and that transform, composed with what it is relative to, is the nested instance's **placement transform**, which serves as its instance transform. A placement references the placed bundle by [bundle path](#paths): `bundle` for a bundle in the same package, or `package/bundle` for a bundle in another package, where `package` names that package as the [project](#projects) resolves it. Placed bundles are therefore shared across packages: world regions in several packages can each place a goblin bundle stored once in a shared characters package.
 
 ```cpp
 // Draft schema.
 struct CpkgPlacementData
 {
-    int32_t                  NodeIndex = -1;                   // asset index of the node this placement attaches to; -1 = instance transform
-    CpkgMobility             Mobility  = CpkgMobility::Static; // mobility of the nested instance's instance transform
-    CpkgSpan<char>           Bundle;                           // bundle path to the placed bundle; required
-    CpkgTransform            Transform;                        // relative to NodeIndex
+    int32_t         NodeIndex      = -1;                    // asset index of the node of this bundle the placement attaches to; -1 = none
+    int32_t         PlacementIndex = -1;                    // asset index of the placement whose nested instance holds TargetNode; -1 = none
+    CpkgSpan<char>  TargetNode;                             // nested node path within PlacementIndex's nested instance; required with PlacementIndex, empty otherwise
+    CpkgSpan<char>  Bundle;                                 // bundle path to the placed bundle; required
+    CpkgMobility    Mobility       = CpkgMobility::Static;  // mobility of the nested instance's instance transform
+    CpkgTransform   Transform;                              // relative to what the placement attaches to
+    uint32_t        Padding        = 0;
 };
 ```
 
-Each nested instance has its own placement, so an [import node](#exports-and-imports) can attach content to any one of them. For example:
+Each nested instance has its own placement, so a placement can attach content to any one of them (see [Attaching to Nested Instances](#attaching-to-nested-instances)). For example:
 
 - **A camp of 50 goblins** is 50 placements of the goblin bundle in the region, each with its own transform.
 - **A flower shop** with individual flowers in pots on shelves uses one placement per flower, each attached to its pot's node, so every flower moves with its pot.
@@ -232,19 +234,13 @@ A node may carry any number of placements. Many copies of one mesh that need no 
 
 The bundles that placements reference must form an acyclic graph: no bundle places itself, directly or through other bundles.
 
-### Exports and Imports
+### Attaching to Nested Instances
 
-A bundle may **export** nodes, which lets a bundle that places it attach content to those nodes in its nested instance. For example, a goblin bundle exports `Hand_R`, its hand [bone](#cpkgtransformnodedata-assettypetransformnode), and a region that places the goblin bundle attaches a sword there.
+A bundle may attach a placement to a node of one of its own nested instances. For example, a region places a goblin bundle as `Goblin1`, and places a sword bundle with a placement that attaches to the `Hand_R` [bone](#cpkgtransformnodedata-assettypetransformnode) of `Goblin1`, which arms only that goblin. A goblin bundle that places the sword bundle on its own `Hand_R` arms every goblin, and an orc or rabbit bundle can carry the same sword bundle.
 
-A placed bundle such as a sword is placed wherever it is used. A goblin bundle that places the sword bundle on its own `Hand_R` bone arms every goblin. A region that places the sword bundle on one goblin's exported `Hand_R` arms only that goblin, and an orc or rabbit bundle can carry the same sword bundle.
+**A placement attaches into a nested instance by name.** Its `PlacementIndex` references an earlier placement of its bundle, and its `TargetNode` is a **nested node path** within that placement's nested instance: names separated by `/`, where each name but the last names a placement of the bundle reached so far, starting at the referenced placement's placed bundle, and the last name names a `TransformNode` of the bundle reached. In the example, the sword placement's `TargetNode` is `Hand_R`. A goblin rider bundle that places a goblin as `Goblin` lets a region arm the goblin of its `Rider1` placement with the path `Goblin/Hand_R`. The placement's `Transform` offsets the nested instance from the node, such as a sword's grip from the hand.
 
-**Exports.** A bundle's [`ExportList`](#cpkgexportlistdata-assettypeexportlist) lists the nodes it exports, which are nodes of that bundle. Each exported node is named, and its name is its **export name**. A bundle's exports are exactly the nodes its `ExportList` lists, and a bundle holds at most one `ExportList`.
-
-**Imports.** An [`ImportNode`](#cpkgimportnodedata-assettypeimportnode) is a node in a bundle that represents a node exported by a bundle it places. It names one of its bundle's placements (`PlacementIndex`) and one export of that placement's placed bundle (`ExportName`). Other assets reference the import node by asset index like any other node: a placement may attach to it, and a `TransformNode` may use it as its parent. Its `LocalTransform` offsets it from the exported node. In the goblin example, the region holds an import node naming the goblin placement and `Hand_R`, the sword placement attaches to that import node, and the import node's `LocalTransform` offsets the grip.
-
-`ExportName` is a name, not a [path](#paths): it must name an export of the referenced placement's placed bundle. An `ExportList`'s node indices are resolved within its own bundle, so no asset index crosses a bundle boundary.
-
-**Re-exporting.** A bundle may export an import node, which passes an export of a bundle it places through to any bundle that places it. For example, a goblin rider bundle that places a goblin exports its `Hand_R` import node, so a region that places the rider can arm the goblin in turn.
+**Every named node of a placed bundle is a target.** A nested node path reaches each named `TransformNode` of a placed bundle, so renaming a node changes the paths that reach it. Only placements attach into a nested instance, so other content for a nested node, such as a lantern hanging from a goblin's hand, is a bundle placed there.
 
 ### World Regions
 
@@ -308,10 +304,9 @@ The two declarations describe different things. A placement's mobility describes
 **Mobility is inherited from parent to child.** Mobility values are ordered `Static` < `Stationary` < `Movable`, and each node and instance has an **effective mobility**, the most mobile of its declared mobility and its parent's effective mobility:
 
 - A `TransformNode` whose `ParentIndex` references a node has that node as its parent. One with `ParentIndex = -1` has its instance as its parent.
-- A nested instance has, as its parent, the node its placement attaches to, or the instance holding the placement when `NodeIndex` is `-1`. Its declared mobility is its placement's.
+- A nested instance has, as its parent, what its placement attaches to: a node of the bundle holding the placement, a node of another nested instance, or the instance holding the placement. Its declared mobility is its placement's, so a sword attached to a `Movable` goblin's hand is effectively `Movable`.
 - A world bundle or world region instance has the effective mobility `Static`, because its instance transform is the world origin.
 - An instance the engine user requests at runtime has the mobility the engine user supplies along with its instance transform.
-- An [import node](#exports-and-imports) has the effective mobility of the exported node it represents, so a sword attached to a `Movable` goblin's hand is effectively `Movable`.
 
 A skinned [mesh instance](#cpkgmeshinstancedata-assettypemeshinstance)'s vertices follow its bones, so the mesh instance is as mobile as the most mobile of its node and its bone nodes: a flag whose pole is `Static` and whose bones are `Movable` waves while the pole stays baked.
 
@@ -319,7 +314,7 @@ Mobility passes only from parent to child. A region's `Movable` camera rig makes
 
 ### Resolving path references
 
-[Path references](#paths), such as a placement's bundle, a mesh instance's mesh, or a world's regions and skyboxes, and [export names](#exports-and-imports) are resolved as the [Canvas engine spec](../CanvasCore/README.md) defines. A path names a package among the packages of a [project](#projects), as described in [Package Names](../CanvasProject/README.md#package-names).
+[Path references](#paths), such as a placement's bundle, a mesh instance's mesh, or a world's regions and skyboxes, and [nested node paths](#attaching-to-nested-instances) are resolved as the [Canvas engine spec](../CanvasCore/README.md) defines. A path names a package among the packages of a [project](#projects), as described in [Package Names](../CanvasProject/README.md#package-names).
 
 ## Package Data Types
 
@@ -327,7 +322,7 @@ Mobility passes only from parent to child. A region's `Movable` camera rig makes
 
 **Every payload has the same shape: a header struct at offset 0, followed by a data area holding the payload's variable-length arrays.** The `AssetType` determines the header struct (`CpkgMeshData` for `AssetType::MeshData`, and so on). The header refers to each array through a `CpkgSpan<T>` member, and an array's elements may themselves hold spans. An asset type with no variable-length data (`TransformNode`, `Camera`, `Light`) has a payload that is exactly its header, with no data area. The structs in this section follow the [On-Disk Encoding](#on-disk-encoding) rules, and [Payload Layout](#payload-layout) defines spans and the data area.
 
-A relationship between assets is stored according to the referenced asset's [class](#shared-and-local-assets). A field referencing a shared asset - the mesh a mesh instance draws, the skin that deforms it, the material a mesh group draws with, an image a material samples - is an asset path (see [Paths](#paths)). A field referencing a local asset - a node's parent, the node an asset attaches to - is the intra-bundle asset index of that asset. A shared asset that deforms or animates bones - a skin, a skeletal animation - names each bone, and the name binds to the node of that name in each bundle that uses it (see [Bones](#cpkgtransformnodedata-assettypetransformnode)). An import node names an export of a placed bundle (see [Exports and Imports](#exports-and-imports)). Records correspond to the descriptors in `CanvasCore.h`/`CanvasGfx.h`: `MeshDataDesc`, `TemplateMeshDesc`, `AnimationClipDesc`, and so on.
+A relationship between assets is stored according to the referenced asset's [class](#shared-and-local-assets). A field referencing a shared asset - the mesh a mesh instance draws, the skin that deforms it, the material a mesh group draws with, an image a material samples - is an asset path (see [Paths](#paths)). A field referencing a local asset - a node's parent, the node an asset attaches to - is the intra-bundle asset index of that asset. A shared asset that deforms or animates bones - a skin, a skeletal animation - names each bone, and the name binds to the node of that name in each bundle that uses it (see [Bones](#cpkgtransformnodedata-assettypetransformnode)). A placement that attaches into a nested instance names its target node by a nested node path (see [Attaching to Nested Instances](#attaching-to-nested-instances)). Records correspond to the descriptors in `CanvasCore.h`/`CanvasGfx.h`: `MeshDataDesc`, `TemplateMeshDesc`, `AnimationClipDesc`, and so on.
 
 ### Conventions
 
@@ -345,7 +340,7 @@ Every payload stores values in the Canvas engine's own conventions, so they need
 - `CpkgVertexTangent::XYZW[3]` is +1 or -1, and the bitangent is `XYZW[3] * cross(N, T)`.
 - Angles are radians and times are seconds.
 
-**Transforms.** Every transform a payload stores is a `CpkgTransform`. `CpkgTransformNodeData`, `CpkgImportNodeData`, `CpkgPlacementData`, and `CpkgMeshFieldData` use it for local transforms, `CpkgMeshSkinData` for bind poses, and an [animation track](#animation-tracks) animates one of a local transform's properties.
+**Transforms.** Every transform a payload stores is a `CpkgTransform`. `CpkgTransformNodeData`, `CpkgPlacementData`, and `CpkgMeshFieldData` use it for local transforms, `CpkgMeshSkinData` for bind poses, and an [animation track](#animation-tracks) animates one of a local transform's properties.
 
 ```cpp
 struct CpkgTransform
@@ -393,8 +388,6 @@ enum class AssetType : uint32_t
     Skybox            = 10,
     WorldSettings     = 11,  // see Worlds
     MeshInstance      = 12,
-    ImportNode        = 13,  // see Exports and Imports
-    ExportList        = 14,  // see Exports and Imports
     SkeletalAnimation = 17,  // see CpkgSkeletalAnimationData
     MeshField         = 18,  // see CpkgMeshFieldData
 };
@@ -563,42 +556,11 @@ struct CpkgTransformNodeData
 
 **Bones.** A **bone** is a node that a skin or a skeletal animation binds to: a rigid part of a character or a rig that moves as one body, such as a forearm. Its `LocalTransform` is its **rest transform**, and gives the position and rotation of its **joint**, the point it pivots about, such as the elbow. A [skin](#cpkgmeshskindata-assettypemeshskin) or a [skeletal animation](#cpkgskeletalanimationdata-assettypeskeletalanimation) names each of its bones, and each name binds to the `TransformNode` of that name in the bundle of the [mesh instance](#cpkgmeshinstancedata-assettypemeshinstance) or [clip](#cpkganimationclipdata-assettypeanimationclip) that uses it, so one skin or animation serves every bundle whose nodes carry its bone names.
 
-Content may attach to a bone, such as a sword in a hand or a helmet on a head. A **socket** is a child node of a bone, for content that sits at an offset from the bone, moves relative to it, or carries a name of its own, such as a grip exported as `Weapon_R`.
+Content may attach to a bone, such as a sword in a hand or a helmet on a head. A **socket** is a child node of a bone, for content that sits at an offset from the bone, moves relative to it, or carries a name of its own, such as a grip named `Weapon_R` that a placing bundle attaches a sword to.
 
 A node's name is the optional `name` it was appended with.
 
-A **node** is a `TransformNode` or an [`ImportNode`](#cpkgimportnodedata-assettypeimportnode). `MeshInstance`, `MeshField`, `Camera`, `Light`, and [`Placement`](#placements) assets each attach to one node through a `NodeIndex` field. A node may have any number of attachments, of any types, or none; a node with none is a pure transform, such as a pivot. `NodeIndex` is required, except that a placement's or a mesh field's may be `-1`, which makes it relative to the instance transform. Like every asset index, a `NodeIndex` references an earlier asset, so attachments are appended after the nodes they attach to.
-
-### CpkgImportNodeData (AssetType::ImportNode)
-
-A node that represents a node exported by a placed bundle (see [Exports and Imports](#exports-and-imports)).
-
-The payload is a `CpkgImportNodeData` header followed by a data area holding the export name.
-
-```cpp
-struct CpkgImportNodeData
-{
-    int32_t         PlacementIndex = -1;  // asset index of the Placement whose nested instance exports the node; required
-    uint32_t        Padding        = 0;
-    CpkgSpan<char>  ExportName;           // export name in the placed bundle's ExportList; required
-    CpkgTransform   LocalTransform;       // relative to the exported node (see Conventions)
-};
-```
-
-### CpkgExportListData (AssetType::ExportList)
-
-Lists the nodes a bundle exports (see [Exports and Imports](#exports-and-imports)). A bundle holds at most one `ExportList`.
-
-The payload is a `CpkgExportListData` header followed by a data area holding the node indices.
-
-```cpp
-struct CpkgExportListData
-{
-    CpkgSpan<int32_t>  NodeIndices;  // asset indices of exported nodes; each named
-};
-```
-
-Each listed node appears once. A node's export name is its asset name, so export names are unique within the bundle.
+A **node** is a `TransformNode`. `MeshInstance`, `MeshField`, `Camera`, `Light`, and [`Placement`](#placements) assets each attach to one node through a `NodeIndex` field. A node may have any number of attachments, of any types, or none; a node with none is a pure transform, such as a pivot. `NodeIndex` is required, except that a placement's or a mesh field's may be `-1`, which makes it relative to the instance transform. Like every asset index, a `NodeIndex` references an earlier asset, so attachments are appended after the nodes they attach to.
 
 ### CpkgMeshInstanceData (AssetType::MeshInstance)
 

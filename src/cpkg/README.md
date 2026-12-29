@@ -110,7 +110,7 @@ Rig/
 
 **File names.** A bundle's directory and an asset's files are named for the bundle or asset. Each character a file name cannot hold on common file systems, a directory name's final `.` or space, and each `%`, is written as `%` and the character's two hexadecimal digits; a name a file system reserves, such as `CON`, has its first character written that way. A file name already used in its directory, as the output's file system compares names, takes the smallest suffix `~2`, `~3`, and so on, before its extension, that makes it unique.
 
-**Packages it cannot unpack.** Some packages have no source that builds them, such as one whose assets are not in the order a build appends them, one with an import node whose placement is unnamed, or one with a light whose color has an alpha other than 1. `unpack` writes its files to a temporary directory beside the output, builds them, and moves them into place only when the build reproduces the package. Otherwise it writes nothing and reports each asset the source cannot reproduce, naming what it holds that no source expresses. Every package `cpkg` builds unpacks.
+**Packages it cannot unpack.** Some packages have no source that builds them, such as one whose assets are not in the order a build appends them, or one with a light whose color has an alpha other than 1. `unpack` writes its files to a temporary directory beside the output, builds them, and moves them into place only when the build reproduces the package. Otherwise it writes nothing and reports each asset the source cannot reproduce, naming what it holds that no source expresses. Every package `cpkg` builds unpacks.
 
 ### format
 
@@ -150,7 +150,7 @@ A path into another package is checked for what the package's names and asset ty
 - **The bundle.** The package has the bundle the path names. A bundle path in a placement or a world's `regions` names a bundle other than a world bundle, one that holds no `WorldSettings` asset.
 - **The asset.** An asset path names an asset of the type its field requires. An asset that an import of the named bundle builds is found once the build reads imports (see [Imports](#imports)); until then, a path into a bundle with imports that names no declared asset is accepted.
 
-The rules that depend on an asset's content, such as an image's shape, a skin's bones, a bundle's exports, and mobility, are checked within the package. A package listed by source is read through its Load stage alone. When that package's source has an error, the paths into it are not checked, and the first such path is reported as an error that names the package, so the package's own build or validation reports the cause.
+The rules that depend on an asset's content, such as an image's shape, a skin's bones, a placement's nested node path, and mobility, are checked within the package. A package listed by source is read through its Load stage alone. When that package's source has an error, the paths into it are not checked, and the first such path is reported as an error that names the package, so the package's own build or validation reports the cause.
 
 ### Imports
 

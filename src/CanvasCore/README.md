@@ -347,9 +347,11 @@ Handling these events is optional: polling an `XWorldRequest` and calling `GetAc
 
 ## Path Resolution
 
-The engine resolves each [path reference](../CanvasPkg/README.md#paths) in a package through the game session's built project: the path's package name resolves by CanvasProject's [package-name rules](../CanvasProject/README.md#package-names), its bundle and asset names resolve through that package's name directories, and the asset it names has the `AssetType` the path's field declares. [Export names](../CanvasPkg/README.md#exports-and-imports) resolve within the placed bundle's `ExportList`.
+The engine resolves each [path reference](../CanvasPkg/README.md#paths) in a package through the game session's built project: the path's package name resolves by CanvasProject's [package-name rules](../CanvasProject/README.md#package-names), its bundle and asset names resolve through that package's name directories, and the asset it names has the `AssetType` the path's field declares.
 
 A path that does not resolve, or resolves to an asset of another type, fails the load of the content that holds it: a world whose content holds one fails its request. A project build validates every path, so such a path means the project's package files differ from the ones the build validated together.
+
+**Nested node paths** resolve through the nested instances of the instance that holds the placement (see CanvasPkg's [Attaching to Nested Instances](../CanvasPkg/README.md#attaching-to-nested-instances)): each placement name finds the nested instance of that placement within the instance reached so far, and the last name finds the node of that name in the last instance reached. A nested node path that does not resolve fails the load of the content that holds the placement, as a path does. A package build validates the nested node paths that reach only bundles of its own package.
 
 **Bone names** resolve within the bundle that uses the skin or skeletal animation that holds them (see CanvasPkg's [Bones](../CanvasPkg/README.md#cpkgtransformnodedata-assettypetransformnode)): each names a `TransformNode` of that bundle. A skin bone whose name does not resolve fails the load of the content that holds the mesh instance, as a path does. A bone track whose name does not resolve is left out of its clip, and the load logs it, so the clip plays on the bones it does resolve. A package build validates the bone names of the skins and skeletal animations in its own package.
 
@@ -366,19 +368,18 @@ Package content becomes engine objects through [templates](#assets). A bundle th
 | `Camera`, `Light` | `XCamera`, `XLight` on their nodes |
 | `Material`, `Image` | `XGfxMaterial`, `XGfxSurface` |
 | `MeshField` | `XMeshField` on its node, drawing the `MeshData`'s `XGfxMeshData` at each of its transforms |
-| `Placement` | A world object, a nested instance of the placed bundle's template, attached to the placement's node |
+| `Placement` | A world object named after the placement, a nested instance of the placed bundle's template, attached to what the placement attaches to |
 | `MeshSkin` | The skin of each `XMeshInstance` that draws with it: the nodes its mesh instance binds its bones to, with their inverse bind matrices |
 | `AnimationClip`, with the `SkeletalAnimation` assets it binds | An animation clip, whose node tracks and bound bone tracks animate their nodes, played through each instance's `XAnimationController` |
 | `WorldSettings` | The world's settings: its background and skyboxes, and the camera that first shows it |
 
 `XSceneGraph::EmplaceWorldObject` instantiates the template it is given, making the instance's world object in the scene graph, at the top level. Its root node, node 0, is the **instance root**, and template node `i` is its node `i + 1`, so the template's top-level nodes are children of the instance root. The world object holds the instance's animation controller when the template has animation clips. The app attaches the world object where it belongs, or leaves it at the top level.
 
-An instance root's local transform is the instance's instance transform, and the bundle's nodes and attachments that are relative to the instance transform are on the instance root. A nested instance's world object is attached to its placement's node, with the placement's `Transform`. A world bundle's or world region's world object is top-level, with the identity transform.
+An instance root's local transform is the instance's instance transform, and the bundle's nodes and attachments that are relative to the instance transform are on the instance root. A nested instance's world object is attached, with the placement's `Transform`, to what its placement attaches to: a node of the world object of the instance holding the placement, its instance root, or the node of another nested instance's world object that the placement's nested node path names. A nested instance's world object has its placement's name, and is unnamed when its placement is. A world bundle's or world region's world object is top-level, with the identity transform.
 
 `XWorldObjectTemplate` covers a bundle's node hierarchy, meshes, materials, textures, cameras, lights, skins, and animation clips. A bundle's other structure extends it:
 
 - **Placements**: nested instances, instantiated with the instance that holds them, each as its own world object.
-- **Exports and import nodes**: an import node resolves to the exported node of its placement's nested instance.
 - **Mesh fields**: an `XMeshField` groups its transforms into spatial clusters, each with its own bounds, so the world culls a field cluster by cluster and the renderer draws the visible clusters with GPU instancing. Entries beyond the field's cull distance from the camera are not drawn.
 - **Mobility**: each node's effective [mobility](../CanvasPkg/README.md#mobility), which the world uses to treat static content as fixed.
 - **Shared assets across bundles**: an `XWorldObjectTemplate` holds the GPU resources of its own bundle, where a shared asset may be referenced from any bundle of any package in the project.
