@@ -4,3 +4,6 @@ install
 # Copilot workspace instructions
 .github/instructions/
 .github/prompts/
+
+# Claude workspace
+.claude/
