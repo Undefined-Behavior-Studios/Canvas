@@ -220,24 +220,13 @@ void CSceneGraph::EraseObject(size_t index)
 //------------------------------------------------------------------------------------------------
 Gem::Result CSceneGraph::AttachObject(CWorldObject *pObject, CWorldObject *pParentObject, uint32_t node, bool keepWorldTransform)
 {
-    if (!pParentObject)
+    if (pParentObject->GetSceneGraphImpl() != this)
     {
-        if (node != 0)
-        {
-            Canvas::LogError(m_pEngine->GetLogger(), "XWorldObject::Move: node %u with no world object; the top level is (nullptr, 0)", node);
-            return Gem::Result::InvalidArg;
-        }
+        Canvas::LogError(m_pEngine->GetLogger(), "XWorldObject::Attach: the world object is in another scene graph");
+        return Gem::Result::InvalidArg;
     }
-    else
-    {
-        if (pParentObject->GetSceneGraphImpl() != this)
-        {
-            Canvas::LogError(m_pEngine->GetLogger(), "XWorldObject::Move: the world object is in another scene graph");
-            return Gem::Result::InvalidArg;
-        }
-        if (!pParentObject->CheckNode(node, "Move"))
-            return Gem::Result::InvalidArg;
-    }
+    if (!pParentObject->CheckNode(node, "Attach"))
+        return Gem::Result::InvalidArg;
 
     // The new parent is neither the world object nor a world object attached to it
     for (CWorldObject *pAbove = pParentObject; pAbove; pAbove = pAbove->GetParentObject())
@@ -245,7 +234,7 @@ Gem::Result CSceneGraph::AttachObject(CWorldObject *pObject, CWorldObject *pPare
         if (pAbove == pObject)
         {
             Canvas::LogError(m_pEngine->GetLogger(),
-                "XWorldObject::Move: the world object is this one or attached to it");
+                "XWorldObject::Attach: the world object is this one or attached to it");
             return Gem::Result::InvalidArg;
         }
     }
@@ -254,9 +243,7 @@ Gem::Result CSceneGraph::AttachObject(CWorldObject *pObject, CWorldObject *pPare
     Transform local = pObject->GetNodeTransform(0);
     if (keepWorldTransform)
     {
-        const Math::FloatMatrix4x4 parentGlobal = pParentObject
-            ? pParentObject->GetComposedGlobalMatrix(node)
-            : Math::IdentityMatrix<float, 4, 4>();
+        const Math::FloatMatrix4x4 parentGlobal = pParentObject->GetComposedGlobalMatrix(node);
         local = TransformFromMatrix(pObject->GetComposedGlobalMatrix(0) * Math::AffineInverse(parentGlobal));
     }
 
@@ -272,6 +259,20 @@ Gem::Result CSceneGraph::AttachObject(CWorldObject *pObject, CWorldObject *pPare
     if (keepWorldTransform)
         pObject->SetNodeTransform(0, local);
     return Gem::Result::Success;
+}
+
+//------------------------------------------------------------------------------------------------
+void CSceneGraph::DetachObject(CWorldObject *pObject, bool keepWorldTransform)
+{
+    // The local transform that keeps the root node's world matrix
+    const Transform local = keepWorldTransform
+        ? TransformFromMatrix(pObject->GetComposedGlobalMatrix(0))
+        : pObject->GetNodeTransform(0);
+
+    pObject->AttachTo(nullptr, 0); // allocates only to attach to a world object
+    pObject->SetRemovalPending(false);
+    if (keepWorldTransform)
+        pObject->SetNodeTransform(0, local);
 }
 
 //------------------------------------------------------------------------------------------------

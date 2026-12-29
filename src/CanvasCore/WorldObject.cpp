@@ -409,14 +409,25 @@ GEMMETHODIMP_(XSceneElement *) CWorldObject::GetElement(uint32_t index)
 }
 
 //------------------------------------------------------------------------------------------------
-GEMMETHODIMP CWorldObject::Move(XWorldObject *pObject, uint32_t node, bool keepWorldTransform)
+GEMMETHODIMP CWorldObject::Attach(XWorldObject *pObject, uint32_t node, bool keepWorldTransform)
 {
-    if (pObject && pObject->GetEngine() != m_pEngine)
+    if (!pObject)
     {
-        Canvas::LogError(m_pEngine->GetLogger(), "XWorldObject::Move: the world object was created by another engine");
+        Canvas::LogError(m_pEngine->GetLogger(), "XWorldObject::Attach: no world object");
+        return Gem::Result::BadPointer;
+    }
+    if (pObject->GetEngine() != m_pEngine)
+    {
+        Canvas::LogError(m_pEngine->GetLogger(), "XWorldObject::Attach: the world object was created by another engine");
         return Gem::Result::InvalidArg;
     }
     return m_pSceneGraph->AttachObject(this, static_cast<CWorldObject *>(pObject), node, keepWorldTransform);
+}
+
+//------------------------------------------------------------------------------------------------
+GEMMETHODIMP_(void) CWorldObject::Detach(bool keepWorldTransform)
+{
+    m_pSceneGraph->DetachObject(this, keepWorldTransform);
 }
 
 //------------------------------------------------------------------------------------------------

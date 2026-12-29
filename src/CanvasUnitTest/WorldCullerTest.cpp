@@ -234,7 +234,7 @@ TEST(WorldCullerTest, WorldObjectsInactiveQueuedAndDeleted)
     MakeLight(MakeNode(platform, kOrigin), LightType::Point, 1.0f);
     EXPECT_TRUE(Succeeded(f.pWorld->GetSceneGraph()->EmplaceWorldObject(nullptr, "Rider", &pRider)));
     auto pRiderMesh = MakeMesh(NodeReference{ pRider, 0 }, pTriangle);
-    EXPECT_TRUE(Succeeded(pRider->Move(pObject, 0, false)));
+    EXPECT_TRUE(Succeeded(pRider->Attach(pObject, 0, false)));
     EXPECT_EQ(f.pCuller->GetMeshCount(), 3u);
     EXPECT_EQ(f.pCuller->GetLightCount(), 1u);
     Found found = Query(*f.pCuller);
@@ -275,11 +275,11 @@ TEST(WorldCullerTest, ReparentingWithinTheGraph)
     auto back = MakeNode(f.Root, kBehind);
     Gem::TGemPtr<XWorldObject> pRider;
     EXPECT_TRUE(Succeeded(f.pWorld->GetSceneGraph()->EmplaceWorldObject(nullptr, "Rider", &pRider)));
-    EXPECT_TRUE(Succeeded(pRider->Move(front.pObject, front.Index, false)));
+    EXPECT_TRUE(Succeeded(pRider->Attach(front.pObject, front.Index, false)));
     auto pMesh = MakeMesh(NodeReference{ pRider, 0 }, MakeTriangle(f.pDevice, kOrigin));
     EXPECT_TRUE(Contains(Query(*f.pCuller).Meshes, pMesh.Get()));
 
-    EXPECT_TRUE(Succeeded(pRider->Move(back.pObject, back.Index, false)));
+    EXPECT_TRUE(Succeeded(pRider->Attach(back.pObject, back.Index, false)));
     EXPECT_EQ(f.pCuller->GetMeshCount(), 1u);
     EXPECT_FALSE(Contains(Query(*f.pCuller).Meshes, pMesh.Get()));
 }

@@ -103,9 +103,12 @@ public:
 
     XGfxDevice *GetDevice() const { return m_pDevice.Get(); }
 
-    // Attaches one of this scene graph's world objects to node node of pParent, or to the top
-    // level when pParent is nullptr and node is 0, for XWorldObject::Move.
+    // Attaches one of this scene graph's world objects to node node of pParent, for
+    // XWorldObject::Attach.
     Gem::Result AttachObject(CWorldObject *pObject, CWorldObject *pParent, uint32_t node, bool keepWorldTransform);
+
+    // Returns one of this scene graph's world objects to the top level, for XWorldObject::Detach.
+    void DetachObject(CWorldObject *pObject, bool keepWorldTransform);
 
     // Whether pObject, one of this scene graph's world objects, is active and not queued for deletion.
     bool IsObjectActive(const CWorldObject *pObject) const

@@ -964,7 +964,7 @@ XGameSession : public XObject
 struct
 XWorldObject : public XObject
 {
-    GEM_INTERFACE_DECLARE(XWorldObject, 0x2DD0AA2ED0A8E252);
+    GEM_INTERFACE_DECLARE(XWorldObject, 0x2A5A5008241F9A7C);
 
     // Returns a weak pointer to the scene graph the world object is in.
     GEMMETHOD_(XSceneGraph *, GetSceneGraph)() = 0;
@@ -1015,11 +1015,16 @@ XWorldObject : public XObject
     // Attaches the world object to node node of pObject, a world object in the same scene graph:
     // its root node's parent becomes that node, keeping either the root node's local transform
     // or its world transform.  Neither world object's nodes change, and the world objects
-    // attached to its nodes move with it.  Move(nullptr, 0, keepWorldTransform) returns it to
-    // the top level.  Returns Gem::Result::InvalidArg when pObject is nullptr and node is not 0,
-    // pObject was created by another engine or is in another scene graph, node is not one of
-    // pObject's nodes, or pObject is this world object or attached to it, directly or in turn.
-    GEMMETHOD(Move)(_In_opt_ XWorldObject *pObject, uint32_t node, bool keepWorldTransform) = 0;
+    // attached to its nodes move with it.  Returns Gem::Result::BadPointer when pObject is
+    // nullptr, or Gem::Result::InvalidArg when pObject was created by another engine or is in
+    // another scene graph, node is not one of pObject's nodes, or pObject is this world object
+    // or attached to it, directly or in turn.
+    GEMMETHOD(Attach)(_In_ XWorldObject *pObject, uint32_t node, bool keepWorldTransform) = 0;
+
+    // Returns the world object to the top level: its root node has no parent, keeping either
+    // the root node's local transform or its world transform.  The world objects attached to
+    // its nodes move with it.
+    GEMMETHOD_(void, Detach)(bool keepWorldTransform) = 0;
 
     // Sets *ppObject to a weak pointer to the world object this one is attached to, and *pNode
     // to the index of the node it is attached to, its root node's parent; nullptr and 0 at the

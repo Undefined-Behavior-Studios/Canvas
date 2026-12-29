@@ -1,8 +1,8 @@
 # XWorldObject
 
-The identity and state of something in a world, such as an instance of a [world object template](XWorldObjectTemplate.md). A world object holds its [nodes](../../src/CanvasCore/README.md#worlds-and-world-objects), packed into arrays: each a name, a local transform, and the index of its parent node, ordered parents first and addressed by index, so the world object composes their global matrices in one pass. Node 0 is its root node, whose transform is the world object's, and whose parent is a node of another world object, or none at the top level. Nodes are never removed or reparented, so an index stays valid for the world object's whole life. The scene elements on its nodes, its cameras, lights, mesh instances, and skeleton instances, belong to it for their whole lives. Its scene graph retains it, and it retains its scene elements.
+The identity and state of something in a world, such as an instance of a [world object template](XWorldObjectTemplate.md). A world object holds its [nodes](../../src/CanvasCore/README.md#worlds-and-world-objects), packed into arrays: each a name, a local transform, and the index of its parent node, ordered parents first and addressed by index, so the world object composes their global matrices in one pass. Node 0 is its root node, whose transform is the world object's, and whose parent is a node of another world object, or none at the top level. Nodes are never removed or reparented, so an index stays valid for the world object's whole life. The scene elements on its nodes, its cameras, lights, and mesh instances, belong to it for their whole lives. Its scene graph retains it, and it retains its scene elements.
 
-Inherits `XObject`. Made in a world's scene graph by [`XSceneGraph::EmplaceWorldObject`](XSceneGraph.md#emplaceworldobject), and in that scene graph until it deletes it, after [`XSceneGraph::RemoveWorldObject`](XSceneGraph.md#removeworldobject) or when its world is destroyed. A world object moves itself, and its scene graph activates, names, and removes it. A world object is an [event source](XEventSource.md), which `QueryInterface` returns; its callback thread is its world's. A world object raises events only while it is active and not queued for deletion, and holds the handlers added to it at any time.
+Inherits `XObject`. Made in a world's scene graph by [`XSceneGraph::EmplaceWorldObject`](XSceneGraph.md#emplaceworldobject), and in that scene graph until it deletes it, after [`XSceneGraph::RemoveWorldObject`](XSceneGraph.md#removeworldobject) or when its world is destroyed. A world object attaches and detaches itself, and its scene graph activates, names, and removes it. A world object is an [event source](XEventSource.md), which `QueryInterface` returns; its callback thread is its world's. A world object raises events only while it is active and not queued for deletion, and holds the handlers added to it at any time.
 
 ## Scene Graph
 
@@ -14,17 +14,22 @@ XSceneGraph *GetSceneGraph();
 
 Returns a weak pointer to the [scene graph](XSceneGraph.md) the world object is in, or `nullptr` once its scene graph has deleted it.
 
-### Move
+### Attach, Detach
 
 ```cpp
-Gem::Result Move(XWorldObject *pObject, uint32_t node, bool keepWorldTransform);
+Gem::Result Attach(XWorldObject *pObject, uint32_t node, bool keepWorldTransform);
+void Detach(bool keepWorldTransform);
 ```
 
-[Attaches](../../src/CanvasCore/README.md#worlds-and-world-objects) the world object to node `node` of `pObject`, a world object in the same scene graph: its root node's parent becomes that node. `Move(nullptr, 0, keepWorldTransform)` returns it to the top level, where its root node has no parent. When `keepWorldTransform` is true, the root node's local transform changes so that its global matrix stays the same, except for any shear, which a `Transform` cannot hold; otherwise its local transform stays the same. Neither world object's nodes change, and the world objects attached to the world object's nodes move with it. Activation is unchanged. A world object due for removal that `Move` moves, such as from a handler of its [`ParentRemoved`](XSceneGraph.md#events) event, is not queued, and a queued world object that `Move` moves stays queued.
+`Attach` [attaches](../../src/CanvasCore/README.md#worlds-and-world-objects) the world object to node `node` of `pObject`, a world object in the same scene graph: its root node's parent becomes that node. `Detach` returns it to the top level, where its root node has no parent. When `keepWorldTransform` is true, the root node's local transform changes so that its global matrix stays the same, except for any shear, which a `Transform` cannot hold; otherwise its local transform stays the same. Neither world object's nodes change, and the world objects attached to the world object's nodes move with it. Activation is unchanged. A world object due for removal that `Attach` or `Detach` places, such as from a handler of its [`ParentRemoved`](XSceneGraph.md#events) event, is not queued, and a queued world object that they place stays queued.
+
+`Attach` returns:
 
 | Result        | When                                                                                                     |
 |---------------|----------------------------------------------------------------------------------------------------------|
-| `InvalidArg`  | `pObject` is `nullptr` and `node` is not 0; `pObject` was created by another engine or is in another scene graph; `node` is not one of `pObject`'s nodes; or `pObject` is this world object or attached to it, directly or in turn |
+| `BadPointer`  | `pObject` is `nullptr` |
+| `InvalidArg`  | `pObject` was created by another engine or is in another scene graph; `node` is not one of `pObject`'s nodes; or `pObject` is this world object or attached to it, directly or in turn |
+| `OutOfMemory` | `pObject` could not list the world object as attached to it; nothing changes |
 
 ### GetParent
 
@@ -32,7 +37,7 @@ Gem::Result Move(XWorldObject *pObject, uint32_t node, bool keepWorldTransform);
 void GetParent(XWorldObject **ppObject, uint32_t *pNode);
 ```
 
-Gives where the world object is attached: `*ppObject` receives a weak pointer to the world object it is attached to, and `*pNode` the index of that world object's node, its root node's parent. A top-level world object gives `nullptr` and 0, as [`Move`](#move) takes them. Either pointer may be `nullptr`. To walk up from a node, follow [`GetNodeParent`](#getnodecount-getnodename-getnodeparent) to node 0, then `GetParent` to the world object it is attached to, until `GetParent` gives `nullptr`.
+Gives where the world object is attached: `*ppObject` receives a weak pointer to the world object it is attached to, and `*pNode` the index of that world object's node, its root node's parent. A top-level world object gives `nullptr` and 0. Either pointer may be `nullptr`. To walk up from a node, follow [`GetNodeParent`](#getnodecount-getnodename-getnodeparent) to node 0, then `GetParent` to the world object it is attached to, until `GetParent` gives `nullptr`.
 
 ## Nodes
 
