@@ -205,12 +205,12 @@ enum class AnimationInterpolation : uint32_t
 
 struct AnimationTrackDesc
 {
-    AnimationValueType          ValueType     = AnimationValueType::Float;
-    AnimationInterpolation      Interpolation = AnimationInterpolation::Linear;
-    const float*                pTimes        = nullptr;
-    const float*                pValues       = nullptr;
-    const float*                pCoefficients = nullptr;
-    uint32_t                    KeyCount      = 0;
+    AnimationValueType              ValueType       = AnimationValueType::Float;
+    const float*                    pTimes          = nullptr;
+    const float*                    pValues         = nullptr;
+    const AnimationInterpolation*   pInterpolations = nullptr;
+    const float*                    pTangents       = nullptr;
+    uint32_t                        KeyCount        = 0;
 };
 
 struct AnimationClipDesc
@@ -225,18 +225,18 @@ struct AnimationClipDesc
 
 A `pAnimationClips` entry is a clip of `Duration` seconds with `TrackCount` tracks, in which track `i` drives the animation target `pTrackTargets[i]`, whose value type is the track's. While a clip plays, each target takes the value of the track that drives it, and a target the clip has no track for takes its starting value.
 
-A value of a type with N components is N consecutive floats, and `AnimationValueComponents(type)` returns N. A track has `KeyCount` keys: `pTimes` holds their times, in seconds from the start of the clip, in nondecreasing order, and `pValues` their values. Before the first key, the value is the first key's, and after the last key, the last key's. Two keys at the same time make the value change at that time to the later key's value. Between two keys, `Interpolation` gives the value:
+A value of a type with N components is N consecutive floats, and `AnimationValueComponents(type)` returns N. A track has `KeyCount` keys: `pTimes` holds their times, in seconds from the start of the clip, in nondecreasing order, and `pValues` their values. Before the first key, the value is the first key's, and after the last key, the last key's. Two keys at the same time make the value change at that time to the later key's value. `pInterpolations` holds one interpolation per key, or is `nullptr` when every key's is `Linear`, and key `i`'s interpolation gives the value between keys `i` and `i + 1`, with `d = Time[i + 1] - Time[i]` and `u = (t - Time[i]) / d`:
 
-| Interpolation | Value between keys `i` and `i + 1`                                                                         |
-|---------------|------------------------------------------------------------------------------------------------------------|
-| `Linear`      | Linear from key `i`'s value to key `i + 1`'s; spherical linear for a `Quaternion`                           |
-| `Step`        | Key `i`'s value                                                                                            |
-| `Cubic`       | `Value[i] + C1 * u + C2 * u^2 + C3 * u^3`, with `u = (t - Time[i]) / (Time[i + 1] - Time[i])`             |
+| Key `i`'s interpolation | Value between keys `i` and `i + 1` |
+|---|---|
+| `Linear` | Linear from key `i`'s value to key `i + 1`'s; spherical linear for a `Quaternion` |
+| `Step` | Key `i`'s value |
+| `Cubic` | The cubic Hermite curve, component by component: `h00(u) * Value[i] + h10(u) * d * Out[i] + h01(u) * Value[i + 1] + h11(u) * d * In[i + 1]`; for a `Quaternion`, normalized |
 
-A `Cubic` track's `pCoefficients` holds C1, C2, and C3, each a value, for each of its `KeyCount - 1` segments in order. A `Quaternion` track is not `Cubic`.
+The Hermite basis functions are `h00(u) = 2u^3 - 3u^2 + 1`, `h10(u) = u^3 - 2u^2 + u`, `h01(u) = -2u^3 + 3u^2`, and `h11(u) = u^3 - u^2`. `pTangents` holds two tangents per key, each a value: its `In` tangent, then its `Out` tangent, each the value's rate of change in units per second. A track with a `Cubic` key has `pTangents`; a track with none needs none.
 
 | Result       | When                                                                                                                                                  |
 |--------------|-------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `BadPointer` | `TrackCount` is not 0 and `pTracks` or `pTrackTargets` is `nullptr`, or a track with keys has no `pTimes` or `pValues`, or a `Cubic` track with more than one key has no `pCoefficients` |
-| `InvalidArg` | A track's value type or interpolation is outside its enum, a `Quaternion` track is `Cubic`, a track's times are out of order, a track's value type is not its target's, or two tracks drive one target |
+| `BadPointer` | `TrackCount` is not 0 and `pTracks` or `pTrackTargets` is `nullptr`, or a track with keys has no `pTimes` or `pValues`, or a track with a `Cubic` key has no `pTangents` |
+| `InvalidArg` | A track's value type or one of its interpolations is outside its enum, a track's times are out of order, a track's value type is not its target's, or two tracks drive one target |
 | `OutOfRange` | A track's target names no animation target                                                                                                            |

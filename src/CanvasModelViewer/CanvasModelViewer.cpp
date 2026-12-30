@@ -265,7 +265,7 @@ class CApp
     Gem::TGemPtr<Canvas::XWorldObjectTemplate> m_pTemplate;
     Gem::TGemPtr<Canvas::XWorldObject> m_pInstance;
     Gem::TGemPtr<Canvas::XAnimationController> m_pAnimCtrl;
-    bool m_inBindPose = true;
+    bool m_inRestPose = true;
 
     // Camera controller state
     float m_CameraYaw = 0.0f;    // Radians, around world Z (up)
@@ -301,10 +301,10 @@ class CApp
         if (!m_pAnimText) return;
         char buf[256];
         const bool hasClips = m_pAnimCtrl && m_pAnimCtrl->GetClipCount() > 0;
-        if (m_inBindPose || !hasClips)
+        if (m_inRestPose || !hasClips)
         {
             const char* hint = hasClips ? "  (Enter = next)" : "";
-            snprintf(buf, sizeof(buf), "Animation: Bind Pose%s", hint);
+            snprintf(buf, sizeof(buf), "Animation: Rest Pose%s", hint);
             m_pAnimText->SetText(buf);
         }
         else
@@ -600,13 +600,13 @@ class CApp
         if (Canvas::XAnimationController *pAnimCtrl = pInstance->GetAnimationController())
         {
             m_pAnimCtrl = pAnimCtrl;
-            m_pAnimCtrl->ResetToBindPose();
-            m_inBindPose = true;
+            m_pAnimCtrl->ResetToRestPose();
+            m_inRestPose = true;
         }
         else
         {
             m_pAnimCtrl = nullptr;
-            m_inBindPose = true;
+            m_inRestPose = true;
         }
 
         // -----------------------------------------------------------------
@@ -1058,12 +1058,12 @@ public:
             // Enter cycles through available animation clips
             if (hasFocus && m_pInput->IsKeyPressed(Key::Enter) && m_pAnimCtrl)
             {
-                if (m_inBindPose)
+                if (m_inRestPose)
                 {
                     if (m_pAnimCtrl->GetClipCount() > 0)
                     {
                         if (Gem::Succeeded(m_pAnimCtrl->Play(0, 0.2f)))
-                            m_inBindPose = false;
+                            m_inRestPose = false;
                     }
                 }
                 else
@@ -1071,8 +1071,8 @@ public:
                     const uint32_t next = m_pAnimCtrl->GetActiveClipIndex() + 1;
                     if (next >= m_pAnimCtrl->GetClipCount())
                     {
-                        m_pAnimCtrl->ResetToBindPose();
-                        m_inBindPose = true;
+                        m_pAnimCtrl->ResetToRestPose();
+                        m_inRestPose = true;
                     }
                     else
                     {

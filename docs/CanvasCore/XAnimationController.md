@@ -40,13 +40,13 @@ void Stop();
 
 Stops playback, leaving the targets at their current values and ending any cross-fade. The active clip and time are unchanged.
 
-### ResetToBindPose
+### ResetToRestPose
 
 ```cpp
-void ResetToBindPose();
+void ResetToRestPose();
 ```
 
-Stops playback and sets every target to its value at instantiation.
+Stops playback and sets every target to its value at instantiation: each node's local transform to its rest transform, and each `Value` target to zero.
 
 ### Update
 

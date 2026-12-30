@@ -1729,6 +1729,7 @@ Gem::Result BuildWorldObjectTemplate(
     std::deque<std::vector<uint32_t>>                   indexStorage;
     std::deque<std::vector<float>>                      floatStorage;
     std::deque<std::vector<Canvas::AnimationTrackDesc>> trackStorage;
+    std::deque<std::vector<AnimationInterpolation>>     interpolationStorage;
 
     // -----------------------------------------------------------------
     // Textures: invoke the caller's loader for each referenced image.
@@ -2079,11 +2080,12 @@ Gem::Result BuildWorldObjectTemplate(
                         packed.push_back(v[static_cast<int>(c)]);
 
                 Canvas::AnimationTrackDesc td{};
-                td.ValueType     = valueType;
-                td.Interpolation = srcTrack.Interpolation;
-                td.pTimes        = srcTrack.Times.data();
-                td.pValues       = packed.data();
-                td.KeyCount      = static_cast<uint32_t>(srcTrack.Times.size());
+                td.ValueType = valueType;
+                td.pTimes    = srcTrack.Times.data();
+                td.pValues   = packed.data();
+                td.KeyCount  = static_cast<uint32_t>(srcTrack.Times.size());
+                if (srcTrack.Interpolation != AnimationInterpolation::Linear)
+                    td.pInterpolations = interpolationStorage.emplace_back(srcTrack.Times.size(), srcTrack.Interpolation).data();
                 trackDescs.push_back(td);
                 trackTargets.push_back(it->second);
             }

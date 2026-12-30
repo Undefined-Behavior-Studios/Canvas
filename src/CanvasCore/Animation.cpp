@@ -82,7 +82,9 @@ void CAnimationController::EvaluateTrack(const AnimTrack& track, float t, Math::
     const float* v1 = values + next * n;
     const float u = (t - times[prev]) / (times[next] - times[prev]);
 
-    switch (track.Interpolation)
+    const AnimationInterpolation interpolation =
+        track.Interpolations.empty() ? AnimationInterpolation::Linear : track.Interpolations[prev];
+    switch (interpolation)
     {
     case AnimationInterpolation::Step:
         LoadValue(v0, n, out);
@@ -90,9 +92,20 @@ void CAnimationController::EvaluateTrack(const AnimTrack& track, float t, Math::
 
     case AnimationInterpolation::Cubic:
     {
-        const float* c = track.Coefficients.data() + prev * 3 * n;
+        // Key k's In tangent is at Tangents[2kn], and its Out tangent n floats later.
+        const float d = times[next] - times[prev];
+        const float* out0 = track.Tangents.data() + (2 * prev + 1) * n;
+        const float* in1  = track.Tangents.data() + 2 * next * n;
+        const float u2 = u * u;
+        const float u3 = u2 * u;
+        const float h00 = 2.0f * u3 - 3.0f * u2 + 1.0f;
+        const float h10 = u3 - 2.0f * u2 + u;
+        const float h01 = -2.0f * u3 + 3.0f * u2;
+        const float h11 = u3 - u2;
         for (uint32_t i = 0; i < n; ++i)
-            out[i] = v0[i] + u * (c[i] + u * (c[n + i] + u * c[2 * n + i]));
+            out[i] = h00 * v0[i] + h10 * d * out0[i] + h01 * v1[i] + h11 * d * in1[i];
+        if (track.ValueType == AnimationValueType::Quaternion)
+            out = Math::FloatQuaternion(out[0], out[1], out[2], out[3]).Normalize();
         break;
     }
 
@@ -320,7 +333,7 @@ GEMMETHODIMP_(void) CAnimationController::Stop()
     m_BlendTime     = 0.0f;
 }
 
-GEMMETHODIMP_(void) CAnimationController::ResetToBindPose()
+GEMMETHODIMP_(void) CAnimationController::ResetToRestPose()
 {
     ApplyValues(m_BindValues);
     m_IsPlaying     = false;

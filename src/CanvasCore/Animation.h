@@ -67,10 +67,10 @@ struct AnimTarget
 struct AnimTrack
 {
     AnimationValueType      ValueType     = AnimationValueType::Float3;
-    AnimationInterpolation  Interpolation = AnimationInterpolation::Linear;
     std::vector<float>      Times;          // ascending
     std::vector<float>      Values;         // packed, one value per time
-    std::vector<float>      Coefficients;   // Cubic only: packed C1, C2, C3 per segment
+    std::vector<AnimationInterpolation> Interpolations;     // one per key; empty when every key is Linear
+    std::vector<float>      Tangents;       // packed In, Out per key; empty when no key is Cubic
 };
 
 struct CAnimationClip
@@ -211,7 +211,7 @@ public:
     GEMMETHOD(Play)(uint32_t clipIndex, float blendDuration) final;
     GEMMETHOD(PlayByName)(const char * clipName, float blendDuration) final;
     GEMMETHOD_(void, Stop)() final;
-    GEMMETHOD_(void, ResetToBindPose)() final;
+    GEMMETHOD_(void, ResetToRestPose)() final;
 
     GEMMETHOD_(uint32_t, GetTargetCount)() final { return static_cast<uint32_t>(m_Targets.size()); }
     GEMMETHOD(GetTargetValue)(uint32_t targetIndex, _Out_ float *pValue, uint32_t count) final;

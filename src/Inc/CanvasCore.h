@@ -502,12 +502,12 @@ enum class AnimationTargetType : uint32_t
     Value           = 3,    // ValueType: a value the application reads from the controller
 };
 
-// How a track's value changes between two keys.
+// How a track's value changes from a key to the next.
 enum class AnimationInterpolation : uint32_t
 {
     Linear = 0,     // linear; spherical linear for Quaternion
-    Step   = 1,     // holds each key's value until the next key
-    Cubic  = 2,     // a cubic polynomial per segment, from the track's coefficients
+    Step   = 1,     // holds the key's value until the next key
+    Cubic  = 2,     // a cubic Hermite segment from the two keys' tangents
 };
 
 // One animation target of a template.
@@ -518,23 +518,25 @@ struct AnimationTargetDesc
     AnimationValueType          ValueType     = AnimationValueType::Float;  // Value targets only
 };
 
-// The keys of one animated value.  Values and coefficients are packed: each takes as many
-// floats as ValueType has components.  Key times are in nondecreasing order, and two keys at the
-// same time make the value change instantly at that time, to the later key's value.  The value
-// at a time before the first key is the first key's value, and after the last key, the last key's.
+// The keys of one animated value.  Values and tangents are packed: each takes as many floats as
+// ValueType has components.  Key times are in nondecreasing order, and two keys at the same time
+// make the value change instantly at that time, to the later key's value.  The value at a time
+// before the first key is the first key's value, and after the last key, the last key's.
 //
-// A Cubic track's segment i runs from key i to key i + 1.  With u = (t - Time[i]) /
-// (Time[i + 1] - Time[i]), its value is Value[i] + C1 * u + C2 * u^2 + C3 * u^3.
-// pCoefficients holds C1, C2, C3 for each segment in order: KeyCount - 1 segments of three
-// values each.
+// Segment i runs from key i to key i + 1, and key i's interpolation gives its value.  A Cubic
+// segment, with d = Time[i + 1] - Time[i] and u = (t - Time[i]) / d, is
+// h00(u) * Value[i] + h10(u) * d * Out[i] + h01(u) * Value[i + 1] + h11(u) * d * In[i + 1],
+// component by component, with the Hermite basis h00 = 2u^3 - 3u^2 + 1, h10 = u^3 - 2u^2 + u,
+// h01 = -2u^3 + 3u^2, and h11 = u^3 - u^2; a Quaternion's is then normalized.  A tangent is
+// its value's rate of change in units per second.
 struct AnimationTrackDesc
 {
-    AnimationValueType          ValueType     = AnimationValueType::Float;
-    AnimationInterpolation      Interpolation = AnimationInterpolation::Linear;
-    const float*                pTimes        = nullptr;    // KeyCount entries, seconds from clip start, in order
-    const float*                pValues       = nullptr;    // KeyCount values
-    const float*                pCoefficients = nullptr;    // Cubic only: 3 * (KeyCount - 1) values
-    uint32_t                    KeyCount      = 0;
+    AnimationValueType              ValueType       = AnimationValueType::Float;
+    const float*                    pTimes          = nullptr;  // KeyCount entries, seconds from clip start, in order
+    const float*                    pValues         = nullptr;  // KeyCount values
+    const AnimationInterpolation*   pInterpolations = nullptr;  // KeyCount entries; nullptr = every key Linear
+    const float*                    pTangents       = nullptr;  // 2 * KeyCount values: each key's In, then its Out; required only when a key is Cubic
+    uint32_t                        KeyCount        = 0;
 };
 
 // One animation clip.  Track i drives the template's animation target pTrackTargets[i], whose
@@ -565,7 +567,7 @@ static constexpr uint32_t InvalidClipIndex = UINT32_MAX;
 // makes it cheap to have many instances of one template animating independently - e.g. a
 // hillside of windmills or a hallway of zombies each at a different point in the same clip.
 //
-// Supports immediate clip switching and cross-fade blending.  ResetToBindPose restores
+// Supports immediate clip switching and cross-fade blending.  ResetToRestPose restores
 // everything it animates to its value at instantiation (useful for editing tools and
 // debugging).
 //------------------------------------------------------------------------------------------------
@@ -591,7 +593,7 @@ XAnimationController : public XObject
     GEMMETHOD_(void, Stop)() = 0;           // freeze at current pose
 
     // Restore everything the controller animates to its value at instantiation time.
-    GEMMETHOD_(void, ResetToBindPose)() = 0;
+    GEMMETHOD_(void, ResetToRestPose)() = 0;
 
     // The template's animation targets, by index.  GetTargetValue writes the target's value as last
     // applied by the controller, or its value at instantiation before then, to pValue: count
