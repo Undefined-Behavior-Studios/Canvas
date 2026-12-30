@@ -646,22 +646,18 @@ TEST_F(CpkgBuild, WritesBundleStructure)
               "light": { "type": "spot", "color": [1, 0.5, 0.25], "castsShadows": true } }
           ]
         }
-      ],
-      "exports": ["Hand_R"]
+      ]
     },
     { "name": "Sword", "meshes": { "Blade": { "groups": [ { "positions": [0, 0, 0], "normals": [0, 0, 1] } ] } } },
     {
       "name": "Camp",
-      "importNodes": [
-        { "name": "Armed", "placement": "Goblin1", "export": "Hand_R", "rotation": { "degrees": [0, 0, 90] },
-          "placements": [ { "name": "Sword1", "bundle": "Sword" } ] }
-      ],
       "nodes": [
         { "name": "Fire", "meshFields": [ { "mesh": "Sword/Blade", "transforms": [ {}, { "translation": [1, 0, 0] } ] } ],
           "placements": [ { "name": "Lamp", "bundle": "Levels/Sword", "translation": [0, 0, 2] } ] }
       ],
       "placements": [
-        { "name": "Goblin1", "bundle": "Goblin", "mobility": "movable", "translation": [12, 4, 0] },
+        { "name": "Goblin1", "bundle": "Goblin", "mobility": "movable", "translation": [12, 4, 0],
+          "placements": [ { "name": "Sword1", "bundle": "Sword", "node": "Hand_R", "rotation": { "degrees": [0, 0, 90] } } ] },
         { "bundle": "Others/Trees" }
       ],
       "meshFields": [ { "name": "Grass", "mesh": "Sword/Blade", "cullDistance": 60, "transforms": [ { "translation": [1, 2, 0] } ] } ]
@@ -691,12 +687,12 @@ TEST_F(CpkgBuild, WritesBundleStructure)
     };
 
     // The shared assets, then the hierarchy in pre-order: a node, then its children. Then each
-    // kind of attachment in the order of its nodes, then the exports.
+    // kind of attachment in the order of its nodes.
     expectAssets(0, {
         { AssetType::MeshData, "Body" }, { AssetType::MeshSkin, "Skin" },
         { AssetType::TransformNode, "Goblin" }, { AssetType::TransformNode, "Hips" }, { AssetType::TransformNode, "Hand_R" },
         { AssetType::TransformNode, "Eyes" }, { AssetType::MeshInstance, "" }, { AssetType::MeshInstance, "" },
-        { AssetType::MeshInstance, "" }, { AssetType::Camera, "" }, { AssetType::Light, "" }, { AssetType::ExportList, "" },
+        { AssetType::MeshInstance, "" }, { AssetType::Camera, "" }, { AssetType::Light, "" },
     });
     {
         const CPayload payload(reader, 0, 2);
@@ -752,26 +748,22 @@ TEST_F(CpkgBuild, WritesBundleStructure)
         EXPECT_EQ(light.Flags, CpkgLightFlags::Enabled | CpkgLightFlags::CastsShadows);
         EXPECT_EQ(light.Range, 100.0f);
     }
-    {
-        const CPayload payload(reader, 0, 11);
-        const std::span<const int32_t> nodes = payload.Elements<CpkgExportListData>(payload.Header<CpkgExportListData>().NodeIndices);
-        ASSERT_EQ(nodes.size(), 1u);
-        EXPECT_EQ(nodes[0], 4);
-    }
 
     expectAssets(1, { { AssetType::MeshData, "Blade" } });
 
-    // The bundle's nodes, then its placements, each placement followed by the import nodes that
-    // name it; then the mesh fields attached to nodes, then the bundle's own.
+    // The bundle's nodes, then its placements, each placement followed by the placements that
+    // attach into its nested instance; then the mesh fields attached to nodes, then the bundle's own.
     expectAssets(2, {
         { AssetType::TransformNode, "Fire" }, { AssetType::Placement, "Lamp" }, { AssetType::Placement, "Goblin1" },
-        { AssetType::ImportNode, "Armed" }, { AssetType::Placement, "Sword1" }, { AssetType::Placement, "" },
+        { AssetType::Placement, "Sword1" }, { AssetType::Placement, "" },
         { AssetType::MeshField, "" }, { AssetType::MeshField, "Grass" },
     });
     {
         const CPayload payload(reader, 2, 1);
         const CpkgPlacementData &lamp = payload.Header<CpkgPlacementData>();
         EXPECT_EQ(lamp.NodeIndex, 0);
+        EXPECT_EQ(lamp.PlacementIndex, -1);
+        EXPECT_EQ(lamp.TargetNode.Count, 0u);
         EXPECT_EQ(lamp.Mobility, CpkgMobility::Static);
         EXPECT_EQ(payload.Text<CpkgPlacementData>(lamp.Bundle), "Levels/Sword");
         EXPECT_EQ(lamp.Transform.Translation[2], 2.0f);
@@ -784,22 +776,22 @@ TEST_F(CpkgBuild, WritesBundleStructure)
         EXPECT_EQ(goblin.Transform.Translation[0], 12.0f);
     }
     {
+        // A placement in a placement's placements attaches into its nested instance.
         const CPayload payload(reader, 2, 3);
-        const CpkgImportNodeData &armed = payload.Header<CpkgImportNodeData>();
-        EXPECT_EQ(armed.PlacementIndex, 2);
-        EXPECT_EQ(payload.Text<CpkgImportNodeData>(armed.ExportName), "Hand_R");
-        EXPECT_NEAR(armed.LocalTransform.Rotation[2], 0.70710678f, 1e-6f);
-        EXPECT_NEAR(armed.LocalTransform.Rotation[3], 0.70710678f, 1e-6f);
+        const CpkgPlacementData &sword = payload.Header<CpkgPlacementData>();
+        EXPECT_EQ(sword.NodeIndex, -1);
+        EXPECT_EQ(sword.PlacementIndex, 2);
+        EXPECT_EQ(payload.Text<CpkgPlacementData>(sword.TargetNode), "Hand_R");
+        EXPECT_NEAR(sword.Transform.Rotation[2], 0.70710678f, 1e-6f);
+        EXPECT_NEAR(sword.Transform.Rotation[3], 0.70710678f, 1e-6f);
     }
     {
-        const CPayload payload(reader, 2, 4);
-        EXPECT_EQ(payload.Header<CpkgPlacementData>().NodeIndex, 3);
-        const CPayload trees(reader, 2, 5);
+        const CPayload trees(reader, 2, 4);
         EXPECT_EQ(trees.Header<CpkgPlacementData>().NodeIndex, -1);
         EXPECT_EQ(trees.Text<CpkgPlacementData>(trees.Header<CpkgPlacementData>().Bundle), "Others/Trees");
     }
     {
-        const CPayload payload(reader, 2, 6);
+        const CPayload payload(reader, 2, 5);
         const CpkgMeshFieldData &fire = payload.Header<CpkgMeshFieldData>();
         EXPECT_EQ(fire.NodeIndex, 0);
         EXPECT_EQ(fire.CullDistance, 0.0f);
@@ -810,7 +802,7 @@ TEST_F(CpkgBuild, WritesBundleStructure)
         EXPECT_EQ(transforms[1].Scale[0], 1.0f);
     }
     {
-        const CPayload payload(reader, 2, 7);
+        const CPayload payload(reader, 2, 6);
         const CpkgMeshFieldData &grass = payload.Header<CpkgMeshFieldData>();
         EXPECT_EQ(grass.NodeIndex, -1);
         EXPECT_EQ(grass.CullDistance, 60.0f);
@@ -954,15 +946,9 @@ TEST_F(CpkgBuild, ReportsClipAndWorldErrors)
         "Lock": { "tracks": [
           { "bone": "Still", "property": "rotation", "times": [0], "values": [0, 0, 0, 1] },
           { "bone": "Gone", "property": "rotation", "times": [0], "values": [0, 0, 0, 1] },
-          { "bone": "Handle", "property": "rotation", "times": [0], "values": [0, 0, 0, 1] },
           { "bone": "Pin1", "property": "rotation", "times": [0], "values": [0, 0, 0, 1] } ] }
       },
-      "placements": [ { "name": "Pin1", "bundle": "Pin", "mobility": "movable" }, { "name": "Pin2", "bundle": "Pin" }, { "name": "Peg1", "bundle": "Peg" } ],
-      "importNodes": [
-        { "name": "Handle", "placement": "Pin1", "export": "Tip", "children": [ { "name": "Knob1" } ] },
-        { "placement": "Pin2", "export": "Tip", "children": [ { "name": "Knob2" } ] },
-        { "placement": "Peg1", "export": "Tip", "children": [ { "name": "Knob3" } ] }
-      ],
+      "placements": [ { "name": "Pin1", "bundle": "Pin", "mobility": "movable" } ],
       "nodes": [
         { "name": "Frame", "children": [ { "name": "Sock", "mobility": "movable" } ] },
         { "name": "Still" }
@@ -972,21 +958,16 @@ TEST_F(CpkgBuild, ReportsClipAndWorldErrors)
           "tracks": [
             { "node": "Still", "property": "rotation", "times": [0], "values": [0, 0, 0, 1] },
             { "node": "Sock", "property": "rotation", "times": [0], "values": [0, 0, 0, 1] },
-            { "node": "Handle", "property": "rotation", "times": [0], "values": [0, 0, 0, 1] },
             { "node": "Pin1", "property": "rotation", "times": [0], "values": [0, 0, 0, 1] },
             { "node": "Gone", "property": "scale", "times": [1, 0], "values": [1, 1, 1, 1, 1, 1] },
-            { "node": "Knob1", "property": "scale", "times": [0], "values": [1, 1, 1] },
-            { "node": "Knob2", "property": "scale", "times": [0], "values": [1, 1, 1] },
-            { "node": "Knob3", "property": "scale", "times": [0], "values": [1, 1, 1] },
-            { "node": "Knob1", "property": "scale", "times": [0], "values": [1, 1, 1] }
+            { "node": "Sock", "property": "rotation", "times": [0], "values": [0, 0, 0, 1] }
           ],
           "skeletalAnimations": ["Open", "Reopen", "Lock", "Still"]
         },
         "Remote": { "skeletalAnimations": ["Others/Rigs/Wave"] }
       }
     },
-    { "name": "Pin", "nodes": [ { "name": "Tip", "mobility": "movable" } ], "exports": ["Tip"] },
-    { "name": "Peg", "nodes": [ { "name": "Tip" } ], "exports": ["Tip"] },
+    { "name": "Pin", "nodes": [ { "name": "Tip", "mobility": "movable" } ] },
     {
       "name": "Arena",
       "nodes": [ { "name": "Plain" } ],
@@ -1005,30 +986,25 @@ TEST_F(CpkgBuild, ReportsClipAndWorldErrors)
     EXPECT_TRUE(MatchesSchema(CanvasSchema::PackageSource, "levels.cpkg.json"));
     EXPECT_EQ(result.Status, CpkgTool::kExitError);
 
-    // Knob1 moves with its placement and Knob2 with the node it is under, which its placed
-    // bundle exports; Knob3 moves with neither.
     EXPECT_EQ(result.Err,
-        "levels.cpkg.json:29:23: error: the clip animates \"Still\", whose effective mobility is not \"movable\" [/bundles/0/clips/Swing/tracks/0/node]\n"
-        "levels.cpkg.json:31:23: error: \"Handle\" is an import node, which a clip track cannot animate [/bundles/0/clips/Swing/tracks/2/node]\n"
-        "levels.cpkg.json:32:23: error: \"Pin1\" is a placement, not a node [/bundles/0/clips/Swing/tracks/3/node]\n"
-        "levels.cpkg.json:33:23: error: the bundle has no node \"Gone\" [/bundles/0/clips/Swing/tracks/4/node]\n"
-        "levels.cpkg.json:33:61: error: expected nondecreasing times; key 1 is earlier than key 0 [/bundles/0/clips/Swing/tracks/4/times]\n"
-        "levels.cpkg.json:36:23: error: the clip animates \"Knob3\", whose effective mobility is not \"movable\" [/bundles/0/clips/Swing/tracks/7/node]\n"
-        "levels.cpkg.json:37:23: error: the clip already has a \"scale\" track for \"Knob1\" [/bundles/0/clips/Swing/tracks/8/node]\n"
-        "levels.cpkg.json:39:42: error: the clip already animates \"scale\" of \"Sock\" [/bundles/0/clips/Swing/skeletalAnimations/1]\n"
-        "levels.cpkg.json:39:52: error: the animation animates \"Still\", whose effective mobility is not \"movable\" [/bundles/0/clips/Swing/skeletalAnimations/2]\n"
-        "levels.cpkg.json:39:52: error: the clip already animates \"rotation\" of \"Still\" [/bundles/0/clips/Swing/skeletalAnimations/2]\n"
-        "levels.cpkg.json:39:52: warning: the animation's bone \"Gone\" names no node of the bundle; the clip leaves out its track [/bundles/0/clips/Swing/skeletalAnimations/2]\n"
-        "levels.cpkg.json:39:52: error: the animation's bone \"Handle\" names an import node, which cannot be a bone [/bundles/0/clips/Swing/skeletalAnimations/2]\n"
-        "levels.cpkg.json:39:52: error: the animation's bone \"Pin1\" names a placement, not a node [/bundles/0/clips/Swing/skeletalAnimations/2]\n"
-        "levels.cpkg.json:39:60: error: the bundle has no asset \"Still\" [/bundles/0/clips/Swing/skeletalAnimations/3]\n"
-        "levels.cpkg.json:41:19: error: a clip that binds a skeletal animation in another package needs \"duration\" [/bundles/0/clips/Remote]\n"
-        "levels.cpkg.json:50:34: error: \"Arena\" is a world bundle, which a bundle path cannot name [/bundles/3/world/regions/0/region]\n"
-        "levels.cpkg.json:50:53: error: expected \"min\" <= \"max\" on every axis [/bundles/3/world/regions/0/bounds]\n"
-        "levels.cpkg.json:50:107: error: the package has no bundle \"Nowhere\" [/bundles/3/world/regions/1/region]\n"
-        "levels.cpkg.json:51:22: error: \"Door/Open\" is a skeletal animation, not a skybox [/bundles/3/world/skyboxes/0]\n"
-        "levels.cpkg.json:52:26: error: \"Night\" is not one of the world's \"skyboxes\" [/bundles/3/world/defaultSkybox]\n"
-        "levels.cpkg.json:53:25: error: the node \"Plain\" has no \"camera\" [/bundles/3/world/activeCamera]\n");
+        "levels.cpkg.json:23:23: error: the clip animates \"Still\", whose effective mobility is not \"movable\" [/bundles/0/clips/Swing/tracks/0/node]\n"
+        "levels.cpkg.json:25:23: error: \"Pin1\" is a placement, not a node [/bundles/0/clips/Swing/tracks/2/node]\n"
+        "levels.cpkg.json:26:23: error: the bundle has no node \"Gone\" [/bundles/0/clips/Swing/tracks/3/node]\n"
+        "levels.cpkg.json:26:61: error: expected nondecreasing times; key 1 is earlier than key 0 [/bundles/0/clips/Swing/tracks/3/times]\n"
+        "levels.cpkg.json:27:23: error: the clip already has a \"rotation\" track for \"Sock\" [/bundles/0/clips/Swing/tracks/4/node]\n"
+        "levels.cpkg.json:29:42: error: the clip already animates \"scale\" of \"Sock\" [/bundles/0/clips/Swing/skeletalAnimations/1]\n"
+        "levels.cpkg.json:29:52: error: the animation animates \"Still\", whose effective mobility is not \"movable\" [/bundles/0/clips/Swing/skeletalAnimations/2]\n"
+        "levels.cpkg.json:29:52: error: the clip already animates \"rotation\" of \"Still\" [/bundles/0/clips/Swing/skeletalAnimations/2]\n"
+        "levels.cpkg.json:29:52: warning: the animation's bone \"Gone\" names no node of the bundle; the clip leaves out its track [/bundles/0/clips/Swing/skeletalAnimations/2]\n"
+        "levels.cpkg.json:29:52: error: the animation's bone \"Pin1\" names a placement, not a node [/bundles/0/clips/Swing/skeletalAnimations/2]\n"
+        "levels.cpkg.json:29:60: error: the bundle has no asset \"Still\" [/bundles/0/clips/Swing/skeletalAnimations/3]\n"
+        "levels.cpkg.json:31:19: error: a clip that binds a skeletal animation in another package needs \"duration\" [/bundles/0/clips/Remote]\n"
+        "levels.cpkg.json:39:34: error: \"Arena\" is a world bundle, which a bundle path cannot name [/bundles/2/world/regions/0/region]\n"
+        "levels.cpkg.json:39:53: error: expected \"min\" <= \"max\" on every axis [/bundles/2/world/regions/0/bounds]\n"
+        "levels.cpkg.json:39:107: error: the package has no bundle \"Nowhere\" [/bundles/2/world/regions/1/region]\n"
+        "levels.cpkg.json:40:22: error: \"Door/Open\" is a skeletal animation, not a skybox [/bundles/2/world/skyboxes/0]\n"
+        "levels.cpkg.json:41:26: error: \"Night\" is not one of the world's \"skyboxes\" [/bundles/2/world/defaultSkybox]\n"
+        "levels.cpkg.json:42:25: error: the node \"Plain\" has no \"camera\" [/bundles/2/world/activeCamera]\n");
 }
 
 //------------------------------------------------------------------------------------------------
@@ -1052,17 +1028,20 @@ TEST_F(CpkgBuild, ReportsBundleStructureErrors)
         { "name": "Plain", "meshInstances": [ { "mesh": "Skin", "skin": "Tail" } ] }
       ],
       "placements": [ { "name": "Spot", "bundle": "Goblin" }, { "bundle": "Arena" }, { "bundle": "Nowhere" }, { "bundle": "Levels/Camp" } ],
-      "meshFields": [ { "mesh": "Skin", "transforms": [ { "rotation": [0, 0, 0.7071, 0.7071] } ] } ],
-      "exports": ["Rig", "Spot", "Missing"]
+      "meshFields": [ { "mesh": "Skin", "transforms": [ { "rotation": [0, 0, 0.7071, 0.7071] } ] } ]
     },
     {
       "name": "Camp",
-      "placements": [ { "name": "G", "bundle": "Goblin" } ],
-      "importNodes": [
-        { "placement": "G", "export": "Hand" },
-        { "placement": "Fire", "export": "Rig" },
-        { "placement": "Nope", "export": "Rig" },
-        { "name": "Loop", "placement": "Inner", "export": "Rig", "placements": [ { "name": "Inner", "bundle": "Sword" } ] }
+      "placements": [
+        { "name": "G", "bundle": "Goblin", "placements": [
+          { "bundle": "Sword", "node": "Hand" },
+          { "bundle": "Sword", "node": "Spot" },
+          { "bundle": "Sword", "node": "Rig/Tip" },
+          { "bundle": "Sword", "node": "Spot/Rig" },
+          { "bundle": "Sword", "node": "Spot/Nowhere/Rig" },
+          { "name": "Loop", "bundle": "Sword", "node": "Root", "placements": [ { "bundle": "Sword", "node": "Hilt" } ] }
+        ] },
+        { "bundle": "Others/Goblin", "placements": [ { "bundle": "Sword", "node": "Anything" } ] }
       ],
       "nodes": [ { "name": "Fire", "meshInstances": [ { "mesh": "Goblin/Body", "skin": "Goblin/Tail" } ] } ]
     },
@@ -1088,14 +1067,13 @@ TEST_F(CpkgBuild, ReportsBundleStructureErrors)
         "levels.cpkg.json:18:123: error: \"Levels/Camp\" places this bundle, directly or through the bundles it places [/bundles/0/placements/3/bundle]\n"
         "levels.cpkg.json:19:33: error: \"Skin\" is a skin, not a mesh [/bundles/0/meshFields/0/mesh]\n"
         "levels.cpkg.json:19:71: error: expected a unit quaternion; its squared length is 0.999981 [/bundles/0/meshFields/0/transforms/0/rotation]\n"
-        "levels.cpkg.json:20:26: error: \"Spot\" is a placement, not a node [/bundles/0/exports/1]\n"
-        "levels.cpkg.json:20:34: error: the bundle has no node \"Missing\" [/bundles/0/exports/2]\n"
-        "levels.cpkg.json:24:48: error: \"Goblin\" places this bundle, directly or through the bundles it places [/bundles/1/placements/0/bundle]\n"
-        "levels.cpkg.json:26:39: error: the bundle \"Goblin\" exports no node \"Hand\" [/bundles/1/importNodes/0/export]\n"
-        "levels.cpkg.json:27:24: error: \"Fire\" is a node, not a placement [/bundles/1/importNodes/1/placement]\n"
-        "levels.cpkg.json:28:24: error: the bundle has no placement \"Nope\" [/bundles/1/importNodes/2/placement]\n"
-        "levels.cpkg.json:29:40: error: the placement \"Inner\" attaches within this import node [/bundles/1/importNodes/3/placement]\n"
-        "levels.cpkg.json:31:88: error: the skin's bone \"Loop\" names an import node, which cannot be a bone [/bundles/1/nodes/0/meshInstances/0/skin]\n");
+        "levels.cpkg.json:24:34: error: \"Goblin\" places this bundle, directly or through the bundles it places [/bundles/1/placements/0/bundle]\n"
+        "levels.cpkg.json:25:40: error: the bundle \"Goblin\" has no node \"Hand\" [/bundles/1/placements/0/placements/0/node]\n"
+        "levels.cpkg.json:26:40: error: \"Spot\" of the bundle \"Goblin\" is a placement, not a node [/bundles/1/placements/0/placements/1/node]\n"
+        "levels.cpkg.json:27:40: error: \"Rig\" of the bundle \"Goblin\" is a node, not a placement [/bundles/1/placements/0/placements/2/node]\n"
+        "levels.cpkg.json:29:40: error: the bundle \"Goblin\" has no placement \"Nowhere\" [/bundles/1/placements/0/placements/4/node]\n"
+        "levels.cpkg.json:30:109: error: the bundle \"Sword\" has no node \"Hilt\" [/bundles/1/placements/0/placements/5/placements/0/node]\n"
+        "levels.cpkg.json:34:88: error: the skin's bone \"Loop\" names a placement, not a node [/bundles/1/nodes/0/meshInstances/0/skin]\n");
 }
 
 //------------------------------------------------------------------------------------------------

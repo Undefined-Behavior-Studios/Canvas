@@ -646,6 +646,16 @@ private:
         return ReadPath(value, pointer, 2, pPath);
     }
 
+    bool ReadNodePath(const Json &value, const std::string &pointer, SourceString *pPath)
+    {
+        if (!ReadString(value, pointer, pPath))
+            return false;
+        if (PathNameCount(pPath->Text) >= 1)
+            return true;
+        Error(value, pointer, "expected a nested node path: names separated by '/'");
+        return false;
+    }
+
     using StringReader = bool (CSourceLoader::*)(const Json &, const std::string &, SourceString *);
 
     void ReadOptionalString(const Json &object, const char *key, const std::string &pointer, StringReader read, std::optional<SourceString> *pString)
@@ -1021,7 +1031,7 @@ private:
         pBundle->Where = At(value, pointer);
         if (!ExpectObject(value, pointer,
             { "name", "images", "materials", "meshes", "skins", "skeletalAnimations", "skyboxes", "nodes",
-              "placements", "meshFields", "importNodes", "clips", "exports", "world", "imports" },
+              "placements", "meshFields", "clips", "world", "imports" },
             { "name" }))
         {
             return;
@@ -1040,22 +1050,13 @@ private:
         });
         ReadOptionalList(value, "placements", pointer, [&](const Json &entry, const std::string &entryPointer)
         {
-            ReadPlacement(entry, entryPointer, &pBundle->Placements.emplace_back());
+            ReadPlacement(entry, entryPointer, false, &pBundle->Placements.emplace_back());
         });
         ReadOptionalList(value, "meshFields", pointer, [&](const Json &entry, const std::string &entryPointer)
         {
             ReadMeshField(entry, entryPointer, &pBundle->MeshFields.emplace_back());
         });
-        ReadOptionalList(value, "importNodes", pointer, [&](const Json &entry, const std::string &entryPointer)
-        {
-            ReadImportNode(entry, entryPointer, &pBundle->ImportNodes.emplace_back());
-        });
         ReadAssetMap(value, "clips", pointer, &pBundle->Clips, &CSourceLoader::ReadClip);
-        if (Member(value, "exports"))
-        {
-            pBundle->Exports.emplace();
-            ReadUniqueNames(value, "exports", pointer, "is already exported", &CSourceLoader::ReadName, &*pBundle->Exports);
-        }
         if (const Json *pWorld = Member(value, "world"))
             ReadWorld(*pWorld, Child(pointer, "world"), &pBundle->World.emplace());
         ReadOptionalList(value, "imports", pointer, [&](const Json &entry, const std::string &entryPointer)
@@ -1324,7 +1325,7 @@ private:
     //--------------------------------------------------------------------------------------------
     // Bundle structure
 
-    // Reads the attachment members of a node, an import node, or an edit.
+    // Reads the attachment members of a node or an edit.
     void ReadAttachments(const Json &object, const std::string &pointer, bool edit, SourceAttachments *pAttachments)
     {
         ReadOptionalList(object, "meshInstances", pointer, [&](const Json &entry, const std::string &entryPointer)
@@ -1361,7 +1362,7 @@ private:
 
         ReadOptionalList(object, "placements", pointer, [&](const Json &entry, const std::string &entryPointer)
         {
-            ReadPlacement(entry, entryPointer, &pAttachments->Placements.emplace_back());
+            ReadPlacement(entry, entryPointer, false, &pAttachments->Placements.emplace_back());
         });
 
         ReadOptionalList(object, "children", pointer, [&](const Json &entry, const std::string &entryPointer)
@@ -1386,34 +1387,29 @@ private:
         ReadAttachments(value, pointer, false, &pNode->Attachments);
     }
 
-    void ReadImportNode(const Json &value, const std::string &pointer, SourceImportNode *pNode)
+    // A placement, which holds "node" when it is in a placement's placements, and only then.
+    void ReadPlacement(const Json &value, const std::string &pointer, bool attached, SourcePlacement *pPlacement)
     {
-        pNode->Where = At(value, pointer);
-        if (!ExpectObject(value, pointer,
-            { "name", "placement", "export", "translation", "rotation", "scale", "meshInstances", "meshFields",
-              "camera", "light", "placements", "children" },
-            { "placement", "export" }))
+        pPlacement->Where = At(value, pointer);
+        if (attached)
+        {
+            if (!ExpectObject(value, pointer, { "name", "bundle", "mobility", "translation", "rotation", "scale", "node", "placements" }, { "bundle", "node" }))
+                return;
+            ReadOptionalString(value, "node", pointer, &CSourceLoader::ReadNodePath, &pPlacement->Node);
+        }
+        else if (!ExpectObject(value, pointer, { "name", "bundle", "mobility", "translation", "rotation", "scale", "placements" }, { "bundle" }))
         {
             return;
         }
-
-        ReadOptionalString(value, "name", pointer, &CSourceLoader::ReadName, &pNode->Name);
-        ReadRequiredString(value, "placement", pointer, &CSourceLoader::ReadName, &pNode->Placement);
-        ReadRequiredString(value, "export", pointer, &CSourceLoader::ReadName, &pNode->Export);
-        ReadTransformMembers(value, pointer, &pNode->Transform);
-        ReadAttachments(value, pointer, false, &pNode->Attachments);
-    }
-
-    void ReadPlacement(const Json &value, const std::string &pointer, SourcePlacement *pPlacement)
-    {
-        pPlacement->Where = At(value, pointer);
-        if (!ExpectObject(value, pointer, { "name", "bundle", "mobility", "translation", "rotation", "scale" }, { "bundle" }))
-            return;
 
         ReadOptionalString(value, "name", pointer, &CSourceLoader::ReadName, &pPlacement->Name);
         ReadRequiredString(value, "bundle", pointer, &CSourceLoader::ReadBundlePath, &pPlacement->Bundle);
         ReadOptionalEnum(value, "mobility", pointer, kMobilities, std::optional(CpkgMobility::Static), &pPlacement->Mobility);
         ReadTransformMembers(value, pointer, &pPlacement->Transform);
+        ReadOptionalList(value, "placements", pointer, [&](const Json &entry, const std::string &entryPointer)
+        {
+            ReadPlacement(entry, entryPointer, true, &pPlacement->Placements.emplace_back());
+        });
     }
 
     void ReadMeshField(const Json &value, const std::string &pointer, SourceMeshField *pField)

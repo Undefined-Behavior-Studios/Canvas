@@ -98,8 +98,6 @@ enum class AssetType : uint32_t
     Skybox            = 10,
     WorldSettings     = 11,  // see Worlds
     MeshInstance      = 12,
-    ImportNode        = 13,  // see Exports and Imports
-    ExportList        = 14,  // see Exports and Imports
     SkeletalAnimation = 17,  // see CpkgSkeletalAnimationData
     MeshField         = 18,  // see CpkgMeshFieldData
 };
@@ -203,10 +201,13 @@ enum class CpkgMobility : uint32_t
 
 struct CpkgPlacementData
 {
-    int32_t                  NodeIndex = -1;                   // asset index of the node this placement attaches to; -1 = instance transform
-    CpkgMobility             Mobility  = CpkgMobility::Static; // mobility of the nested instance's instance transform
-    CpkgSpan<char>           Bundle;                           // bundle path to the placed bundle; required
-    CpkgTransform            Transform;                        // relative to NodeIndex
+    int32_t         NodeIndex      = -1;                    // asset index of the node of this bundle the placement attaches to; -1 = none
+    int32_t         PlacementIndex = -1;                    // asset index of the placement whose nested instance holds TargetNode; -1 = none
+    CpkgSpan<char>  TargetNode;                             // nested node path within PlacementIndex's nested instance; required with PlacementIndex, empty otherwise
+    CpkgSpan<char>  Bundle;                                 // bundle path to the placed bundle; required
+    CpkgMobility    Mobility       = CpkgMobility::Static;  // mobility of the nested instance's instance transform
+    CpkgTransform   Transform;                              // relative to what the placement attaches to
+    uint32_t        Padding        = 0;
 };
 
 struct CpkgWorldRegionRef
@@ -229,19 +230,6 @@ struct CpkgTransformNodeData
     int32_t         ParentIndex = -1;                    // asset index of the parent node; -1 = instance transform
     CpkgMobility    Mobility    = CpkgMobility::Static;  // inherited by descendants
     CpkgTransform   LocalTransform;                      // relative to the parent node; a bone's rest transform
-};
-
-struct CpkgImportNodeData
-{
-    int32_t         PlacementIndex = -1;  // asset index of the Placement whose nested instance exports the node; required
-    uint32_t        Padding        = 0;
-    CpkgSpan<char>  ExportName;           // export name in the placed bundle's ExportList; required
-    CpkgTransform   LocalTransform;       // relative to the exported node
-};
-
-struct CpkgExportListData
-{
-    CpkgSpan<int32_t>  NodeIndices;  // asset indices of exported nodes; each named
 };
 
 //------------------------------------------------------------------------------------------------
@@ -530,8 +518,9 @@ CPKG_ASSERT_ON_DISK(CpkgTransform,
     &CpkgTransform::Scale, &CpkgTransform::Rotation, &CpkgTransform::Translation);
 CPKG_ASSERT_ON_DISK(CpkgAABB, &CpkgAABB::Min, &CpkgAABB::Max);
 CPKG_ASSERT_ON_DISK(CpkgPlacementData,
-    &CpkgPlacementData::NodeIndex, &CpkgPlacementData::Mobility,
-    &CpkgPlacementData::Bundle, &CpkgPlacementData::Transform);
+    &CpkgPlacementData::NodeIndex, &CpkgPlacementData::PlacementIndex,
+    &CpkgPlacementData::TargetNode, &CpkgPlacementData::Bundle,
+    &CpkgPlacementData::Mobility, &CpkgPlacementData::Transform, &CpkgPlacementData::Padding);
 CPKG_ASSERT_ON_DISK(CpkgWorldRegionRef,
     &CpkgWorldRegionRef::Region, &CpkgWorldRegionRef::StreamingBounds);
 CPKG_ASSERT_ON_DISK(CpkgWorldSettingsData,
@@ -541,10 +530,6 @@ CPKG_ASSERT_ON_DISK(CpkgWorldSettingsData,
 CPKG_ASSERT_ON_DISK(CpkgTransformNodeData,
     &CpkgTransformNodeData::ParentIndex, &CpkgTransformNodeData::Mobility,
     &CpkgTransformNodeData::LocalTransform);
-CPKG_ASSERT_ON_DISK(CpkgImportNodeData,
-    &CpkgImportNodeData::PlacementIndex, &CpkgImportNodeData::Padding,
-    &CpkgImportNodeData::ExportName, &CpkgImportNodeData::LocalTransform);
-CPKG_ASSERT_ON_DISK(CpkgExportListData, &CpkgExportListData::NodeIndices);
 CPKG_ASSERT_ON_DISK(CpkgMeshInstanceData,
     &CpkgMeshInstanceData::NodeIndex, &CpkgMeshInstanceData::Padding,
     &CpkgMeshInstanceData::MeshData, &CpkgMeshInstanceData::Skin);

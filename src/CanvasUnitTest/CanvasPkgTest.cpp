@@ -48,10 +48,8 @@ TEST(CanvasPkg, SharedAssetTypes)
         AssetType::SkeletalAnimation, AssetType::Skybox,
     };
     const AssetType local[] = {
-        AssetType::TransformNode, AssetType::Placement, AssetType::ImportNode,
-        AssetType::MeshInstance, AssetType::MeshField,
-        AssetType::Camera, AssetType::Light, AssetType::AnimationClip, AssetType::ExportList,
-        AssetType::WorldSettings,
+        AssetType::TransformNode, AssetType::Placement, AssetType::MeshInstance, AssetType::MeshField,
+        AssetType::Camera, AssetType::Light, AssetType::AnimationClip, AssetType::WorldSettings,
     };
 
     for (AssetType type : shared)
@@ -65,11 +63,11 @@ TEST(CanvasPkg, SharedAssetTypes)
 TEST(CanvasPkg, DefaultsZeroEveryPadding)
 {
     // Padding members default to zero, so a struct built from its defaults writes zero bytes there.
-    CpkgImportNodeData importNode;
+    CpkgPlacementData placement;
     CpkgMaterialData material{};
     CpkgImageData image{};
     CpkgSkyboxData skybox{};
-    EXPECT_EQ(importNode.Padding, 0u);
+    EXPECT_EQ(placement.Padding, 0u);
     EXPECT_EQ(material.Padding, 0u);
     EXPECT_EQ(image.Padding, 0u);
     EXPECT_EQ(skybox.Padding, 0u);

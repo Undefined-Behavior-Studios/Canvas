@@ -391,23 +391,20 @@ private:
             return Append(asset.Type, name, encoder, header);
         }
 
-        case AssetType::ImportNode:
-        {
-            const SourceImportNode &node = SourceOf<SourceImportNode>(asset);
-            CEncoder<CpkgImportNodeData> encoder;
-            CpkgImportNodeData header;
-            header.PlacementIndex = asset.Reference;
-            header.ExportName = encoder.AppendText(node.Export.Text);
-            header.LocalTransform = ToCpkgTransform(node.Transform);
-            return Append(asset.Type, name, encoder, header);
-        }
-
         case AssetType::Placement:
         {
             const SourcePlacement &placement = SourceOf<SourcePlacement>(asset);
             CEncoder<CpkgPlacementData> encoder;
             CpkgPlacementData header;
-            header.NodeIndex = asset.Reference;
+            if (placement.Node)
+            {
+                header.PlacementIndex = asset.Reference;
+                header.TargetNode = encoder.AppendText(placement.Node->Text);
+            }
+            else
+            {
+                header.NodeIndex = asset.Reference;
+            }
             header.Mobility = placement.Mobility.value_or(CpkgMobility::Static);
             header.Bundle = encoder.AppendText(placement.Bundle.Text);
             header.Transform = ToCpkgTransform(placement.Transform);
@@ -462,17 +459,6 @@ private:
 
         case AssetType::WorldSettings:
             return WriteWorld(layout, asset, name);
-
-        case AssetType::ExportList:
-        {
-            CEncoder<CpkgExportListData> encoder;
-            std::vector<int32_t> nodes;
-            for (const SourceString &exported : SourceOf<std::vector<SourceString>>(asset))
-                nodes.push_back(layout.FindNamed(exported.Text)->Index);
-            CpkgExportListData header;
-            header.NodeIndices = encoder.Append(nodes);
-            return Append(asset.Type, name, encoder, header);
-        }
 
         default:
             return Canvas::CpkgResult::Fail;

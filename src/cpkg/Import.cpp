@@ -201,11 +201,6 @@ void CImportBuilder::AddNodes(std::vector<SourceNode> roots)
     if (m_Import.Parent)
     {
         SourceNode *pParent = FindNode(m_Bundle.Nodes, m_Import.Parent->Text);
-        for (size_t i = 0; !pParent && i < m_Bundle.ImportNodes.size(); ++i)
-        {
-            SourceImportNode &importNode = m_Bundle.ImportNodes[i];
-            pParent = FindNode(importNode.Attachments.Children, m_Import.Parent->Text);
-        }
         if (!pParent)
         {
             Error(m_Import.Parent->Where, "the bundle has no node " + Quoted(m_Import.Parent->Text));
@@ -220,8 +215,6 @@ void CImportBuilder::AddNodes(std::vector<SourceNode> roots)
 void CImportBuilder::Animate(const SourceString &name)
 {
     SourceNode *pNode = FindNode(m_Bundle.Nodes, name.Text);
-    for (size_t i = 0; !pNode && i < m_Bundle.ImportNodes.size(); ++i)
-        pNode = FindNode(m_Bundle.ImportNodes[i].Attachments.Children, name.Text);
     if (pNode && !pNode->Mobility)
         pNode->Mobility = Canvas::CpkgMobility::Movable;
 }

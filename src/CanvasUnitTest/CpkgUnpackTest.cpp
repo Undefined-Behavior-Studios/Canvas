@@ -167,7 +167,6 @@ TEST_F(CpkgUnpack, WritesSourceThatBuildsThePackage)
         "Small": { "topology": "patchList4CP", "bounds": "none", "groups": [ { "positions": [-0.0, 1e-8, 3e38], "normals": [0, 0, 1], "uv0": [0.1, 0.2] } ] }
       },
       "skyboxes": { "Day": { "image": "Others/Skies/Day", "orientation": { "degrees": [0, 0, 30] }, "intensity": 1.5 } },
-      "exports": ["Lamp"],
       "nodes": [ { "name": "Lamp", "light": { "type": "point", "color": [1, 0.5, 0.25], "enabled": false, "range": 20, "shadowResolution": 512 } } ]
     },
     {
@@ -191,13 +190,15 @@ TEST_F(CpkgUnpack, WritesSourceThatBuildsThePackage)
         "Spin": { "duration": 2, "tracks": [ { "node": "Goblin", "property": "rotation", "times": [0, 1], "values": [0, 0, 0, 1, 0, 0, 1, 0],
                   "interpolation": ["cubic", "linear"], "tangents": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] } ] },
         "Far": { "duration": 3, "skeletalAnimations": ["Others/Rigs/Wave"] }
-      },
-      "exports": ["Grip"]
+      }
     },
     {
       "name": "Camp",
-      "placements": [ { "name": "Goblin1", "bundle": "Rig", "mobility": "movable", "translation": [12, 4, 0] }, { "bundle": "Others/Trees" } ],
-      "importNodes": [ { "name": "Armed", "placement": "Goblin1", "export": "Grip", "placements": [ { "bundle": "Looks", "scale": [2, 2, 2] } ] } ],
+      "placements": [
+        { "name": "Goblin1", "bundle": "Rig", "mobility": "movable", "translation": [12, 4, 0],
+          "placements": [ { "name": "Shine", "bundle": "Looks", "node": "Grip", "scale": [2, 2, 2], "placements": [ { "bundle": "Looks", "node": "Lamp" } ] } ] },
+        { "bundle": "Others/Trees", "placements": [ { "bundle": "Others/Rider", "node": "Saddle/Seat" } ] }
+      ],
       "meshFields": [ { "name": "Grass", "mesh": "Looks/Small", "cullDistance": 60, "transforms": [ {}, { "translation": [1, 2, 0] } ] } ]
     },
     {
@@ -289,8 +290,7 @@ TEST_F(CpkgUnpack, WritesSourceThatBuildsThePackage)
           "shadowResolution": 512
         }
       }
-    ],
-    "exports": ["Lamp"]
+    ]
   }
 }
 )");
@@ -300,6 +300,8 @@ TEST_F(CpkgUnpack, WritesSourceThatBuildsThePackage)
     EXPECT_NE(rig.find(R"("times": { "file": "Stride.anim.bin", "count": 100 })"), std::string::npos) << rig;
     EXPECT_NE(rig.find(R"("Walk": { "skeletalAnimations": ["Stride"] })"), std::string::npos) << rig;
     EXPECT_NE(rig.find(R"("duration": 3)"), std::string::npos) << rig;
+    const std::string camp = ReadBytes("out/Camp/Camp.cbundle.json");
+    EXPECT_NE(camp.find(R"({ "bundle": "Others/Rider", "node": "Saddle/Seat" })"), std::string::npos) << camp;
 
     // Unpacking what the source builds writes the same source.
     ExpectRoundTrip("out.cpkg", "again");
@@ -405,10 +407,12 @@ TEST_F(CpkgUnpack, ReportsWhatNoSourceExpresses)
         {
             placement.Bundle = Text(builder, "Others/Goblin");
         });
-        AppendAsset<CpkgImportNodeData>(writer, AssetType::ImportNode, "Hand", [](auto &builder, CpkgImportNodeData &node)
+        AppendAsset<CpkgPlacementData>(writer, AssetType::Placement, "", [](auto &builder, CpkgPlacementData &placement)
         {
-            node.PlacementIndex = 2;
-            node.ExportName = Text(builder, "Hand_R");
+            placement.NodeIndex = 1;
+            placement.PlacementIndex = 2;
+            placement.Bundle = Text(builder, "Others/Sword");
+            placement.TargetNode = Text(builder, "Hand_R");
         });
         AppendAsset<CpkgLightData>(writer, AssetType::Light, "", [](auto &, CpkgLightData &light)
         {
@@ -422,7 +426,7 @@ TEST_F(CpkgUnpack, ReportsWhatNoSourceExpresses)
     const RunResult odd = RunCpkg({ "unpack", "odd.cpkg" });
     EXPECT_EQ(odd.Err,
         "odd.cpkg: error: bundle \"Camp\", asset 0 (Image \"Sky\"): it holds images in an encoding no source's image files hold\n"
-        "odd.cpkg: error: bundle \"Camp\", asset 3 (ImportNode \"Hand\"): its placement is unnamed, and a source names the placement an import node refers to\n"
+        "odd.cpkg: error: bundle \"Camp\", asset 3 (Placement): it attaches to both a node and a placement\n"
         "odd.cpkg: error: bundle \"Camp\", asset 4 (Light): its color has an alpha other than 1, which no source expresses\n");
     EXPECT_EQ(odd.Status, CpkgTool::kExitError);
 

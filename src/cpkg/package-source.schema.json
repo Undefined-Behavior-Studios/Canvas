@@ -52,6 +52,7 @@
     "file": { "type": "string", "minLength": 1, "pattern": "^[^\\\\]+$" },
     "assetPath": { "type": "string", "pattern": "^[^/$][^/]*(/[^/$][^/]*){0,2}$" },
     "bundlePath": { "type": "string", "pattern": "^[^/$][^/]*(/[^/$][^/]*)?$" },
+    "nodePath": { "type": "string", "pattern": "^[^/$][^/]*(/[^/$][^/]*)*$" },
 
     "vec3": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 },
     "quat": { "type": "array", "items": { "type": "number" }, "minItems": 4, "maxItems": 4 },
@@ -131,9 +132,7 @@
         "nodes": { "type": "array", "items": { "$ref": "#/$defs/node" } },
         "placements": { "type": "array", "items": { "$ref": "#/$defs/placement" } },
         "meshFields": { "type": "array", "items": { "$ref": "#/$defs/meshField" } },
-        "importNodes": { "type": "array", "items": { "$ref": "#/$defs/importNode" } },
         "clips": { "type": "object", "propertyNames": { "$ref": "#/$defs/nameKey" }, "patternProperties": { "^\\$comment$": { "type": "string" }, "^\\$extras$": true }, "additionalProperties": { "$ref": "#/$defs/clip" } },
-        "exports": { "type": "array", "items": { "$ref": "#/$defs/name" }, "uniqueItems": true },
         "world": { "$ref": "#/$defs/world" },
         "imports": { "type": "array", "items": { "$ref": "#/$defs/import" } }
       }
@@ -419,22 +418,6 @@
       }
     },
 
-    "importNode": {
-      "type": "object",
-      "required": ["placement", "export"],
-      "$ref": "#/$defs/attachments",
-      "patternProperties": { "^\\$comment$": { "type": "string" }, "^\\$extras$": true },
-      "unevaluatedProperties": false,
-      "properties": {
-        "name": { "$ref": "#/$defs/name" },
-        "placement": { "$ref": "#/$defs/name" },
-        "export": { "$ref": "#/$defs/name" },
-        "translation": { "$ref": "#/$defs/vec3" },
-        "rotation": { "$ref": "#/$defs/rotation" },
-        "scale": { "$ref": "#/$defs/vec3" }
-      }
-    },
-
     "placement": {
       "type": "object",
       "required": ["bundle"],
@@ -446,7 +429,25 @@
         "mobility": { "$ref": "#/$defs/mobility" },
         "translation": { "$ref": "#/$defs/vec3" },
         "rotation": { "$ref": "#/$defs/rotation" },
-        "scale": { "$ref": "#/$defs/vec3" }
+        "scale": { "$ref": "#/$defs/vec3" },
+        "placements": { "type": "array", "items": { "$ref": "#/$defs/attachedPlacement" } }
+      }
+    },
+
+    "attachedPlacement": {
+      "type": "object",
+      "required": ["bundle", "node"],
+      "patternProperties": { "^\\$comment$": { "type": "string" }, "^\\$extras$": true },
+      "additionalProperties": false,
+      "properties": {
+        "name": { "$ref": "#/$defs/name" },
+        "bundle": { "$ref": "#/$defs/bundlePath" },
+        "mobility": { "$ref": "#/$defs/mobility" },
+        "translation": { "$ref": "#/$defs/vec3" },
+        "rotation": { "$ref": "#/$defs/rotation" },
+        "scale": { "$ref": "#/$defs/vec3" },
+        "node": { "$ref": "#/$defs/nodePath" },
+        "placements": { "type": "array", "items": { "$ref": "#/$defs/attachedPlacement" } }
       }
     },
 

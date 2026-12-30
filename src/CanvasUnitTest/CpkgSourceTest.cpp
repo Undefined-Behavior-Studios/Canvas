@@ -139,12 +139,11 @@ TEST_F(CpkgSource, LoadsEveryMember)
           ]
         }
       ],
-      "placements": [ { "name": "Rider", "bundle": "Characters/Goblin", "mobility": "stationary", "rotation": [0, 0, 0, 2] } ],
+      "placements": [ { "name": "Rider", "bundle": "Characters/Goblin", "mobility": "stationary", "rotation": [0, 0, 0, 2],
+                        "placements": [ { "name": "RiderSword", "bundle": "Sword", "node": "Goblin/Hand_R" } ] } ],
       "meshFields": [ { "mesh": "Tri", "cullDistance": 60, "transforms": [ {}, { "translation": [3, 1, 0] } ] } ],
-      "importNodes": [ { "name": "RiderHand", "placement": "Rider", "export": "Hand_R", "placements": [ { "bundle": "Sword" } ] } ],
       "clips": { "Wave": { "duration": 2, "tracks": [ { "node": "Eyes", "property": "scale", "times": [0], "values": [1, 1, 1] } ],
                            "skeletalAnimations": ["Walk"] } },
-      "exports": ["Hand", "RiderHand"],
       "world": { "regions": [ { "region": "Village", "bounds": { "min": [0, 0, -10], "max": [64, 64, 50] } } ],
                  "skyboxes": ["Day"], "defaultSkybox": "Day", "activeCamera": "Eyes", "backgroundColor": [0.1, 0.2, 0.3, 1] },
       "imports": [
@@ -249,12 +248,12 @@ TEST_F(CpkgSource, LoadsEveryMember)
 
     EXPECT_EQ(props.Placements[0].Mobility, CpkgMobility::Stationary);
     EXPECT_EQ(props.Placements[0].Transform.Rotation->Quaternion[3], 2.0f);
+    EXPECT_FALSE(props.Placements[0].Node);
+    ASSERT_EQ(props.Placements[0].Placements.size(), 1u);
+    EXPECT_EQ(props.Placements[0].Placements[0].Node->Text, "Goblin/Hand_R");
     EXPECT_EQ(props.MeshFields[0].Transforms.size(), 2u);
-    EXPECT_EQ(props.ImportNodes[0].Export.Text, "Hand_R");
     EXPECT_EQ(props.Clips[0].Value.Duration, 2.0f);
     EXPECT_EQ(props.Clips[0].Value.SkeletalAnimations[0].Text, "Walk");
-    ASSERT_TRUE(props.Exports);
-    EXPECT_EQ(props.Exports->size(), 2u);
     ASSERT_TRUE(props.World);
     EXPECT_EQ(props.World->Regions[0].Bounds.Min[2], -10.0f);
     EXPECT_EQ(props.World->ActiveCamera->Text, "Eyes");
@@ -301,10 +300,9 @@ TEST_F(CpkgSource, ReportsShapeErrorsInDocumentOrder)
         "$comment": 7,
         "Brass": { "roughness": "high", "baseColor": [1, 1, 1] }
       },
-      "placements": [ { "bundle": "a//b" } ],
+      "placements": [ { "bundle": "a//b", "placements": [ { "bundle": "Sword", "node": "Hand/$Grip" } ] } ],
       "nodes": [ { "name": "Lamp/1", "camera": { "fovAngle": 1e39 } } ],
-      "meshes": { "Crate": {} },
-      "exports": ["$Hand"]
+      "meshes": { "Crate": {} }
     }
   ]
 }
@@ -320,10 +318,10 @@ TEST_F(CpkgSource, ReportsShapeErrorsInDocumentOrder)
         "levels.cpkg.json:11:33: error: expected a number [/bundles/0/materials/Brass/roughness]\n"
         "levels.cpkg.json:11:54: error: expected an array of 4 numbers [/bundles/0/materials/Brass/baseColor]\n"
         "levels.cpkg.json:13:35: error: expected a bundle path: 1 or 2 names separated by '/' [/bundles/0/placements/0/bundle]\n"
+        "levels.cpkg.json:13:88: error: expected a nested node path: names separated by '/' [/bundles/0/placements/0/placements/0/node]\n"
         "levels.cpkg.json:14:28: error: expected a name: non-empty, not beginning with '$', with no '/' or NUL [/bundles/0/nodes/0/name]\n"
         "levels.cpkg.json:14:62: error: expected a number within the range of a 32-bit float [/bundles/0/nodes/0/camera/fovAngle]\n"
-        "levels.cpkg.json:15:28: error: missing required key \"groups\" [/bundles/0/meshes/Crate]\n"
-        "levels.cpkg.json:16:19: error: expected a name: non-empty, not beginning with '$', with no '/' or NUL [/bundles/0/exports/0]\n");
+        "levels.cpkg.json:15:28: error: missing required key \"groups\" [/bundles/0/meshes/Crate]\n");
 }
 
 //------------------------------------------------------------------------------------------------
@@ -549,7 +547,9 @@ TEST_F(CpkgSource, RejectsWhatTheSchemaRejects)
         { "bind pose with an unknown key", inBundle(R"({ "name": "B", "skins": { "S": { "bones": ["A"], "bindPoses": [ { "matrix": [] } ] } } })") },
         { "value outside an enum", inBundle(R"({ "name": "B", "nodes": [ { "name": "N", "mobility": "moving" } ] })") },
         { "degrees of the wrong length", inBundle(R"({ "name": "B", "nodes": [ { "name": "N", "rotation": { "degrees": [1, 2] } } ] })") },
-        { "repeated export", inBundle(R"({ "name": "B", "nodes": [ { "name": "N" } ], "exports": ["N", "N"] })") },
+        { "node of a placement outside a placement", inBundle(R"({ "name": "B", "placements": [ { "bundle": "X", "node": "N" } ] })") },
+        { "placement in a placement without a node", inBundle(R"({ "name": "B", "placements": [ { "bundle": "X", "placements": [ { "bundle": "Y" } ] } ] })") },
+        { "nested node path with an empty name", inBundle(R"({ "name": "B", "placements": [ { "bundle": "X", "placements": [ { "bundle": "Y", "node": "A//N" } ] } ] })") },
         { "repeated skeletal animation of a clip", inBundle(R"({ "name": "B", "clips": { "C": { "skeletalAnimations": ["A", "A"] } } })") },
         { "negative cull distance", inBundle(R"({ "name": "B", "meshFields": [ { "mesh": "M", "cullDistance": -1, "transforms": [ {} ] } ] })") },
         { "skeletal animation without tracks", inBundle(R"({ "name": "B", "skeletalAnimations": { "A": {} } })") },
