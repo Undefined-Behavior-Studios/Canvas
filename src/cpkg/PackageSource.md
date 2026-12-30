@@ -58,7 +58,7 @@ A source refers to other content in one of two ways, matching the class of what 
 
 A path names another package by the name the source's author uses for it, and the [project](../CanvasProject/README.md#package-names) that lists the package resolves that name to one of its packages. A reference by name requires its target to be named.
 
-**Bones** are named in [skins](#skins) and [skeletal animations](#skeletal-animations), which are shared, and each bone name binds to the node of that name in the bundle that uses the skin or animation (see CanvasPkg's [Bones](../CanvasPkg/README.md#cpkgtransformnodedata-assettypetransformnode)).
+**Bones** are named in [skins](#skins), and animated nodes in [animations](#animations), which are shared, and each name binds to the node of that name in the bundle that uses the skin or animation (see CanvasPkg's [Bones](../CanvasPkg/README.md#cpkgtransformnodedata-assettypetransformnode)).
 
 ## Values
 
@@ -96,7 +96,7 @@ A bundle is an object with a `name` and any of these members:
 | `materials` | Map of name to [material](#materials) | `Material` |
 | `meshes` | Map of name to [mesh](#meshes) | `MeshData` |
 | `skins` | Map of name to [skin](#skins) | `MeshSkin` |
-| `skeletalAnimations` | Map of name to [skeletal animation](#skeletal-animations) | `SkeletalAnimation` |
+| `animations` | Map of name to [animation](#animations) | `Animation` |
 | `skyboxes` | Map of name to [skybox](#skyboxes) | `Skybox` |
 | `nodes` | Array of root [nodes](#nodes) | `TransformNode` and its attachments |
 | `placements` | Array of [placements](#placements) relative to the instance transform | `Placement` with `NodeIndex = -1` |
@@ -181,27 +181,28 @@ Each group has an optional `material` (asset path) and the vertex streams `posit
 
 A bind pose is where a bone was when the mesh was bound to it, in the mesh's space (see [CpkgMeshSkinData](../CanvasPkg/README.md#cpkgmeshskindata-assettypemeshskin)). A mesh bound with its bones at rest has, as each bind pose, its bone node's rest transform composed with those of the nodes between it and the mesh instance's node.
 
-### Skeletal Animations
+### Animations
 
 ```json
 "Walk.anim": {
   "tracks": [
-    { "bone": "Hips", "property": "translation", "times": [0, 0.6, 1.2], "values": [0, 0, 0.9, 0, 0, 0.95, 0, 0, 0.9] }
+    { "node": "Hips", "property": "translation", "times": [0, 0.6, 1.2], "values": [0, 0, 0.9, 0, 0, 0.95, 0, 0, 0.9] }
   ]
 }
 ```
 
 | Field | Default | Builds |
 |---|---|---|
-| `tracks` | Required; at least one | `Tracks`: each a [track](#tracks) with a `bone` name |
+| `duration` | The greatest key time of its tracks | `Duration` |
+| `tracks` | Required; at least one | `Tracks`: each a [track](#tracks) |
 
 ### Tracks
 
-A track in a skeletal animation or an [animation clip](#animation-clips) builds one CanvasPkg [animation track](../CanvasPkg/README.md#animation-tracks):
+A track in an animation builds one CanvasPkg [animation track](../CanvasPkg/README.md#animation-tracks):
 
 | Field | Default | Builds |
 |---|---|---|
-| `bone` or `node` | Required | `Bone`, a bone name, in a skeletal animation; `NodeIndex`, from the name of a node of this bundle, in a clip |
+| `node` | Required | `Node`, the name of the node the track animates in each bundle whose clip plays the animation |
 | `property` | Required | `Property`: `"translation"`, `"rotation"`, or `"scale"` |
 | `times` | Required | `Times`, a large numeric array |
 | `values` | Required | `Values`, a large numeric array: three numbers per key for `translation` and `scale`, and a unit quaternion of four for `rotation` |
@@ -315,21 +316,20 @@ A mesh field in a node's `meshFields` attaches to that node; one in the bundle's
 ### Animation Clips
 
 ```json
-"clips": {
-  "DoorSwing": {
+"animations": {
+  "DoorSwing.anim": {
     "tracks": [ { "node": "Hinge", "property": "rotation", "times": [0, 1.5], "values": [0, 0, 0, 1, 0, 0, 0.76604444, 0.64278761] } ]
-  },
-  "Walk": {
-    "skeletalAnimations": ["Walk.anim"]
   }
+},
+"clips": {
+  "DoorSwing": { "animation": "DoorSwing.anim" },
+  "Walk": { "animation": "Characters/Walk.anim" }
 }
 ```
 
 | Field | Default | Builds |
 |---|---|---|
-| `duration` | The greatest key time of its tracks and of the skeletal animations it binds; required for a clip that binds a skeletal animation in another package | `Duration` |
-| `tracks` | None | `Tracks`: each a [track](#tracks) with a `node` |
-| `skeletalAnimations` | None | `SkeletalAnimations`: asset paths of `SkeletalAnimation` assets, each played on the nodes of this bundle that its tracks' bones name |
+| `animation` | Required | `Animation`: the asset path of an `Animation` asset, played on the nodes of this bundle that its tracks name |
 
 ## Worlds
 
@@ -376,7 +376,7 @@ An **import** builds the content of an **exchange file**, a 3D scene file from a
     { "file": "art/goblin_attack.fbx", "nodes": false, "clips": [ "Attack" ] }
   ],
   "clips": {
-    "Attack": { "skeletalAnimations": ["Attack.anim"] }
+    "Attack": { "animation": "Attack.anim" }
   }
 }
 ```
@@ -422,8 +422,8 @@ An FBX file's content maps to the terms of this section as follows. A [clip in t
 | A material | `Material`, with its factors and texture roles | `materials` |
 | A mesh | `MeshData`, one group per material the mesh uses | `meshes` |
 | A skinned mesh's skin | `MeshSkin`, with its bones' transforms when the file bound the mesh to them | `skins` |
-| A clip's bone tracks | `SkeletalAnimation` | `skeletalAnimations` |
-| A clip | `AnimationClip`, with its node tracks, binding its skeletal animations | `clips` |
+| A clip's tracks | `Animation` | `animations` |
+| A clip, when the import builds nodes | `AnimationClip`, playing the clip's animation | `clips` |
 | A node | `TransformNode` | `nodes` |
 | A camera, light, or mesh on a node | `Camera`, `Light`, or `MeshInstance` attached to the node's `TransformNode` | None: these are unnamed local assets |
 
@@ -441,7 +441,7 @@ Each built asset's name comes from the file. A kind's **name template** forms it
 | `materials` | The material's name | `{name}.material` |
 | `meshes` | The mesh's name | `{name}.mesh` |
 | `skins` | The skinned mesh's name | `{name}.skin` |
-| `skeletalAnimations` | The clip's name | `{name}.anim` |
+| `animations` | The clip's name | `{name}.anim` |
 | `clips` | The clip's name | `{name}` |
 | `nodes` | The node's name | `{name}` |
 
@@ -458,23 +458,23 @@ The templates keep the names of different kinds from colliding where a file name
 
 With `nodes` true, each node of the file builds a `TransformNode` and keeps its parent and its local transform, except that a bone's local transform is its rest transform (see [Bones and Skins](#bones-and-skins)). The file's cameras, lights, and meshes attach to the nodes that hold them. Imported nodes are `"static"`, except nodes that a built clip animates, which are `"movable"`, and edits may declare any mobility.
 
-With `nodes` false, the import builds only shared assets: images, materials, meshes, skins, and skeletal animations. It builds no nodes, attachments, or clips; a clip authored in the bundle binds the skeletal animations it builds to the bundle's nodes, as the example's `Attack` clip does. An import of this kind is the way to build a library of meshes or materials, or animation alone, from a file.
+With `nodes` false, the import builds only shared assets: images, materials, meshes, skins, and animations. It builds no nodes, attachments, or clips; a clip authored in the bundle plays an animation it builds on the bundle's nodes, as the example's `Attack` clip does. An import of this kind is the way to build a library of meshes or materials, or animation alone, from a file.
 
 ### Bones and Skins
 
-A node of the file is a **bone** when the file marks it as a skeleton bone, or a skin in the file deforms with it. A bone's local transform is its **rest transform**: its transform where the file's meshes were bound to it, relative to its parent. Content the file places on a bone attaches to the bone's node, and a node that the file parents to a bone is a child of the bone's node, so its node tracks animate it relative to the bone.
+A node of the file is a **bone** when the file marks it as a skeleton bone, or a skin in the file deforms with it. A bone's local transform is its **rest transform**: its transform where the file's meshes were bound to it, relative to its parent. Content the file places on a bone attaches to the bone's node, and a node that the file parents to a bone is a child of the bone's node, so its tracks animate it relative to the bone.
 
 A skinned mesh's skin lists the bones it deforms with, by the names their nodes are built with, each with its bind pose, and its `MeshInstance` binds them to those nodes. Each vertex keeps the weights the file gives it of the 4 bones that weight it most. The share of a vertex that its weights leave follows the mesh instance's node, as a vertex the file weights to no bone does (see [CpkgMeshData](../CanvasPkg/README.md#cpkgmeshdata-assettypemeshdata)). A vertex that more than 4 bones weight is reported as a warning.
 
-The skins and skeletal animations of an import with `nodes` false name their bones by their names in the file, which are the names an import of the same file with `nodes` true gives their nodes when it keeps the file's node names. A second import of a character's animation then binds to the bones the first import built, as `goblin_attack.fbx` does above.
+The skins and animations of an import with `nodes` false name their bones and nodes by their names in the file, which are the names an import of the same file with `nodes` true gives their nodes when it keeps the file's node names. A second import of a character's animation then binds to the bones the first import built, as `goblin_attack.fbx` does above.
 
 ### Imported Animation
 
-An exchange file holds **clips**: named animations, each of one timeline, that animate the file's nodes and bones. In an FBX file they are its animation stacks (see [Exchange Formats](#exchange-formats)). An import builds one clip from each clip in the file that `clips` lists, or from every one when `clips` is absent; `"clips": []` builds no animation. A built clip is named after the clip in the file, through the `clips` [name template](#imported-names) or `rename`.
+An exchange file holds **clips**: named animations, each of one timeline, that animate the file's nodes and bones. In an FBX file they are its animation stacks (see [Exchange Formats](#exchange-formats)). An import builds one animation from each clip in the file that `clips` lists, or from every one when `clips` is absent; `"clips": []` builds no animation. With `nodes` true, it also builds a clip that plays each animation it builds. Each is named after the clip in the file, through the `animations` and `clips` [name templates](#imported-names) or `rename`.
 
-The built clip starts at time 0, at the start of the clip in the file, and its `Duration` is that clip's length. Each animated property of a node builds one track, whose keys follow the clip in the file, converted as the property's values are (see [Conversion](#conversion)). Where the file holds a property still and then changes it at once, the track's key there has `"step"` interpolation. Tracks on bones build one skeletal animation, and the clip binds it to the bones' nodes, which are built `"movable"`.
+The built animation starts at time 0, at the start of the clip in the file, and its `Duration` is that clip's length. Each property of a named node that the clip in the file animates builds one track, which names the node by its built name, and whose keys follow the clip in the file, converted as the property's values are (see [Conversion](#conversion)). Where the file holds a property still and then changes it at once, the track's key there has `"step"` interpolation. The nodes the tracks animate are built `"movable"`.
 
-Tracks on every other node are **rigid animation**: the node moves as one body with everything attached to it, such as a door, a vehicle's wheels, or a prop animated in a character's hand. They are the clip's node tracks, one for each property of a node that the clip in the file animates, and the nodes they animate are built `"movable"`. A node that it animates while `nodes` is false builds no track, since the import builds no nodes, and the build reports each one.
+Tracks on bones move the bones about their joints. Tracks on every other node are **rigid animation**: the node moves as one body with everything attached to it, such as a door, a vehicle's wheels, or a prop animated in a character's hand. An unnamed node that the clip in the file animates builds no track, since a track names its node, and the build reports each one.
 
 ### Editing Imported Nodes
 
@@ -488,7 +488,7 @@ An **edit** changes an imported node, or adds content to it, without changing th
 | `light` | Sets the listed light fields of the node's light, or attaches a light with them when the node has none; a light it attaches has a `type` |
 | `meshInstances`, `meshFields`, `placements`, `children` | Adds mesh instances, mesh fields, placements, or child nodes to the node, as a [node](#nodes) holds them |
 
-An edit of a bone adds content to the bone's node, as the example's `Hand_R_Grip` socket does. Content refers to imported nodes by name: a clip track's `node`, the bones of a skin or skeletal animation that the bundle binds, a world's `activeCamera`, and the `node` of a placement in a bundle that places this one each accept an imported node.
+An edit of a bone adds content to the bone's node, as the example's `Hand_R_Grip` socket does. Content refers to imported nodes by name: the bones of a skin and the nodes of an animation that the bundle binds, a world's `activeCamera`, and the `node` of a placement in a bundle that places this one each accept an imported node.
 
 ## Validation
 
@@ -497,8 +497,8 @@ The schema checks each file's shape. A package source is also valid only when it
 - **Files.** Every named file exists and is readable. Each bundle file is included once.
 - **Names.** Bundle names are unique within the package. Asset and node names are unique within their bundle (see [Names and References](#names-and-references)).
 - **References by name.** Each refers to an existing node or placement of the same bundle, of the kind the field requires: an `activeCamera` node has a `camera`, and an import's `parent` is a node that import does not build. A placement's `node` is a nested node path: each name but the last names a placement of the bundle reached so far, and the last names a `TransformNode` of the last bundle reached. The build checks the paths that reach only bundles of this package; the others resolve when the content loads.
-- **Bones.** Each bone of a skinned mesh instance's skin names a `TransformNode` of the bundle. A track of a skeletal animation a clip plays whose bone names no node of the bundle is reported as a warning and left out of the clip; a bone that names something else of the bundle, such as a placement, is an error. The build checks the bones of the skins and skeletal animations in this package; those of another package resolve when the content loads. A skin's bone names are unique.
-- **Tracks.** `times` is nondecreasing, and `values`, an `interpolation` array, and `tangents` hold the number of entries its keys and `property` call for (see [Animation Tracks](../CanvasPkg/README.md#animation-tracks)). A clip track's effective mobility is `"movable"`, with the bundle's instance counting as `"static"`. A node that a clip's skeletal animation animates is effectively `"movable"`, as a clip track's is. A clip animates each node property at most once, across its tracks and its skeletal animations, and a skeletal animation animates each bone property at most once.
+- **Bones and animated nodes.** Each bone of a skinned mesh instance's skin names a `TransformNode` of the bundle. A track of the animation a clip plays whose node names no node of the bundle is reported as a warning and left out of the clip; a name that names something else of the bundle, such as a placement, is an error. The build checks the names of the skins and animations in this package; those of another package resolve when the content loads. A skin's bone names are unique.
+- **Tracks.** `times` is nondecreasing, and `values`, an `interpolation` array, and `tangents` hold the number of entries its keys and `property` call for (see [Animation Tracks](../CanvasPkg/README.md#animation-tracks)). The effective mobility of each node that a clip's animation animates is `"movable"`, with the bundle's instance counting as `"static"`. An animation animates each node property at most once, and its `duration` is at least 0.
 - **Paths.** Each path is well formed for its kind. A path within the same package resolves to an existing asset of the declared type or to an existing bundle; a path into another package is checked when the build has a project. A placement's or region's bundle is not a world bundle.
 - **Arrays.** Each inline array's length is a multiple of its element size, and each binary array's range lies within its file. Parallel streams have equal counts, and a skin has one bind pose per bone. Each vertex's bone weights are each at least 0, and sum to at most 1, within `8 * FLT_EPSILON`.
 - **Images.** Each image file is a PNG, JPEG, or TIFF file, recognized by its content, and the files of one image share one encoding. An image has the number of files its shape calls for, a cube image's `arraySize` is a multiple of 6, and a `"texture3D"` image's is 1. Each file measures its mip's size, `max(1, width >> m)` by `max(1, height >> m)` for mip `m`; a `"texture1D"` image's files are 1 pixel high, and a cube image's are square. `mipLevels` is at most the length of the image's full mip chain.

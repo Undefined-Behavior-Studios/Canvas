@@ -65,7 +65,7 @@ Every asset type is one of two classes, fixed by its `AssetType`. The class deci
 
 | Class | Asset types | Referenced by | Across instances |
 |---|---|---|---|
-| **Shared** | `Image`, `Material`, `MeshData`, `MeshSkin`, `SkeletalAnimation`, `Skybox` | [Asset path](#paths) only | One asset, common to every instance |
+| **Shared** | `Image`, `Material`, `MeshData`, `MeshSkin`, `Animation`, `Skybox` | [Asset path](#paths) only | One asset, common to every instance |
 | **Local** | `TransformNode`, `Placement`, `MeshInstance`, `MeshField`, `Camera`, `Light`, `AnimationClip`, `WorldSettings` | Asset index within its bundle | Part of each instance |
 
 **A shared asset's payload cannot reference other assets by index.** It references other assets only by path, so its meaning does not depend on the bundle that holds it, and any bundle of any package in its project may reference it. A bundle may hold only shared assets, such as a material library that other bundles reference. A shared asset is always named, since a path finds it by name.
@@ -88,11 +88,11 @@ A producer satisfies the rule by appending each asset after every asset it index
 | Field | Held by | References |
 |---|---|---|
 | `ParentIndex` | `TransformNode` | [node](#cpkgtransformnodedata-assettypetransformnode) |
-| `NodeIndex` | `Placement`, `MeshInstance`, `MeshField`, `Camera`, `Light`, `AnimationClip` (per node track) | node |
+| `NodeIndex` | `Placement`, `MeshInstance`, `MeshField`, `Camera`, `Light` | node |
 | `PlacementIndex` | `Placement` | `Placement` |
 | `ActiveCameraIndex` | `WorldSettings` | `Camera` |
 
-The canonical order is: `Image`, `Skybox`, `Material`, `MeshData`, `MeshSkin`, `SkeletalAnimation`, the hierarchy assets, `MeshInstance`, `MeshField`, `Camera`, `Light`, `AnimationClip`, `WorldSettings`. The **hierarchy assets** are `TransformNode` and `Placement`: each is relative to at most one other asset (a node's parent, a placement's node, or the placement whose nested instance a placement attaches into), so together they form one hierarchy. Appending them together in pre-order satisfies the rule for every index among them and guarantees parent-before-child, so an asset's parent always precedes it.
+The canonical order is: `Image`, `Skybox`, `Material`, `MeshData`, `MeshSkin`, `Animation`, the hierarchy assets, `MeshInstance`, `MeshField`, `Camera`, `Light`, `AnimationClip`, `WorldSettings`. The **hierarchy assets** are `TransformNode` and `Placement`: each is relative to at most one other asset (a node's parent, a placement's node, or the placement whose nested instance a placement attaches into), so together they form one hierarchy. Appending them together in pre-order satisfies the rule for every index among them and guarantees parent-before-child, so an asset's parent always precedes it.
 
 `AppendAsset` takes an opaque payload and does not interpret indices out of it, so the writer cannot enforce this rule. It is a contract on whoever produces the payloads, and a package that violates it is malformed.
 
@@ -322,7 +322,7 @@ Mobility passes only from parent to child. A region's `Movable` camera rig makes
 
 **Every payload has the same shape: a header struct at offset 0, followed by a data area holding the payload's variable-length arrays.** The `AssetType` determines the header struct (`CpkgMeshData` for `AssetType::MeshData`, and so on). The header refers to each array through a `CpkgSpan<T>` member, and an array's elements may themselves hold spans. An asset type with no variable-length data (`TransformNode`, `Camera`, `Light`) has a payload that is exactly its header, with no data area. The structs in this section follow the [On-Disk Encoding](#on-disk-encoding) rules, and [Payload Layout](#payload-layout) defines spans and the data area.
 
-A relationship between assets is stored according to the referenced asset's [class](#shared-and-local-assets). A field referencing a shared asset - the mesh a mesh instance draws, the skin that deforms it, the material a mesh group draws with, an image a material samples - is an asset path (see [Paths](#paths)). A field referencing a local asset - a node's parent, the node an asset attaches to - is the intra-bundle asset index of that asset. A shared asset that deforms or animates bones - a skin, a skeletal animation - names each bone, and the name binds to the node of that name in each bundle that uses it (see [Bones](#cpkgtransformnodedata-assettypetransformnode)). A placement that attaches into a nested instance names its target node by a nested node path (see [Attaching to Nested Instances](#attaching-to-nested-instances)). Records correspond to the descriptors in `CanvasCore.h`/`CanvasGfx.h`: `MeshDataDesc`, `TemplateMeshDesc`, `AnimationClipDesc`, and so on.
+A relationship between assets is stored according to the referenced asset's [class](#shared-and-local-assets). A field referencing a shared asset - the mesh a mesh instance draws, the skin that deforms it, the material a mesh group draws with, an image a material samples - is an asset path (see [Paths](#paths)). A field referencing a local asset - a node's parent, the node an asset attaches to - is the intra-bundle asset index of that asset. A shared asset that deforms or animates nodes - a skin, an animation - names each node, and the name binds to the node of that name in each bundle that uses it (see [Bones](#cpkgtransformnodedata-assettypetransformnode)). A placement that attaches into a nested instance names its target node by a nested node path (see [Attaching to Nested Instances](#attaching-to-nested-instances)). Records correspond to the descriptors in `CanvasCore.h`/`CanvasGfx.h`: `MeshDataDesc`, `TemplateMeshDesc`, `AnimationClipDesc`, and so on.
 
 ### Conventions
 
@@ -388,7 +388,7 @@ enum class AssetType : uint32_t
     Skybox            = 10,
     WorldSettings     = 11,  // see Worlds
     MeshInstance      = 12,
-    SkeletalAnimation = 17,  // see CpkgSkeletalAnimationData
+    Animation         = 17,  // see CpkgAnimationData
     MeshField         = 18,  // see CpkgMeshFieldData
 };
 ```
@@ -554,7 +554,7 @@ struct CpkgTransformNodeData
 
 `Mobility` declares whether the node's local transform and its attachments may change after instantiation. The node's effective mobility is the most mobile of its declared `Mobility` and its parent's effective mobility, so `Static`, the default, makes the node exactly as mobile as its parent (see [Mobility](#mobility)).
 
-**Bones.** A **bone** is a node that a skin or a skeletal animation binds to: a rigid part of a character or a rig that moves as one body, such as a forearm. Its `LocalTransform` is its **rest transform**, and gives the position and rotation of its **joint**, the point it pivots about, such as the elbow. A [skin](#cpkgmeshskindata-assettypemeshskin) or a [skeletal animation](#cpkgskeletalanimationdata-assettypeskeletalanimation) names each of its bones, and each name binds to the `TransformNode` of that name in the bundle of the [mesh instance](#cpkgmeshinstancedata-assettypemeshinstance) or [clip](#cpkganimationclipdata-assettypeanimationclip) that uses it, so one skin or animation serves every bundle whose nodes carry its bone names.
+**Bones.** A **bone** is a node that a skin binds to: a rigid part of a character or a rig that moves as one body, such as a forearm. Its `LocalTransform` is its **rest transform**, and gives the position and rotation of its **joint**, the point it pivots about, such as the elbow. A [skin](#cpkgmeshskindata-assettypemeshskin) names each of its bones, and an [animation](#cpkganimationdata-assettypeanimation) names each node it animates. Each name binds to the `TransformNode` of that name in the bundle of the [mesh instance](#cpkgmeshinstancedata-assettypemeshinstance) or [clip](#cpkganimationclipdata-assettypeanimationclip) that uses it, so one skin or animation serves every bundle whose nodes carry its names.
 
 Content may attach to a bone, such as a sword in a hand or a helmet on a head. A **socket** is a child node of a bone, for content that sits at an offset from the bone, moves relative to it, or carries a name of its own, such as a grip named `Weapon_R` that a placing bundle attaches a sword to.
 
@@ -770,7 +770,7 @@ struct CpkgSkyboxData
 
 ### Animation Tracks
 
-A **track** holds the keys of one property of one local transform over a clip's time: its translation, rotation, or scale. A clip's [node tracks](#cpkganimationclipdata-assettypeanimationclip) animate nodes, and a skeletal animation's [bone tracks](#cpkgskeletalanimationdata-assettypeskeletalanimation) animate bones. Both encode their keys the same way, with these fields:
+A **track** of an [animation](#cpkganimationdata-assettypeanimation) holds the keys of one property of one node's local transform over the animation's time: its translation, rotation, or scale. A track encodes its keys with these fields:
 
 ```cpp
 // The property of a local transform that a track animates, and the form of its values.
@@ -810,65 +810,52 @@ The value at a time between two keys depends on the earlier key's interpolation.
 
 The Hermite basis functions are `h00(u) = 2u^3 - 3u^2 + 1`, `h10(u) = u^3 - 2u^2 + u`, `h01(u) = -2u^3 + 3u^2`, and `h11(u) = u^3 - u^2`. A key's in tangent shapes only a `Cubic` segment that ends at it, and its out tangent only a `Cubic` segment that starts at it; the last key's interpolation shapes no segment. A key whose in and out tangents differ makes a corner in the curve. Two keys at the same time make the value change at that time to the later key's value. Before the first key the value is the first key's, and after the last key it is the last key's.
 
-### CpkgAnimationClipData (AssetType::AnimationClip)
+### CpkgAnimationData (AssetType::Animation)
 
-Corresponds to `AnimationClipDesc`. An animation clip is one animation of its bundle, such as a door swinging open, a windmill turning its blades, or a goblin's walk. It is a local asset: its node tracks animate nodes of its bundle by asset index, and it binds shared [skeletal animations](#cpkgskeletalanimationdata-assettypeskeletalanimation) to the bundle's bone nodes, so one clip can move a character's bones and the nodes around it together. A bundle's clips are the `AnimationClip` assets it holds, and a clip's name is its asset name. Which clip plays, and when, is supplied by the engine user.
+Corresponds to the tracks of an `AnimationClipDesc`. An animation moves nodes over time, such as a walk cycle moving a character's bones, a door swinging on its hinge, or a windmill turning its blades. It is a shared asset: each track names the node it animates, and a [clip](#cpkganimationclipdata-assettypeanimationclip) in any bundle binds each track to the node of that name in its own bundle, so one walk cycle plays on every character whose nodes carry its names. A character's animations typically live beside its meshes.
 
-Variable size. The payload's header is one `CpkgAnimationClipData`. Its `Tracks` span refers to an array of `CpkgNodeTrack` in the data area, each with spans referring to its keys, and its `SkeletalAnimations` span refers to an array of spans, each referring to the asset path of a skeletal animation the clip plays:
-
-```cpp
-struct CpkgNodeTrack
-{
-    int32_t                           NodeIndex = -1;  // asset index of the node this track animates; required
-    CpkgAnimationProperty             Property  = CpkgAnimationProperty::Translation;
-    CpkgSpan<float>                   Times;           // see Animation Tracks
-    CpkgSpan<float>                   Values;
-    CpkgSpan<CpkgInterpolation>       Interpolations;
-    CpkgSpan<float>                   Tangents;
-};
-
-struct CpkgAnimationClipData
-{
-    float                       Duration = 0.0f;     // seconds
-    uint32_t                    Padding = 0;
-    CpkgSpan<CpkgNodeTrack>     Tracks;
-    CpkgSpan<CpkgSpan<char>>    SkeletalAnimations;  // asset paths to SkeletalAnimation assets; each required
-};
-```
-
-**Node tracks move rigid content.** A node track animates one property of a `TransformNode`'s `LocalTransform`, relative to the node's parent, so the node moves as one rigid body with its attachments and descendants: a door on its hinge, a windmill's blades, a vehicle's wheels, or a prop moving in a character's hand. A node track's node is a `TransformNode`, and its effective [mobility](#mobility) is `Movable`. A track on a [socket](#cpkgtransformnodedata-assettypetransformnode) animates the socket relative to its bone, so the content on it moves relative to the bone, such as a prop turning in a character's hand.
-
-**A clip plays its skeletal animations on bone nodes.** Each track of each of its skeletal animations animates, over the clip's time, the node of the clip's bundle that has the track's bone name. Each of those nodes is a `TransformNode` whose effective mobility is `Movable`. A track whose bone name no node of the bundle has animates nothing in that bundle, so one skeletal animation serves rigs that share only some of its bones, such as goblins with and without a tail.
-
-**A clip animates each property once.** No two of its node tracks, and of the tracks its skeletal animations play, animate the same property of the same node.
-
-A clip declares values only for the properties its tracks animate. The [Canvas engine spec](../CanvasCore/README.md) defines the value of every other property while the clip plays.
-
-### CpkgSkeletalAnimationData (AssetType::SkeletalAnimation)
-
-Corresponds to the tracks of an `AnimationClipDesc` that animate bones. A skeletal animation animates the [bones](#cpkgtransformnodedata-assettypetransformnode) of a character or a rig, such as a walk cycle or an attack. It is a shared asset: each track names the bone it animates, and a [clip](#cpkganimationclipdata-assettypeanimationclip) in any bundle binds each track to one of its nodes, so one walk cycle plays on every character whose bones it binds to. A character's skeletal animations typically live beside its meshes.
-
-Variable size. The payload's header is one `CpkgSkeletalAnimationData`. Its `Tracks` span refers to an array of `CpkgBoneTrack` in the data area, each with spans referring to its bone's name and its keys:
+Variable size. The payload's header is one `CpkgAnimationData`. Its `Tracks` span refers to an array of `CpkgAnimationTrack` in the data area, each with spans referring to its node's name and its keys:
 
 ```cpp
-struct CpkgBoneTrack
+struct CpkgAnimationTrack
 {
-    CpkgSpan<char>                    Bone;               // name of the bone this track animates; required
-    CpkgAnimationProperty             Property = CpkgAnimationProperty::Translation;
-    uint32_t                          Padding  = 0;
+    CpkgSpan<char>                    Node;               // name of the node this track animates; required
     CpkgSpan<float>                   Times;              // see Animation Tracks
     CpkgSpan<float>                   Values;
     CpkgSpan<CpkgInterpolation>       Interpolations;
     CpkgSpan<float>                   Tangents;
+    CpkgAnimationProperty             Property = CpkgAnimationProperty::Translation;
+    uint32_t                          Padding  = 0;
 };
 
-struct CpkgSkeletalAnimationData
+struct CpkgAnimationData
 {
-    CpkgSpan<CpkgBoneTrack>  Tracks;  // at least one
+    CpkgSpan<CpkgAnimationTrack>      Tracks;             // at least one
+    float                             Duration = 0.0f;    // seconds
+    uint32_t                          Padding  = 0;
 };
 ```
 
-No two tracks have the same `Bone` and `Property`. A track animates the local transform of the node it is bound to, relative to that node's parent: the motion of the bone about its joint.
+`Duration` is the animation's length. No two tracks have the same `Node` and `Property`.
+
+**A track moves its node and everything on it.** A track animates the local transform of the node it is bound to, relative to that node's parent, so the node moves as one body with its attachments and descendants. On a [bone](#cpkgtransformnodedata-assettypetransformnode), it is the bone's motion about its joint. On any other node, it moves rigid content: a door on its hinge, a windmill's blades, a vehicle's wheels, or a prop moving in a character's hand. A track on a [socket](#cpkgtransformnodedata-assettypetransformnode) animates the socket relative to its bone, so the content on it moves relative to the bone, such as a prop turning in a character's hand.
+
+### CpkgAnimationClipData (AssetType::AnimationClip)
+
+Corresponds to `AnimationClipDesc`. An animation clip is one animation its bundle plays, such as a goblin's walk or a door swinging open. It is a local asset: it names the [animation](#cpkganimationdata-assettypeanimation) it plays by asset path, and binds that animation's tracks to its bundle's nodes, so the clips of many bundles may play one animation. A bundle's clips are the `AnimationClip` assets it holds, and a clip's name is its asset name. Which clip plays, and when, is supplied by the engine user.
+
+Variable size. The payload's header is one `CpkgAnimationClipData`, whose `Animation` span refers to the asset path in the data area:
+
+```cpp
+struct CpkgAnimationClipData
+{
+    CpkgSpan<char>  Animation;  // asset path to an Animation asset; required
+};
+```
+
+**A clip plays its animation on its bundle's nodes.** Each track of the animation animates, over the animation's time, the node of the clip's bundle that has the track's node name. Each of those nodes is a `TransformNode` whose effective [mobility](#mobility) is `Movable`. A track whose node name no node of the bundle has animates nothing in that bundle, so one animation serves rigs that share only some of its nodes, such as goblins with and without a tail.
+
+A clip declares values only for the properties its animation's tracks animate. The [Canvas engine spec](../CanvasCore/README.md) defines the value of every other property while the clip plays.
 
 ### CpkgMeshSkinData (AssetType::MeshSkin)
 
@@ -1206,10 +1193,12 @@ Directions the current design leaves room for, by area. This section is not part
 
 ### Animation
 
-- **Proportional variants**: characters of different proportions sharing skeletal animations, each with its own bone rest transforms and bind poses, with per-bone translation retargeting.
-- **Root motion**: clips that move a character through the world from its animation, such as a walk cycle whose root bone travels so that each planted foot stays fixed on the ground. A clip would declare, for a skeletal animation it plays, the bone that carries the motion and the parts of it, such as horizontal translation and rotation about +Z, that move the instance's transform, with the rest of the motion staying in the pose.
+- **Proportional variants**: characters of different proportions sharing animations, each with its own bone rest transforms and bind poses, with per-bone translation retargeting.
+- **Root motion**: clips that move a character through the world from its animation, such as a walk cycle whose root bone travels so that each planted foot stays fixed on the ground. A clip would declare the bone of its animation that carries the motion and the parts of it, such as horizontal translation and rotation about +Z, that move the instance's transform, with the rest of the motion staying in the pose.
+- **Layered playback**: several animations playing on one instance at once, such as an attack on a character's upper body over a walk on its legs, each over its own set of nodes or blended by weight.
+- **Tracks into nested instances**: a clip that animates nodes of its bundle's nested instances through [nested node paths](#attaching-to-nested-instances), such as a region's cutscene opening the door of a placed house through `House1/Door/Hinge`.
 - **Animated attributes**: tracks for properties other than local transforms, such as a light's color and intensity, a camera's field of view, or a material parameter. `CpkgAnimationProperty` and the packed track values leave room for them.
-- **Named value tracks**: tracks whose values the engine user reads by name while a clip plays, such as a footstep weight, a muzzle-flash intensity, or a facial expression weight, keyed alongside the transform tracks they go with. Each would carry a name and a value width, and the engine would expose the value under that name. A value track could live in an `AnimationClip`, or in a `SkeletalAnimation` so that it is shared with a character's motion, such as footstep timing traveling with a walk cycle. Imported source formats such as FBX rarely carry such values; they come mainly from an editor that authors package content directly.
+- **Named value tracks**: tracks whose values the engine user reads by name while a clip plays, such as a footstep weight, a muzzle-flash intensity, or a facial expression weight, keyed alongside the transform tracks they go with. Each would carry a name and a value width, and the engine would expose the value under that name. A value track would live in an `Animation`, so that it is shared with the motion it goes with, such as footstep timing traveling with a walk cycle. Imported source formats such as FBX rarely carry such values; they come mainly from an editor that authors package content directly.
 
 ### Behaviors
 

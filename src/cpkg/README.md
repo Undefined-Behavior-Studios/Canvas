@@ -102,7 +102,7 @@ Rig/
   Walk.anim.bin
 ```
 
-**Arrays.** A mesh, a skeletal animation, or a clip whose large numeric arrays hold more than 256 numbers in all writes them to one [binary array](PackageSource.md#values) file, `<asset>.mesh.bin`, `<asset>.anim.bin`, or `<asset>.clip.bin`, each array a range of the file, in the order the source lists them. The others are written inline.
+**Arrays.** A mesh or an animation whose large numeric arrays hold more than 256 numbers in all writes them to one [binary array](PackageSource.md#values) file, `<asset>.mesh.bin` or `<asset>.anim.bin`, each array a range of the file, in the order the source lists them. The others are written inline.
 
 **Images.** Each encoded image is written verbatim to a file with its encoding's extension, `.png`, `.jpg`, or `.tif`. An image of one encoded image is written in the file form, as `<asset>.png`; a cube image of 6 slices and one mip level in the cubemap form, its faces `<asset>.+X.png` through `<asset>.-Z.png`; and any other image in the general form, its files `<asset>.0.png`, `<asset>.1.png`, and so on, in the image's order.
 
