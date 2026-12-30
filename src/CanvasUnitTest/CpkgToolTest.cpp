@@ -77,7 +77,7 @@ protected:
     }
 
     // Writes "Sample": bundle "Materials" with a material and an image whose payload is not an
-    // image's, an empty bundle "Empty", and bundle "Goblin" with named and unnamed local assets.
+    // image's, an empty bundle "Empty", and bundle "Goblin" with a template of two nodes and a camera.
     void WriteSample(const char *fileName)
     {
         CCpkgWriter writer;
@@ -97,16 +97,19 @@ protected:
         ASSERT_EQ(writer.EndBundle(), CpkgResult::Success);
 
         ASSERT_EQ(writer.BeginBundle("Goblin"), CpkgResult::Success);
-        CpkgTransformNodeData root;
-        CpkgTransformNodeData hand;
-        hand.ParentIndex = 0;
-        hand.Mobility = CpkgMobility::Movable;
-        hand.LocalTransform.Translation[0] = 0.5f;
-        CpkgCameraData camera;
+        CCpkgPayloadBuilder<CpkgWorldObjectTemplateData> objectTemplate;
+        CpkgWorldObjectTemplateData templateData;
+        CpkgTemplateNode nodes[2];
+        AppendString(objectTemplate, "Hand_R", &nodes[1].Name);
+        nodes[1].ParentIndex = 0;
+        nodes[1].Mobility = CpkgMobility::Movable;
+        nodes[1].LocalTransform.Translation[0] = 0.5f;
+        ASSERT_EQ(objectTemplate.Append(std::span(nodes), &templateData.Nodes), CpkgResult::Success);
+        CpkgTemplateCamera camera;
         camera.NodeIndex = 1;
-        ASSERT_EQ(writer.AppendAsset(AssetType::TransformNode, "", CpkgCodec::None, BytesOf(root)), CpkgResult::Success);
-        ASSERT_EQ(writer.AppendAsset(AssetType::TransformNode, "Hand_R", CpkgCodec::None, BytesOf(hand)), CpkgResult::Success);
-        ASSERT_EQ(writer.AppendAsset(AssetType::Camera, "", CpkgCodec::None, BytesOf(camera)), CpkgResult::Success);
+        ASSERT_EQ(objectTemplate.Append(std::span(&camera, 1), &templateData.Cameras), CpkgResult::Success);
+        ASSERT_EQ(objectTemplate.SetHeader(templateData), CpkgResult::Success);
+        ASSERT_EQ(writer.AppendAsset(AssetType::WorldObjectTemplate, "", CpkgCodec::None, objectTemplate.GetPayload()), CpkgResult::Success);
         ASSERT_EQ(writer.EndBundle(), CpkgResult::Success);
 
         ASSERT_EQ(writer.Close(), CpkgResult::Success);
@@ -198,10 +201,8 @@ TEST_F(CpkgCli, DumpListsBundlesAndAssets)
         "\n"
         "Bundle 1: \"Empty\" (0 assets)\n"
         "\n"
-        "Bundle 2: \"Goblin\" (3 assets)\n"
-        "  0  TransformNode  48 bytes\n"
-        "  1  TransformNode  48 bytes  \"Hand_R\"\n"
-        "  2  Camera         20 bytes\n");
+        "Bundle 2: \"Goblin\" (1 asset)\n"
+        "  0  WorldObjectTemplate  268 bytes\n");
 }
 
 TEST_F(CpkgCli, DumpOneBundle)
@@ -233,27 +234,37 @@ TEST_F(CpkgCli, DumpPayloads)
         "Version: 1\n"
         "Bundles: 3\n"
         "\n"
-        "Bundle 2: \"Goblin\" (3 assets)\n"
-        "  0  TransformNode  48 bytes\n"
-        "    ParentIndex: -1\n"
-        "    Mobility: Static\n"
-        "    LocalTransform:\n"
-        "      Scale: 1, 1, 1\n"
-        "      Rotation: 0, 0, 0, 1\n"
-        "      Translation: 0, 0, 0\n"
-        "  1  TransformNode  48 bytes  \"Hand_R\"\n"
-        "    ParentIndex: 0\n"
-        "    Mobility: Movable\n"
-        "    LocalTransform:\n"
-        "      Scale: 1, 1, 1\n"
-        "      Rotation: 0, 0, 0, 1\n"
-        "      Translation: 0.5, 0, 0\n"
-        "  2  Camera         20 bytes\n"
-        "    NodeIndex: 1\n"
-        "    NearClip: 0.1\n"
-        "    FarClip: 1000\n"
-        "    FovAngle: 0.785398\n"
-        "    ExposureStops: 0\n");
+        "Bundle 2: \"Goblin\" (1 asset)\n"
+        "  0  WorldObjectTemplate  268 bytes\n"
+        "    Nodes: 2\n"
+        "      [0]:\n"
+        "        Name: \"\"\n"
+        "        LocalTransform:\n"
+        "          Scale: 1, 1, 1\n"
+        "          Rotation: 0, 0, 0, 1\n"
+        "          Translation: 0, 0, 0\n"
+        "        ParentIndex: -1\n"
+        "        Mobility: Static\n"
+        "      [1]:\n"
+        "        Name: \"Hand_R\"\n"
+        "        LocalTransform:\n"
+        "          Scale: 1, 1, 1\n"
+        "          Rotation: 0, 0, 0, 1\n"
+        "          Translation: 0.5, 0, 0\n"
+        "        ParentIndex: 0\n"
+        "        Mobility: Movable\n"
+        "    Placements: 0\n"
+        "    MeshInstances: 0\n"
+        "    MeshFields: 0\n"
+        "    Cameras: 1\n"
+        "      [0]:\n"
+        "        NodeIndex: 1\n"
+        "        NearClip: 0.1\n"
+        "        FarClip: 1000\n"
+        "        FovAngle: 0.785398\n"
+        "        ExposureStops: 0\n"
+        "    Lights: 0\n"
+        "    Clips: 0\n");
 }
 
 TEST_F(CpkgCli, DumpPayloadArrays)
@@ -273,20 +284,15 @@ TEST_F(CpkgCli, DumpPayloadArrays)
         CpkgMeshData meshData;
         meshData.LocalBounds = { { -1.0f, 0.0f, -1.0f }, { 1.0f, 2.0f, 1.0f } };
         ASSERT_EQ(mesh.Append(std::span(&group, 1), &meshData.Groups), CpkgResult::Success);
-        ASSERT_EQ(mesh.SetHeader(meshData), CpkgResult::Success);
-        ASSERT_EQ(writer.AppendAsset(AssetType::MeshData, "Body", CpkgCodec::None, mesh.GetPayload()), CpkgResult::Success);
-
-        CCpkgPayloadBuilder<CpkgMeshSkinData> skin;
-        CpkgMeshSkinData skinData;
         CpkgSpan<char> boneNames[2];
-        AppendString(skin, "Root", &boneNames[0]);
-        AppendString(skin, "Arm \"left\"", &boneNames[1]);
-        ASSERT_EQ(skin.Append(std::span(boneNames), &skinData.Bones), CpkgResult::Success);
+        AppendString(mesh, "Root", &boneNames[0]);
+        AppendString(mesh, "Arm \"left\"", &boneNames[1]);
+        ASSERT_EQ(mesh.Append(std::span(boneNames), &meshData.Bones), CpkgResult::Success);
         CpkgTransform poses[2];
         poses[1].Translation[2] = 1.5f;
-        ASSERT_EQ(skin.Append(std::span(poses), &skinData.BindPoses), CpkgResult::Success);
-        ASSERT_EQ(skin.SetHeader(skinData), CpkgResult::Success);
-        ASSERT_EQ(writer.AppendAsset(AssetType::MeshSkin, "BodySkin", CpkgCodec::None, skin.GetPayload()), CpkgResult::Success);
+        ASSERT_EQ(mesh.Append(std::span(poses), &meshData.BindPoses), CpkgResult::Success);
+        ASSERT_EQ(mesh.SetHeader(meshData), CpkgResult::Success);
+        ASSERT_EQ(writer.AppendAsset(AssetType::MeshData, "Body", CpkgCodec::None, mesh.GetPayload()), CpkgResult::Success);
 
         CCpkgPayloadBuilder<CpkgImageData> image;
         CpkgImageData imageData = { CpkgImageEncoding::Png, CpkgImageDimension::Texture2D, 4, 4, 1, 1, 1 };
@@ -297,18 +303,19 @@ TEST_F(CpkgCli, DumpPayloadArrays)
         ASSERT_EQ(image.SetHeader(imageData), CpkgResult::Success);
         ASSERT_EQ(writer.AppendAsset(AssetType::Image, "Skin", CpkgCodec::None, image.GetPayload()), CpkgResult::Success);
 
-        CCpkgPayloadBuilder<CpkgPlacementData> placement;
-        CpkgPlacementData placementData;
-        placementData.PlacementIndex = 2;
-        placementData.Mobility = CpkgMobility::Movable;
-        AppendString(placement, "Weapons/Sword", &placementData.Bundle);
-        AppendString(placement, "Goblin/Hand_R", &placementData.TargetNode);
-        ASSERT_EQ(placement.SetHeader(placementData), CpkgResult::Success);
-        ASSERT_EQ(writer.AppendAsset(AssetType::Placement, "", CpkgCodec::None, placement.GetPayload()), CpkgResult::Success);
-
-        CpkgLightData light;
+        CCpkgPayloadBuilder<CpkgWorldObjectTemplateData> objectTemplate;
+        CpkgWorldObjectTemplateData templateData;
+        CpkgPlacement placement;
+        placement.PlacementIndex = 2;
+        placement.Mobility = CpkgMobility::Movable;
+        AppendString(objectTemplate, "Weapons/Sword", &placement.Bundle);
+        AppendString(objectTemplate, "Goblin/Hand_R", &placement.TargetNode);
+        ASSERT_EQ(objectTemplate.Append(std::span(&placement, 1), &templateData.Placements), CpkgResult::Success);
+        CpkgTemplateLight light;
         light.Flags = CpkgLightFlags::Enabled | CpkgLightFlags::CastsShadows;
-        ASSERT_EQ(writer.AppendAsset(AssetType::Light, "", CpkgCodec::None, BytesOf(light)), CpkgResult::Success);
+        ASSERT_EQ(objectTemplate.Append(std::span(&light, 1), &templateData.Lights), CpkgResult::Success);
+        ASSERT_EQ(objectTemplate.SetHeader(templateData), CpkgResult::Success);
+        ASSERT_EQ(writer.AppendAsset(AssetType::WorldObjectTemplate, "", CpkgCodec::None, objectTemplate.GetPayload()), CpkgResult::Success);
 
         ASSERT_EQ(writer.EndBundle(), CpkgResult::Success);
         ASSERT_EQ(writer.Close(), CpkgResult::Success);
@@ -339,7 +346,6 @@ TEST_F(CpkgCli, DumpPayloadArrays)
         "        Tangents: 0\n"
         "        BoneIndices: 0\n"
         "        BoneWeights: 0\n"
-        "--\n"
         "    Bones: 2\n"
         "      [0]: \"Root\"\n"
         "      [1]: \"Arm \\\"left\\\"\"\n"
@@ -363,31 +369,40 @@ TEST_F(CpkgCli, DumpPayloadArrays)
         "    Images: 1\n"
         "      [0]: 5 bytes\n"
         "--\n"
-        "    NodeIndex: -1\n"
-        "    PlacementIndex: 2\n"
-        "    TargetNode: \"Goblin/Hand_R\"\n"
-        "    Bundle: \"Weapons/Sword\"\n"
-        "    Mobility: Movable\n"
-        "    Transform:\n"
-        "      Scale: 1, 1, 1\n"
-        "      Rotation: 0, 0, 0, 1\n"
-        "      Translation: 0, 0, 0\n"
-        "--\n"
-        "    NodeIndex: -1\n"
-        "    Type: Point\n"
-        "    Color: 1, 1, 1, 1\n"
-        "    Intensity: 1\n"
-        "    Flags: CastsShadows | Enabled\n"
-        "    AttenuationConstant: 1\n"
-        "    AttenuationLinear: 0\n"
-        "    AttenuationQuadratic: 0\n"
-        "    Range: 100\n"
-        "    SpotInnerAngle: 0.785398\n"
-        "    SpotOuterAngle: 1.047198\n"
-        "    ShadowResolution: 0\n"
-        "    ShadowConstantBias: 1e-04\n"
-        "    ShadowSlopeScaleBias: 2\n"
-        "    ShadowNormalOffset: 0.5\n");
+        "    Nodes: 0\n"
+        "    Placements: 1\n"
+        "      [0]:\n"
+        "        Name: \"\"\n"
+        "        TargetNode: \"Goblin/Hand_R\"\n"
+        "        Bundle: \"Weapons/Sword\"\n"
+        "        Transform:\n"
+        "          Scale: 1, 1, 1\n"
+        "          Rotation: 0, 0, 0, 1\n"
+        "          Translation: 0, 0, 0\n"
+        "        NodeIndex: -1\n"
+        "        PlacementIndex: 2\n"
+        "        Mobility: Movable\n"
+        "    MeshInstances: 0\n"
+        "    MeshFields: 0\n"
+        "    Cameras: 0\n"
+        "    Lights: 1\n"
+        "      [0]:\n"
+        "        NodeIndex: -1\n"
+        "        Type: Point\n"
+        "        Color: 1, 1, 1, 1\n"
+        "        Intensity: 1\n"
+        "        Flags: CastsShadows | Enabled\n"
+        "        AttenuationConstant: 1\n"
+        "        AttenuationLinear: 0\n"
+        "        AttenuationQuadratic: 0\n"
+        "        Range: 100\n"
+        "        SpotInnerAngle: 0.785398\n"
+        "        SpotOuterAngle: 1.047198\n"
+        "        ShadowResolution: 0\n"
+        "        ShadowConstantBias: 1e-04\n"
+        "        ShadowSlopeScaleBias: 2\n"
+        "        ShadowNormalOffset: 0.5\n"
+        "    Clips: 0\n");
 }
 
 TEST_F(CpkgCli, DumpReportsDamagedPayloads)
@@ -397,11 +412,15 @@ TEST_F(CpkgCli, DumpReportsDamagedPayloads)
         ASSERT_EQ(writer.Open("damaged.cpkg", "Damaged"), CpkgResult::Success);
         ASSERT_EQ(writer.BeginBundle("Things"), CpkgResult::Success);
         ASSERT_EQ(writer.AppendAsset(AssetType::Image, "Short", CpkgCodec::None, AsBytes("not really a png")), CpkgResult::Success);
-        CpkgMeshInstanceData instance;
+        CCpkgPayloadBuilder<CpkgWorldObjectTemplateData> objectTemplate;
+        CpkgWorldObjectTemplateData templateData;
+        CpkgTemplateMeshInstance instance;
         instance.MeshData = { 1000, 3 };
-        ASSERT_EQ(writer.AppendAsset(AssetType::MeshInstance, "", CpkgCodec::None, BytesOf(instance)), CpkgResult::Success);
-        CpkgCameraData camera;
-        ASSERT_EQ(writer.AppendAsset(AssetType::Camera, "", CpkgCodec::None, BytesOf(camera)), CpkgResult::Success);
+        ASSERT_EQ(objectTemplate.Append(std::span(&instance, 1), &templateData.MeshInstances), CpkgResult::Success);
+        ASSERT_EQ(objectTemplate.SetHeader(templateData), CpkgResult::Success);
+        ASSERT_EQ(writer.AppendAsset(AssetType::WorldObjectTemplate, "", CpkgCodec::None, objectTemplate.GetPayload()), CpkgResult::Success);
+        CpkgWorldSettingsData world;
+        ASSERT_EQ(writer.AppendAsset(AssetType::WorldSettings, "", CpkgCodec::None, BytesOf(world)), CpkgResult::Success);
         ASSERT_EQ(writer.EndBundle(), CpkgResult::Success);
         ASSERT_EQ(writer.Close(), CpkgResult::Success);
     }
@@ -410,10 +429,10 @@ TEST_F(CpkgCli, DumpReportsDamagedPayloads)
     EXPECT_EQ(result.Status, 1);
     EXPECT_EQ(result.Err,
         "damaged.cpkg: error: bundle \"Things\", asset 0 (Image): the payload is too small for its CpkgImageData header\n"
-        "damaged.cpkg: error: bundle \"Things\", asset 1 (MeshInstance): MeshData breaks the payload layout rules\n");
+        "damaged.cpkg: error: bundle \"Things\", asset 1 (WorldObjectTemplate): MeshInstances[0].MeshData breaks the payload layout rules\n");
 
     // Each asset is still listed, and an asset whose payload is whole still shows its fields.
-    EXPECT_NE(result.Out.find("  0  Image         16 bytes  \"Short\"\n  1  MeshInstance  40 bytes\n  2  Camera        20 bytes\n    NodeIndex: -1\n"),
+    EXPECT_NE(result.Out.find("  0  Image                 16 bytes  \"Short\"\n  1  WorldObjectTemplate  136 bytes\n  2  WorldSettings         56 bytes\n    Regions: 0\n"),
         std::string::npos) << result.Out;
 }
 

@@ -505,12 +505,11 @@ private:
         return name;
     }
 
-    // Builds the skin of mesh, named name in the file, which skin deforms, and returns its path.
-    std::optional<SourceString> BuildSkin(const ufbx_mesh &mesh, const ufbx_skin_deformer &skin, const std::string &name)
+    // Adds to built the bones of mesh, named name in the file, which skin deforms, each with its
+    // bind pose. Returns false, having reported why, when it cannot.
+    bool BuildBones(const ufbx_skin_deformer &skin, const std::string &name, SourceMesh &built)
     {
         const std::string described = m_Builder.Describe(SourceImportKind::Meshes, name);
-        SourceSkin built;
-        built.Where = m_Import.Where;
         built.BindPosesWhere = m_Import.Where;
         for (const ufbx_skin_cluster *pCluster : skin.clusters)
         {
@@ -518,11 +517,11 @@ private:
             if (!pBone)
             {
                 m_Builder.Error(m_Import.Where, "a skin cluster of " + described + " deforms with no bone");
-                return std::nullopt;
+                return false;
             }
             std::optional<SourceString> bone = BoneName(*pBone, "the skin of " + described);
             if (!bone)
-                return std::nullopt;
+                return false;
             built.Bones.push_back(std::move(*bone));
 
             // A bind pose is the bone's transform when bound, in the mesh's space.
@@ -532,14 +531,9 @@ private:
         if (built.Bones.empty())
         {
             m_Builder.Error(m_Import.Where, "the skin of " + described + " deforms with no bones");
-            return std::nullopt;
+            return false;
         }
-
-        SourceNamed<SourceSkin> &asset = m_Builder.GetBundle().Skins.emplace_back();
-        asset.Name = m_Builder.BuiltName(SourceImportKind::Skins, CImportBuilder::FileName(SourceImportKind::Skins, name, mesh.typed_id));
-        asset.Value = std::move(built);
-        m_Skins.emplace(&mesh, asset.Name);
-        return asset.Name;
+        return true;
     }
 
     // Fills the bone streams of group's vertex index of mesh, which skin deforms, with the weights
@@ -676,12 +670,21 @@ private:
                 m_Builder.Warning(m_Import.Where, described + " has " + std::to_string(overfull)
                     + " vertex corners with more than 4 bone weights; each keeps its 4 strongest, and the rest of its weight follows the mesh's node");
             }
+            if (pSkin && !BuildBones(*pSkin, name, built))
+            {
+                // Reported; the mesh builds unskinned.
+                built.Bones.clear();
+                built.BindPoses.clear();
+                for (SourceMeshGroup &group : built.Groups)
+                {
+                    group.BoneIndices.reset();
+                    group.BoneWeights.reset();
+                }
+            }
             SourceNamed<SourceMesh> &asset = m_Builder.GetBundle().Meshes.emplace_back();
             asset.Name = builtName;
             asset.Value = std::move(built);
             m_MeshPaths.emplace(pMesh, asset.Name);
-            if (pSkin)
-                BuildSkin(mesh, *pSkin, name);
         }
     }
 
@@ -993,8 +996,6 @@ private:
                 SourceMeshInstance &instance = pAttachments->MeshInstances.emplace_back();
                 instance.Mesh = mesh->second;
                 instance.Where = m_Import.Where;
-                if (auto skin = m_Skins.find(node.mesh); skin != m_Skins.end())
-                    instance.Skin = skin->second;
             }
         }
         if (node.camera)
@@ -1076,7 +1077,6 @@ private:
 
     std::unordered_set<const ufbx_node *> m_Bones;
     std::unordered_map<const ufbx_node *, ufbx_matrix> m_BindWorld;          // where each bone was bound
-    std::unordered_map<const ufbx_mesh *, SourceString> m_Skins;            // the path of each mesh's skin
     std::unordered_map<const ufbx_node *, std::optional<SourceString>> m_NodeNames;
     std::unordered_set<const ufbx_node *> m_Animated;   // the nodes a built clip animates
 };

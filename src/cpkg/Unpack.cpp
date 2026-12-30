@@ -324,9 +324,10 @@ struct ArrayFile
     std::string Bytes;
 };
 
-// A local asset of the bundle, and what attaches to it when it is a node.
+// An entry of the bundle's template, and what attaches to it when it is a node.
 struct Local
 {
+    std::string Name;               // for a node, its name
     int32_t Owner = -1;             // for an attachment, the node it attaches to
     int32_t Camera = -1;
     int32_t Light = -1;
@@ -334,7 +335,7 @@ struct Local
     std::vector<int32_t> MeshInstances;
     std::vector<int32_t> MeshFields;
     std::vector<int32_t> Children;
-    Json Object;                    // the asset's own members
+    Json Object;                    // the entry's own members
 };
 
 class CBundleUnpacker
@@ -346,8 +347,7 @@ public:
         m_Bundles(bundles),
         m_Bundle(bundles[bundleIndex]),
         m_BundleIndex(bundleIndex),
-        m_Problems(problems),
-        m_Locals(m_Bundle.Assets.size())
+        m_Problems(problems)
     {
     }
 
@@ -360,6 +360,11 @@ public:
 
         for (m_Asset = 0; m_Asset < m_Bundle.Assets.size(); ++m_Asset)
             Each(&CBundleUnpacker::Place);
+        if (m_Template != -1)
+        {
+            m_Asset = size_t(m_Template);
+            Each(&CBundleUnpacker::Template);
+        }
         for (m_Asset = 0; m_Asset < m_Bundle.Assets.size(); ++m_Asset)
             Each(&CBundleUnpacker::Decode);
 
@@ -372,11 +377,11 @@ public:
 
 private:
     const PackageAsset &Asset() const { return m_Bundle.Assets[m_Asset]; }
-    Local &This() { return m_Locals[m_Asset]; }
 
+    // Reports a problem of the current asset, or of the template entry being decoded.
     void Problem(std::string message)
     {
-        m_Problems.Add(m_BundleIndex, uint32_t(m_Asset), std::move(message));
+        m_Problems.Add(m_BundleIndex, uint32_t(m_Asset), m_Entry.empty() ? std::move(message) : m_Entry + ": " + message);
     }
 
     // Runs step on the current asset, reporting a payload that breaks the payload layout rules.
@@ -390,32 +395,28 @@ private:
         }
         catch (const LayoutError &)
         {
+            m_Entry.clear();
             Problem("its payload breaks the payload layout rules");
         }
-    }
-
-    bool IsType(int32_t index, AssetType type) const
-    {
-        return index >= 0 && size_t(index) < m_Bundle.Assets.size() && m_Bundle.Assets[size_t(index)].Type == type;
+        m_Entry.clear();
     }
 
     bool IsNode(int32_t index) const
     {
-        return IsType(index, AssetType::TransformNode);
+        return index >= 0 && size_t(index) < m_Nodes.size();
     }
-
-    const std::string &NameOf(int32_t index) const { return m_Bundle.Assets[size_t(index)].Name; }
 
     // The name of the node at index, which a source refers to it by.
     Json NodeName(int32_t index, const char *pWhat)
     {
-        if (NameOf(index).empty())
+        const std::string &name = m_Nodes[size_t(index)].Name;
+        if (name.empty())
             Problem(std::string(pWhat) + " is an unnamed node, which a source cannot refer to");
-        return NameOf(index);
+        return name;
     }
 
     //--------------------------------------------------------------------------------------------
-    // Places each local asset in the hierarchy: what each node holds and attaches.
+    // Finds the bundle's template and world, and checks the names of its assets.
 
     void Place()
     {
@@ -431,75 +432,16 @@ private:
         case AssetType::Skybox:
         case AssetType::Material:
         case AssetType::MeshData:
-        case AssetType::MeshSkin:
         case AssetType::Animation:
-        case AssetType::AnimationClip:
             if (!named)
                 Problem("it is unnamed, and a source names it by its key");
-            break;
+            return;
 
-        case AssetType::TransformNode:
-        {
-            const CView<CpkgTransformNodeData> view(Asset().Payload);
-            const CpkgTransformNodeData &node = view.Header();
-            const int32_t parent = node.ParentIndex;
-            if (parent != -1 && (!IsNode(parent) || parent > index))
-            {
-                Problem("its parent is not a node before it");
-                break;
-            }
-            (parent == -1 ? m_Roots : m_Locals[size_t(parent)].Children).push_back(index);
+        case AssetType::WorldObjectTemplate:
+            if (m_Template != -1)
+                Problem("the bundle has another WorldObjectTemplate, and a source builds one");
+            m_Template = index;
             break;
-        }
-
-        case AssetType::Placement:
-        {
-            const CView<CpkgPlacementData> view(Asset().Payload);
-            const CpkgPlacementData &placement = view.Header();
-            if (placement.PlacementIndex == -1)
-            {
-                if (placement.TargetNode.Count != 0)
-                    Problem("it has a target node but attaches into no placement");
-                Attach(placement.NodeIndex, &Local::Placements, &m_Placements);
-            }
-            else if (placement.NodeIndex != -1)
-                Problem("it attaches to both a node and a placement");
-            else if (!IsType(placement.PlacementIndex, AssetType::Placement) || placement.PlacementIndex >= index)
-                Problem("it attaches into no placement before it");
-            else if (placement.TargetNode.Count == 0)
-                Problem("it attaches into a placement but has no target node");
-            else
-                m_Locals[size_t(placement.PlacementIndex)].Placements.push_back(index);
-            break;
-        }
-
-        case AssetType::MeshInstance:
-        {
-            const CView<CpkgMeshInstanceData> view(Asset().Payload);
-            Attach(view.Header().NodeIndex, &Local::MeshInstances, nullptr);
-            break;
-        }
-
-        case AssetType::MeshField:
-        {
-            const CView<CpkgMeshFieldData> view(Asset().Payload);
-            Attach(view.Header().NodeIndex, &Local::MeshFields, &m_MeshFields);
-            break;
-        }
-
-        case AssetType::Camera:
-        {
-            const CView<CpkgCameraData> view(Asset().Payload);
-            AttachOne(view.Header().NodeIndex, &Local::Camera, "camera");
-            break;
-        }
-
-        case AssetType::Light:
-        {
-            const CView<CpkgLightData> view(Asset().Payload);
-            AttachOne(view.Header().NodeIndex, &Local::Light, "light");
-            break;
-        }
 
         case AssetType::WorldSettings:
             if (m_World != -1)
@@ -511,19 +453,129 @@ private:
             Problem("its type is not one a source builds");
             return;
         }
-
-        const bool sourceNames = type != AssetType::MeshInstance && type != AssetType::Camera
-            && type != AssetType::Light && type != AssetType::WorldSettings;
-        if (named && !sourceNames)
+        if (named)
             Problem("it is named, and a source names no asset of its type");
     }
 
-    // Attaches the current asset to node, or for node -1 to the bundle's own list pBundleList.
-    void Attach(int32_t node, std::vector<int32_t> Local::*pList, std::vector<int32_t> *pBundleList)
+    //--------------------------------------------------------------------------------------------
+    // Decodes the bundle's template: each entry's source, and where the source holds it.
+
+    // Begins the entry at index of the table named pTable: its problems name it.
+    void BeginEntry(const char *pTable, size_t index)
+    {
+        m_Entry = std::string(pTable) + "[" + std::to_string(index) + "]";
+    }
+
+    // The name of an entry, which a source writes as its "name".
+    std::string EntryName(const CView<CpkgWorldObjectTemplateData> &view, const CpkgSpan<char> &span)
+    {
+        std::string name = view.Text(span);
+        if (name.starts_with('$'))
+            Problem("its name begins with '$', which a source reserves for format keys");
+        return name;
+    }
+
+    void Template()
+    {
+        const CView<CpkgWorldObjectTemplateData> view(Asset().Payload);
+        const CpkgWorldObjectTemplateData &objectTemplate = view.Header();
+        const std::span<const CpkgTemplateNode> nodes = view.Elements(objectTemplate.Nodes);
+        const std::span<const CpkgPlacement> placements = view.Elements(objectTemplate.Placements);
+        const std::span<const CpkgTemplateMeshInstance> instances = view.Elements(objectTemplate.MeshInstances);
+        const std::span<const CpkgMeshField> fields = view.Elements(objectTemplate.MeshFields);
+        const std::span<const CpkgTemplateCamera> cameras = view.Elements(objectTemplate.Cameras);
+        const std::span<const CpkgTemplateLight> lights = view.Elements(objectTemplate.Lights);
+        const std::span<const CpkgAnimationClip> clips = view.Elements(objectTemplate.Clips);
+        m_Nodes.resize(nodes.size());
+        m_Placements.resize(placements.size());
+        m_MeshInstances.resize(instances.size());
+        m_MeshFields.resize(fields.size());
+        m_Cameras.resize(cameras.size());
+        m_Lights.resize(lights.size());
+
+        for (size_t i = 0; i < nodes.size(); ++i)
+        {
+            BeginEntry("Nodes", i);
+            const CpkgTemplateNode &node = nodes[i];
+            Local &entry = m_Nodes[i];
+            entry.Name = EntryName(view, node.Name);
+            entry.Object = Node(entry.Name, node);
+            const int32_t parent = node.ParentIndex;
+            if (parent != -1 && (parent < 0 || size_t(parent) >= i))
+                Problem("its parent is not a node before it");
+            else
+                (parent == -1 ? m_RootNodes : m_Nodes[size_t(parent)].Children).push_back(int32_t(i));
+        }
+
+        for (size_t i = 0; i < placements.size(); ++i)
+        {
+            BeginEntry("Placements", i);
+            const CpkgPlacement &placement = placements[i];
+            Local &entry = m_Placements[i];
+            entry.Object = Placement(view, EntryName(view, placement.Name), placement);
+            if (placement.PlacementIndex == -1)
+            {
+                if (placement.TargetNode.Count != 0)
+                    Problem("it has a target node but attaches into no placement");
+                Attach(entry, int32_t(i), placement.NodeIndex, &Local::Placements, &m_BundlePlacements);
+            }
+            else if (placement.NodeIndex != -1)
+                Problem("it attaches to both a node and a placement");
+            else if (placement.PlacementIndex < 0 || size_t(placement.PlacementIndex) >= i)
+                Problem("it attaches into no placement before it");
+            else if (placement.TargetNode.Count == 0)
+                Problem("it attaches into a placement but has no target node");
+            else
+                m_Placements[size_t(placement.PlacementIndex)].Placements.push_back(int32_t(i));
+        }
+
+        for (size_t i = 0; i < instances.size(); ++i)
+        {
+            BeginEntry("MeshInstances", i);
+            m_MeshInstances[i].Object = MeshInstance(view, instances[i]);
+            Attach(m_MeshInstances[i], int32_t(i), instances[i].NodeIndex, &Local::MeshInstances, nullptr);
+        }
+
+        for (size_t i = 0; i < fields.size(); ++i)
+        {
+            BeginEntry("MeshFields", i);
+            m_MeshFields[i].Object = MeshField(view, EntryName(view, fields[i].Name), fields[i]);
+            Attach(m_MeshFields[i], int32_t(i), fields[i].NodeIndex, &Local::MeshFields, &m_BundleMeshFields);
+        }
+
+        for (size_t i = 0; i < cameras.size(); ++i)
+        {
+            BeginEntry("Cameras", i);
+            m_Cameras[i].Object = Camera(cameras[i]);
+            AttachOne(m_Cameras[i], int32_t(i), cameras[i].NodeIndex, &Local::Camera, "camera");
+        }
+
+        for (size_t i = 0; i < lights.size(); ++i)
+        {
+            BeginEntry("Lights", i);
+            m_Lights[i].Object = Light(lights[i]);
+            AttachOne(m_Lights[i], int32_t(i), lights[i].NodeIndex, &Local::Light, "light");
+        }
+
+        for (size_t i = 0; i < clips.size(); ++i)
+        {
+            BeginEntry("Clips", i);
+            const std::string name = EntryName(view, clips[i].Name);
+            if (name.empty())
+                Problem("it is unnamed, and a source names it by its key");
+            Json clip = Json::object();
+            clip["animation"] = view.Text(clips[i].Animation);
+            m_Clips[name] = std::move(clip);
+        }
+    }
+
+    // Attaches entry, at index of its table, to node, or for node -1 to the bundle's own list
+    // pBundleList.
+    void Attach(Local &entry, int32_t index, int32_t node, std::vector<int32_t> Local::*pList, std::vector<int32_t> *pBundleList)
     {
         if (node == -1 && pBundleList)
         {
-            pBundleList->push_back(int32_t(m_Asset));
+            pBundleList->push_back(index);
             return;
         }
         if (!IsNode(node))
@@ -531,23 +583,23 @@ private:
             Problem("it attaches to no node of the bundle");
             return;
         }
-        This().Owner = node;
-        (m_Locals[size_t(node)].*pList).push_back(int32_t(m_Asset));
+        entry.Owner = node;
+        (m_Nodes[size_t(node)].*pList).push_back(index);
     }
 
-    // Attaches the current asset to node, which holds at most one of its kind.
-    void AttachOne(int32_t node, int32_t Local::*pOnly, const char *pKind)
+    // Attaches entry, at index of its table, to node, which holds at most one of its kind.
+    void AttachOne(Local &entry, int32_t index, int32_t node, int32_t Local::*pOnly, const char *pKind)
     {
         if (!IsNode(node))
         {
             Problem("it attaches to no node of the bundle");
             return;
         }
-        int32_t &only = m_Locals[size_t(node)].*pOnly;
+        int32_t &only = m_Nodes[size_t(node)].*pOnly;
         if (only != -1)
             Problem(std::string("its node has another ") + pKind + ", and a source attaches one to a node");
-        only = int32_t(m_Asset);
-        This().Owner = node;
+        only = index;
+        entry.Owner = node;
     }
 
     //--------------------------------------------------------------------------------------------
@@ -744,32 +796,8 @@ private:
         case AssetType::MeshData:
             m_Meshes[name] = Mesh();
             break;
-        case AssetType::MeshSkin:
-            m_Skins[name] = Skin();
-            break;
         case AssetType::Animation:
             m_Animations[name] = Animation();
-            break;
-        case AssetType::TransformNode:
-            This().Object = TransformNode();
-            break;
-        case AssetType::Placement:
-            This().Object = Placement();
-            break;
-        case AssetType::MeshInstance:
-            This().Object = MeshInstance();
-            break;
-        case AssetType::MeshField:
-            This().Object = MeshField();
-            break;
-        case AssetType::Camera:
-            This().Object = Camera();
-            break;
-        case AssetType::Light:
-            This().Object = Light();
-            break;
-        case AssetType::AnimationClip:
-            m_Clips[name] = Clip();
             break;
         case AssetType::WorldSettings:
             m_WorldJson = World();
@@ -923,6 +951,8 @@ private:
             CountArray(group.BoneIndices.Count * 4, &numbers, &arrays);
             CountArray(group.BoneWeights.Count * 4, &numbers, &arrays);
         }
+        const std::span<const CpkgSpan<char>> bones = view.Elements(mesh.Bones);
+        const std::span<const CpkgTransform> poses = view.Elements(mesh.BindPoses);
         ArrayFile *pFile = BeginArrays(numbers, arrays, ".mesh.bin");
 
         Json json = Json::object();
@@ -966,22 +996,20 @@ private:
         if (!sameBounds(mesh.LocalBounds, computed))
             json["bounds"] = sameBounds(mesh.LocalBounds, none) ? Json("none") : Bounds(mesh.LocalBounds);
         json["groups"] = std::move(groupsJson);
-        return json;
-    }
-
-    Json Skin()
-    {
-        const CView<CpkgMeshSkinData> view(Asset().Payload);
-        const CpkgMeshSkinData &skin = view.Header();
-        Json json = Json::object();
-        Json bones = Json::array();
-        for (const CpkgSpan<char> &bone : view.Elements(skin.Bones))
-            bones.push_back(view.Text(bone));
-        json["bones"] = std::move(bones);
-        Json poses = Json::array();
-        for (const CpkgTransform &pose : view.Elements(skin.BindPoses))
-            poses.push_back(Transform(pose));
-        json["bindPoses"] = std::move(poses);
+        if (!bones.empty())
+        {
+            Json bonesJson = Json::array();
+            for (const CpkgSpan<char> &bone : bones)
+                bonesJson.push_back(view.Text(bone));
+            json["bones"] = std::move(bonesJson);
+        }
+        if (!poses.empty())
+        {
+            Json posesJson = Json::array();
+            for (const CpkgTransform &pose : poses)
+                posesJson.push_back(Transform(pose));
+            json["bindPoses"] = std::move(posesJson);
+        }
         return json;
     }
 
@@ -1014,25 +1042,21 @@ private:
         return json;
     }
 
-    Json TransformNode()
+    Json Node(const std::string &name, const CpkgTemplateNode &node)
     {
-        const CView<CpkgTransformNodeData> view(Asset().Payload);
-        const CpkgTransformNodeData &node = view.Header();
         Json json = Json::object();
-        if (!Asset().Name.empty())
-            json["name"] = Asset().Name;
+        if (!name.empty())
+            json["name"] = name;
         AddTransform(json, node.LocalTransform);
         AddMobility(json, node.Mobility);
         return json;
     }
 
-    Json Placement()
+    Json Placement(const CView<CpkgWorldObjectTemplateData> &view, const std::string &name, const CpkgPlacement &placement)
     {
-        const CView<CpkgPlacementData> view(Asset().Payload);
-        const CpkgPlacementData &placement = view.Header();
         Json json = Json::object();
-        if (!Asset().Name.empty())
-            json["name"] = Asset().Name;
+        if (!name.empty())
+            json["name"] = name;
         json["bundle"] = view.Text(placement.Bundle);
         AddMobility(json, placement.Mobility);
         AddTransform(json, placement.Transform);
@@ -1041,24 +1065,18 @@ private:
         return json;
     }
 
-    Json MeshInstance()
+    Json MeshInstance(const CView<CpkgWorldObjectTemplateData> &view, const CpkgTemplateMeshInstance &instance)
     {
-        const CView<CpkgMeshInstanceData> view(Asset().Payload);
-        const CpkgMeshInstanceData &instance = view.Header();
         Json json = Json::object();
         json["mesh"] = view.Text(instance.MeshData);
-        if (instance.Skin.Count != 0)
-            json["skin"] = view.Text(instance.Skin);
         return json;
     }
 
-    Json MeshField()
+    Json MeshField(const CView<CpkgWorldObjectTemplateData> &view, const std::string &name, const CpkgMeshField &field)
     {
-        const CView<CpkgMeshFieldData> view(Asset().Payload);
-        const CpkgMeshFieldData &field = view.Header();
         Json json = Json::object();
-        if (!Asset().Name.empty())
-            json["name"] = Asset().Name;
+        if (!name.empty())
+            json["name"] = name;
         json["mesh"] = view.Text(field.MeshData);
         if (!SameBits(field.CullDistance, 0.0f))
             json["cullDistance"] = Number(field.CullDistance);
@@ -1069,11 +1087,9 @@ private:
         return json;
     }
 
-    Json Camera()
+    Json Camera(const CpkgTemplateCamera &camera)
     {
-        const CView<CpkgCameraData> view(Asset().Payload);
-        const CpkgCameraData &camera = view.Header();
-        const CpkgCameraData defaults;
+        const CpkgTemplateCamera defaults;
         Json json = Json::object();
         auto field = [&](const char *pKey, float value, float defaultValue)
         {
@@ -1087,11 +1103,9 @@ private:
         return json;
     }
 
-    Json Light()
+    Json Light(const CpkgTemplateLight &light)
     {
-        const CView<CpkgLightData> view(Asset().Payload);
-        const CpkgLightData &light = view.Header();
-        const CpkgLightData defaults;
+        const CpkgTemplateLight defaults;
         Json json = Json::object();
         auto field = [&](const char *pKey, float value, float defaultValue)
         {
@@ -1127,14 +1141,6 @@ private:
         field("shadowConstantBias", light.ShadowConstantBias, defaults.ShadowConstantBias);
         field("shadowSlopeScaleBias", light.ShadowSlopeScaleBias, defaults.ShadowSlopeScaleBias);
         field("shadowNormalOffset", light.ShadowNormalOffset, defaults.ShadowNormalOffset);
-        return json;
-    }
-
-    Json Clip()
-    {
-        const CView<CpkgAnimationClipData> view(Asset().Payload);
-        Json json = Json::object();
-        json["animation"] = view.Text(view.Header().Animation);
         return json;
     }
 
@@ -1175,10 +1181,10 @@ private:
         if (world.ActiveCameraIndex != -1)
         {
             const int32_t camera = world.ActiveCameraIndex;
-            if (!IsType(camera, AssetType::Camera) || m_Locals[size_t(camera)].Owner == -1)
+            if (camera < 0 || size_t(camera) >= m_Cameras.size() || m_Cameras[size_t(camera)].Owner == -1)
                 Problem("its active camera is not a camera on a node of the bundle");
             else
-                json["activeCamera"] = NodeName(m_Locals[size_t(camera)].Owner, "the node of its active camera");
+                json["activeCamera"] = NodeName(m_Cameras[size_t(camera)].Owner, "the node of its active camera");
         }
         if (!SameBits(world.BackgroundColor, defaults.BackgroundColor, 4))
             json["backgroundColor"] = Vector(world.BackgroundColor, 4);
@@ -1188,12 +1194,12 @@ private:
     //--------------------------------------------------------------------------------------------
     // Assembles the bundle's source from what Decode found.
 
-    // Moves the objects of the local assets at indices into an array.
-    Json TakeObjects(const std::vector<int32_t> &indices)
+    // Moves the objects of the entries of table at indices into an array.
+    static Json TakeObjects(std::vector<Local> &table, const std::vector<int32_t> &indices)
     {
         Json array = Json::array();
         for (int32_t index : indices)
-            array.push_back(std::move(m_Locals[size_t(index)].Object));
+            array.push_back(std::move(table[size_t(index)].Object));
         return array;
     }
 
@@ -1203,7 +1209,7 @@ private:
         Json array = Json::array();
         for (int32_t index : indices)
         {
-            Local &local = m_Locals[size_t(index)];
+            Local &local = m_Placements[size_t(index)];
             Json placement = std::move(local.Object);
             if (!local.Placements.empty())
                 placement["placements"] = AssemblePlacements(local.Placements);
@@ -1215,16 +1221,16 @@ private:
     // The node at index, with what it holds and attaches.
     Json AssembleNode(int32_t index)
     {
-        Local &local = m_Locals[size_t(index)];
+        Local &local = m_Nodes[size_t(index)];
         Json node = std::move(local.Object);
         if (!local.MeshInstances.empty())
-            node["meshInstances"] = TakeObjects(local.MeshInstances);
+            node["meshInstances"] = TakeObjects(m_MeshInstances, local.MeshInstances);
         if (!local.MeshFields.empty())
-            node["meshFields"] = TakeObjects(local.MeshFields);
+            node["meshFields"] = TakeObjects(m_MeshFields, local.MeshFields);
         if (local.Camera != -1)
-            node["camera"] = std::move(m_Locals[size_t(local.Camera)].Object);
+            node["camera"] = std::move(m_Cameras[size_t(local.Camera)].Object);
         if (local.Light != -1)
-            node["light"] = std::move(m_Locals[size_t(local.Light)].Object);
+            node["light"] = std::move(m_Lights[size_t(local.Light)].Object);
         if (!local.Placements.empty())
             node["placements"] = AssemblePlacements(local.Placements);
         if (!local.Children.empty())
@@ -1249,7 +1255,6 @@ private:
         map("images", m_Images);
         map("materials", m_Materials);
         map("meshes", m_Meshes);
-        map("skins", m_Skins);
         map("animations", m_Animations);
         map("skyboxes", m_Skyboxes);
 
@@ -1262,11 +1267,11 @@ private:
                 array.push_back(AssembleNode(index));
             bundle[pKey] = std::move(array);
         };
-        nodes("nodes", m_Roots);
-        if (!m_Placements.empty())
-            bundle["placements"] = AssemblePlacements(m_Placements);
-        if (!m_MeshFields.empty())
-            bundle["meshFields"] = TakeObjects(m_MeshFields);
+        nodes("nodes", m_RootNodes);
+        if (!m_BundlePlacements.empty())
+            bundle["placements"] = AssemblePlacements(m_BundlePlacements);
+        if (!m_BundleMeshFields.empty())
+            bundle["meshFields"] = TakeObjects(m_MeshFields, m_BundleMeshFields);
         map("clips", m_Clips);
         if (m_World != -1)
             bundle["world"] = std::move(m_WorldJson);
@@ -1280,17 +1285,24 @@ private:
     CProblems &m_Problems;
     CDirectoryNames *m_pNames = nullptr;
     size_t m_Asset = 0;
+    std::string m_Entry;            // the template entry being decoded, such as "Nodes[2]"; empty otherwise
 
-    std::vector<Local> m_Locals;    // per asset of the bundle
-    std::vector<int32_t> m_Roots;
-    std::vector<int32_t> m_Placements;
-    std::vector<int32_t> m_MeshFields;
+    // The template's tables, and what the bundle itself holds.
+    std::vector<Local> m_Nodes;
+    std::vector<Local> m_Placements;
+    std::vector<Local> m_MeshInstances;
+    std::vector<Local> m_MeshFields;
+    std::vector<Local> m_Cameras;
+    std::vector<Local> m_Lights;
+    std::vector<int32_t> m_RootNodes;
+    std::vector<int32_t> m_BundlePlacements;
+    std::vector<int32_t> m_BundleMeshFields;
+    int32_t m_Template = -1;
     int32_t m_World = -1;
 
     Json m_Images = Json::object();
     Json m_Materials = Json::object();
     Json m_Meshes = Json::object();
-    Json m_Skins = Json::object();
     Json m_Animations = Json::object();
     Json m_Skyboxes = Json::object();
     Json m_Clips = Json::object();

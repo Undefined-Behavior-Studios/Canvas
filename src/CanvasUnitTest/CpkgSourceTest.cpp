@@ -119,10 +119,10 @@ TEST_F(CpkgSource, LoadsEveryMember)
       "meshes": {
         "Tri": { "topology": "triangleList", "bounds": { "min": [0, 0, 0], "max": [1, 1, 0] },
                  "groups": [ { "material": "Brass", "positions": { "file": "parts/positions.bin" }, "normals": [0, 0, 1, 0, 0, 1, 0, 0, 1],
-                               "boneIndices": [0, 1, 2, 3, 0, 0, 0, 0, 1, 1, 1, 1] } ] },
+                               "boneIndices": [0, 1, 2, 3, 0, 0, 0, 0, 1, 1, 1, 1] } ],
+                 "bones": ["Hips", "Spine"], "bindPoses": [ {}, { "translation": [0, 0, 0.12] } ] },
         "Empty": { "bounds": "none", "groups": [ { "positions": [] } ] }
       },
-      "skins": { "Skin": { "bones": ["Hips", "Spine"], "bindPoses": [ {}, { "translation": [0, 0, 0.12] } ] } },
       "animations": {
         "Walk": { "duration": 2, "tracks": [ { "node": "Hips", "property": "rotation", "times": [0, 1], "values": [0, 0, 0, 1, 0, 0, 0, 1],
                                                "interpolation": ["step", "cubic"], "tangents": [] } ] }
@@ -131,7 +131,7 @@ TEST_F(CpkgSource, LoadsEveryMember)
       "nodes": [
         {
           "name": "Goblin", "mobility": "movable",
-          "meshInstances": [ { "mesh": "Tri", "skin": "Skin" } ],
+          "meshInstances": [ { "mesh": "Tri" } ],
           "children": [
             { "name": "Hand", "placements": [ { "bundle": "Weapons/Sword" } ] },
             { "name": "Eyes", "translation": [0.1, 0, 1.6], "camera": { "fovAngle": 1.2 } },
@@ -210,11 +210,12 @@ TEST_F(CpkgSource, LoadsEveryMember)
     EXPECT_FALSE(tri.Groups[0].UV0);
     EXPECT_EQ(props.Meshes[1].Value.BoundsForm, SourceBoundsForm::None);
 
-    ASSERT_EQ(props.Skins[0].Value.Bones.size(), 2u);
-    EXPECT_EQ(props.Skins[0].Value.Bones[1].Text, "Spine");
-    ASSERT_EQ(props.Skins[0].Value.BindPoses.size(), 2u);
-    EXPECT_FALSE(props.Skins[0].Value.BindPoses[0].Translation);
-    EXPECT_EQ((*props.Skins[0].Value.BindPoses[1].Translation)[2], 0.12f);
+    ASSERT_EQ(tri.Bones.size(), 2u);
+    EXPECT_EQ(tri.Bones[1].Text, "Spine");
+    ASSERT_EQ(tri.BindPoses.size(), 2u);
+    EXPECT_FALSE(tri.BindPoses[0].Translation);
+    EXPECT_EQ((*tri.BindPoses[1].Translation)[2], 0.12f);
+    EXPECT_TRUE(props.Meshes[1].Value.Bones.empty());
 
     EXPECT_EQ(props.Animations[0].Value.Duration, 2.0f);
     const SourceTrack &walk = props.Animations[0].Value.Tracks[0];
@@ -235,7 +236,7 @@ TEST_F(CpkgSource, LoadsEveryMember)
     ASSERT_EQ(props.Nodes.size(), 1u);
     const SourceNode &goblin = props.Nodes[0];
     EXPECT_EQ(goblin.Mobility, CpkgMobility::Movable);
-    EXPECT_EQ(goblin.Attachments.MeshInstances[0].Skin->Text, "Skin");
+    EXPECT_EQ(goblin.Attachments.MeshInstances[0].Mesh.Text, "Tri");
     ASSERT_EQ(goblin.Attachments.Children.size(), 3u);
     EXPECT_EQ(goblin.Attachments.Children[0].Attachments.Placements[0].Bundle.Text, "Weapons/Sword");
     EXPECT_EQ(goblin.Attachments.Children[1].Attachments.Camera->FovAngle, 1.2f);
@@ -542,8 +543,9 @@ TEST_F(CpkgSource, RejectsWhatTheSchemaRejects)
         { "number as a string", inBundle(R"({ "name": "B", "materials": { "M": { "roughness": "high" } } })") },
         { "vector of the wrong length", inBundle(R"({ "name": "B", "materials": { "M": { "baseColor": [1, 1, 1] } } })") },
         { "missing required key", inBundle(R"({ "name": "B", "meshes": { "T": {} } })") },
-        { "skin without bind poses", inBundle(R"({ "name": "B", "skins": { "S": { "bones": ["A"] } } })") },
-        { "bind pose with an unknown key", inBundle(R"({ "name": "B", "skins": { "S": { "bones": ["A"], "bindPoses": [ { "matrix": [] } ] } } })") },
+        { "bones without bind poses", inBundle(R"({ "name": "B", "meshes": { "T": { "groups": [ { "positions": [] } ], "bones": ["A"] } } })") },
+        { "bind poses without bones", inBundle(R"({ "name": "B", "meshes": { "T": { "groups": [ { "positions": [] } ], "bindPoses": [ {} ] } } })") },
+        { "bind pose with an unknown key", inBundle(R"({ "name": "B", "meshes": { "T": { "groups": [ { "positions": [] } ], "bones": ["A"], "bindPoses": [ { "matrix": [] } ] } } })") },
         { "value outside an enum", inBundle(R"({ "name": "B", "nodes": [ { "name": "N", "mobility": "moving" } ] })") },
         { "degrees of the wrong length", inBundle(R"({ "name": "B", "nodes": [ { "name": "N", "rotation": { "degrees": [1, 2] } } ] })") },
         { "node of a placement outside a placement", inBundle(R"({ "name": "B", "placements": [ { "bundle": "X", "node": "N" } ] })") },

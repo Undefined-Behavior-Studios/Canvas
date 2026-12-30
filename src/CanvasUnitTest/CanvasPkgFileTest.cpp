@@ -87,7 +87,7 @@ protected:
     std::string FileName(const char *name) const { return ToUtf8(PathOf(name)); }
 
     // Writes "Sample": bundle "Materials" with two shared assets, an empty bundle "Empty", and
-    // bundle "Goblin" with named and unnamed local assets.
+    // bundle "Goblin" with a shared asset and a local one.
     void WriteSample(const char *name)
     {
         CCpkgWriter writer;
@@ -115,15 +115,11 @@ protected:
         ASSERT_EQ(writer.EndBundle(), CpkgResult::Success);
 
         ASSERT_EQ(writer.BeginBundle("Goblin"), CpkgResult::Success);
-        CpkgTransformNodeData root;
-        CpkgTransformNodeData hand;
-        hand.ParentIndex = 0;
-        CpkgCameraData camera;
-        camera.NodeIndex = 1;
-        ASSERT_EQ(writer.AppendAsset(AssetType::TransformNode, "", CpkgCodec::None, std::as_bytes(std::span(&root, 1))), CpkgResult::Success);
-        ASSERT_EQ(writer.AppendAsset(AssetType::TransformNode, "Hand_R", CpkgCodec::None, std::as_bytes(std::span(&hand, 1))), CpkgResult::Success);
-        ASSERT_EQ(writer.AppendAsset(AssetType::Camera, "", CpkgCodec::None, std::as_bytes(std::span(&camera, 1)), &assetIndex), CpkgResult::Success);
-        EXPECT_EQ(assetIndex, 2u);
+        CpkgWorldSettingsData world;
+        world.ActiveCameraIndex = 1;
+        ASSERT_EQ(writer.AppendAsset(AssetType::Image, "Hand_R", CpkgCodec::None, AsBytes("hand")), CpkgResult::Success);
+        ASSERT_EQ(writer.AppendAsset(AssetType::WorldSettings, "", CpkgCodec::None, std::as_bytes(std::span(&world, 1)), &assetIndex), CpkgResult::Success);
+        EXPECT_EQ(assetIndex, 1u);
         ASSERT_EQ(writer.EndBundle(), CpkgResult::Success);
 
         ASSERT_EQ(writer.Close(), CpkgResult::Success);
@@ -154,16 +150,16 @@ TEST_F(CanvasPkgFile, RoundTrip)
     EXPECT_EQ(reader.GetBundleName(2), "Goblin");
     EXPECT_EQ(reader.GetAssetCount(0), 2u);
     EXPECT_EQ(reader.GetAssetCount(1), 0u);
-    ASSERT_EQ(reader.GetAssetCount(2), 3u);
+    ASSERT_EQ(reader.GetAssetCount(2), 2u);
 
     EXPECT_EQ(reader.GetAssetType(0, 0), AssetType::Material);
     EXPECT_EQ(reader.GetAssetName(0, 0), "Brass");
     EXPECT_EQ(reader.GetAssetType(0, 1), AssetType::Image);
     EXPECT_EQ(reader.GetAssetName(0, 1), "BrassAlbedo");
-    EXPECT_EQ(reader.GetAssetType(2, 0), AssetType::TransformNode);
-    EXPECT_EQ(reader.GetAssetName(2, 0), "");
-    EXPECT_EQ(reader.GetAssetName(2, 1), "Hand_R");
-    EXPECT_EQ(reader.GetAssetType(2, 2), AssetType::Camera);
+    EXPECT_EQ(reader.GetAssetType(2, 0), AssetType::Image);
+    EXPECT_EQ(reader.GetAssetName(2, 0), "Hand_R");
+    EXPECT_EQ(reader.GetAssetType(2, 1), AssetType::WorldSettings);
+    EXPECT_EQ(reader.GetAssetName(2, 1), "");
 
     // The material payload decodes in place from an aligned buffer.
     const CpkgCompressionScheme scheme = reader.GetAssetCompression(0, 0);
@@ -186,11 +182,11 @@ TEST_F(CanvasPkgFile, RoundTrip)
     ASSERT_EQ(reader.ReadAsset(0, 1, image), CpkgResult::Success);
     EXPECT_EQ(std::string_view(reinterpret_cast<const char *>(image.data()), image.size()), "not really a png");
 
-    CpkgCameraData camera;
-    ASSERT_EQ(reader.GetAssetCompression(2, 2).RawSize, sizeof(camera));
-    ASSERT_EQ(reader.ReadAsset(2, 2, std::as_writable_bytes(std::span(&camera, 1))), CpkgResult::Success);
-    EXPECT_EQ(camera.NodeIndex, 1);
-    EXPECT_EQ(camera.FarClip, 1000.0f);
+    CpkgWorldSettingsData world;
+    ASSERT_EQ(reader.GetAssetCompression(2, 1).RawSize, sizeof(world));
+    ASSERT_EQ(reader.ReadAsset(2, 1, std::as_writable_bytes(std::span(&world, 1))), CpkgResult::Success);
+    EXPECT_EQ(world.ActiveCameraIndex, 1);
+    EXPECT_EQ(world.DefaultSkybox, -1);
 
     EXPECT_EQ(reader.Close(), CpkgResult::Success);
 }
@@ -219,7 +215,7 @@ TEST_F(CanvasPkgFile, NameDirectories)
     EXPECT_EQ(bundles.Find("Goblin"), 2u);
     EXPECT_EQ(bundles.Find("goblin"), UINT32_MAX);
 
-    EXPECT_EQ(goblin.Find("Hand_R"), 1u);
+    EXPECT_EQ(goblin.Find("Hand_R"), 0u);
     EXPECT_EQ(goblin.Find(""), UINT32_MAX);
 
     EXPECT_EQ(images.Find("BrassAlbedo"), 1u);
@@ -284,7 +280,7 @@ TEST_F(CanvasPkgFile, WriterCallsWhenNotOpen)
     CCpkgWriter writer;
     const std::byte data[] = { std::byte{ 0 } };
     EXPECT_EQ(writer.BeginBundle("B"), CpkgResult::NotOpen);
-    EXPECT_EQ(writer.AppendAsset(AssetType::Camera, "", CpkgCodec::None, data), CpkgResult::NotOpen);
+    EXPECT_EQ(writer.AppendAsset(AssetType::WorldSettings, "", CpkgCodec::None, data), CpkgResult::NotOpen);
     EXPECT_EQ(writer.EndBundle(), CpkgResult::NotOpen);
     EXPECT_EQ(writer.Close(), CpkgResult::NotOpen);
 }
@@ -292,8 +288,8 @@ TEST_F(CanvasPkgFile, WriterCallsWhenNotOpen)
 //------------------------------------------------------------------------------------------------
 TEST_F(CanvasPkgFile, WriterArgumentRules)
 {
-    CpkgCameraData camera;
-    const std::span<const std::byte> data = std::as_bytes(std::span(&camera, 1));
+    CpkgWorldSettingsData world;
+    const std::span<const std::byte> data = std::as_bytes(std::span(&world, 1));
 
     CCpkgWriter writer;
     EXPECT_EQ(writer.Open(nullptr, "Sample"), CpkgResult::InvalidArg);
@@ -305,7 +301,7 @@ TEST_F(CanvasPkgFile, WriterArgumentRules)
     EXPECT_EQ(writer.Open(FileName("other.cpkg").c_str(), "Sample"), CpkgResult::InvalidArg);
 
     // Call order with no bundle open.
-    EXPECT_EQ(writer.AppendAsset(AssetType::Camera, "", CpkgCodec::None, data), CpkgResult::InvalidArg);
+    EXPECT_EQ(writer.AppendAsset(AssetType::WorldSettings, "", CpkgCodec::None, data), CpkgResult::InvalidArg);
     EXPECT_EQ(writer.EndBundle(), CpkgResult::InvalidArg);
 
     // Bundle names.
@@ -319,20 +315,21 @@ TEST_F(CanvasPkgFile, WriterArgumentRules)
     EXPECT_EQ(writer.Close(), CpkgResult::InvalidArg);
     EXPECT_EQ(writer.AppendAsset(AssetType::Unknown, "", CpkgCodec::None, data), CpkgResult::InvalidArg);
     EXPECT_EQ(writer.AppendAsset(AssetType(99), "", CpkgCodec::None, data), CpkgResult::InvalidArg);
-    EXPECT_EQ(writer.AppendAsset(AssetType::Camera, "", CpkgCodec(7), data), CpkgResult::InvalidArg);
-    EXPECT_EQ(writer.AppendAsset(AssetType::Camera, "", CpkgCodec::None, {}), CpkgResult::InvalidArg);
-    EXPECT_EQ(writer.AppendAsset(AssetType::Camera, "A/B", CpkgCodec::None, data), CpkgResult::InvalidArg);
+    EXPECT_EQ(writer.AppendAsset(AssetType::WorldSettings, "", CpkgCodec(7), data), CpkgResult::InvalidArg);
+    EXPECT_EQ(writer.AppendAsset(AssetType::WorldSettings, "", CpkgCodec::None, {}), CpkgResult::InvalidArg);
+    EXPECT_EQ(writer.AppendAsset(AssetType::Skybox, "A/B", CpkgCodec::None, data), CpkgResult::InvalidArg);
     EXPECT_EQ(writer.AppendAsset(AssetType::Material, "", CpkgCodec::None, data), CpkgResult::InvalidArg);  // a shared asset is named
+    EXPECT_EQ(writer.AppendAsset(AssetType::WorldSettings, "World", CpkgCodec::None, data), CpkgResult::InvalidArg);  // a local asset is unnamed
 
-    ASSERT_EQ(writer.AppendAsset(AssetType::Camera, "Cam", CpkgCodec::None, data), CpkgResult::Success);
-    ASSERT_EQ(writer.AppendAsset(AssetType::Camera, "", CpkgCodec::None, data), CpkgResult::Success);
-    ASSERT_EQ(writer.AppendAsset(AssetType::Camera, "", CpkgCodec::None, data), CpkgResult::Success);
-    EXPECT_EQ(writer.AppendAsset(AssetType::Light, "Cam", CpkgCodec::None, data), CpkgResult::InvalidArg);  // unique across types
+    ASSERT_EQ(writer.AppendAsset(AssetType::Skybox, "Sky", CpkgCodec::None, data), CpkgResult::Success);
+    ASSERT_EQ(writer.AppendAsset(AssetType::WorldObjectTemplate, "", CpkgCodec::None, data), CpkgResult::Success);
+    ASSERT_EQ(writer.AppendAsset(AssetType::WorldSettings, "", CpkgCodec::None, data), CpkgResult::Success);
+    EXPECT_EQ(writer.AppendAsset(AssetType::Material, "Sky", CpkgCodec::None, data), CpkgResult::InvalidArg);  // unique across types
     ASSERT_EQ(writer.EndBundle(), CpkgResult::Success);
 
     EXPECT_EQ(writer.BeginBundle("naïve"), CpkgResult::InvalidArg);  // unique within the package
     ASSERT_EQ(writer.BeginBundle("C"), CpkgResult::Success);
-    ASSERT_EQ(writer.AppendAsset(AssetType::Camera, "Cam", CpkgCodec::None, data), CpkgResult::Success);  // names are per bundle
+    ASSERT_EQ(writer.AppendAsset(AssetType::Skybox, "Sky", CpkgCodec::None, data), CpkgResult::Success);  // names are per bundle
     ASSERT_EQ(writer.EndBundle(), CpkgResult::Success);
     ASSERT_EQ(writer.Close(), CpkgResult::Success);
 

@@ -210,14 +210,9 @@ struct SourceMesh
     SourceBoundsForm BoundsForm = SourceBoundsForm::Computed;
     SourceBounds Bounds;                                // when Declared
     std::vector<SourceMeshGroup> Groups;
-    SourceLocation Where;
-};
-
-struct SourceSkin
-{
-    std::vector<SourceString> Bones;
+    std::vector<SourceString> Bones;                    // empty = not skinned
     std::vector<SourceTransform> BindPoses;             // one per bone, in the mesh's space
-    SourceLocation BindPosesWhere;
+    SourceLocation BindPosesWhere;                      // when written
     SourceLocation Where;
 };
 
@@ -255,7 +250,6 @@ struct SourceSkybox
 struct SourceMeshInstance
 {
     SourceString Mesh;
-    std::optional<SourceString> Skin;
     SourceLocation Where;
 };
 
@@ -268,7 +262,7 @@ struct SourceMeshField
     SourceLocation Where;
 };
 
-// Omitted fields take CpkgCameraData's defaults, or stay unchanged for an edit.
+// Omitted fields take CpkgTemplateCamera's defaults, or stay unchanged for an edit.
 struct SourceCamera
 {
     std::optional<float> NearClip;
@@ -278,7 +272,7 @@ struct SourceCamera
     SourceLocation Where;
 };
 
-// Omitted fields take CpkgLightData's defaults, or stay unchanged for an edit. Type is required
+// Omitted fields take CpkgTemplateLight's defaults, or stay unchanged for an edit. Type is required
 // except in an edit of a node that has a light.
 struct SourceLight
 {
@@ -365,7 +359,6 @@ enum class SourceImportKind
     Images,
     Materials,
     Meshes,
-    Skins,
     Animations,
     Clips,
     Nodes,
@@ -408,7 +401,6 @@ struct SourceBundle
     std::vector<SourceNamed<SourceImage>> Images;
     std::vector<SourceNamed<SourceMaterial>> Materials;
     std::vector<SourceNamed<SourceMesh>> Meshes;
-    std::vector<SourceNamed<SourceSkin>> Skins;
     std::vector<SourceNamed<SourceAnimation>> Animations;
     std::vector<SourceNamed<SourceSkybox>> Skyboxes;
     std::vector<SourceNode> Nodes;
@@ -521,7 +513,6 @@ inline constexpr ImportKindKey kImportKinds[] = {
     { SourceImportKind::Images,             "images" },
     { SourceImportKind::Materials,          "materials" },
     { SourceImportKind::Meshes,             "meshes" },
-    { SourceImportKind::Skins,              "skins" },
     { SourceImportKind::Animations,         "animations" },
     { SourceImportKind::Clips,              "clips" },
     { SourceImportKind::Nodes,              "nodes" },

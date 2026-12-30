@@ -171,8 +171,8 @@ TEST_F(CpkgUnpack, WritesSourceThatBuildsThePackage)
     },
     {
       "name": "Rig",
-      "skins": { "Skin": { "bones": ["Hips"], "bindPoses": [ { "translation": [0, 0, 1] } ] } },
-      "meshes": { "Body": { "groups": [ { "positions": [0, 0, 0], "normals": [0, 0, 1], "boneIndices": [0, 0, 0, 0], "boneWeights": [1, 0, 0, 0] } ] } },
+      "meshes": { "Body": { "groups": [ { "positions": [0, 0, 0], "normals": [0, 0, 1], "boneIndices": [0, 0, 0, 0], "boneWeights": [1, 0, 0, 0] } ],
+                            "bones": ["Hips"], "bindPoses": [ { "translation": [0, 0, 1] } ] } },
       "animations": {
         "Stride": { "tracks": [ { "node": "Hips", "property": "translation", "times": [)" + times
         + R"(], "values": [)" + values + R"(], "interpolation": "step" } ] },
@@ -183,8 +183,8 @@ TEST_F(CpkgUnpack, WritesSourceThatBuildsThePackage)
         { "name": "Goblin", "mobility": "movable",
           "children": [
             { "name": "Hips", "children": [ { "name": "Hand", "rotation": [0, 0, 0.70710678, 0.70710678], "children": [
-              { "name": "Grip", "children": [ { "name": "Blade", "meshInstances": [ { "mesh": "Body", "skin": "Skin" } ] } ] } ] } ] },
-            { "name": "Twin", "meshInstances": [ { "mesh": "Body", "skin": "Skin" } ], "camera": { "fovAngle": 1.2 } }
+              { "name": "Grip", "children": [ { "name": "Blade", "meshInstances": [ { "mesh": "Body" } ] } ] } ] } ] },
+            { "name": "Twin", "meshInstances": [ { "mesh": "Body" } ], "camera": { "fovAngle": 1.2 } }
           ] }
       ],
       "clips": {
@@ -297,7 +297,8 @@ TEST_F(CpkgUnpack, WritesSourceThatBuildsThePackage)
 )");
 
     const std::string rig = ReadBytes("out/Rig/Rig.cbundle.json");
-    EXPECT_NE(rig.find(R"("meshInstances": [{ "mesh": "Body", "skin": "Skin" }])"), std::string::npos) << rig;
+    EXPECT_NE(rig.find(R"("meshInstances": [{ "mesh": "Body" }])"), std::string::npos) << rig;
+    EXPECT_NE(rig.find(R"("bones": ["Hips"])"), std::string::npos) << rig;
     EXPECT_NE(rig.find(R"("times": { "file": "Stride.anim.bin", "count": 100 })"), std::string::npos) << rig;
     EXPECT_NE(rig.find(R"("Walk": { "animation": "Stride" })"), std::string::npos) << rig;
     EXPECT_NE(rig.find(R"("duration": 2)"), std::string::npos) << rig;
@@ -403,22 +404,22 @@ TEST_F(CpkgUnpack, ReportsWhatNoSourceExpresses)
             image.Dimension = CpkgImageDimension::Texture2D;
             image.Width = image.Height = image.Depth = image.ArraySize = image.MipLevels = 1;
         });
-        AppendAsset<CpkgTransformNodeData>(writer, AssetType::TransformNode, "Fire", [](auto &, CpkgTransformNodeData &) {});
-        AppendAsset<CpkgPlacementData>(writer, AssetType::Placement, "", [](auto &builder, CpkgPlacementData &placement)
+        AppendAsset<CpkgWorldObjectTemplateData>(writer, AssetType::WorldObjectTemplate, "", [](auto &builder, CpkgWorldObjectTemplateData &objectTemplate)
         {
-            placement.Bundle = Text(builder, "Others/Goblin");
-        });
-        AppendAsset<CpkgPlacementData>(writer, AssetType::Placement, "", [](auto &builder, CpkgPlacementData &placement)
-        {
-            placement.NodeIndex = 1;
-            placement.PlacementIndex = 2;
-            placement.Bundle = Text(builder, "Others/Sword");
-            placement.TargetNode = Text(builder, "Hand_R");
-        });
-        AppendAsset<CpkgLightData>(writer, AssetType::Light, "", [](auto &, CpkgLightData &light)
-        {
-            light.NodeIndex = 1;
+            CpkgTemplateNode fire;
+            fire.Name = Text(builder, "Fire");
+            ASSERT_EQ(builder.Append(std::span(&fire, 1), &objectTemplate.Nodes), CpkgResult::Success);
+            CpkgPlacement placements[2];
+            placements[0].Bundle = Text(builder, "Others/Goblin");
+            placements[1].NodeIndex = 0;
+            placements[1].PlacementIndex = 0;
+            placements[1].Bundle = Text(builder, "Others/Sword");
+            placements[1].TargetNode = Text(builder, "Hand_R");
+            ASSERT_EQ(builder.Append(std::span(placements), &objectTemplate.Placements), CpkgResult::Success);
+            CpkgTemplateLight light;
+            light.NodeIndex = 0;
             light.Color[3] = 0.5f;
+            ASSERT_EQ(builder.Append(std::span(&light, 1), &objectTemplate.Lights), CpkgResult::Success);
         });
         ASSERT_EQ(writer.EndBundle(), CpkgResult::Success);
         ASSERT_EQ(writer.Close(), CpkgResult::Success);
@@ -427,8 +428,8 @@ TEST_F(CpkgUnpack, ReportsWhatNoSourceExpresses)
     const RunResult odd = RunCpkg({ "unpack", "odd.cpkg" });
     EXPECT_EQ(odd.Err,
         "odd.cpkg: error: bundle \"Camp\", asset 0 (Image \"Sky\"): it holds images in an encoding no source's image files hold\n"
-        "odd.cpkg: error: bundle \"Camp\", asset 3 (Placement): it attaches to both a node and a placement\n"
-        "odd.cpkg: error: bundle \"Camp\", asset 4 (Light): its color has an alpha other than 1, which no source expresses\n");
+        "odd.cpkg: error: bundle \"Camp\", asset 1 (WorldObjectTemplate): Placements[1]: it attaches to both a node and a placement\n"
+        "odd.cpkg: error: bundle \"Camp\", asset 1 (WorldObjectTemplate): Lights[0]: its color has an alpha other than 1, which no source expresses\n");
     EXPECT_EQ(odd.Status, CpkgTool::kExitError);
 
     // A source orders shared assets by type, so a mesh before a material is out of build order.

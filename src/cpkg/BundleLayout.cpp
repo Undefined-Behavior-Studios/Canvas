@@ -1,5 +1,5 @@
 //================================================================================================
-// BundleLayout - a bundle's local assets in append order, and the names they refer to
+// BundleLayout - the tables of a bundle's template, and the names they refer to
 //================================================================================================
 
 #include "Stages.h"
@@ -7,16 +7,12 @@
 namespace CpkgTool
 {
 
-using Canvas::AssetType;
-
 //------------------------------------------------------------------------------------------------
 CBundleLayout::CBundleLayout(const SourceBundle &bundle) :
     m_Bundle(bundle)
 {
-    m_FirstIndex = int32_t(bundle.Images.size() + bundle.Skyboxes.size() + bundle.Materials.size() + bundle.Meshes.size()
-        + bundle.Skins.size() + bundle.Animations.size());
-
-    // The hierarchy assets, in pre-order.
+    // The nodes in pre-order, and the placements in the order the nodes and the bundle hold them,
+    // each followed by the placements that attach into its nested instance.
     for (const SourceNode &node : bundle.Nodes)
         AddNode(node, -1);
     for (const SourcePlacement &placement : bundle.Placements)
@@ -26,73 +22,77 @@ CBundleLayout::CBundleLayout(const SourceBundle &bundle) :
     for (const Owner &owner : m_Owners)
     {
         for (const SourceMeshInstance &instance : owner.pAttachments->MeshInstances)
-            Add(AssetType::MeshInstance, &instance, std::nullopt, owner.Node);
+            Add(TemplateTable::MeshInstances, &instance, nullptr, owner.Node);
     }
     for (const Owner &owner : m_Owners)
     {
         for (const SourceMeshField &field : owner.pAttachments->MeshFields)
-            Add(AssetType::MeshField, &field, field.Name, owner.Node);
+            Add(TemplateTable::MeshFields, &field, field.Name, owner.Node);
     }
     for (const SourceMeshField &field : bundle.MeshFields)
-        Add(AssetType::MeshField, &field, field.Name, -1);
+        Add(TemplateTable::MeshFields, &field, field.Name, -1);
     for (const Owner &owner : m_Owners)
     {
         if (owner.pAttachments->Camera)
-            Add(AssetType::Camera, &*owner.pAttachments->Camera, std::nullopt, owner.Node);
+            Add(TemplateTable::Cameras, &*owner.pAttachments->Camera, nullptr, owner.Node);
     }
     for (const Owner &owner : m_Owners)
     {
         if (owner.pAttachments->Light)
-            Add(AssetType::Light, &*owner.pAttachments->Light, std::nullopt, owner.Node);
+            Add(TemplateTable::Lights, &*owner.pAttachments->Light, nullptr, owner.Node);
     }
 
     for (const SourceNamed<SourceClip> &clip : bundle.Clips)
-        Add(AssetType::AnimationClip, &clip.Value, &clip.Name, -1);
-    if (bundle.World)
-        Add(AssetType::WorldSettings, &*bundle.World, std::nullopt, -1);
+        Add(TemplateTable::Clips, &clip.Value, &clip.Name, -1);
 }
 
-const LocalAsset *CBundleLayout::FindNamed(std::string_view name) const
+bool CBundleLayout::HasTemplate() const
+{
+    return std::any_of(m_Tables.begin(), m_Tables.end(), [](const std::vector<TemplateEntry> &table) { return !table.empty(); });
+}
+
+const TemplateEntry *CBundleLayout::FindNamed(std::string_view name) const
 {
     const auto found = m_Names.find(name);
-    return found == m_Names.end() ? nullptr : &GetAsset(found->second);
+    return found == m_Names.end() ? nullptr : &GetEntry(found->second.first, found->second.second);
 }
 
 int32_t CBundleLayout::CameraOf(int32_t node) const
 {
-    for (const LocalAsset &asset : m_Assets)
+    for (const TemplateEntry &camera : GetTable(TemplateTable::Cameras))
     {
-        if (asset.Type == AssetType::Camera && asset.Reference == node)
-            return asset.Index;
+        if (camera.Reference == node)
+            return camera.Index;
     }
     return -1;
 }
 
 //------------------------------------------------------------------------------------------------
-LocalAsset &CBundleLayout::Add(AssetType type, LocalAsset::Source pSource, const SourceString *pName, int32_t reference)
+TemplateEntry &CBundleLayout::Add(TemplateTable table, TemplateEntry::Source pSource, const SourceString *pName, int32_t reference)
 {
-    LocalAsset &asset = m_Assets.emplace_back();
-    asset.Type = type;
-    asset.pSource = pSource;
-    asset.Index = m_FirstIndex + int32_t(m_Assets.size() - 1);
-    asset.Reference = reference;
+    std::vector<TemplateEntry> &entries = m_Tables[size_t(table)];
+    TemplateEntry &entry = entries.emplace_back();
+    entry.Table = table;
+    entry.pSource = pSource;
+    entry.Index = int32_t(entries.size() - 1);
+    entry.Reference = reference;
     if (pName)
     {
-        asset.pName = pName;
-        m_Names.emplace(pName->Text, asset.Index);
+        entry.pName = pName;
+        m_Names.emplace(pName->Text, std::pair(table, entry.Index));
     }
-    return asset;
+    return entry;
 }
 
-LocalAsset &CBundleLayout::Add(AssetType type, LocalAsset::Source pSource, const std::optional<SourceString> &name, int32_t reference)
+TemplateEntry &CBundleLayout::Add(TemplateTable table, TemplateEntry::Source pSource, const std::optional<SourceString> &name, int32_t reference)
 {
-    return Add(type, pSource, name ? &*name : nullptr, reference);
+    return Add(table, pSource, name ? &*name : nullptr, reference);
 }
 
 // Adds a node, then what it holds: its placements and its children.
 void CBundleLayout::AddNode(const SourceNode &node, int32_t parent)
 {
-    const int32_t index = Add(AssetType::TransformNode, &node, node.Name, parent).Index;
+    const int32_t index = Add(TemplateTable::Nodes, &node, node.Name, parent).Index;
     AddAttachments(index, node.Attachments);
 }
 
@@ -105,11 +105,11 @@ void CBundleLayout::AddAttachments(int32_t node, const SourceAttachments &attach
         AddNode(child, node);
 }
 
-// Adds a placement, relative to the node or placement at asset index reference, then the
-// placements that attach into its nested instance.
+// Adds a placement, relative to the node or placement at index reference, then the placements
+// that attach into its nested instance.
 void CBundleLayout::AddPlacement(const SourcePlacement &placement, int32_t reference)
 {
-    const int32_t index = Add(AssetType::Placement, &placement, placement.Name, reference).Index;
+    const int32_t index = Add(TemplateTable::Placements, &placement, placement.Name, reference).Index;
     for (const SourcePlacement &attached : placement.Placements)
         AddPlacement(attached, index);
 }

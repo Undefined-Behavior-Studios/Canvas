@@ -126,7 +126,6 @@
         "images": { "type": "object", "propertyNames": { "$ref": "#/$defs/nameKey" }, "patternProperties": { "^\\$comment$": { "type": "string" }, "^\\$extras$": true }, "additionalProperties": { "$ref": "#/$defs/image" } },
         "materials": { "type": "object", "propertyNames": { "$ref": "#/$defs/nameKey" }, "patternProperties": { "^\\$comment$": { "type": "string" }, "^\\$extras$": true }, "additionalProperties": { "$ref": "#/$defs/material" } },
         "meshes": { "type": "object", "propertyNames": { "$ref": "#/$defs/nameKey" }, "patternProperties": { "^\\$comment$": { "type": "string" }, "^\\$extras$": true }, "additionalProperties": { "$ref": "#/$defs/mesh" } },
-        "skins": { "type": "object", "propertyNames": { "$ref": "#/$defs/nameKey" }, "patternProperties": { "^\\$comment$": { "type": "string" }, "^\\$extras$": true }, "additionalProperties": { "$ref": "#/$defs/skin" } },
         "animations": { "type": "object", "propertyNames": { "$ref": "#/$defs/nameKey" }, "patternProperties": { "^\\$comment$": { "type": "string" }, "^\\$extras$": true }, "additionalProperties": { "$ref": "#/$defs/animation" } },
         "skyboxes": { "type": "object", "propertyNames": { "$ref": "#/$defs/nameKey" }, "patternProperties": { "^\\$comment$": { "type": "string" }, "^\\$extras$": true }, "additionalProperties": { "$ref": "#/$defs/skybox" } },
         "nodes": { "type": "array", "items": { "$ref": "#/$defs/node" } },
@@ -222,10 +221,13 @@
     "mesh": {
       "type": "object",
       "required": ["groups"],
+      "dependentRequired": { "bones": ["bindPoses"], "bindPoses": ["bones"] },
       "patternProperties": { "^\\$comment$": { "type": "string" }, "^\\$extras$": true },
       "additionalProperties": false,
       "properties": {
         "topology": { "enum": ["triangleList", "patchList4CP"] },
+        "bones": { "type": "array", "items": { "$ref": "#/$defs/boneRef" }, "minItems": 1 },
+        "bindPoses": { "type": "array", "items": { "$ref": "#/$defs/transform" }, "minItems": 1 },
         "bounds": { "oneOf": [ { "$ref": "#/$defs/bounds" }, { "const": "none" } ] },
         "groups": {
           "type": "array",
@@ -246,17 +248,6 @@
             }
           }
         }
-      }
-    },
-
-    "skin": {
-      "type": "object",
-      "required": ["bones", "bindPoses"],
-      "patternProperties": { "^\\$comment$": { "type": "string" }, "^\\$extras$": true },
-      "additionalProperties": false,
-      "properties": {
-        "bones": { "type": "array", "items": { "$ref": "#/$defs/boneRef" }, "minItems": 1 },
-        "bindPoses": { "type": "array", "items": { "$ref": "#/$defs/transform" }, "minItems": 1 }
       }
     },
 
@@ -331,8 +322,7 @@
       "patternProperties": { "^\\$comment$": { "type": "string" }, "^\\$extras$": true },
       "additionalProperties": false,
       "properties": {
-        "mesh": { "$ref": "#/$defs/assetPath" },
-        "skin": { "$ref": "#/$defs/assetPath" }
+        "mesh": { "$ref": "#/$defs/assetPath" }
       }
     },
 
@@ -500,7 +490,6 @@
             "images": { "$ref": "#/$defs/nameTemplate" },
             "materials": { "$ref": "#/$defs/nameTemplate" },
             "meshes": { "$ref": "#/$defs/nameTemplate" },
-            "skins": { "$ref": "#/$defs/nameTemplate" },
             "animations": { "$ref": "#/$defs/nameTemplate" },
             "clips": { "$ref": "#/$defs/nameTemplate" },
             "nodes": { "$ref": "#/$defs/nameTemplate" }
@@ -514,7 +503,6 @@
             "images": { "$ref": "#/$defs/renameMap" },
             "materials": { "$ref": "#/$defs/renameMap" },
             "meshes": { "$ref": "#/$defs/renameMap" },
-            "skins": { "$ref": "#/$defs/renameMap" },
             "animations": { "$ref": "#/$defs/renameMap" },
             "clips": { "$ref": "#/$defs/renameMap" },
             "nodes": { "$ref": "#/$defs/renameMap" }
