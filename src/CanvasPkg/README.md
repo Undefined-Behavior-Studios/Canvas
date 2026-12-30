@@ -1,6 +1,6 @@
 # CanvasPkg
 
-A CanvasPkg (Cpkg) is a package file containing world data - including models, geometry, materials, textures, lights, cameras, animations, (and eventually scripts, sounds, and other world data). The file is organized into bundles which contain related assets. A shared asset, such as a mesh or a texture, may be referenced by path from any bundle of any package in the same [project](#projects); a bundle's local assets reference each other by asset index. For example, a bundle might contain model data with a node hierarchy and its bones, meshes, materials, textures, animation clips. Other bundles might contain sky-box texture, scripts, music or sound effects.
+A CanvasPkg (Cpkg) is a package file containing world data - including models, geometry, materials, textures, lights, cameras, animations, (and eventually scripts, sounds, and other world data). The file is organized into bundles which contain related assets. A shared asset, such as a mesh or a texture, may be referenced by path from any bundle of any package in the same [project](#projects), and a bundle's [template](#cpkgworldobjecttemplatedata-assettypeworldobjecttemplate) holds its nodes and the content attached to them, which reference each other by index. For example, a bundle might contain model data with a node hierarchy and its bones, meshes, materials, textures, animation clips. Other bundles might contain sky-box texture, scripts, music or sound effects.
 
 CanvasPkg is a static library. A call that can fail returns a `CpkgResult`.
 
@@ -47,17 +47,18 @@ Each kind of name has its own scope:
 |---|---|---|
 | Package | Never | The package itself; a [project](#projects) gives each package it lists a project name unique within the project |
 | Bundle | Never | Its package |
-| Asset | Only for an unnamed [local asset](#shared-and-local-assets); a shared asset is always named | Its bundle, across all asset types |
+| Asset | For a [local asset](#shared-and-local-assets); a shared asset is always named | Its bundle, across all asset types and [template](#cpkgworldobjecttemplatedata-assettypeworldobjecttemplate) entries |
+| Template entry | For an unnamed node, placement, or mesh field | Its bundle, across all asset types and template entries |
 
 ## Assets
 
 Assets are the primary data block for CanvasPkg files. Each asset has an `AssetType`, a payload of bytes whose internal layout is defined by that `AssetType` (see [Package Data Types](#package-data-types)), and optionally a name. An asset's payload is stored on disk on its own, with nothing before or after it. A named asset's name is stored separately in its bundle's asset name blob, with no imposed maximum length. The bundle's asset table (see [Bundles](#bundles)) is a flat, fixed-stride array, indexed by asset index, holding the type, payload offset, name location, and compression info of every asset in the bundle. `CCpkgReader::Open` loads every bundle's asset table and asset name blob, so a name costs no file read.
 
-Asset indices are per-bundle and span all asset types: the first asset appended to a bundle is index 0, the second is index 1, and so on, in append order, regardless of `AssetType`. `CCpkgReader::ReadAsset` and the `Cpkg*Data` index fields described below (`ParentIndex`, `NodeIndex`, ...) all use this index.
+Asset indices are per-bundle and span all asset types: the first asset appended to a bundle is index 0, the second is index 1, and so on, in append order, regardless of `AssetType`. `CCpkgReader::ReadAsset` uses this index.
 
 `CCpkgWriter::AppendAsset` requires an open bundle; call `BeginBundle` first, and `EndBundle` when the bundle is complete.
 
-Asset names follow the [name rules](#names). An unnamed asset is stored with an empty name.
+Asset names follow the [name rules](#names). A local asset is stored with an empty name.
 
 ### Shared and Local Assets
 
@@ -65,12 +66,12 @@ Every asset type is one of two classes, fixed by its `AssetType`. The class deci
 
 | Class | Asset types | Referenced by | Across instances |
 |---|---|---|---|
-| **Shared** | `Image`, `Material`, `MeshData`, `MeshSkin`, `Animation`, `Skybox` | [Asset path](#paths) only | One asset, common to every instance |
-| **Local** | `TransformNode`, `Placement`, `MeshInstance`, `MeshField`, `Camera`, `Light`, `AnimationClip`, `WorldSettings` | Asset index within its bundle | Part of each instance |
+| **Shared** | `Image`, `Material`, `MeshData`, `Animation`, `Skybox` | [Asset path](#paths) only | One asset, common to every instance |
+| **Local** | `WorldObjectTemplate`, `WorldSettings` | Its type: a bundle holds at most one of each | Part of each instance |
 
-**A shared asset's payload cannot reference other assets by index.** It references other assets only by path, so its meaning does not depend on the bundle that holds it, and any bundle of any package in its project may reference it. A bundle may hold only shared assets, such as a material library that other bundles reference. A shared asset is always named, since a path finds it by name.
+**A shared asset references other assets only by path,** so its meaning is independent of the bundle that holds it, and any bundle of any package in its project may reference it. A bundle may hold only shared assets, such as a material library that other bundles reference. A shared asset is always named, since a path finds it by name.
 
-**A local asset is part of its bundle's structure.** Its payload may itself reference earlier local assets in the same bundle by index. For example, `CpkgTransformNodeData::ParentIndex` references the node's parent. A local asset may be unnamed.
+**A local asset describes its own bundle.** A bundle's `WorldObjectTemplate` holds what each of its instances is built from, and a world bundle's `WorldSettings` its world's settings. A local asset is unnamed, since its type identifies it within its bundle.
 
 `CanvasPkg.h` classifies each type with a `constexpr` helper, so every writer and reader classifies them identically:
 
@@ -81,20 +82,7 @@ constexpr bool CpkgIsSharedAssetType(AssetType type);
 
 ### Append Order
 
-**In a bundle's asset table, every asset follows the assets it indexes.** Every local asset index must be strictly less than the index of the local asset holding it. Forward indices are not part of the format, so every index can be resolved in a single forward pass over the asset table, with no deferred fixups and no second pass. Because every index points backward, the indices in a bundle form an acyclic graph.
-
-A producer satisfies the rule by appending each asset after every asset it indexes. These are the index fields, and the type each references:
-
-| Field | Held by | References |
-|---|---|---|
-| `ParentIndex` | `TransformNode` | [node](#cpkgtransformnodedata-assettypetransformnode) |
-| `NodeIndex` | `Placement`, `MeshInstance`, `MeshField`, `Camera`, `Light` | node |
-| `PlacementIndex` | `Placement` | `Placement` |
-| `ActiveCameraIndex` | `WorldSettings` | `Camera` |
-
-The canonical order is: `Image`, `Skybox`, `Material`, `MeshData`, `MeshSkin`, `Animation`, the hierarchy assets, `MeshInstance`, `MeshField`, `Camera`, `Light`, `AnimationClip`, `WorldSettings`. The **hierarchy assets** are `TransformNode` and `Placement`: each is relative to at most one other asset (a node's parent, a placement's node, or the placement whose nested instance a placement attaches into), so together they form one hierarchy. Appending them together in pre-order satisfies the rule for every index among them and guarantees parent-before-child, so an asset's parent always precedes it.
-
-`AppendAsset` takes an opaque payload and does not interpret indices out of it, so the writer cannot enforce this rule. It is a contract on whoever produces the payloads, and a package that violates it is malformed.
+The canonical order of a bundle's assets is: `Image`, `Skybox`, `Material`, `MeshData`, `Animation`, `WorldObjectTemplate`, `WorldSettings`. Assets reference each other only by [path](#paths), so any order is well formed, and a producer that follows the canonical order lists each bundle's shared assets first.
 
 ### Paths
 
@@ -196,30 +184,30 @@ This section describes, at a high level, how the content of a package becomes ob
 
 ### Instances
 
-The engine can **instantiate** any bundle any number of times, and each resulting **instance** is independent of the others. An instance is built from the bundle's [local assets](#shared-and-local-assets): its hierarchy of nodes and placements, the attachments on its nodes, such as mesh instances and [mesh fields](#cpkgmeshfielddata-assettypemeshfield), and its clips. A bundle that holds only shared assets, such as an image library, contributes no structure: other bundles reference its assets by path. How the engine represents an instance is defined by the [Canvas engine spec](../CanvasCore/README.md).
+The engine can **instantiate** any bundle any number of times, and each resulting **instance** is independent of the others. An instance is built from the bundle's [template](#cpkgworldobjecttemplatedata-assettypeworldobjecttemplate): its nodes and placements, the attachments on its nodes, such as [mesh instances](#mesh-instances) and [mesh fields](#mesh-fields), and its clips. A bundle that holds only shared assets, such as an image library, has no template: other bundles reference its assets by path. How the engine represents an instance is defined by the [Canvas engine spec](../CanvasCore/README.md).
 
 The engine instantiates a bundle as a nested instance of a bundle that places it (see [Placements](#placements)), as a [world bundle](#worlds) or one of its [world regions](#world-regions), or when the engine user requests one at runtime, for example to spawn an enemy. Nothing in a bundle records how it is used, and one bundle may be both placed and used as a region.
 
 A placed bundle typically describes one thing, such as a goblin, a chair, or a tree. Each instance has its own nodes; the [shared assets](#shared-and-local-assets) they reference, which may live in any bundle of any package in the project, are common to every instance. A bundle may itself place other bundles.
 
-Each instance has an **instance transform**, which depends on what the instance is for: a nested instance uses its placement transform (see [Placements](#placements)), a world bundle or world region uses the world origin, and the engine user supplies one for an instance it requests at runtime. A `TransformNode` with `ParentIndex = -1` is relative to its instance's instance transform, so a bundle's nodes may form several trees and an instance still moves as one unit.
+Each instance has an **instance transform**, which depends on what the instance is for: a nested instance uses its placement transform (see [Placements](#placements)), a world bundle or world region uses the world origin, and the engine user supplies one for an instance it requests at runtime. A node with `ParentIndex = -1` is relative to its instance's instance transform, so a bundle's nodes may form several trees and an instance still moves as one unit.
 
 ### Placements
 
-A bundle may **place** other bundles. Each **placement** (`AssetType::Placement`) it holds declares one **nested instance** of one **placed bundle** within the bundle's space, with the placement's declared [mobility](#mobility). When the engine instantiates a bundle, it also instantiates each bundle it places, once per placement.
+A bundle may **place** other bundles. Each **placement** in its [template](#cpkgworldobjecttemplatedata-assettypeworldobjecttemplate)'s `Placements` declares one **nested instance** of one **placed bundle** within the bundle's space, with the placement's declared [mobility](#mobility). When the engine instantiates a bundle, it also instantiates each bundle it places, once per placement.
 
-A placement attaches to one of three things: a [node](#cpkgtransformnodedata-assettypetransformnode) of its own bundle (`NodeIndex`), a node of another placement's nested instance (`PlacementIndex` and `TargetNode`, see [Attaching to Nested Instances](#attaching-to-nested-instances)), or, when both indices are `-1`, the instance transform of the bundle holding the placement. At most one of `NodeIndex` and `PlacementIndex` references an asset. The placement's `Transform` is relative to what it attaches to, and that transform, composed with what it is relative to, is the nested instance's **placement transform**, which serves as its instance transform. A placement references the placed bundle by [bundle path](#paths): `bundle` for a bundle in the same package, or `package/bundle` for a bundle in another package, where `package` names that package as the [project](#projects) resolves it. Placed bundles are therefore shared across packages: world regions in several packages can each place a goblin bundle stored once in a shared characters package.
+A placement attaches to one of three things: a [node](#nodes) of its own bundle (`NodeIndex`), a node of another placement's nested instance (`PlacementIndex` and `TargetNode`, see [Attaching to Nested Instances](#attaching-to-nested-instances)), or, when both indices are `-1`, the instance transform of the bundle holding the placement. At most one of `NodeIndex` and `PlacementIndex` names an entry. The placement's `Transform` is relative to what it attaches to, and that transform, composed with what it is relative to, is the nested instance's **placement transform**, which serves as its instance transform. A placement references the placed bundle by [bundle path](#paths): `bundle` for a bundle in the same package, or `package/bundle` for a bundle in another package, where `package` names that package as the [project](#projects) resolves it. Placed bundles are therefore shared across packages: world regions in several packages can each place a goblin bundle stored once in a shared characters package.
 
 ```cpp
-// Draft schema.
-struct CpkgPlacementData
+struct CpkgPlacement
 {
-    int32_t         NodeIndex      = -1;                    // asset index of the node of this bundle the placement attaches to; -1 = none
-    int32_t         PlacementIndex = -1;                    // asset index of the placement whose nested instance holds TargetNode; -1 = none
+    CpkgSpan<char>  Name;                                   // empty = unnamed
     CpkgSpan<char>  TargetNode;                             // nested node path within PlacementIndex's nested instance; required with PlacementIndex, empty otherwise
     CpkgSpan<char>  Bundle;                                 // bundle path to the placed bundle; required
-    CpkgMobility    Mobility       = CpkgMobility::Static;  // mobility of the nested instance's instance transform
     CpkgTransform   Transform;                              // relative to what the placement attaches to
+    int32_t         NodeIndex      = -1;                    // the node of this bundle the placement attaches to; -1 = none
+    int32_t         PlacementIndex = -1;                    // an earlier placement, whose nested instance holds TargetNode; -1 = none
+    CpkgMobility    Mobility       = CpkgMobility::Static;  // mobility of the nested instance's instance transform
     uint32_t        Padding        = 0;
 };
 ```
@@ -230,17 +218,17 @@ Each nested instance has its own placement, so a placement can attach content to
 - **A flower shop** with individual flowers in pots on shelves uses one placement per flower, each attached to its pot's node, so every flower moves with its pot.
 - **A lamp hung from a beam** is a placement attached to the beam node, with its transform offsetting the lamp from the beam.
 
-A node may carry any number of placements. Many copies of one mesh that need no individual identity, such as a hillside of flowers, are a [mesh field](#cpkgmeshfielddata-assettypemeshfield) rather than placements.
+A node may carry any number of placements. Many copies of one mesh that need no individual identity, such as a hillside of flowers, are a [mesh field](#mesh-fields) rather than placements.
 
 The bundles that placements reference must form an acyclic graph: no bundle places itself, directly or through other bundles.
 
 ### Attaching to Nested Instances
 
-A bundle may attach a placement to a node of one of its own nested instances. For example, a region places a goblin bundle as `Goblin1`, and places a sword bundle with a placement that attaches to the `Hand_R` [bone](#cpkgtransformnodedata-assettypetransformnode) of `Goblin1`, which arms only that goblin. A goblin bundle that places the sword bundle on its own `Hand_R` arms every goblin, and an orc or rabbit bundle can carry the same sword bundle.
+A bundle may attach a placement to a node of one of its own nested instances. For example, a region places a goblin bundle as `Goblin1`, and places a sword bundle with a placement that attaches to the `Hand_R` [bone](#nodes) of `Goblin1`, which arms only that goblin. A goblin bundle that places the sword bundle on its own `Hand_R` arms every goblin, and an orc or rabbit bundle can carry the same sword bundle.
 
-**A placement attaches into a nested instance by name.** Its `PlacementIndex` references an earlier placement of its bundle, and its `TargetNode` is a **nested node path** within that placement's nested instance: names separated by `/`, where each name but the last names a placement of the bundle reached so far, starting at the referenced placement's placed bundle, and the last name names a `TransformNode` of the bundle reached. In the example, the sword placement's `TargetNode` is `Hand_R`. A goblin rider bundle that places a goblin as `Goblin` lets a region arm the goblin of its `Rider1` placement with the path `Goblin/Hand_R`. The placement's `Transform` offsets the nested instance from the node, such as a sword's grip from the hand.
+**A placement attaches into a nested instance by name.** Its `PlacementIndex` references an earlier placement of its bundle, and its `TargetNode` is a **nested node path** within that placement's nested instance: names separated by `/`, where each name but the last names a placement of the bundle reached so far, starting at the referenced placement's placed bundle, and the last name names a node of the bundle reached. In the example, the sword placement's `TargetNode` is `Hand_R`. A goblin rider bundle that places a goblin as `Goblin` lets a region arm the goblin of its `Rider1` placement with the path `Goblin/Hand_R`. The placement's `Transform` offsets the nested instance from the node, such as a sword's grip from the hand.
 
-**Every named node of a placed bundle is a target.** A nested node path reaches each named `TransformNode` of a placed bundle, so renaming a node changes the paths that reach it. Only placements attach into a nested instance, so other content for a nested node, such as a lantern hanging from a goblin's hand, is a bundle placed there.
+**Every named node of a placed bundle is a target.** A nested node path reaches each named node of a placed bundle, so renaming a node changes the paths that reach it. Only placements attach into a nested instance, so other content for a nested node, such as a lantern hanging from a goblin's hand, is a bundle placed there.
 
 ### World Regions
 
@@ -250,7 +238,7 @@ A **world region** is a bundle that a [world](#worlds) lists in its `Regions`, t
 
 A **world** is the top-level unit a game loads: one place, such as a level, a map, or an open world, made of always-present content and world regions. A world is declared by a **world bundle**, a bundle that holds exactly one `AssetType::WorldSettings` asset. A bundle holding a `WorldSettings` asset is always a world bundle.
 
-Besides its `WorldSettings` asset, a world bundle may hold assets of any type: the world's always-present content, such as `TransformNode` hierarchies, placements, and shared assets such as the world's `Skybox` assets.
+Besides its `WorldSettings` asset, a world bundle may hold assets of any type: the world's always-present content, such as the nodes and placements of its template, and shared assets such as the world's `Skybox` assets.
 
 A world bundle's [instance transform](#instances) is the world origin, so its content is positioned in world space, as a region's is. A world bundle is used only as a world, so neither a placement nor a region list references one. A [project](../CanvasProject/README.md#worlds) lists the worlds it offers. How and when a world and its regions are instantiated is defined by the [Canvas engine spec](../CanvasCore/README.md).
 
@@ -267,7 +255,7 @@ struct CpkgWorldSettingsData
     CpkgSpan<CpkgWorldRegionRef>  Regions;
     CpkgSpan<CpkgSpan<char>>      Skyboxes;                    // asset paths to Skybox assets; each required
     int32_t                       DefaultSkybox         = -1;  // position in Skyboxes (not an asset index); -1 = none
-    int32_t                       ActiveCameraIndex     = -1;  // asset index of a Camera in this bundle; -1 = none
+    int32_t                       ActiveCameraIndex     = -1;  // a camera of this bundle's template; -1 = none
     float                         BackgroundColor[4]    = { 0.0f, 0.0f, 0.0f, 1.0f };  // linear RGBA; the background while no skybox is in effect
 };
 ```
@@ -276,11 +264,11 @@ struct CpkgWorldSettingsData
 
 **Skyboxes** lists every `Skybox` asset the world uses, such as day, dusk, and night skies. Each entry is an asset path, so a skybox may live in the world bundle or in a shared sky bundle that several worlds use. `DefaultSkybox` declares the skybox in effect when the world starts, or none. `BackgroundColor` declares the background while no skybox is in effect.
 
-**ActiveCameraIndex** declares the world's initial camera: it references a `Camera` of the world bundle. A world with no authored camera, such as one whose game creates a player camera at runtime, leaves it at `-1`.
+**ActiveCameraIndex** declares the world's initial camera: it names an entry of the `Cameras` of the world bundle's template. A world with no authored camera, such as one whose game creates a player camera at runtime, leaves it at `-1`.
 
 ### Mobility
 
-**Mobility** tells the engine which parts of the content may change after instantiation. Each [`TransformNode`](#cpkgtransformnodedata-assettypetransformnode) declares the mobility of its local transform and its attachments, and each [placement](#placements) declares the mobility of its nested instance's instance transform:
+**Mobility** tells the engine which parts of the content may change after instantiation. Each [node](#nodes) declares the mobility of its local transform and its attachments, and each [placement](#placements) declares the mobility of its nested instance's instance transform:
 
 ```cpp
 enum class CpkgMobility : uint32_t
@@ -303,26 +291,26 @@ The two declarations describe different things. A placement's mobility describes
 
 **Mobility is inherited from parent to child.** Mobility values are ordered `Static` < `Stationary` < `Movable`, and each node and instance has an **effective mobility**, the most mobile of its declared mobility and its parent's effective mobility:
 
-- A `TransformNode` whose `ParentIndex` references a node has that node as its parent. One with `ParentIndex = -1` has its instance as its parent.
+- A node whose `ParentIndex` names a node has that node as its parent. One with `ParentIndex = -1` has its instance as its parent.
 - A nested instance has, as its parent, what its placement attaches to: a node of the bundle holding the placement, a node of another nested instance, or the instance holding the placement. Its declared mobility is its placement's, so a sword attached to a `Movable` goblin's hand is effectively `Movable`.
 - A world bundle or world region instance has the effective mobility `Static`, because its instance transform is the world origin.
 - An instance the engine user requests at runtime has the mobility the engine user supplies along with its instance transform.
 
-A skinned [mesh instance](#cpkgmeshinstancedata-assettypemeshinstance)'s vertices follow its bones, so the mesh instance is as mobile as the most mobile of its node and its bone nodes: a flag whose pole is `Static` and whose bones are `Movable` waves while the pole stays baked.
+A skinned [mesh instance](#mesh-instances)'s vertices follow its bones, so the mesh is as mobile as the most mobile of its node and its bone nodes: a flag whose pole is `Static` and whose bones are `Movable` waves while the pole stays baked.
 
 Mobility passes only from parent to child. A region's `Movable` camera rig makes the nodes below it effectively `Movable` and leaves the terrain beside it `Static`, so the engine can bake the terrain. A house placed `Movable` on a ship moves with the ship, and so does the `Static` furniture placed inside the house bundle. A `Static` windmill placement whose blade node is declared `Movable` bakes the building and updates only the blades. A bundle can therefore be placed anywhere, regardless of the mobility its nodes and nested placements declare.
 
 ### Resolving path references
 
-[Path references](#paths), such as a placement's bundle, a mesh instance's mesh, or a world's regions and skyboxes, and [nested node paths](#attaching-to-nested-instances) are resolved as the [Canvas engine spec](../CanvasCore/README.md) defines. A path names a package among the packages of a [project](#projects), as described in [Package Names](../CanvasProject/README.md#package-names).
+[Path references](#paths), such as a placement's bundle, a mesh instance's mesh data, or a world's regions and skyboxes, and [nested node paths](#attaching-to-nested-instances) are resolved as the [Canvas engine spec](../CanvasCore/README.md) defines. A path names a package among the packages of a [project](#projects), as described in [Package Names](../CanvasProject/README.md#package-names).
 
 ## Package Data Types
 
 `CCpkgWriter`/`CCpkgReader` move opaque, named, typed byte payloads. This section defines what those bytes mean for each `AssetType`.
 
-**Every payload has the same shape: a header struct at offset 0, followed by a data area holding the payload's variable-length arrays.** The `AssetType` determines the header struct (`CpkgMeshData` for `AssetType::MeshData`, and so on). The header refers to each array through a `CpkgSpan<T>` member, and an array's elements may themselves hold spans. An asset type with no variable-length data (`TransformNode`, `Camera`, `Light`) has a payload that is exactly its header, with no data area. The structs in this section follow the [On-Disk Encoding](#on-disk-encoding) rules, and [Payload Layout](#payload-layout) defines spans and the data area.
+**Every payload has the same shape: a header struct at offset 0, followed by a data area holding the payload's variable-length arrays.** The `AssetType` determines the header struct (`CpkgMeshData` for `AssetType::MeshData`, and so on). The header refers to each array through a `CpkgSpan<T>` member, and an array's elements may themselves hold spans. A payload with no variable-length data is exactly its header, with no data area. The structs in this section follow the [On-Disk Encoding](#on-disk-encoding) rules, and [Payload Layout](#payload-layout) defines spans and the data area.
 
-A relationship between assets is stored according to the referenced asset's [class](#shared-and-local-assets). A field referencing a shared asset - the mesh a mesh instance draws, the skin that deforms it, the material a mesh group draws with, an image a material samples - is an asset path (see [Paths](#paths)). A field referencing a local asset - a node's parent, the node an asset attaches to - is the intra-bundle asset index of that asset. A shared asset that deforms or animates nodes - a skin, an animation - names each node, and the name binds to the node of that name in each bundle that uses it (see [Bones](#cpkgtransformnodedata-assettypetransformnode)). A placement that attaches into a nested instance names its target node by a nested node path (see [Attaching to Nested Instances](#attaching-to-nested-instances)). Records correspond to the descriptors in `CanvasCore.h`/`CanvasGfx.h`: `MeshDataDesc`, `TemplateMeshDesc`, `AnimationClipDesc`, and so on.
+A relationship between assets is stored according to the referenced asset's [class](#shared-and-local-assets). A field referencing a shared asset - the mesh data a mesh instance draws, the material a mesh group draws with, an image a material samples - is an asset path (see [Paths](#paths)). A field referencing an entry of the bundle's [template](#cpkgworldobjecttemplatedata-assettypeworldobjecttemplate) - a node's parent, the node a camera attaches to - is that entry's index in its table. A shared asset that deforms or animates nodes - a skinned mesh, an animation - names each node, and the name binds to the node of that name in each bundle that uses it (see [Bones](#nodes)). A placement that attaches into a nested instance names its target node by a nested node path (see [Attaching to Nested Instances](#attaching-to-nested-instances)). Records correspond to the descriptors in `CanvasCore.h`/`CanvasGfx.h`: `MeshDataDesc`, `TemplateMeshDesc`, `AnimationClipDesc`, and so on, and a template's tables to the tables of `WorldObjectTemplateDesc`.
 
 ### Conventions
 
@@ -340,7 +328,7 @@ Every payload stores values in the Canvas engine's own conventions, so they need
 - `CpkgVertexTangent::XYZW[3]` is +1 or -1, and the bitangent is `XYZW[3] * cross(N, T)`.
 - Angles are radians and times are seconds.
 
-**Transforms.** Every transform a payload stores is a `CpkgTransform`. `CpkgTransformNodeData`, `CpkgPlacementData`, and `CpkgMeshFieldData` use it for local transforms, `CpkgMeshSkinData` for bind poses, and an [animation track](#animation-tracks) animates one of a local transform's properties.
+**Transforms.** Every transform a payload stores is a `CpkgTransform`. `CpkgTemplateNode`, `CpkgPlacement`, and `CpkgMeshField` use it for local transforms, `CpkgMeshData` for bind poses, and an [animation track](#animation-tracks) animates one of a local transform's properties.
 
 ```cpp
 struct CpkgTransform
@@ -351,7 +339,7 @@ struct CpkgTransform
 };
 ```
 
-**Colors.** Every color stored as `float` is linear RGB with straight (non-premultiplied) alpha where alpha is meaningful. This covers `BaseColorFactor`, `EmissiveFactor` (its alpha is unused), and `CpkgLightData::Color`. These values are not sRGB-encoded.
+**Colors.** Every color stored as `float` is linear RGB with straight (non-premultiplied) alpha where alpha is meaningful. This covers `BaseColorFactor`, `EmissiveFactor` (its alpha is unused), and `CpkgTemplateLight::Color`. These values are not sRGB-encoded.
 
 **Image color space depends on the binding role, not on the image.** `CpkgImageData` stores no color space. The field that references an image declares how its pixel data is interpreted:
 
@@ -375,21 +363,14 @@ One `Image` asset may be referenced in both a color role and a linear role, and 
 ```cpp
 enum class AssetType : uint32_t
 {
-    Unknown           = 0,   // sentinel; never assigned to a real asset
-    TransformNode     = 1,
-    MeshData          = 2,
-    Material          = 3,
-    Image             = 4,
-    AnimationClip     = 5,   // see CpkgAnimationClipData
-    MeshSkin          = 6,
-    Camera            = 7,
-    Light             = 8,
-    Placement         = 9,   // see Placements
-    Skybox            = 10,
-    WorldSettings     = 11,  // see Worlds
-    MeshInstance      = 12,
-    Animation         = 17,  // see CpkgAnimationData
-    MeshField         = 18,  // see CpkgMeshFieldData
+    Unknown             = 0,   // sentinel; never assigned to a real asset
+    MeshData            = 2,
+    Material            = 3,
+    Image               = 4,
+    Skybox              = 10,
+    WorldSettings       = 11,  // see Worlds
+    Animation           = 17,  // see CpkgAnimationData
+    WorldObjectTemplate = 19,  // see CpkgWorldObjectTemplateData
 };
 ```
 
@@ -469,7 +450,7 @@ constexpr size_t kCpkgPayloadAlignment = 16;
 
 Payloads are not aligned within the file. Alignment applies to the buffer that `ReadAsset` fills.
 
-Parallel arrays must have equal counts: each per-vertex stream with its group's `Positions`, and a skin's `BindPoses` with its `Bones`. An animation track's `Values`, `Interpolations`, and `Tangents` are sized by its `Times` (see [Animation Tracks](#animation-tracks)).
+Parallel arrays must have equal counts: each per-vertex stream with its group's `Positions`, and a mesh's `BindPoses` with its `Bones`. An animation track's `Values`, `Interpolations`, and `Tangents` are sized by its `Times` (see [Animation Tracks](#animation-tracks)).
 
 ### Payload Encoding Helpers
 
@@ -535,68 +516,173 @@ for (const CpkgMeshDataGroup &group : groups)
 }
 ```
 
-The helpers check only structure. Schema rules - parallel counts, the streams each topology requires, asset index ordering - are defined by each schema below.
+The helpers check only structure. Schema rules - parallel counts, the streams each topology requires, index ordering - are defined by each schema below.
 
-### CpkgTransformNodeData (AssetType::TransformNode)
+### CpkgWorldObjectTemplateData (AssetType::WorldObjectTemplate)
 
-One node of a bundle's node hierarchy: a parent and a local transform. `ParentIndex` links a node to its parent by asset index.
+A bundle's **template** is what each of its [instances](#instances) is built from: its nodes, the content attached to them, its [placements](#placements), and its clips. It is the bundle's `WorldObjectTemplate` asset, one payload of tables that correspond to the tables of `WorldObjectTemplateDesc`. A bundle with no template holds only shared assets.
 
-The payload is exactly a `CpkgTransformNodeData`.
+Variable size. The payload's header is one `CpkgWorldObjectTemplateData`, whose spans refer to its tables in the data area, and the entries' spans to their names, paths, and transforms:
 
 ```cpp
-struct CpkgTransformNodeData
+struct CpkgWorldObjectTemplateData
 {
-    int32_t         ParentIndex = -1;                    // asset index of the parent node; -1 = instance transform
-    CpkgMobility    Mobility    = CpkgMobility::Static;  // see Mobility; inherited by descendants
+    CpkgSpan<CpkgTemplateNode>          Nodes;             // parents before children
+    CpkgSpan<CpkgPlacement>             Placements;        // see Placements
+    CpkgSpan<CpkgTemplateMeshInstance>  MeshInstances;
+    CpkgSpan<CpkgMeshField>             MeshFields;
+    CpkgSpan<CpkgTemplateCamera>        Cameras;
+    CpkgSpan<CpkgTemplateLight>         Lights;
+    CpkgSpan<CpkgAnimationClip>         Clips;
+};
+```
+
+**Entries reference each other by index.** An index field names an entry of a table of the same template by its position in the table, counting from 0:
+
+| Field | Held by | Names an entry of |
+|---|---|---|
+| `ParentIndex` | Node | `Nodes`, earlier than the node |
+| `NodeIndex` | Placement, mesh instance, mesh field, camera, light | `Nodes` |
+| `PlacementIndex` | Placement | `Placements`, earlier than the placement |
+| `ActiveCameraIndex` | [`WorldSettings`](#worlds) | `Cameras` of the world bundle's template |
+
+A parent therefore precedes its children in `Nodes`, a placement precedes the placements that attach into its nested instance, and each table resolves in one forward pass. `-1` is an index field's "none", where its comment allows it.
+
+**Names.** Nodes, placements, mesh fields, and clips carry a `Name` that follows the [name rules](#names). An empty `Name` leaves a node, placement, or mesh field unnamed, and every clip is named. The names of a bundle's template entries and of its assets are unique within the bundle.
+
+#### Nodes
+
+A **node** is one entry of a bundle's node hierarchy: a name, a parent, and a local transform.
+
+```cpp
+struct CpkgTemplateNode
+{
+    CpkgSpan<char>  Name;                                // empty = unnamed
     CpkgTransform   LocalTransform;                      // relative to the parent node (see Conventions)
+    int32_t         ParentIndex = -1;                    // an earlier node; -1 = instance transform
+    CpkgMobility    Mobility    = CpkgMobility::Static;  // see Mobility; inherited by descendants
 };
 ```
 
 `Mobility` declares whether the node's local transform and its attachments may change after instantiation. The node's effective mobility is the most mobile of its declared `Mobility` and its parent's effective mobility, so `Static`, the default, makes the node exactly as mobile as its parent (see [Mobility](#mobility)).
 
-**Bones.** A **bone** is a node that a skin binds to: a rigid part of a character or a rig that moves as one body, such as a forearm. Its `LocalTransform` is its **rest transform**, and gives the position and rotation of its **joint**, the point it pivots about, such as the elbow. A [skin](#cpkgmeshskindata-assettypemeshskin) names each of its bones, and an [animation](#cpkganimationdata-assettypeanimation) names each node it animates. Each name binds to the `TransformNode` of that name in the bundle of the [mesh instance](#cpkgmeshinstancedata-assettypemeshinstance) or [clip](#cpkganimationclipdata-assettypeanimationclip) that uses it, so one skin or animation serves every bundle whose nodes carry its names.
+**Bones.** A **bone** is a node that a skinned mesh binds to: a rigid part of a character or a rig that moves as one body, such as a forearm. Its `LocalTransform` is its **rest transform**, and gives the position and rotation of its **joint**, the point it pivots about, such as the elbow. A [skinned mesh](#skinned-meshes) names each of its bones, and an [animation](#cpkganimationdata-assettypeanimation) names each node it animates. Each name binds to the node of that name in the bundle of the [mesh instance](#mesh-instances) or [clip](#clips) that uses it, so one mesh or animation serves every bundle whose nodes carry its names.
 
 Content may attach to a bone, such as a sword in a hand or a helmet on a head. A **socket** is a child node of a bone, for content that sits at an offset from the bone, moves relative to it, or carries a name of its own, such as a grip named `Weapon_R` that a placing bundle attaches a sword to.
 
-A node's name is the optional `name` it was appended with.
+Template meshes, mesh fields, cameras, lights, and [placements](#placements) each attach to one node through a `NodeIndex` field. A node may have any number of attachments, of any types, or none; a node with none is a pure transform, such as a pivot. `NodeIndex` is required, except that a placement's or a mesh field's may be `-1`, which makes it relative to the instance transform.
 
-A **node** is a `TransformNode`. `MeshInstance`, `MeshField`, `Camera`, `Light`, and [`Placement`](#placements) assets each attach to one node through a `NodeIndex` field. A node may have any number of attachments, of any types, or none; a node with none is a pure transform, such as a pivot. `NodeIndex` is required, except that a placement's or a mesh field's may be `-1`, which makes it relative to the instance transform. Like every asset index, a `NodeIndex` references an earlier asset, so attachments are appended after the nodes they attach to.
+#### Mesh Instances
 
-### CpkgMeshInstanceData (AssetType::MeshInstance)
-
-Describes mesh data attached to a node: the node it attaches to draws a shared `MeshData`, optionally deformed by a shared `MeshSkin`. Each instance of the bundle has its own mesh instance, and all of them draw the same mesh.
-
-The payload is a `CpkgMeshInstanceData` header followed by a data area holding the mesh and skin paths.
+A **mesh instance** is a shared `MeshData` drawn at a node, deformed by its bones when the mesh is [skinned](#skinned-meshes). Each instance of the bundle has a mesh instance of its own on its copy of the node, and all of them draw the same mesh.
 
 ```cpp
-struct CpkgMeshInstanceData
+struct CpkgTemplateMeshInstance
 {
-    int32_t         NodeIndex = -1;  // asset index of the node this mesh instance attaches to; required
-    uint32_t        Padding   = 0;
     CpkgSpan<char>  MeshData;        // asset path to a MeshData; required
-    CpkgSpan<char>  Skin;            // asset path to a MeshSkin; null = not skinned
+    int32_t         NodeIndex = -1;  // the node this mesh instance attaches to; required
+    uint32_t        Padding   = 0;
 };
 ```
 
-**A skinned mesh instance binds its skin's bones to nodes.** When `Skin` is not null, each bone of the skin follows the node of the mesh instance's bundle that has the bone's name, such as the bone nodes of a character's body and cape rigs.
+**A mesh instance binds a skinned mesh's bones to nodes.** When its `MeshData` is skinned, each bone of the mesh follows the node of the mesh instance's bundle that has the bone's name, such as the bone nodes of a character's body and cape rigs.
 
-### CpkgMeshFieldData (AssetType::MeshField)
+#### Mesh Fields
 
-Describes many copies of one mesh attached to a node, such as the flowers on a hillside, the grass of a meadow, or the seats of a stadium: the node draws a shared `MeshData` once at each entry of `Transforms`. The entries of a mesh field are drawn content only, with no nodes, attachments, or skins of their own, so a field of any size is one asset. Each instance of the bundle has its own mesh field, and all of them draw the same mesh at the same transforms.
-
-The payload is a `CpkgMeshFieldData` header followed by a data area holding the mesh path and the transforms.
+A **mesh field** is many copies of one mesh attached to a node, such as the flowers on a hillside, the grass of a meadow, or the seats of a stadium: the node draws a shared `MeshData` once at each entry of `Transforms`. The entries of a mesh field are drawn content only, with no nodes, attachments, or skins of their own, so a field of any size is one entry of the template. Each instance of the bundle has its own mesh field, and all of them draw the same mesh at the same transforms.
 
 ```cpp
-struct CpkgMeshFieldData
+struct CpkgMeshField
 {
-    int32_t                  NodeIndex    = -1;    // asset index of the node this mesh field attaches to; -1 = instance transform
-    float                    CullDistance = 0.0f;  // meters from the camera beyond which entries are not drawn; 0 = no limit
+    CpkgSpan<char>           Name;                 // empty = unnamed
     CpkgSpan<char>           MeshData;             // asset path to a MeshData; required
     CpkgSpan<CpkgTransform>  Transforms;           // one drawn copy per entry, relative to NodeIndex; at least one
+    int32_t                  NodeIndex    = -1;    // the node this mesh field attaches to; -1 = instance transform
+    float                    CullDistance = 0.0f;  // meters from the camera beyond which entries are not drawn; 0 = no limit
 };
 ```
 
 Each entry is relative to the node the mesh field attaches to, or to the instance transform when `NodeIndex` is `-1`, so a hillside of flowers in a region is one mesh field with `NodeIndex = -1` and one entry per flower in region space. The entries move with that node and have its effective [mobility](#mobility). `CullDistance` is at least `0`.
+
+#### Cameras
+
+A **camera** is attached to a node: its clip planes, vertical field of view, and exposure.
+
+```cpp
+struct CpkgTemplateCamera
+{
+    int32_t NodeIndex     = -1;         // the node this camera attaches to; required
+    float   NearClip      = 0.1f;
+    float   FarClip       = 1000.0f;
+    float   FovAngle      = 0.785398f;  // vertical field of view, radians
+    float   ExposureStops = 0.0f;
+};
+```
+
+#### Lights
+
+A **light** is attached to a node: light type, color/intensity, point/spot attenuation, spot cone angles, and shadow parameters. `Flags` is a `CpkgLightFlags` bit set; the shadow fields take effect only when `CastsShadows` is set.
+
+```cpp
+enum class CpkgLightType : uint32_t
+{
+    Ambient     = 0,
+    Point       = 1,
+    Directional = 2,
+    Spot        = 3,
+    Area        = 4,
+};
+
+enum class CpkgLightFlags : uint32_t
+{
+    None         = 0,
+    CastsShadows = 1 << 0,
+    Enabled      = 1 << 1,
+};
+
+struct CpkgTemplateLight
+{
+    int32_t   NodeIndex            = -1;     // the node this light attaches to; required
+    CpkgLightType Type             = CpkgLightType::Point;
+    float     Color[4]             = { 1.0f, 1.0f, 1.0f, 1.0f };  // linear RGBA
+    float     Intensity            = 1.0f;
+    CpkgLightFlags Flags           = CpkgLightFlags::Enabled;
+
+    // Attenuation (Point and Spot lights)
+    float     AttenuationConstant  = 1.0f;
+    float     AttenuationLinear    = 0.0f;
+    float     AttenuationQuadratic = 0.0f;
+    float     Range                = 100.0f;
+
+    // Spot light cone angles, in radians (only valid for Spot lights)
+    float     SpotInnerAngle       = 0.785398f;
+    float     SpotOuterAngle       = 1.047198f;
+
+    // Shadow parameters (meaningful only when Flags has CastsShadows set)
+    uint32_t  ShadowResolution     = 0;      // 0 = engine default
+    float     ShadowConstantBias   = 1e-4f;
+    float     ShadowSlopeScaleBias = 2.0f;
+    float     ShadowNormalOffset   = 0.5f;   // in shadow-map texels
+};
+```
+
+The shadow fields are always present, even when `Flags` does not have `CastsShadows` set, so the struct has a single fixed layout.
+
+#### Clips
+
+Corresponds to `AnimationClipDesc`. An animation clip is one animation its bundle plays, such as a goblin's walk or a door swinging open. It names the [animation](#cpkganimationdata-assettypeanimation) it plays by asset path, and binds that animation's tracks to its bundle's nodes, so the clips of many bundles may play one animation. Which clip plays, and when, is supplied by the engine user.
+
+```cpp
+struct CpkgAnimationClip
+{
+    CpkgSpan<char>  Name;       // required
+    CpkgSpan<char>  Animation;  // asset path to an Animation asset; required
+};
+```
+
+**A clip plays its animation on its bundle's nodes.** Each track of the animation animates, over the animation's time, the node of the clip's bundle that has the track's node name. Each of those nodes has the effective [mobility](#mobility) `Movable`. A track whose node name no node of the bundle has animates nothing in that bundle, so one animation serves rigs that share only some of its nodes, such as goblins with and without a tail.
+
+A clip declares values only for the properties its animation's tracks animate. The [Canvas engine spec](../CanvasCore/README.md) defines the value of every other property while the clip plays.
 
 ### CpkgMeshData (AssetType::MeshData)
 
@@ -633,28 +719,38 @@ struct CpkgMeshDataGroup
     CpkgSpan<CpkgVertexNormal>      Normals;             // required by every topology
     CpkgSpan<CpkgVertexUV>          UV0;                 // required by PatchList4CP, optional otherwise
     CpkgSpan<CpkgVertexTangent>     Tangents;            // optional
-    CpkgSpan<CpkgVertexBoneIndices> BoneIndices;         // optional; bones of the mesh's skin, see below
+    CpkgSpan<CpkgVertexBoneIndices> BoneIndices;         // optional; indices into the mesh's Bones, see Skinned Meshes
     CpkgSpan<CpkgVertexBoneWeights> BoneWeights;         // optional
 };
 
 struct CpkgMeshData
 {
-    CpkgPrimitiveTopology           Topology = CpkgPrimitiveTopology::TriangleList;
-    CpkgAABB                        LocalBounds;         // empty sentinel = no bounds declared; see below
-    uint32_t                        Padding = 0;
     CpkgSpan<CpkgMeshDataGroup>     Groups;
+    CpkgSpan<CpkgSpan<char>>        Bones;               // per bone, its name; empty = not skinned; see Skinned Meshes
+    CpkgSpan<CpkgTransform>         BindPoses;           // per bone, same order as Bones: the bone's transform at bind time, in the mesh's space
+    CpkgAABB                        LocalBounds;         // empty sentinel = no bounds declared; see below
+    CpkgPrimitiveTopology           Topology = CpkgPrimitiveTopology::TriangleList;
+    uint32_t                        Padding = 0;
 };
 ```
 
-**A mesh has at least one group, and every group has at least one vertex.** `Groups.Count` and each group's `Positions.Count` are nonzero, matching `CreateMeshData`, which rejects a zero `GroupCount` or `VertexCount`. Every non-empty stream's `Count` must equal the group's `Positions.Count`. A mesh is skinned in full or not at all: either every group carries both `BoneIndices` and `BoneWeights`, or no group carries either. A payload that breaks any of these rules is malformed.
+**A mesh has at least one group, and every group has at least one vertex.** `Groups.Count` and each group's `Positions.Count` are nonzero, matching `CreateMeshData`, which rejects a zero `GroupCount` or `VertexCount`. Every non-empty stream's `Count` must equal the group's `Positions.Count`. A mesh is skinned in full or not at all: when `Bones` is non-empty, every group carries both `BoneIndices` and `BoneWeights`, and when it is empty, no group carries either. A payload that breaks any of these rules is malformed.
 
 **`LocalBounds` is either empty or well-formed.** Empty is the exact sentinel `Min = {+FLT_MAX, +FLT_MAX, +FLT_MAX}`, `Max = {-FLT_MAX, -FLT_MAX, -FLT_MAX}`: `CpkgAABB`'s default, and the state `Canvas::Math::AABB::IsEmpty` recognizes. It means the mesh declares no bounds. Otherwise `Min[i] <= Max[i]` must hold on every axis, which also excludes NaN. Any other box, including one that is inside-out on some axes or inverted without matching the sentinel, is not empty, and is malformed.
 
 **Which streams are required depends on `Topology`**, matching what the backend enforces in `CreateMeshData`: `TriangleList` requires `Positions` and `Normals`; `PatchList4CP` requires `Positions`, `Normals`, and `UV0` (per-control-point map UVs, and the base direction along which displacement extends each control point). `Tangents`, `BoneIndices`, and `BoneWeights` are optional under either topology.
 
-A skinned mesh holds no asset index, so like any shared asset it may live in any bundle. `BoneIndices` references bones without naming an asset: each entry is a bone of the [`MeshSkin`](#cpkgmeshskindata-assettypemeshskin) that deforms the mesh, an index into its `Bones` and `BindPoses`. This matches the runtime skinning convention. An unused influence is encoded as weight 0 in `BoneWeights`, with its `BoneIndices` slot ignored; there is no reserved "none" bone-index sentinel. Each weight is at least 0, and a vertex's four weights sum to at most 1. The share of a vertex that its weights leave, 1 minus their sum, follows the mesh instance's node, as an unskinned vertex does: a vertex with no weight is rigid with the node, and one with weights summing to 1 follows its bones alone.
+#### Skinned Meshes
 
-**A mesh drawn with a `MeshSkin` carries bone streams in every group.** The mesh of a mesh instance whose `Skin` is not null must be a skinned mesh in the sense above, and each `BoneIndices` entry of an influence with a nonzero weight must be less than the skin's bone count. A rigid part of a skinned model is weighted 1.0 to a single bone; a separate rigid object is its own unskinned mesh, drawn by a mesh instance attached to the bone's node or to a socket on it. A mesh instance whose skin deforms a mesh that lacks bone streams is malformed.
+A mesh is **skinned** when its `Bones` is non-empty. A skinned mesh deforms by [bones](#nodes), and corresponds to an `XGfxMeshData` together with the skin of each `TemplateMeshDesc` that draws it. It names its bones, so like any shared asset it may live in any bundle.
+
+A mesh's **bones** are the entries of its parallel `Bones` and `BindPoses` arrays, in the mesh's own order. `Bones[i]` names bone `i`, and it follows the node of that name in the bundle of the [mesh instance](#mesh-instances) that draws the mesh. `BindPoses.Count` equals `Bones.Count`.
+
+**A bind pose records where a bone was when the mesh was bound to it.** `BindPoses[i]` is bone `i`'s transform at bind time in the mesh's space, so its inverse maps a vertex of the mesh into that bone's space as it was at bind time.
+
+`BoneIndices` references the mesh's bones: each entry is an index into `Bones` and `BindPoses`. This matches the runtime skinning convention. Each `BoneIndices` entry of an influence with a nonzero weight is less than `Bones.Count`. An unused influence is encoded as weight 0 in `BoneWeights`, with its `BoneIndices` slot ignored; there is no reserved "none" bone-index sentinel. Each weight is at least 0, and a vertex's four weights sum to at most 1. The share of a vertex that its weights leave, 1 minus their sum, follows the mesh instance's node, as an unskinned vertex does: a vertex with no weight is rigid with the node, and one with weights summing to 1 follows its bones alone.
+
+A rigid part of a skinned model is weighted 1.0 to a single bone; a separate rigid object is its own unskinned mesh, drawn by a mesh instance attached to the bone's node or to a socket on it.
 
 ### CpkgMaterialData (AssetType::Material)
 
@@ -812,7 +908,7 @@ The Hermite basis functions are `h00(u) = 2u^3 - 3u^2 + 1`, `h10(u) = u^3 - 2u^2
 
 ### CpkgAnimationData (AssetType::Animation)
 
-Corresponds to the tracks of an `AnimationClipDesc`. An animation moves nodes over time, such as a walk cycle moving a character's bones, a door swinging on its hinge, or a windmill turning its blades. It is a shared asset: each track names the node it animates, and a [clip](#cpkganimationclipdata-assettypeanimationclip) in any bundle binds each track to the node of that name in its own bundle, so one walk cycle plays on every character whose nodes carry its names. A character's animations typically live beside its meshes.
+Corresponds to the tracks of an `AnimationClipDesc`. An animation moves nodes over time, such as a walk cycle moving a character's bones, a door swinging on its hinge, or a windmill turning its blades. It is a shared asset: each track names the node it animates, and a [clip](#clips) in any bundle binds each track to the node of that name in its own bundle, so one walk cycle plays on every character whose nodes carry its names. A character's animations typically live beside its meshes.
 
 Variable size. The payload's header is one `CpkgAnimationData`. Its `Tracks` span refers to an array of `CpkgAnimationTrack` in the data area, each with spans referring to its node's name and its keys:
 
@@ -838,108 +934,7 @@ struct CpkgAnimationData
 
 `Duration` is the animation's length. No two tracks have the same `Node` and `Property`.
 
-**A track moves its node and everything on it.** A track animates the local transform of the node it is bound to, relative to that node's parent, so the node moves as one body with its attachments and descendants. On a [bone](#cpkgtransformnodedata-assettypetransformnode), it is the bone's motion about its joint. On any other node, it moves rigid content: a door on its hinge, a windmill's blades, a vehicle's wheels, or a prop moving in a character's hand. A track on a [socket](#cpkgtransformnodedata-assettypetransformnode) animates the socket relative to its bone, so the content on it moves relative to the bone, such as a prop turning in a character's hand.
-
-### CpkgAnimationClipData (AssetType::AnimationClip)
-
-Corresponds to `AnimationClipDesc`. An animation clip is one animation its bundle plays, such as a goblin's walk or a door swinging open. It is a local asset: it names the [animation](#cpkganimationdata-assettypeanimation) it plays by asset path, and binds that animation's tracks to its bundle's nodes, so the clips of many bundles may play one animation. A bundle's clips are the `AnimationClip` assets it holds, and a clip's name is its asset name. Which clip plays, and when, is supplied by the engine user.
-
-Variable size. The payload's header is one `CpkgAnimationClipData`, whose `Animation` span refers to the asset path in the data area:
-
-```cpp
-struct CpkgAnimationClipData
-{
-    CpkgSpan<char>  Animation;  // asset path to an Animation asset; required
-};
-```
-
-**A clip plays its animation on its bundle's nodes.** Each track of the animation animates, over the animation's time, the node of the clip's bundle that has the track's node name. Each of those nodes is a `TransformNode` whose effective [mobility](#mobility) is `Movable`. A track whose node name no node of the bundle has animates nothing in that bundle, so one animation serves rigs that share only some of its nodes, such as goblins with and without a tail.
-
-A clip declares values only for the properties its animation's tracks animate. The [Canvas engine spec](../CanvasCore/README.md) defines the value of every other property while the clip plays.
-
-### CpkgMeshSkinData (AssetType::MeshSkin)
-
-Corresponds to the skin of a `TemplateMeshDesc`. A skin deforms a skinned mesh by [bones](#cpkgtransformnodedata-assettypetransformnode). It names its bones, so it holds no asset index and may live in any bundle, typically beside the mesh it deforms. A [mesh instance](#cpkgmeshinstancedata-assettypemeshinstance) selects the skin and binds each of its bones to a node. Several meshes of one character may share one skin.
-
-A skin's **bones** are the entries of its parallel `Bones` and `BindPoses` arrays, in the skin's own order. `Bones[i]` names skin bone `i`, and it follows the node of that name in the bundle of the mesh instance that uses the skin. A skinned mesh's `BoneIndices` stream references the skin's bones.
-
-**A bind pose records where a bone was when the mesh was bound to it.** `BindPoses[i]` is skin bone `i`'s transform at bind time in the mesh's space, so its inverse maps a vertex of the mesh into that bone's space as it was at bind time. 
-
-Variable size. The payload's header is one `CpkgMeshSkinData`, whose spans refer to the two per-bone arrays in the data area, and each `Bones` entry to a bone name:
-
-```cpp
-struct CpkgMeshSkinData
-{
-    CpkgSpan<CpkgSpan<char>>    Bones;      // per skin bone, its name; at least one
-    CpkgSpan<CpkgTransform>     BindPoses;  // per skin bone, same order as Bones: the bone's transform at bind time, in the mesh's space
-};
-```
-
-The skin's bone count is `Bones.Count`; `BindPoses.Count` must equal it.
-
-### CpkgCameraData (AssetType::Camera)
-
-Describes a camera attached to a node: its clip planes, vertical field of view, and exposure. Fixed size: the payload is one `CpkgCameraData`.
-
-```cpp
-struct CpkgCameraData
-{
-    int32_t NodeIndex     = -1;         // asset index of the node this camera attaches to; required
-    float   NearClip      = 0.1f;
-    float   FarClip       = 1000.0f;
-    float   FovAngle      = 0.785398f;  // vertical field of view, radians
-    float   ExposureStops = 0.0f;
-};
-```
-
-### CpkgLightData (AssetType::Light)
-
-Describes a light attached to a node: light type, color/intensity, point/spot attenuation, spot cone angles, and shadow parameters. `Flags` is a `CpkgLightFlags` bit set; the shadow fields take effect only when `CastsShadows` is set. Fixed size: the payload is one `CpkgLightData`.
-
-```cpp
-enum class CpkgLightType : uint32_t
-{
-    Ambient     = 0,
-    Point       = 1,
-    Directional = 2,
-    Spot        = 3,
-    Area        = 4,
-};
-
-enum class CpkgLightFlags : uint32_t
-{
-    None         = 0,
-    CastsShadows = 1 << 0,
-    Enabled      = 1 << 1,
-};
-
-struct CpkgLightData
-{
-    int32_t   NodeIndex            = -1;     // asset index of the node this light attaches to; required
-    CpkgLightType Type             = CpkgLightType::Point;
-    float     Color[4]             = { 1.0f, 1.0f, 1.0f, 1.0f };  // linear RGBA
-    float     Intensity            = 1.0f;
-    CpkgLightFlags Flags           = CpkgLightFlags::Enabled;
-
-    // Attenuation (Point and Spot lights)
-    float     AttenuationConstant  = 1.0f;
-    float     AttenuationLinear    = 0.0f;
-    float     AttenuationQuadratic = 0.0f;
-    float     Range                = 100.0f;
-
-    // Spot light cone angles, in radians (only valid for Spot lights)
-    float     SpotInnerAngle       = 0.785398f;
-    float     SpotOuterAngle       = 1.047198f;
-
-    // Shadow parameters (meaningful only when Flags has CastsShadows set)
-    uint32_t  ShadowResolution     = 0;      // 0 = engine default
-    float     ShadowConstantBias   = 1e-4f;
-    float     ShadowSlopeScaleBias = 2.0f;
-    float     ShadowNormalOffset   = 0.5f;   // in shadow-map texels
-};
-```
-
-The shadow fields are always present, even when `Flags` does not have `CastsShadows` set, so the struct has a single fixed layout.
+**A track moves its node and everything on it.** A track animates the local transform of the node it is bound to, relative to that node's parent, so the node moves as one body with its attachments and descendants. On a [bone](#nodes), it is the bone's motion about its joint. On any other node, it moves rigid content: a door on its hinge, a windmill's blades, a vehicle's wheels, or a prop moving in a character's hand. A track on a [socket](#nodes) animates the socket relative to its bone, so the content on it moves relative to the bone, such as a prop turning in a character's hand.
 
 ## Error handling and result reporting
 
@@ -1031,7 +1026,7 @@ Seals the open bundle: appends its asset table and asset name blob and records t
 
 Appends one asset to the open bundle and writes its index to `pAssetIndex`, which may be null. Assets are indexed in append order within the bundle, starting at zero and shared across all asset types, so a caller appends assets of different types in whatever order it produces them - see [Assets](#assets).
 
-`name` may be empty for a local asset referenced only by index, and is required for a shared asset (see [Shared and Local Assets](#shared-and-local-assets)); a non-empty `name` must be unique within the bundle. `data` is the raw, uncompressed payload, and `codec` is the codec to store it with (`CpkgCodec::None` for no compression). `AppendAsset` compresses the payload and writes the result to the file before returning, retaining nothing beyond the in-memory bundle and asset tables and the open bundle's name blob, so a caller stages and appends one asset at a time while building a large bundle.
+`name` is empty for a local asset and required for a shared asset (see [Shared and Local Assets](#shared-and-local-assets)); a non-empty `name` must be unique within the bundle. `data` is the raw, uncompressed payload, and `codec` is the codec to store it with (`CpkgCodec::None` for no compression). `AppendAsset` compresses the payload and writes the result to the file before returning, retaining nothing beyond the in-memory bundle and asset tables and the open bundle's name blob, so a caller stages and appends one asset at a time while building a large bundle.
 
 Fails with `CpkgResult::InvalidArg` if no bundle is open or any argument breaks a [writer argument rule](#writer-argument-rules). All of these are checked before anything is written; any failure after that closes the writer (see [Writer failure closes the writer](#writer-failure-closes-the-writer)).
 
@@ -1183,8 +1178,8 @@ Directions the current design leaves room for, by area. This section is not part
 
 ### Content
 
-- **Per-instance overrides**: a placement's nested instance is an unmodified instance of the placed bundle. Overrides such as material swaps or script parameters would extend `CpkgPlacementData` with an override list.
-- **Bundle-level settings**: there is no asset type for the template-level metadata `XWorldObjectTemplate` carries, such as its overall bounds. It would need its own `AssetType` value and schema.
+- **Per-instance overrides**: a placement's nested instance is an unmodified instance of the placed bundle. Overrides such as material swaps or script parameters would extend `CpkgPlacement` with an override list.
+- **Bundle-level settings**: template-level metadata that `XWorldObjectTemplate` carries, such as its overall bounds, would extend `CpkgWorldObjectTemplateData`.
 - **World attributes**: `CpkgWorldSettingsData` holds the world-wide settings the engine has today. Settings such as gravity, spawn points, or global lighting would extend it as the engine grows them.
 - **World variants**: content subsets of one world toggled on and off at runtime, such as a town before and after its destruction.
 - **Local sky overrides**: volumes that override the active skybox within a bounded area and blend by camera position.
