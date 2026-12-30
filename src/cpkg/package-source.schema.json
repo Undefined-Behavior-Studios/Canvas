@@ -127,7 +127,7 @@
         "materials": { "type": "object", "propertyNames": { "$ref": "#/$defs/nameKey" }, "patternProperties": { "^\\$comment$": { "type": "string" }, "^\\$extras$": true }, "additionalProperties": { "$ref": "#/$defs/material" } },
         "meshes": { "type": "object", "propertyNames": { "$ref": "#/$defs/nameKey" }, "patternProperties": { "^\\$comment$": { "type": "string" }, "^\\$extras$": true }, "additionalProperties": { "$ref": "#/$defs/mesh" } },
         "skins": { "type": "object", "propertyNames": { "$ref": "#/$defs/nameKey" }, "patternProperties": { "^\\$comment$": { "type": "string" }, "^\\$extras$": true }, "additionalProperties": { "$ref": "#/$defs/skin" } },
-        "skeletalAnimations": { "type": "object", "propertyNames": { "$ref": "#/$defs/nameKey" }, "patternProperties": { "^\\$comment$": { "type": "string" }, "^\\$extras$": true }, "additionalProperties": { "$ref": "#/$defs/skeletalAnimation" } },
+        "animations": { "type": "object", "propertyNames": { "$ref": "#/$defs/nameKey" }, "patternProperties": { "^\\$comment$": { "type": "string" }, "^\\$extras$": true }, "additionalProperties": { "$ref": "#/$defs/animation" } },
         "skyboxes": { "type": "object", "propertyNames": { "$ref": "#/$defs/nameKey" }, "patternProperties": { "^\\$comment$": { "type": "string" }, "^\\$extras$": true }, "additionalProperties": { "$ref": "#/$defs/skybox" } },
         "nodes": { "type": "array", "items": { "$ref": "#/$defs/node" } },
         "placements": { "type": "array", "items": { "$ref": "#/$defs/placement" } },
@@ -279,37 +279,16 @@
 
     "interpolation": { "enum": ["linear", "step", "cubic"] },
 
-    "skeletalAnimation": {
+    "animation": {
       "type": "object",
       "required": ["tracks"],
-      "patternProperties": { "^\\$comment$": { "type": "string" }, "^\\$extras$": true },
-      "additionalProperties": false,
-      "properties": {
-        "tracks": {
-          "type": "array",
-          "minItems": 1,
-          "items": {
-            "type": "object",
-            "required": ["bone"],
-            "$ref": "#/$defs/trackKeys",
-            "patternProperties": { "^\\$comment$": { "type": "string" }, "^\\$extras$": true },
-            "unevaluatedProperties": false,
-            "properties": {
-              "bone": { "$ref": "#/$defs/boneRef" }
-            }
-          }
-        }
-      }
-    },
-
-    "clip": {
-      "type": "object",
       "patternProperties": { "^\\$comment$": { "type": "string" }, "^\\$extras$": true },
       "additionalProperties": false,
       "properties": {
         "duration": { "type": "number", "minimum": 0 },
         "tracks": {
           "type": "array",
+          "minItems": 1,
           "items": {
             "type": "object",
             "required": ["node"],
@@ -320,8 +299,17 @@
               "node": { "$ref": "#/$defs/name" }
             }
           }
-        },
-        "skeletalAnimations": { "type": "array", "items": { "$ref": "#/$defs/assetPath" }, "uniqueItems": true }
+        }
+      }
+    },
+
+    "clip": {
+      "type": "object",
+      "required": ["animation"],
+      "patternProperties": { "^\\$comment$": { "type": "string" }, "^\\$extras$": true },
+      "additionalProperties": false,
+      "properties": {
+        "animation": { "$ref": "#/$defs/assetPath" }
       }
     },
 
@@ -513,7 +501,7 @@
             "materials": { "$ref": "#/$defs/nameTemplate" },
             "meshes": { "$ref": "#/$defs/nameTemplate" },
             "skins": { "$ref": "#/$defs/nameTemplate" },
-            "skeletalAnimations": { "$ref": "#/$defs/nameTemplate" },
+            "animations": { "$ref": "#/$defs/nameTemplate" },
             "clips": { "$ref": "#/$defs/nameTemplate" },
             "nodes": { "$ref": "#/$defs/nameTemplate" }
           }
@@ -527,7 +515,7 @@
             "materials": { "$ref": "#/$defs/renameMap" },
             "meshes": { "$ref": "#/$defs/renameMap" },
             "skins": { "$ref": "#/$defs/renameMap" },
-            "skeletalAnimations": { "$ref": "#/$defs/renameMap" },
+            "animations": { "$ref": "#/$defs/renameMap" },
             "clips": { "$ref": "#/$defs/renameMap" },
             "nodes": { "$ref": "#/$defs/renameMap" }
           }

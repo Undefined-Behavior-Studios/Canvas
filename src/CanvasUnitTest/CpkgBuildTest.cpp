@@ -399,10 +399,10 @@ TEST_F(CpkgBuild, WritesSharedAssets)
         "GoblinSkin": { "bones": ["Spine", "Hips"], "bindPoses": [ { "translation": [0, 0, 1.5] }, { "translation": [0, 0, 1] } ] },
         "TrollSkin": { "bones": ["Root"], "bindPoses": [ { "rotation": [1, 0, 0, 0], "scale": [2, 2, 2] } ] }
       },
-      "skeletalAnimations": { "Walk": { "tracks": [
-        { "bone": "Hips", "property": "rotation", "times": [0, 1], "values": [0, 0, 0, 1, 0, 0, 1, 0] },
-        { "bone": "Spine", "property": "translation", "times": [0, 1], "values": [0, 0, 0, 0, 0, 1], "interpolation": "step" },
-        { "bone": "Spine", "property": "scale", "times": [0, 1], "values": [1, 1, 1, 2, 2, 2],
+      "animations": { "Walk": { "tracks": [
+        { "node": "Hips", "property": "rotation", "times": [0, 1], "values": [0, 0, 0, 1, 0, 0, 1, 0] },
+        { "node": "Spine", "property": "translation", "times": [0, 1], "values": [0, 0, 0, 0, 0, 1], "interpolation": "step" },
+        { "node": "Spine", "property": "scale", "times": [0, 1], "values": [1, 1, 1, 2, 2, 2],
           "interpolation": ["cubic", "linear"], "tangents": [0, 0, 0, 1, 1, 1, 1, 1, 1, 0, 0, 0] } ] } }
     },
     { "name": "Empty" }
@@ -498,7 +498,7 @@ TEST_F(CpkgBuild, WritesSharedAssets)
     ASSERT_EQ(reader.GetAssetCount(1), 3u);
     EXPECT_EQ(reader.GetAssetType(1, 0), AssetType::MeshSkin);
     EXPECT_EQ(reader.GetAssetName(1, 1), "TrollSkin");
-    EXPECT_EQ(reader.GetAssetType(1, 2), AssetType::SkeletalAnimation);
+    EXPECT_EQ(reader.GetAssetType(1, 2), AssetType::Animation);
     {
         const CPayload payload(reader, 1, 0);
         const CpkgMeshSkinData &skin = payload.Header<CpkgMeshSkinData>();
@@ -522,14 +522,15 @@ TEST_F(CpkgBuild, WritesSharedAssets)
     }
     {
         const CPayload payload(reader, 1, 2);
-        const CpkgSkeletalAnimationData &walk = payload.Header<CpkgSkeletalAnimationData>();
-        const std::span<const CpkgBoneTrack> tracks = payload.Elements<CpkgSkeletalAnimationData>(walk.Tracks);
+        const CpkgAnimationData &walk = payload.Header<CpkgAnimationData>();
+        const std::span<const CpkgAnimationTrack> tracks = payload.Elements<CpkgAnimationData>(walk.Tracks);
         ASSERT_EQ(tracks.size(), 3u);
+        EXPECT_EQ(walk.Duration, 1.0f);   // the latest key time
 
         // Rotation keys are stored as written; every key is linear, so no interpolations are stored.
-        EXPECT_EQ(payload.Text<CpkgSkeletalAnimationData>(tracks[0].Bone), "Hips");
+        EXPECT_EQ(payload.Text<CpkgAnimationData>(tracks[0].Node), "Hips");
         EXPECT_EQ(tracks[0].Property, CpkgAnimationProperty::Rotation);
-        const std::span<const float> rotations = payload.Elements<CpkgSkeletalAnimationData>(tracks[0].Values);
+        const std::span<const float> rotations = payload.Elements<CpkgAnimationData>(tracks[0].Values);
         ASSERT_EQ(rotations.size(), 8u);
         EXPECT_EQ(rotations[3], 1.0f);
         EXPECT_EQ(rotations[6], 1.0f);
@@ -537,13 +538,13 @@ TEST_F(CpkgBuild, WritesSharedAssets)
         EXPECT_EQ(tracks[0].Tangents.Count, 0u);
 
         // One interpolation for every key is stored per key.
-        const std::span<const CpkgInterpolation> steps = payload.Elements<CpkgSkeletalAnimationData>(tracks[1].Interpolations);
+        const std::span<const CpkgInterpolation> steps = payload.Elements<CpkgAnimationData>(tracks[1].Interpolations);
         EXPECT_EQ(steps.size(), 2u);
         EXPECT_EQ(steps[1], CpkgInterpolation::Step);
 
         EXPECT_EQ(tracks[2].Interpolations.Count, 2u);
         EXPECT_EQ(tracks[2].Tangents.Count, 12u);
-        EXPECT_EQ(payload.Elements<CpkgSkeletalAnimationData>(tracks[2].Tangents)[3], 1.0f);
+        EXPECT_EQ(payload.Elements<CpkgAnimationData>(tracks[2].Tangents)[3], 1.0f);
     }
 
     // -o names the output, and a second build replaces it.
@@ -818,21 +819,20 @@ TEST_F(CpkgBuild, WritesClipsAndWorlds)
   "bundles": [
     {
       "name": "Door",
-      "skeletalAnimations": { "Open": { "tracks": [ { "bone": "Latch", "property": "translation", "times": [0, 2.5], "values": [0, 0, 0, 0, 0, 1] } ] } },
+      "animations": {
+        "Swing.anim": { "tracks": [
+          { "node": "Hinge", "property": "rotation", "times": [0, 1.5], "values": [0, 0, 0, 1, 0, 0, 1, 0] },
+          { "node": "Panel", "property": "scale", "times": [0.5], "values": [1, 1, 1] }
+        ] },
+        "Fixed.anim": { "duration": 4, "tracks": [ { "node": "Hinge", "property": "translation", "times": [0, 1], "values": [0, 0, 0, 1, 0, 0] } ] }
+      },
       "nodes": [
-        { "name": "Frame", "children": [ { "name": "Hinge", "mobility": "movable", "children": [ { "name": "Panel" } ] } ] },
-        { "name": "Latch", "mobility": "movable" }
+        { "name": "Frame", "children": [ { "name": "Hinge", "mobility": "movable", "children": [ { "name": "Panel" } ] } ] }
       ],
       "clips": {
-        "Swing": {
-          "tracks": [
-            { "node": "Hinge", "property": "rotation", "times": [0, 1.5], "values": [0, 0, 0, 1, 0, 0, 1, 0] },
-            { "node": "Panel", "property": "scale", "times": [0.5], "values": [1, 1, 1] }
-          ],
-          "skeletalAnimations": ["Open"]
-        },
-        "Fixed": { "duration": 4, "tracks": [ { "node": "Hinge", "property": "translation", "times": [0, 1], "values": [0, 0, 0, 1, 0, 0] } ] },
-        "Remote": { "duration": 3, "skeletalAnimations": ["Others/Rigs/Wave"] }
+        "Swing": { "animation": "Swing.anim" },
+        "Fixed": { "animation": "Fixed.anim" },
+        "Remote": { "animation": "Others/Rigs/Wave" }
       }
     },
     {
@@ -864,10 +864,10 @@ TEST_F(CpkgBuild, WritesClipsAndWorlds)
     ASSERT_EQ(reader.Open("levels.cpkg"), CpkgResult::Success);
     ASSERT_EQ(reader.GetBundleCount(), 3u);
 
-    // Clips follow the attachments, in source order.
+    // Animations come first, as shared assets, and clips follow the attachments, in source order.
     const std::pair<AssetType, std::string_view> door[] = {
-        { AssetType::SkeletalAnimation, "Open" }, { AssetType::TransformNode, "Frame" }, { AssetType::TransformNode, "Hinge" },
-        { AssetType::TransformNode, "Panel" }, { AssetType::TransformNode, "Latch" }, { AssetType::AnimationClip, "Swing" },
+        { AssetType::Animation, "Swing.anim" }, { AssetType::Animation, "Fixed.anim" }, { AssetType::TransformNode, "Frame" },
+        { AssetType::TransformNode, "Hinge" }, { AssetType::TransformNode, "Panel" }, { AssetType::AnimationClip, "Swing" },
         { AssetType::AnimationClip, "Fixed" }, { AssetType::AnimationClip, "Remote" },
     };
     ASSERT_EQ(reader.GetAssetCount(0), std::size(door));
@@ -877,29 +877,24 @@ TEST_F(CpkgBuild, WritesClipsAndWorlds)
         EXPECT_EQ(reader.GetAssetName(0, i), door[i].second) << i;
     }
     {
-        // The default duration is the latest key time of the clip's tracks and the skeletal
-        // animations it binds.
-        const CPayload payload(reader, 0, 5);
-        const CpkgAnimationClipData &swing = payload.Header<CpkgAnimationClipData>();
-        EXPECT_EQ(swing.Duration, 2.5f);
-        const std::span<const CpkgNodeTrack> tracks = payload.Elements<CpkgAnimationClipData>(swing.Tracks);
+        // The default duration is the latest key time of the animation's tracks.
+        const CPayload payload(reader, 0, 0);
+        const CpkgAnimationData &swing = payload.Header<CpkgAnimationData>();
+        EXPECT_EQ(swing.Duration, 1.5f);
+        const std::span<const CpkgAnimationTrack> tracks = payload.Elements<CpkgAnimationData>(swing.Tracks);
         ASSERT_EQ(tracks.size(), 2u);
-        EXPECT_EQ(tracks[0].NodeIndex, 2);
+        EXPECT_EQ(payload.Text<CpkgAnimationData>(tracks[0].Node), "Hinge");
         EXPECT_EQ(tracks[0].Property, CpkgAnimationProperty::Rotation);
-        EXPECT_EQ(payload.Elements<CpkgAnimationClipData>(tracks[0].Values)[6], 1.0f);
-        EXPECT_EQ(tracks[1].NodeIndex, 3);
-        EXPECT_EQ(payload.Elements<CpkgAnimationClipData>(tracks[1].Times)[0], 0.5f);
-        const std::span<const CpkgSpan<char>> animations = payload.Elements<CpkgAnimationClipData>(swing.SkeletalAnimations);
-        ASSERT_EQ(animations.size(), 1u);
-        EXPECT_EQ(payload.Text<CpkgAnimationClipData>(animations[0]), "Open");
+        EXPECT_EQ(payload.Elements<CpkgAnimationData>(tracks[0].Values)[6], 1.0f);
+        EXPECT_EQ(payload.Text<CpkgAnimationData>(tracks[1].Node), "Panel");
+        EXPECT_EQ(payload.Elements<CpkgAnimationData>(tracks[1].Times)[0], 0.5f);
+        EXPECT_EQ(CPayload(reader, 0, 1).Header<CpkgAnimationData>().Duration, 4.0f);
     }
     {
-        const CPayload fixed(reader, 0, 6);
-        EXPECT_EQ(fixed.Header<CpkgAnimationClipData>().Duration, 4.0f);
-        EXPECT_EQ(fixed.Header<CpkgAnimationClipData>().SkeletalAnimations.Count, 0u);
+        const CPayload swing(reader, 0, 5);
+        EXPECT_EQ(swing.Text<CpkgAnimationClipData>(swing.Header<CpkgAnimationClipData>().Animation), "Swing.anim");
         const CPayload remote(reader, 0, 7);
-        EXPECT_EQ(remote.Header<CpkgAnimationClipData>().Duration, 3.0f);
-        EXPECT_EQ(remote.Header<CpkgAnimationClipData>().Tracks.Count, 0u);
+        EXPECT_EQ(remote.Text<CpkgAnimationClipData>(remote.Header<CpkgAnimationClipData>().Animation), "Others/Rigs/Wave");
     }
 
     // The world settings come last.
@@ -940,13 +935,14 @@ TEST_F(CpkgBuild, ReportsClipAndWorldErrors)
   "bundles": [
     {
       "name": "Door",
-      "skeletalAnimations": {
-        "Open": { "tracks": [ { "bone": "Sock", "property": "scale", "times": [0], "values": [1, 1, 1] } ] },
-        "Reopen": { "tracks": [ { "bone": "Sock", "property": "scale", "times": [0], "values": [1, 1, 1] } ] },
+      "animations": {
         "Lock": { "tracks": [
-          { "bone": "Still", "property": "rotation", "times": [0], "values": [0, 0, 0, 1] },
-          { "bone": "Gone", "property": "rotation", "times": [0], "values": [0, 0, 0, 1] },
-          { "bone": "Pin1", "property": "rotation", "times": [0], "values": [0, 0, 0, 1] } ] }
+          { "node": "Still", "property": "rotation", "times": [0], "values": [0, 0, 0, 1] },
+          { "node": "Sock", "property": "rotation", "times": [0], "values": [0, 0, 0, 1] },
+          { "node": "Pin1", "property": "rotation", "times": [0], "values": [0, 0, 0, 1] },
+          { "node": "Gone", "property": "scale", "times": [1, 0], "values": [1, 1, 1, 1, 1, 1] },
+          { "node": "Gone", "property": "rotation", "times": [0], "values": [0, 0, 0, 1] },
+          { "node": "Sock", "property": "rotation", "times": [0], "values": [0, 0, 0, 1] } ] }
       },
       "placements": [ { "name": "Pin1", "bundle": "Pin", "mobility": "movable" } ],
       "nodes": [
@@ -954,17 +950,9 @@ TEST_F(CpkgBuild, ReportsClipAndWorldErrors)
         { "name": "Still" }
       ],
       "clips": {
-        "Swing": {
-          "tracks": [
-            { "node": "Still", "property": "rotation", "times": [0], "values": [0, 0, 0, 1] },
-            { "node": "Sock", "property": "rotation", "times": [0], "values": [0, 0, 0, 1] },
-            { "node": "Pin1", "property": "rotation", "times": [0], "values": [0, 0, 0, 1] },
-            { "node": "Gone", "property": "scale", "times": [1, 0], "values": [1, 1, 1, 1, 1, 1] },
-            { "node": "Sock", "property": "rotation", "times": [0], "values": [0, 0, 0, 1] }
-          ],
-          "skeletalAnimations": ["Open", "Reopen", "Lock", "Still"]
-        },
-        "Remote": { "skeletalAnimations": ["Others/Rigs/Wave"] }
+        "Swing": { "animation": "Lock" },
+        "Stuck": { "animation": "Still" },
+        "Remote": { "animation": "Others/Rigs/Wave" }
       }
     },
     { "name": "Pin", "nodes": [ { "name": "Tip", "mobility": "movable" } ] },
@@ -973,7 +961,7 @@ TEST_F(CpkgBuild, ReportsClipAndWorldErrors)
       "nodes": [ { "name": "Plain" } ],
       "world": {
         "regions": [ { "region": "Arena", "bounds": { "min": [1, 0, 0], "max": [0, 1, 1] } }, { "region": "Nowhere", "bounds": { "min": [0, 0, 0], "max": [1, 1, 1] } } ],
-        "skyboxes": ["Door/Open"],
+        "skyboxes": ["Door/Lock"],
         "defaultSkybox": "Night",
         "activeCamera": "Plain"
       }
@@ -987,24 +975,18 @@ TEST_F(CpkgBuild, ReportsClipAndWorldErrors)
     EXPECT_EQ(result.Status, CpkgTool::kExitError);
 
     EXPECT_EQ(result.Err,
-        "levels.cpkg.json:23:23: error: the clip animates \"Still\", whose effective mobility is not \"movable\" [/bundles/0/clips/Swing/tracks/0/node]\n"
-        "levels.cpkg.json:25:23: error: \"Pin1\" is a placement, not a node [/bundles/0/clips/Swing/tracks/2/node]\n"
-        "levels.cpkg.json:26:23: error: the bundle has no node \"Gone\" [/bundles/0/clips/Swing/tracks/3/node]\n"
-        "levels.cpkg.json:26:61: error: expected nondecreasing times; key 1 is earlier than key 0 [/bundles/0/clips/Swing/tracks/3/times]\n"
-        "levels.cpkg.json:27:23: error: the clip already has a \"rotation\" track for \"Sock\" [/bundles/0/clips/Swing/tracks/4/node]\n"
-        "levels.cpkg.json:29:42: error: the clip already animates \"scale\" of \"Sock\" [/bundles/0/clips/Swing/skeletalAnimations/1]\n"
-        "levels.cpkg.json:29:52: error: the animation animates \"Still\", whose effective mobility is not \"movable\" [/bundles/0/clips/Swing/skeletalAnimations/2]\n"
-        "levels.cpkg.json:29:52: error: the clip already animates \"rotation\" of \"Still\" [/bundles/0/clips/Swing/skeletalAnimations/2]\n"
-        "levels.cpkg.json:29:52: warning: the animation's bone \"Gone\" names no node of the bundle; the clip leaves out its track [/bundles/0/clips/Swing/skeletalAnimations/2]\n"
-        "levels.cpkg.json:29:52: error: the animation's bone \"Pin1\" names a placement, not a node [/bundles/0/clips/Swing/skeletalAnimations/2]\n"
-        "levels.cpkg.json:29:60: error: the bundle has no asset \"Still\" [/bundles/0/clips/Swing/skeletalAnimations/3]\n"
-        "levels.cpkg.json:31:19: error: a clip that binds a skeletal animation in another package needs \"duration\" [/bundles/0/clips/Remote]\n"
-        "levels.cpkg.json:39:34: error: \"Arena\" is a world bundle, which a bundle path cannot name [/bundles/2/world/regions/0/region]\n"
-        "levels.cpkg.json:39:53: error: expected \"min\" <= \"max\" on every axis [/bundles/2/world/regions/0/bounds]\n"
-        "levels.cpkg.json:39:107: error: the package has no bundle \"Nowhere\" [/bundles/2/world/regions/1/region]\n"
-        "levels.cpkg.json:40:22: error: \"Door/Open\" is a skeletal animation, not a skybox [/bundles/2/world/skyboxes/0]\n"
-        "levels.cpkg.json:41:26: error: \"Night\" is not one of the world's \"skyboxes\" [/bundles/2/world/defaultSkybox]\n"
-        "levels.cpkg.json:42:25: error: the node \"Plain\" has no \"camera\" [/bundles/2/world/activeCamera]\n");
+        "levels.cpkg.json:12:59: error: expected nondecreasing times; key 1 is earlier than key 0 [/bundles/0/animations/Lock/tracks/3/times]\n"
+        "levels.cpkg.json:14:21: error: the animation already has a \"rotation\" track for \"Sock\" [/bundles/0/animations/Lock/tracks/5/node]\n"
+        "levels.cpkg.json:22:33: error: the animation animates \"Still\", whose effective mobility is not \"movable\" [/bundles/0/clips/Swing/animation]\n"
+        "levels.cpkg.json:22:33: error: the animation's node \"Pin1\" names a placement, not a node [/bundles/0/clips/Swing/animation]\n"
+        "levels.cpkg.json:22:33: warning: the animation's node \"Gone\" names no node of the bundle; the clip leaves out its tracks [/bundles/0/clips/Swing/animation]\n"
+        "levels.cpkg.json:23:33: error: the bundle has no asset \"Still\" [/bundles/0/clips/Stuck/animation]\n"
+        "levels.cpkg.json:32:34: error: \"Arena\" is a world bundle, which a bundle path cannot name [/bundles/2/world/regions/0/region]\n"
+        "levels.cpkg.json:32:53: error: expected \"min\" <= \"max\" on every axis [/bundles/2/world/regions/0/bounds]\n"
+        "levels.cpkg.json:32:107: error: the package has no bundle \"Nowhere\" [/bundles/2/world/regions/1/region]\n"
+        "levels.cpkg.json:33:22: error: \"Door/Lock\" is an animation, not a skybox [/bundles/2/world/skyboxes/0]\n"
+        "levels.cpkg.json:34:26: error: \"Night\" is not one of the world's \"skyboxes\" [/bundles/2/world/defaultSkybox]\n"
+        "levels.cpkg.json:35:25: error: the node \"Plain\" has no \"camera\" [/bundles/2/world/activeCamera]\n");
 }
 
 //------------------------------------------------------------------------------------------------
@@ -1105,10 +1087,10 @@ TEST_F(CpkgBuild, ReportsValidationErrorsInDocumentOrder)
         "Skin": { "bones": ["Hips", "Hips"], "bindPoses": [ {} ] },
         "Borrowed": { "bones": ["Root"], "bindPoses": [ { "rotation": [0, 0, 0, 0] } ] }
       },
-      "skeletalAnimations": { "Walk": { "tracks": [
-        { "bone": "Hips", "property": "rotation", "times": [1, 0], "values": [0, 0, 0, 1, 0, 0, 0, 0] },
-        { "bone": "Hips", "property": "rotation", "times": [0], "values": [0, 0, 0, 1, 0], "interpolation": ["cubic", "step"] },
-        { "bone": "Neck", "property": "scale", "times": [], "values": [], "tangents": [1, 1, 1] } ] } }
+      "animations": { "Walk": { "tracks": [
+        { "node": "Hips", "property": "rotation", "times": [1, 0], "values": [0, 0, 0, 1, 0, 0, 0, 0] },
+        { "node": "Hips", "property": "rotation", "times": [0], "values": [0, 0, 0, 1, 0], "interpolation": ["cubic", "step"] },
+        { "node": "Neck", "property": "scale", "times": [], "values": [], "tangents": [1, 1, 1] } ] } }
     },
     { "include": "parts.cbundle.json" }
   ]
@@ -1136,14 +1118,14 @@ TEST_F(CpkgBuild, ReportsValidationErrorsInDocumentOrder)
         "levels.cpkg.json:19:37: error: the skin already has a bone named \"Hips\" [/bundles/1/skins/Skin/bones/1]\n"
         "levels.cpkg.json:19:59: error: expected 2 bind poses, one per bone; found 1 [/bundles/1/skins/Skin/bindPoses]\n"
         "levels.cpkg.json:20:71: error: expected a unit quaternion; its squared length is 0 [/bundles/1/skins/Borrowed/bindPoses/0/rotation]\n"
-        "levels.cpkg.json:23:60: error: expected nondecreasing times; key 1 is earlier than key 0 [/bundles/1/skeletalAnimations/Walk/tracks/0/times]\n"
-        "levels.cpkg.json:23:78: error: expected unit quaternions; key 1 has squared length 0 [/bundles/1/skeletalAnimations/Walk/tracks/0/values]\n"
-        "levels.cpkg.json:24:9: error: a track with a \"cubic\" key needs \"tangents\" [/bundles/1/skeletalAnimations/Walk/tracks/1]\n"
-        "levels.cpkg.json:24:19: error: the animation already has a \"rotation\" track for \"Hips\" [/bundles/1/skeletalAnimations/Walk/tracks/1/bone]\n"
-        "levels.cpkg.json:24:75: error: expected 4 numbers, 4 for each of 1 key; found 5 [/bundles/1/skeletalAnimations/Walk/tracks/1/values]\n"
-        "levels.cpkg.json:24:109: error: expected 1 interpolation, one per key; found 2 [/bundles/1/skeletalAnimations/Walk/tracks/1/interpolation]\n"
-        "levels.cpkg.json:25:57: error: expected at least one key [/bundles/1/skeletalAnimations/Walk/tracks/2/times]\n"
-        "levels.cpkg.json:25:87: error: expected no tangents, since no key is \"cubic\"; found 3 [/bundles/1/skeletalAnimations/Walk/tracks/2/tangents]\n"
+        "levels.cpkg.json:23:60: error: expected nondecreasing times; key 1 is earlier than key 0 [/bundles/1/animations/Walk/tracks/0/times]\n"
+        "levels.cpkg.json:23:78: error: expected unit quaternions; key 1 has squared length 0 [/bundles/1/animations/Walk/tracks/0/values]\n"
+        "levels.cpkg.json:24:9: error: a track with a \"cubic\" key needs \"tangents\" [/bundles/1/animations/Walk/tracks/1]\n"
+        "levels.cpkg.json:24:19: error: the animation already has a \"rotation\" track for \"Hips\" [/bundles/1/animations/Walk/tracks/1/node]\n"
+        "levels.cpkg.json:24:75: error: expected 4 numbers, 4 for each of 1 key; found 5 [/bundles/1/animations/Walk/tracks/1/values]\n"
+        "levels.cpkg.json:24:109: error: expected 1 interpolation, one per key; found 2 [/bundles/1/animations/Walk/tracks/1/interpolation]\n"
+        "levels.cpkg.json:25:57: error: expected at least one key [/bundles/1/animations/Walk/tracks/2/times]\n"
+        "levels.cpkg.json:25:87: error: expected no tangents, since no key is \"cubic\"; found 3 [/bundles/1/animations/Walk/tracks/2/tangents]\n"
         "parts.cbundle.json:3:23: error: the package already has a bundle named \"Looks\" [/bundle/name]\n"
         "parts.cbundle.json:3:82: error: the bundle has no asset \"Sky\" [/bundle/materials/Steel/textures/normal]\n"
         "parts.cbundle.json:3:107: error: the bundle already uses the name \"Steel\" [/bundle/meshes/Steel]\n"
@@ -1647,67 +1629,71 @@ TEST_F(CpkgBuild, ImportsClips)
       "imports": [
         { "file": "goblin.fbx" },
         { "file": "goblin.fbx", "nodes": false,
-          "names": { "meshes": "B_{name}.mesh", "skins": "B_{name}.skin", "skeletalAnimations": "B_{name}.anim" } }
+          "names": { "meshes": "B_{name}.mesh", "skins": "B_{name}.skin", "animations": "B_{name}.anim" } }
       ]
     }
   ]
 }
 )");
 
-    // Without nodes, the import builds the skeletal animation alone, and reports the node it
-    // cannot animate.
     const RunResult result = RunCpkg({ "build", "levels.cpkg.json" });
     EXPECT_EQ(result.Status, CpkgTool::kExitSuccess);
-    EXPECT_EQ(result.Err,
-        "levels.cpkg.json:9:9: warning: the FBX clip \"Wave\" animates the FBX node \"Sword\", which builds no track, since the import builds no nodes [/bundles/0/imports/1]\n");
+    EXPECT_EQ(result.Err, "");
     CCpkgReader reader;
     ASSERT_EQ(reader.Open("levels.cpkg"), CpkgResult::Success);
     const uint32_t count = reader.GetAssetCount(0);
 
-    // The two stacks of the action Wave build one clip, named after the action. Its bone track
-    // builds a skeletal animation, which the clip binds, and its node track is the clip's. The
-    // nodes the clip animates, bones and others, are movable.
+    // The two stacks of the action Wave build one animation and one clip that plays it, named
+    // after the action. The animation tracks a bone and a node that is not one. The import
+    // without nodes builds an animation of the same tracks, its values in Canvas's axes, and no
+    // clip. The nodes the clip animates are movable.
     const uint32_t clip = AssetIndex(reader, 0, "Wave");
-    const uint32_t wave = AssetIndex(reader, 0, "Wave.anim");
     ASSERT_LT(clip, count);
-    ASSERT_LT(wave, count);
-    ASSERT_LT(AssetIndex(reader, 0, "B_Wave.anim"), count);
+    for (const char *pAnimation : { "Wave.anim", "B_Wave.anim" })
     {
-        const CPayload payload(reader, 0, wave);
-        const CpkgSkeletalAnimationData &animation = payload.Header<CpkgSkeletalAnimationData>();
-        const std::span<const CpkgBoneTrack> tracks = payload.Elements<CpkgSkeletalAnimationData>(animation.Tracks);
-        ASSERT_EQ(tracks.size(), 1u);
-        EXPECT_EQ(payload.Text<CpkgSkeletalAnimationData>(tracks[0].Bone), "Hips");
-        EXPECT_EQ(tracks[0].Property, CpkgAnimationProperty::Translation);
-        const std::span<const float> times = payload.Elements<CpkgSkeletalAnimationData>(tracks[0].Times);
-        const std::span<const float> values = payload.Elements<CpkgSkeletalAnimationData>(tracks[0].Values);
+        const uint32_t index = AssetIndex(reader, 0, pAnimation);
+        ASSERT_LT(index, count) << pAnimation;
+        const CPayload payload(reader, 0, index);
+        const CpkgAnimationData &animation = payload.Header<CpkgAnimationData>();
+        EXPECT_NEAR(animation.Duration, 1.0f, 1e-6f) << pAnimation;
+        const std::span<const CpkgAnimationTrack> tracks = payload.Elements<CpkgAnimationData>(animation.Tracks);
+        ASSERT_EQ(tracks.size(), 2u) << pAnimation;
+        const auto track = [&](std::string_view node) -> const CpkgAnimationTrack &
+        {
+            return *std::find_if(tracks.begin(), tracks.end(),
+                [&](const CpkgAnimationTrack &t) { return payload.Text<CpkgAnimationData>(t.Node) == node; });
+        };
+        ASSERT_EQ(std::count_if(tracks.begin(), tracks.end(), [&](const CpkgAnimationTrack &t)
+            { const std::string node = payload.Text<CpkgAnimationData>(t.Node); return node == "Hips" || node == "Sword"; }), 2) << pAnimation;
+        if (std::string_view(pAnimation) != "Wave.anim")
+            continue;
+
+        const CpkgAnimationTrack &hips = track("Hips");
+        EXPECT_EQ(hips.Property, CpkgAnimationProperty::Translation);
+        const std::span<const float> times = payload.Elements<CpkgAnimationData>(hips.Times);
+        const std::span<const float> hipValues = payload.Elements<CpkgAnimationData>(hips.Values);
         ASSERT_EQ(times.size(), 2u);
         EXPECT_NEAR(times[1], 1.0f, 1e-6f);
-        ASSERT_EQ(values.size(), 6u);
-        EXPECT_NEAR(values[3], 1.0f, 1e-6f);
-        EXPECT_NEAR(values[5], 1.0f, 1e-6f);
-    }
-    {
-        const CPayload payload(reader, 0, clip);
-        const CpkgAnimationClipData &data = payload.Header<CpkgAnimationClipData>();
-        EXPECT_NEAR(data.Duration, 1.0f, 1e-6f);
-        const std::span<const CpkgNodeTrack> tracks = payload.Elements<CpkgAnimationClipData>(data.Tracks);
-        ASSERT_EQ(tracks.size(), 1u);
-        EXPECT_EQ(tracks[0].Property, CpkgAnimationProperty::Translation);
+        ASSERT_EQ(hipValues.size(), 6u);
+        EXPECT_NEAR(hipValues[3], 1.0f, 1e-6f);
+        EXPECT_NEAR(hipValues[5], 1.0f, 1e-6f);
 
         // The file's step builds one key that holds until the next.
-        const std::span<const float> values = payload.Elements<CpkgAnimationClipData>(tracks[0].Values);
-        const std::span<const CpkgInterpolation> interpolations = payload.Elements<CpkgAnimationClipData>(tracks[0].Interpolations);
+        const CpkgAnimationTrack &sword = track("Sword");
+        EXPECT_EQ(sword.Property, CpkgAnimationProperty::Translation);
+        const std::span<const float> values = payload.Elements<CpkgAnimationData>(sword.Values);
+        const std::span<const CpkgInterpolation> interpolations = payload.Elements<CpkgAnimationData>(sword.Interpolations);
         ASSERT_EQ(values.size(), 6u);
         EXPECT_NEAR(values[1], 0.25f, 1e-6f);
         EXPECT_NEAR(values[4], 0.5f, 1e-6f);
         ASSERT_EQ(interpolations.size(), 2u);
         EXPECT_EQ(interpolations[0], CpkgInterpolation::Step);
-
-        const std::span<const CpkgSpan<char>> animations = payload.Elements<CpkgAnimationClipData>(data.SkeletalAnimations);
-        ASSERT_EQ(animations.size(), 1u);
-        EXPECT_EQ(payload.Text<CpkgAnimationClipData>(animations[0]), "Wave.anim");
     }
+    {
+        const CPayload payload(reader, 0, clip);
+        EXPECT_EQ(payload.Text<CpkgAnimationClipData>(payload.Header<CpkgAnimationClipData>().Animation), "Wave.anim");
+    }
+    EXPECT_EQ(AssetIndex(reader, 0, "B_Wave"), count);   // no clip for the import without nodes
     for (const char *pNode : { "Sword", "Hips" })
     {
         const CPayload payload(reader, 0, AssetIndex(reader, 0, pNode));
@@ -1720,10 +1706,10 @@ TEST_F(CpkgBuild, ImportsClips)
 }
 
 //------------------------------------------------------------------------------------------------
-// A skeletal animation that an import without nodes builds binds by its bones' names to the
-// nodes of the bundle of a clip in another bundle. The clip leaves out the track of a bone the
-// bundle lacks, with a warning, and plays the rest.
-TEST_F(CpkgBuild, LeavesOutTracksOfBonesAClipsBundleLacks)
+// An animation that an import without nodes builds binds by its nodes' names to the nodes of
+// the bundle of a clip in another bundle. The clip leaves out the tracks of a node the bundle
+// lacks, with a warning, and plays the rest.
+TEST_F(CpkgBuild, LeavesOutTracksOfNodesAClipsBundleLacks)
 {
     WriteText("goblin.fbx", SkinnedFbx(true));
     WriteText("levels.cpkg.json", R"({
@@ -1731,15 +1717,15 @@ TEST_F(CpkgBuild, LeavesOutTracksOfBonesAClipsBundleLacks)
   "packageName": "Levels",
   "bundles": [
     { "name": "Moves", "imports": [ { "file": "goblin.fbx", "nodes": false } ] },
-    { "name": "Arm", "nodes": [ { "name": "Hand", "mobility": "movable" } ], "clips": { "Wave": { "skeletalAnimations": ["Moves/Wave.anim"] } } }
+    { "name": "Arm", "nodes": [ { "name": "Hand", "mobility": "movable" } ], "clips": { "Wave": { "animation": "Moves/Wave.anim" } } }
   ]
 }
 )");
     const RunResult result = RunCpkg({ "build", "levels.cpkg.json" });
     EXPECT_EQ(result.Status, CpkgTool::kExitSuccess);
     EXPECT_EQ(result.Err,
-        "levels.cpkg.json:5:37: warning: the FBX clip \"Wave\" animates the FBX node \"Sword\", which builds no track, since the import builds no nodes [/bundles/0/imports/0]\n"
-        "levels.cpkg.json:6:122: warning: the animation's bone \"Hips\" names no node of the bundle; the clip leaves out its track [/bundles/1/clips/Wave/skeletalAnimations/0]\n");
+        "levels.cpkg.json:6:112: warning: the animation's node \"Hips\" names no node of the bundle; the clip leaves out its tracks [/bundles/1/clips/Wave/animation]\n"
+        "levels.cpkg.json:6:112: warning: the animation's node \"Sword\" names no node of the bundle; the clip leaves out its tracks [/bundles/1/clips/Wave/animation]\n");
 }
 
 //------------------------------------------------------------------------------------------------
@@ -1785,7 +1771,7 @@ TEST_F(CpkgBuild, ReportsImportClipNames)
     {
       "name": "Props",
       "imports": [
-        { "file": "quad.fbx", "rename": { "skeletalAnimations": { "Walk": "W" } }, "clips": [ "Idle" ] }
+        { "file": "quad.fbx", "rename": { "animations": { "Walk": "W" } }, "clips": [ "Idle" ] }
       ]
     }
   ]
@@ -1794,8 +1780,8 @@ TEST_F(CpkgBuild, ReportsImportClipNames)
     const RunResult result = RunCpkg({ "build", "levels.cpkg.json" });
     EXPECT_EQ(result.Status, CpkgTool::kExitError);
     EXPECT_EQ(result.Err,
-        "levels.cpkg.json:8:67: error: the FBX file has no skeletal animation \"Walk\" [/bundles/0/imports/0/rename/skeletalAnimations/Walk]\n"
-        "levels.cpkg.json:8:95: error: the FBX file has no clip \"Idle\" [/bundles/0/imports/0/clips/0]\n");
+        "levels.cpkg.json:8:59: error: the FBX file has no animation \"Walk\" [/bundles/0/imports/0/rename/animations/Walk]\n"
+        "levels.cpkg.json:8:87: error: the FBX file has no clip \"Idle\" [/bundles/0/imports/0/clips/0]\n");
     EXPECT_FALSE(std::filesystem::exists("levels.cpkg"));
 }
 

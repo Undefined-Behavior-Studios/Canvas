@@ -98,7 +98,7 @@ enum class AssetType : uint32_t
     Skybox            = 10,
     WorldSettings     = 11,  // see Worlds
     MeshInstance      = 12,
-    SkeletalAnimation = 17,  // see CpkgSkeletalAnimationData
+    Animation         = 17,  // see CpkgAnimationData
     MeshField         = 18,  // see CpkgMeshFieldData
 };
 
@@ -111,7 +111,7 @@ constexpr bool CpkgIsSharedAssetType(AssetType type)
     case AssetType::Material:
     case AssetType::MeshData:
     case AssetType::MeshSkin:
-    case AssetType::SkeletalAnimation:
+    case AssetType::Animation:
     case AssetType::Skybox:
         return true;
     default:
@@ -379,38 +379,27 @@ enum class CpkgInterpolation : uint32_t
     Cubic  = 2,   // a cubic Hermite segment from the two keys' tangents
 };
 
-struct CpkgNodeTrack
+struct CpkgAnimationTrack
 {
-    int32_t                           NodeIndex = -1;  // asset index of the node this track animates; required
-    CpkgAnimationProperty             Property  = CpkgAnimationProperty::Translation;
+    CpkgSpan<char>                    Node;               // name of the node this track animates; required
     CpkgSpan<float>                   Times;
     CpkgSpan<float>                   Values;
     CpkgSpan<CpkgInterpolation>       Interpolations;
     CpkgSpan<float>                   Tangents;
+    CpkgAnimationProperty             Property = CpkgAnimationProperty::Translation;
+    uint32_t                          Padding  = 0;
+};
+
+struct CpkgAnimationData
+{
+    CpkgSpan<CpkgAnimationTrack>      Tracks;             // at least one
+    float                             Duration = 0.0f;    // seconds
+    uint32_t                          Padding  = 0;
 };
 
 struct CpkgAnimationClipData
 {
-    float                       Duration = 0.0f;     // seconds
-    uint32_t                    Padding = 0;
-    CpkgSpan<CpkgNodeTrack>     Tracks;
-    CpkgSpan<CpkgSpan<char>>    SkeletalAnimations;  // asset paths to SkeletalAnimation assets; each required; their bones bind to this bundle's nodes by name
-};
-
-struct CpkgBoneTrack
-{
-    CpkgSpan<char>                    Bone;               // name of the bone this track animates; required
-    CpkgAnimationProperty             Property = CpkgAnimationProperty::Translation;
-    uint32_t                          Padding  = 0;
-    CpkgSpan<float>                   Times;
-    CpkgSpan<float>                   Values;
-    CpkgSpan<CpkgInterpolation>       Interpolations;
-    CpkgSpan<float>                   Tangents;
-};
-
-struct CpkgSkeletalAnimationData
-{
-    CpkgSpan<CpkgBoneTrack>  Tracks;  // at least one
+    CpkgSpan<char>  Animation;  // asset path to an Animation asset; required; its tracks bind to this bundle's nodes by name
 };
 
 //------------------------------------------------------------------------------------------------
@@ -568,18 +557,13 @@ CPKG_ASSERT_ON_DISK(CpkgImageData,
 CPKG_ASSERT_ON_DISK(CpkgSkyboxData,
     &CpkgSkyboxData::Image, &CpkgSkyboxData::Orientation, &CpkgSkyboxData::Intensity,
     &CpkgSkyboxData::Padding);
-CPKG_ASSERT_ON_DISK(CpkgNodeTrack,
-    &CpkgNodeTrack::NodeIndex, &CpkgNodeTrack::Property, &CpkgNodeTrack::Times,
-    &CpkgNodeTrack::Values, &CpkgNodeTrack::Interpolations, &CpkgNodeTrack::Tangents);
-CPKG_ASSERT_ON_DISK(CpkgAnimationClipData,
-    &CpkgAnimationClipData::Duration, &CpkgAnimationClipData::Padding,
-    &CpkgAnimationClipData::Tracks, &CpkgAnimationClipData::SkeletalAnimations);
-CPKG_ASSERT_ON_DISK(CpkgBoneTrack,
-    &CpkgBoneTrack::Bone, &CpkgBoneTrack::Property, &CpkgBoneTrack::Padding,
-    &CpkgBoneTrack::Times, &CpkgBoneTrack::Values, &CpkgBoneTrack::Interpolations,
-    &CpkgBoneTrack::Tangents);
-CPKG_ASSERT_ON_DISK(CpkgSkeletalAnimationData,
-    &CpkgSkeletalAnimationData::Tracks);
+CPKG_ASSERT_ON_DISK(CpkgAnimationTrack,
+    &CpkgAnimationTrack::Node, &CpkgAnimationTrack::Times, &CpkgAnimationTrack::Values,
+    &CpkgAnimationTrack::Interpolations, &CpkgAnimationTrack::Tangents,
+    &CpkgAnimationTrack::Property, &CpkgAnimationTrack::Padding);
+CPKG_ASSERT_ON_DISK(CpkgAnimationData,
+    &CpkgAnimationData::Tracks, &CpkgAnimationData::Duration, &CpkgAnimationData::Padding);
+CPKG_ASSERT_ON_DISK(CpkgAnimationClipData, &CpkgAnimationClipData::Animation);
 CPKG_ASSERT_ON_DISK(CpkgMeshSkinData,
     &CpkgMeshSkinData::Bones, &CpkgMeshSkinData::BindPoses);
 CPKG_ASSERT_ON_DISK(CpkgCameraData,

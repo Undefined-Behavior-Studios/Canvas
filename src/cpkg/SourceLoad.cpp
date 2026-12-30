@@ -1030,7 +1030,7 @@ private:
     {
         pBundle->Where = At(value, pointer);
         if (!ExpectObject(value, pointer,
-            { "name", "images", "materials", "meshes", "skins", "skeletalAnimations", "skyboxes", "nodes",
+            { "name", "images", "materials", "meshes", "skins", "animations", "skyboxes", "nodes",
               "placements", "meshFields", "clips", "world", "imports" },
             { "name" }))
         {
@@ -1042,7 +1042,7 @@ private:
         ReadAssetMap(value, "materials", pointer, &pBundle->Materials, &CSourceLoader::ReadMaterial);
         ReadAssetMap(value, "meshes", pointer, &pBundle->Meshes, &CSourceLoader::ReadMesh);
         ReadAssetMap(value, "skins", pointer, &pBundle->Skins, &CSourceLoader::ReadSkin);
-        ReadAssetMap(value, "skeletalAnimations", pointer, &pBundle->SkeletalAnimations, &CSourceLoader::ReadSkeletalAnimation);
+        ReadAssetMap(value, "animations", pointer, &pBundle->Animations, &CSourceLoader::ReadAnimation);
         ReadAssetMap(value, "skyboxes", pointer, &pBundle->Skyboxes, &CSourceLoader::ReadSkybox);
         ReadOptionalList(value, "nodes", pointer, [&](const Json &entry, const std::string &entryPointer)
         {
@@ -1250,17 +1250,16 @@ private:
         });
     }
 
-    // A track of a skeletal animation, whose target key is "bone", or of a clip, "node".
-    void ReadTrack(const Json &value, const std::string &pointer, const char *targetKey, SourceTrack *pTrack)
+    void ReadTrack(const Json &value, const std::string &pointer, SourceTrack *pTrack)
     {
         pTrack->Where = At(value, pointer);
-        if (!ExpectObject(value, pointer, { targetKey, "property", "times", "values", "interpolation", "tangents" },
-            { targetKey, "property", "times", "values" }))
+        if (!ExpectObject(value, pointer, { "node", "property", "times", "values", "interpolation", "tangents" },
+            { "node", "property", "times", "values" }))
         {
             return;
         }
 
-        ReadRequiredString(value, targetKey, pointer, &CSourceLoader::ReadName, &pTrack->Target);
+        ReadRequiredString(value, "node", pointer, &CSourceLoader::ReadName, &pTrack->Node);
         if (const Json *pProperty = Member(value, "property"))
             ReadEnum(*pProperty, Child(pointer, "property"), kProperties, &pTrack->Property);
         ReadRequiredArray(value, "times", pointer, 1, &pTrack->Times);
@@ -1299,15 +1298,21 @@ private:
             Defaulted(Child(pointer, "tangents"));
     }
 
-    void ReadSkeletalAnimation(const Json &value, const std::string &pointer, SourceSkeletalAnimation *pAnimation)
+    void ReadAnimation(const Json &value, const std::string &pointer, SourceAnimation *pAnimation)
     {
         pAnimation->Where = At(value, pointer);
-        if (!ExpectObject(value, pointer, { "tracks" }, { "tracks" }))
+        if (!ExpectObject(value, pointer, { "duration", "tracks" }, { "tracks" }))
             return;
 
+        if (const Json *pDuration = Member(value, "duration"))
+        {
+            float duration = 0.0f;
+            if (ReadNumberAtLeast(*pDuration, Child(pointer, "duration"), 0.0f, true, &duration))
+                pAnimation->Duration = duration;
+        }
         ReadRequiredList(value, "tracks", pointer, "track", [&](const Json &entry, const std::string &entryPointer)
         {
-            ReadTrack(entry, entryPointer, "bone", &pAnimation->Tracks.emplace_back());
+            ReadTrack(entry, entryPointer, &pAnimation->Tracks.emplace_back());
         });
     }
 
@@ -1488,20 +1493,10 @@ private:
     void ReadClip(const Json &value, const std::string &pointer, SourceClip *pClip)
     {
         pClip->Where = At(value, pointer);
-        if (!ExpectObject(value, pointer, { "duration", "tracks", "skeletalAnimations" }))
+        if (!ExpectObject(value, pointer, { "animation" }, { "animation" }))
             return;
 
-        if (const Json *pDuration = Member(value, "duration"))
-        {
-            float duration = 0.0f;
-            if (ReadNumberAtLeast(*pDuration, Child(pointer, "duration"), 0.0f, true, &duration))
-                pClip->Duration = duration;
-        }
-        ReadOptionalList(value, "tracks", pointer, [&](const Json &entry, const std::string &entryPointer)
-        {
-            ReadTrack(entry, entryPointer, "node", &pClip->Tracks.emplace_back());
-        });
-        ReadUniqueNames(value, "skeletalAnimations", pointer, "is already listed", &CSourceLoader::ReadAssetPath, &pClip->SkeletalAnimations);
+        ReadRequiredString(value, "animation", pointer, &CSourceLoader::ReadAssetPath, &pClip->Animation);
     }
 
     void ReadWorld(const Json &value, const std::string &pointer, SourceWorld *pWorld)
@@ -1591,7 +1586,7 @@ private:
         if (const Json *pNames = Member(value, "names"))
         {
             const std::string namesPointer = Child(pointer, "names");
-            if (ExpectObject(*pNames, namesPointer, { "images", "materials", "meshes", "skins", "skeletalAnimations", "clips", "nodes" }))
+            if (ExpectObject(*pNames, namesPointer, { "images", "materials", "meshes", "skins", "animations", "clips", "nodes" }))
             {
                 for (size_t kind = 0; kind < std::size(kImportKinds); ++kind)
                     ReadOptionalString(*pNames, kImportKinds[kind].pKey, namesPointer, &CSourceLoader::ReadNameTemplate, &pImport->Names[kind]);
@@ -1601,7 +1596,7 @@ private:
         if (const Json *pRename = Member(value, "rename"))
         {
             const std::string renamePointer = Child(pointer, "rename");
-            if (ExpectObject(*pRename, renamePointer, { "images", "materials", "meshes", "skins", "skeletalAnimations", "clips", "nodes" }))
+            if (ExpectObject(*pRename, renamePointer, { "images", "materials", "meshes", "skins", "animations", "clips", "nodes" }))
             {
                 for (size_t kind = 0; kind < std::size(kImportKinds); ++kind)
                 {

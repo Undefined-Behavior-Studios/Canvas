@@ -173,9 +173,11 @@ TEST_F(CpkgUnpack, WritesSourceThatBuildsThePackage)
       "name": "Rig",
       "skins": { "Skin": { "bones": ["Hips"], "bindPoses": [ { "translation": [0, 0, 1] } ] } },
       "meshes": { "Body": { "groups": [ { "positions": [0, 0, 0], "normals": [0, 0, 1], "boneIndices": [0, 0, 0, 0], "boneWeights": [1, 0, 0, 0] } ] } },
-      "skeletalAnimations": {
-        "Stride": { "tracks": [ { "bone": "Hips", "property": "translation", "times": [)" + times
-        + R"(], "values": [)" + values + R"(], "interpolation": "step" } ] }
+      "animations": {
+        "Stride": { "tracks": [ { "node": "Hips", "property": "translation", "times": [)" + times
+        + R"(], "values": [)" + values + R"(], "interpolation": "step" } ] },
+        "Spin.anim": { "duration": 2, "tracks": [ { "node": "Goblin", "property": "rotation", "times": [0, 1], "values": [0, 0, 0, 1, 0, 0, 1, 0],
+                       "interpolation": ["cubic", "linear"], "tangents": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] } ] }
       },
       "nodes": [
         { "name": "Goblin", "mobility": "movable",
@@ -186,10 +188,9 @@ TEST_F(CpkgUnpack, WritesSourceThatBuildsThePackage)
           ] }
       ],
       "clips": {
-        "Walk": { "skeletalAnimations": ["Stride"] },
-        "Spin": { "duration": 2, "tracks": [ { "node": "Goblin", "property": "rotation", "times": [0, 1], "values": [0, 0, 0, 1, 0, 0, 1, 0],
-                  "interpolation": ["cubic", "linear"], "tangents": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] } ] },
-        "Far": { "duration": 3, "skeletalAnimations": ["Others/Rigs/Wave"] }
+        "Walk": { "animation": "Stride" },
+        "Spin": { "animation": "Spin.anim" },
+        "Far": { "animation": "Others/Rigs/Wave" }
       }
     },
     {
@@ -298,8 +299,8 @@ TEST_F(CpkgUnpack, WritesSourceThatBuildsThePackage)
     const std::string rig = ReadBytes("out/Rig/Rig.cbundle.json");
     EXPECT_NE(rig.find(R"("meshInstances": [{ "mesh": "Body", "skin": "Skin" }])"), std::string::npos) << rig;
     EXPECT_NE(rig.find(R"("times": { "file": "Stride.anim.bin", "count": 100 })"), std::string::npos) << rig;
-    EXPECT_NE(rig.find(R"("Walk": { "skeletalAnimations": ["Stride"] })"), std::string::npos) << rig;
-    EXPECT_NE(rig.find(R"("duration": 3)"), std::string::npos) << rig;
+    EXPECT_NE(rig.find(R"("Walk": { "animation": "Stride" })"), std::string::npos) << rig;
+    EXPECT_NE(rig.find(R"("duration": 2)"), std::string::npos) << rig;
     const std::string camp = ReadBytes("out/Camp/Camp.cbundle.json");
     EXPECT_NE(camp.find(R"({ "bundle": "Others/Rider", "node": "Saddle/Seat" })"), std::string::npos) << camp;
 
