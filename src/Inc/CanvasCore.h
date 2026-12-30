@@ -559,8 +559,9 @@ static constexpr uint32_t InvalidClipIndex = UINT32_MAX;
 // XAnimationController - a behavior that animates the nodes of a model's
 // instance from baked animation clips.  It is not a spatial element: it has no bounds and is
 // on no node.  The instance's world object holds it (see XWorldObject::GetAnimationController),
-// and XWorld::Update ticks it while updating that world object, before the world object's
-// scene elements, so animated values are in place before they are observed.
+// and using it after the scene graph deletes that world object is undefined.  XWorld::Update
+// ticks it while updating that world object, before the world object's scene elements, so
+// animated values are in place before they are observed.
 //
 // One controller is created per instance of a model and holds its own playback state
 // (time, active clip, blend), while the heavy keyframe data is shared on the model.  This
@@ -1011,7 +1012,8 @@ XWorldObject : public XObject
     GEMMETHOD_(XSceneElement *, GetElement)(uint32_t index) = 0;
 
     // Returns a weak pointer to the world object's animation controller, which instantiation
-    // makes when its model has animation clips, or nullptr.
+    // makes when its model has animation clips, or nullptr.  Using the controller after the
+    // scene graph deletes the world object is undefined.
     GEMMETHOD_(XAnimationController *, GetAnimationController)() = 0;
 
     // Attaches the world object to node node of pObject, a world object in the same scene graph:

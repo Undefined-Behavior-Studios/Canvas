@@ -132,7 +132,7 @@ The scene elements on the world object's nodes, in the order they were made. `Ge
 XAnimationController *GetAnimationController();
 ```
 
-Returns a weak pointer to the world object's [animation controller](XAnimationController.md), which instantiation makes for an instance of a model that has animation clips, or `nullptr`.
+Returns a weak pointer to the world object's [animation controller](XAnimationController.md), which instantiation makes for an instance of a model that has animation clips, or `nullptr`. Using the controller after the scene graph deletes the world object is undefined, whatever retains it.
 
 ## Names
 
