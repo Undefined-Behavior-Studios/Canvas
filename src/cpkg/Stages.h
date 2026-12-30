@@ -36,7 +36,7 @@ struct AssetTarget
     Kind State = Kind::NotFound;
     const SourceBundle *pBundle = nullptr;
     Canvas::AssetType Type = Canvas::AssetType::Unknown;
-    size_t Index = 0;       // in the bundle's member of that type, such as SourceBundle::Skins
+    size_t Index = 0;       // in the bundle's member of that type, such as SourceBundle::Meshes
 };
 
 // The names of a well-formed path, in order.
@@ -65,63 +65,81 @@ private:
     const SourcePackage &m_Package;
 };
 
-// One local asset of a bundle, at its place in the bundle's append order.
-struct LocalAsset
+// The tables of a bundle's template, in CpkgWorldObjectTemplateData's order.
+enum class TemplateTable
+{
+    Nodes,
+    Placements,
+    MeshInstances,
+    MeshFields,
+    Cameras,
+    Lights,
+    Clips,
+    Count,
+};
+
+// One entry of a table of a bundle's template.
+struct TemplateEntry
 {
     using Source = std::variant<const SourceNode *, const SourcePlacement *, const SourceMeshInstance *,
-        const SourceMeshField *, const SourceCamera *, const SourceLight *, const SourceClip *, const SourceWorld *>;
+        const SourceMeshField *, const SourceCamera *, const SourceLight *, const SourceClip *>;
 
-    Canvas::AssetType Type = Canvas::AssetType::Unknown;
+    TemplateTable Table = TemplateTable::Nodes;
     Source pSource;                         // the source it builds from
     const SourceString *pName = nullptr;    // null when unnamed
-    int32_t Index = -1;                     // its asset index
+    int32_t Index = -1;                     // its index in its table
 
-    // The asset index of the asset it is relative to or attaches to: a TransformNode's
-    // ParentIndex, the PlacementIndex of a Placement that attaches into a nested instance, or the
-    // NodeIndex of any other. -1 for none.
+    // The index of the entry it is relative to or attaches to: a node's ParentIndex, the
+    // PlacementIndex of a placement that attaches into a nested instance, or the NodeIndex of any
+    // other. -1 for none.
     int32_t Reference = -1;
 };
 
-// The Resolve stage for one bundle's local assets: places them in CanvasPkg's canonical order, as
-// PackageSource.md defines it, and resolves the names they refer to each other by. Validate uses
-// it to check references by name, and Write to encode them.
+// The Resolve stage for one bundle's template: places its entries in their tables, in the
+// order PackageSource.md defines, and resolves the names they refer to each other by. Validate
+// uses it to check references by name, and Write to encode them.
 class CBundleLayout
 {
 public:
+    using Tables = std::array<std::vector<TemplateEntry>, size_t(TemplateTable::Count)>;
+
     explicit CBundleLayout(const SourceBundle &bundle);
 
     const SourceBundle &GetBundle() const { return m_Bundle; }
 
-    // The bundle's local assets, in append order, after its shared assets.
-    const std::vector<LocalAsset> &GetLocalAssets() const { return m_Assets; }
+    // The template's tables, each in its order, indexed by TemplateTable.
+    const Tables &GetTables() const { return m_Tables; }
+    const std::vector<TemplateEntry> &GetTable(TemplateTable table) const { return m_Tables[size_t(table)]; }
 
-    // The local asset at asset index index.
-    const LocalAsset &GetAsset(int32_t index) const { return m_Assets[size_t(index - m_FirstIndex)]; }
+    // The entry at index of table.
+    const TemplateEntry &GetEntry(TemplateTable table, int32_t index) const { return GetTable(table)[size_t(index)]; }
 
-    // The first local asset named name, or null.
-    const LocalAsset *FindNamed(std::string_view name) const;
+    // Whether the bundle has a template: an entry in any of its tables.
+    bool HasTemplate() const;
 
-    // The asset index of the Camera attached to the node at asset index node, or -1.
+    // The entry named name, or null.
+    const TemplateEntry *FindNamed(std::string_view name) const;
+
+    // The index of the camera attached to the node at index node, or -1.
     int32_t CameraOf(int32_t node) const;
 
 private:
     struct Owner
     {
-        int32_t Node;                           // asset index; -1 for the bundle's own
+        int32_t Node;                           // index of the node
         const SourceAttachments *pAttachments;
     };
 
-    LocalAsset &Add(Canvas::AssetType type, LocalAsset::Source pSource, const SourceString *pName, int32_t reference);
-    LocalAsset &Add(Canvas::AssetType type, LocalAsset::Source pSource, const std::optional<SourceString> &name, int32_t reference);
+    TemplateEntry &Add(TemplateTable table, TemplateEntry::Source pSource, const SourceString *pName, int32_t reference);
+    TemplateEntry &Add(TemplateTable table, TemplateEntry::Source pSource, const std::optional<SourceString> &name, int32_t reference);
     void AddNode(const SourceNode &node, int32_t parent);
     void AddAttachments(int32_t node, const SourceAttachments &attachments);
     void AddPlacement(const SourcePlacement &placement, int32_t reference);
 
     const SourceBundle &m_Bundle;
-    int32_t m_FirstIndex = 0;
-    std::vector<LocalAsset> m_Assets;
-    std::vector<Owner> m_Owners;            // in append order
-    std::unordered_map<std::string_view, int32_t> m_Names;
+    Tables m_Tables;
+    std::vector<Owner> m_Owners;            // in node order
+    std::unordered_map<std::string_view, std::pair<TemplateTable, int32_t>> m_Names;
 };
 
 // The Expand stage: builds each import's content with ExpandImports, then reads the header
@@ -152,7 +170,7 @@ bool WritePackage(const SourcePackage &package, const std::string &path, CDiagno
 //------------------------------------------------------------------------------------------------
 // Files and packages
 
-// The enumerator's name, such as "TransformNode", or null for a value with no name.
+// The enumerator's name, such as "MeshData", or null for a value with no name.
 const char *AssetTypeName(Canvas::AssetType type);
 
 // Why CCpkgReader::Open failed with result for the .cpkg file at package, a UTF-8 path.

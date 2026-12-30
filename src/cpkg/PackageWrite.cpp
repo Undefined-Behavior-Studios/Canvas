@@ -153,16 +153,13 @@ private:
         each(bundle.Skyboxes, &CPackageWriter::WriteSkybox);
         each(bundle.Materials, &CPackageWriter::WriteMaterial);
         each(bundle.Meshes, &CPackageWriter::WriteMesh);
-        each(bundle.Skins, &CPackageWriter::WriteSkin);
         each(bundle.Animations, &CPackageWriter::WriteAnimation);
 
         const CBundleLayout layout(bundle);
-        for (const LocalAsset &asset : layout.GetLocalAssets())
-        {
-            if (Failed(result))
-                break;
-            result = WriteLocalAsset(layout, asset);
-        }
+        if (Succeeded(result) && layout.HasTemplate())
+            result = WriteTemplate(layout);
+        if (Succeeded(result) && bundle.World)
+            result = WriteWorld(layout, *bundle.World);
 
         if (Succeeded(result))
             result = m_Writer.EndBundle();
@@ -299,30 +296,21 @@ private:
         }
         header.Groups = encoder.Append(groups);
 
+        std::vector<CpkgSpan<char>> bones;
+        for (const SourceString &bone : mesh.Bones)
+            bones.push_back(encoder.AppendText(bone.Text));
+        header.Bones = encoder.Append(bones);
+        std::vector<CpkgTransform> poses;
+        for (const SourceTransform &pose : mesh.BindPoses)
+            poses.push_back(ToCpkgTransform(pose));
+        header.BindPoses = encoder.Append(poses);
+
         if (mesh.BoundsForm == SourceBoundsForm::Declared)
         {
             std::memcpy(header.LocalBounds.Min, mesh.Bounds.Min.V, sizeof(header.LocalBounds.Min));
             std::memcpy(header.LocalBounds.Max, mesh.Bounds.Max.V, sizeof(header.LocalBounds.Max));
         }
         return Append(AssetType::MeshData, asset.Name, encoder, header);
-    }
-
-    Canvas::CpkgResult WriteSkin(const SourceBundle &, const SourceNamed<SourceSkin> &asset)
-    {
-        const SourceSkin &skin = asset.Value;
-        CEncoder<CpkgMeshSkinData> encoder;
-        CpkgMeshSkinData header;
-
-        std::vector<CpkgSpan<char>> bones;
-        for (const SourceString &bone : skin.Bones)
-            bones.push_back(encoder.AppendText(bone.Text));
-        header.Bones = encoder.Append(bones);
-
-        std::vector<CpkgTransform> poses;
-        for (const SourceTransform &pose : skin.BindPoses)
-            poses.push_back(ToCpkgTransform(pose));
-        header.BindPoses = encoder.Append(poses);
-        return Append(AssetType::MeshSkin, asset.Name, encoder, header);
     }
 
     // Encodes a track's property and keys.
@@ -374,107 +362,106 @@ private:
     // Bundle structure
 
     template <class TSource>
-    static const TSource &SourceOf(const LocalAsset &asset)
+    static const TSource &SourceOf(const TemplateEntry &entry)
     {
-        return *std::get<const TSource *>(asset.pSource);
+        return *std::get<const TSource *>(entry.pSource);
     }
 
-    Canvas::CpkgResult WriteLocalAsset(const CBundleLayout &layout, const LocalAsset &asset)
+    // Encodes the entries of table, with encode, which fills an entry from its TemplateEntry.
+    template <class TEntry, class TEncode>
+    static CpkgSpan<TEntry> EncodeTable(CEncoder<CpkgWorldObjectTemplateData> &encoder, const CBundleLayout &layout, TemplateTable table, TEncode encode)
     {
-        const std::string_view name = asset.pName ? std::string_view(asset.pName->Text) : std::string_view();
-        switch (asset.Type)
-        {
-        case AssetType::TransformNode:
-        {
-            const SourceNode &node = SourceOf<SourceNode>(asset);
-            CEncoder<CpkgTransformNodeData> encoder;
-            CpkgTransformNodeData header;
-            header.ParentIndex = asset.Reference;
-            header.Mobility = node.Mobility.value_or(CpkgMobility::Static);
-            header.LocalTransform = ToCpkgTransform(node.Transform);
-            return Append(asset.Type, name, encoder, header);
-        }
+        std::vector<TEntry> entries;
+        for (const TemplateEntry &source : layout.GetTable(table))
+            encode(source, &entries.emplace_back());
+        return encoder.Append(entries);
+    }
 
-        case AssetType::Placement:
+    static CpkgSpan<char> EncodeName(CEncoder<CpkgWorldObjectTemplateData> &encoder, const TemplateEntry &entry)
+    {
+        return entry.pName ? encoder.AppendText(entry.pName->Text) : CpkgSpan<char>();
+    }
+
+    Canvas::CpkgResult WriteTemplate(const CBundleLayout &layout)
+    {
+        CEncoder<CpkgWorldObjectTemplateData> encoder;
+        CpkgWorldObjectTemplateData header;
+
+        header.Nodes = EncodeTable<CpkgTemplateNode>(encoder, layout, TemplateTable::Nodes, [&](const TemplateEntry &entry, CpkgTemplateNode *pNode)
         {
-            const SourcePlacement &placement = SourceOf<SourcePlacement>(asset);
-            CEncoder<CpkgPlacementData> encoder;
-            CpkgPlacementData header;
+            const SourceNode &node = SourceOf<SourceNode>(entry);
+            pNode->Name = EncodeName(encoder, entry);
+            pNode->LocalTransform = ToCpkgTransform(node.Transform);
+            pNode->ParentIndex = entry.Reference;
+            pNode->Mobility = node.Mobility.value_or(CpkgMobility::Static);
+        });
+
+        header.Placements = EncodeTable<CpkgPlacement>(encoder, layout, TemplateTable::Placements, [&](const TemplateEntry &entry, CpkgPlacement *pPlacement)
+        {
+            const SourcePlacement &placement = SourceOf<SourcePlacement>(entry);
+            pPlacement->Name = EncodeName(encoder, entry);
             if (placement.Node)
             {
-                header.PlacementIndex = asset.Reference;
-                header.TargetNode = encoder.AppendText(placement.Node->Text);
+                pPlacement->TargetNode = encoder.AppendText(placement.Node->Text);
+                pPlacement->PlacementIndex = entry.Reference;
             }
             else
             {
-                header.NodeIndex = asset.Reference;
+                pPlacement->NodeIndex = entry.Reference;
             }
-            header.Mobility = placement.Mobility.value_or(CpkgMobility::Static);
-            header.Bundle = encoder.AppendText(placement.Bundle.Text);
-            header.Transform = ToCpkgTransform(placement.Transform);
-            return Append(asset.Type, name, encoder, header);
-        }
+            pPlacement->Bundle = encoder.AppendText(placement.Bundle.Text);
+            pPlacement->Transform = ToCpkgTransform(placement.Transform);
+            pPlacement->Mobility = placement.Mobility.value_or(CpkgMobility::Static);
+        });
 
-        case AssetType::MeshInstance:
+        header.MeshInstances = EncodeTable<CpkgTemplateMeshInstance>(encoder, layout, TemplateTable::MeshInstances, [&](const TemplateEntry &entry, CpkgTemplateMeshInstance *pInstance)
         {
-            const SourceMeshInstance &instance = SourceOf<SourceMeshInstance>(asset);
-            CEncoder<CpkgMeshInstanceData> encoder;
-            CpkgMeshInstanceData header;
-            header.NodeIndex = asset.Reference;
-            header.MeshData = encoder.AppendText(instance.Mesh.Text);
-            if (instance.Skin)
-                header.Skin = encoder.AppendText(instance.Skin->Text);
-            return Append(asset.Type, name, encoder, header);
-        }
+            const SourceMeshInstance &instance = SourceOf<SourceMeshInstance>(entry);
+            pInstance->MeshData = encoder.AppendText(instance.Mesh.Text);
+            pInstance->NodeIndex = entry.Reference;
+        });
 
-        case AssetType::MeshField:
+        header.MeshFields = EncodeTable<CpkgMeshField>(encoder, layout, TemplateTable::MeshFields, [&](const TemplateEntry &entry, CpkgMeshField *pField)
         {
-            const SourceMeshField &field = SourceOf<SourceMeshField>(asset);
-            CEncoder<CpkgMeshFieldData> encoder;
-            CpkgMeshFieldData header;
-            header.NodeIndex = asset.Reference;
-            header.CullDistance = field.CullDistance;
-            header.MeshData = encoder.AppendText(field.Mesh.Text);
+            const SourceMeshField &field = SourceOf<SourceMeshField>(entry);
+            pField->Name = EncodeName(encoder, entry);
+            pField->MeshData = encoder.AppendText(field.Mesh.Text);
             std::vector<CpkgTransform> transforms;
             for (const SourceTransform &transform : field.Transforms)
                 transforms.push_back(ToCpkgTransform(transform));
-            header.Transforms = encoder.Append(transforms);
-            return Append(asset.Type, name, encoder, header);
-        }
+            pField->Transforms = encoder.Append(transforms);
+            pField->NodeIndex = entry.Reference;
+            pField->CullDistance = field.CullDistance;
+        });
 
-        case AssetType::Camera:
+        header.Cameras = EncodeTable<CpkgTemplateCamera>(encoder, layout, TemplateTable::Cameras, [&](const TemplateEntry &entry, CpkgTemplateCamera *pCamera)
         {
-            const SourceCamera &camera = SourceOf<SourceCamera>(asset);
-            CEncoder<CpkgCameraData> encoder;
-            CpkgCameraData header;
-            header.NodeIndex = asset.Reference;
-            header.NearClip = camera.NearClip.value_or(header.NearClip);
-            header.FarClip = camera.FarClip.value_or(header.FarClip);
-            header.FovAngle = camera.FovAngle.value_or(header.FovAngle);
-            header.ExposureStops = camera.ExposureStops.value_or(header.ExposureStops);
-            return Append(asset.Type, name, encoder, header);
-        }
+            const SourceCamera &camera = SourceOf<SourceCamera>(entry);
+            pCamera->NodeIndex = entry.Reference;
+            pCamera->NearClip = camera.NearClip.value_or(pCamera->NearClip);
+            pCamera->FarClip = camera.FarClip.value_or(pCamera->FarClip);
+            pCamera->FovAngle = camera.FovAngle.value_or(pCamera->FovAngle);
+            pCamera->ExposureStops = camera.ExposureStops.value_or(pCamera->ExposureStops);
+        });
 
-        case AssetType::Light:
-            return WriteLight(asset, name);
+        header.Lights = EncodeTable<CpkgTemplateLight>(encoder, layout, TemplateTable::Lights, [&](const TemplateEntry &entry, CpkgTemplateLight *pLight)
+        {
+            EncodeLight(SourceOf<SourceLight>(entry), entry.Reference, pLight);
+        });
 
-        case AssetType::AnimationClip:
-            return WriteClip(asset, name);
+        header.Clips = EncodeTable<CpkgAnimationClip>(encoder, layout, TemplateTable::Clips, [&](const TemplateEntry &entry, CpkgAnimationClip *pClip)
+        {
+            pClip->Name = EncodeName(encoder, entry);
+            pClip->Animation = encoder.AppendText(SourceOf<SourceClip>(entry).Animation.Text);
+        });
 
-        case AssetType::WorldSettings:
-            return WriteWorld(layout, asset, name);
-
-        default:
-            return Canvas::CpkgResult::Fail;
-        }
+        return Append(AssetType::WorldObjectTemplate, std::string_view(), encoder, header);
     }
 
-    Canvas::CpkgResult WriteLight(const LocalAsset &asset, std::string_view name)
+    static void EncodeLight(const SourceLight &light, int32_t node, CpkgTemplateLight *pLight)
     {
-        const SourceLight &light = SourceOf<SourceLight>(asset);
-        CEncoder<CpkgLightData> encoder;
-        CpkgLightData header;
-        header.NodeIndex = asset.Reference;
+        CpkgTemplateLight &header = *pLight;
+        header.NodeIndex = node;
         header.Type = light.Type.value_or(header.Type);
         if (light.Color)
             std::memcpy(header.Color, light.Color->V, 3 * sizeof(float));
@@ -494,22 +481,10 @@ private:
         header.ShadowConstantBias = light.ShadowConstantBias.value_or(header.ShadowConstantBias);
         header.ShadowSlopeScaleBias = light.ShadowSlopeScaleBias.value_or(header.ShadowSlopeScaleBias);
         header.ShadowNormalOffset = light.ShadowNormalOffset.value_or(header.ShadowNormalOffset);
-        return Append(asset.Type, name, encoder, header);
     }
 
-    Canvas::CpkgResult WriteClip(const LocalAsset &asset, std::string_view name)
+    Canvas::CpkgResult WriteWorld(const CBundleLayout &layout, const SourceWorld &world)
     {
-        const SourceClip &clip = SourceOf<SourceClip>(asset);
-        CEncoder<CpkgAnimationClipData> encoder;
-        CpkgAnimationClipData header;
-
-        header.Animation = encoder.AppendText(clip.Animation.Text);
-        return Append(asset.Type, name, encoder, header);
-    }
-
-    Canvas::CpkgResult WriteWorld(const CBundleLayout &layout, const LocalAsset &asset, std::string_view name)
-    {
-        const SourceWorld &world = SourceOf<SourceWorld>(asset);
         CEncoder<CpkgWorldSettingsData> encoder;
         CpkgWorldSettingsData header;
 
@@ -535,7 +510,7 @@ private:
         if (world.ActiveCamera)
             header.ActiveCameraIndex = layout.CameraOf(layout.FindNamed(world.ActiveCamera->Text)->Index);
         std::memcpy(header.BackgroundColor, world.BackgroundColor.V, sizeof(header.BackgroundColor));
-        return Append(asset.Type, name, encoder, header);
+        return Append(AssetType::WorldSettings, std::string_view(), encoder, header);
     }
 
     const SourcePackage &m_Package;

@@ -44,13 +44,10 @@ namespace
 TEST(CanvasPkg, SharedAssetTypes)
 {
     const AssetType shared[] = {
-        AssetType::Image, AssetType::Material, AssetType::MeshData, AssetType::MeshSkin,
+        AssetType::Image, AssetType::Material, AssetType::MeshData,
         AssetType::Animation, AssetType::Skybox,
     };
-    const AssetType local[] = {
-        AssetType::TransformNode, AssetType::Placement, AssetType::MeshInstance, AssetType::MeshField,
-        AssetType::Camera, AssetType::Light, AssetType::AnimationClip, AssetType::WorldSettings,
-    };
+    const AssetType local[] = { AssetType::WorldObjectTemplate, AssetType::WorldSettings };
 
     for (AssetType type : shared)
         EXPECT_TRUE(CpkgIsSharedAssetType(type)) << uint32_t(type);
@@ -63,11 +60,13 @@ TEST(CanvasPkg, SharedAssetTypes)
 TEST(CanvasPkg, DefaultsZeroEveryPadding)
 {
     // Padding members default to zero, so a struct built from its defaults writes zero bytes there.
-    CpkgPlacementData placement;
+    CpkgPlacement placement;
+    CpkgTemplateMeshInstance instance;
     CpkgMaterialData material{};
     CpkgImageData image{};
     CpkgSkyboxData skybox{};
     EXPECT_EQ(placement.Padding, 0u);
+    EXPECT_EQ(instance.Padding, 0u);
     EXPECT_EQ(material.Padding, 0u);
     EXPECT_EQ(image.Padding, 0u);
     EXPECT_EQ(skybox.Padding, 0u);
@@ -130,17 +129,17 @@ TEST(CanvasPkg, PayloadBuilderLaysOutArraysAfterHeader)
 //------------------------------------------------------------------------------------------------
 TEST(CanvasPkg, PayloadBuilderReservesHeaderOnFirstCall)
 {
-    CCpkgPayloadBuilder<CpkgCameraData> builder;
+    CCpkgPayloadBuilder<CpkgWorldSettingsData> builder;
     EXPECT_TRUE(builder.GetPayload().empty());
 
-    CpkgCameraData camera;
-    camera.NodeIndex = 3;
-    ASSERT_EQ(builder.SetHeader(camera), CpkgResult::Success);
-    ASSERT_EQ(builder.GetPayload().size(), sizeof(CpkgCameraData));
+    CpkgWorldSettingsData world;
+    world.ActiveCameraIndex = 3;
+    ASSERT_EQ(builder.SetHeader(world), CpkgResult::Success);
+    ASSERT_EQ(builder.GetPayload().size(), sizeof(CpkgWorldSettingsData));
 
-    const CpkgCameraData *pCamera = nullptr;
-    ASSERT_EQ(CpkgGetPayloadHeader(builder.GetPayload(), &pCamera), CpkgResult::Success);
-    EXPECT_EQ(pCamera->NodeIndex, 3);
+    const CpkgWorldSettingsData *pWorld = nullptr;
+    ASSERT_EQ(CpkgGetPayloadHeader(builder.GetPayload(), &pWorld), CpkgResult::Success);
+    EXPECT_EQ(pWorld->ActiveCameraIndex, 3);
 }
 
 //------------------------------------------------------------------------------------------------

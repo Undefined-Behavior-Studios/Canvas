@@ -177,7 +177,7 @@ CpkgResult CCpkgWriter::AppendAsset(AssetType assetType, std::string_view name, 
         || !CpkgIsKnownCodec(codec)
         || data.empty()
         || !CpkgIsValidName(name)
-        || (name.empty() && CpkgIsSharedAssetType(assetType))
+        || name.empty() == CpkgIsSharedAssetType(assetType)
         || (!name.empty() && m_AssetNames.contains(name))
         || m_AssetTable.size() >= UINT32_MAX)
     {

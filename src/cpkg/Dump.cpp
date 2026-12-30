@@ -334,15 +334,6 @@ namespace
     {
         switch (type)
         {
-        case AssetType::TransformNode:
-        {
-            CPayloadPrinter<CpkgTransformNodeData> p(payload, out, 4);
-            const auto &h = p.Header("CpkgTransformNodeData");
-            p.Field("ParentIndex", int64_t(h.ParentIndex));
-            p.Field("Mobility", EnumText(h.Mobility, MobilityName));
-            p.Transform("LocalTransform", h.LocalTransform);
-            break;
-        }
         case AssetType::MeshData:
         {
             CPayloadPrinter<CpkgMeshData> p(payload, out, 4);
@@ -358,6 +349,13 @@ namespace
                 p.Count("Tangents", group.Tangents);
                 p.Count("BoneIndices", group.BoneIndices);
                 p.Count("BoneWeights", group.BoneWeights);
+            });
+            p.Strings("Bones", h.Bones);
+            p.Elements("BindPoses", h.BindPoses, [&p](const CpkgTransform &pose)
+            {
+                p.Field("Scale", pose.Scale);
+                p.Field("Rotation", pose.Rotation);
+                p.Field("Translation", pose.Translation);
             });
             break;
         }
@@ -404,70 +402,6 @@ namespace
             p.List("Images", h.Images, [](std::span<const uint8_t> bytes) { return Plural(bytes.size(), "byte"); });
             break;
         }
-        case AssetType::AnimationClip:
-        {
-            CPayloadPrinter<CpkgAnimationClipData> p(payload, out, 4);
-            const auto &h = p.Header("CpkgAnimationClipData");
-            p.String("Animation", h.Animation);
-            break;
-        }
-        case AssetType::MeshSkin:
-        {
-            CPayloadPrinter<CpkgMeshSkinData> p(payload, out, 4);
-            const auto &h = p.Header("CpkgMeshSkinData");
-            p.Strings("Bones", h.Bones);
-            p.Elements("BindPoses", h.BindPoses, [&p](const CpkgTransform &pose)
-            {
-                p.Field("Scale", pose.Scale);
-                p.Field("Rotation", pose.Rotation);
-                p.Field("Translation", pose.Translation);
-            });
-            break;
-        }
-        case AssetType::Camera:
-        {
-            CPayloadPrinter<CpkgCameraData> p(payload, out, 4);
-            const auto &h = p.Header("CpkgCameraData");
-            p.Field("NodeIndex", int64_t(h.NodeIndex));
-            p.Field("NearClip", h.NearClip);
-            p.Field("FarClip", h.FarClip);
-            p.Field("FovAngle", h.FovAngle);
-            p.Field("ExposureStops", h.ExposureStops);
-            break;
-        }
-        case AssetType::Light:
-        {
-            CPayloadPrinter<CpkgLightData> p(payload, out, 4);
-            const auto &h = p.Header("CpkgLightData");
-            p.Field("NodeIndex", int64_t(h.NodeIndex));
-            p.Field("Type", EnumText(h.Type, LightTypeName));
-            p.Field("Color", h.Color);
-            p.Field("Intensity", h.Intensity);
-            p.Field("Flags", LightFlagsText(h.Flags));
-            p.Field("AttenuationConstant", h.AttenuationConstant);
-            p.Field("AttenuationLinear", h.AttenuationLinear);
-            p.Field("AttenuationQuadratic", h.AttenuationQuadratic);
-            p.Field("Range", h.Range);
-            p.Field("SpotInnerAngle", h.SpotInnerAngle);
-            p.Field("SpotOuterAngle", h.SpotOuterAngle);
-            p.Field("ShadowResolution", int64_t(h.ShadowResolution));
-            p.Field("ShadowConstantBias", h.ShadowConstantBias);
-            p.Field("ShadowSlopeScaleBias", h.ShadowSlopeScaleBias);
-            p.Field("ShadowNormalOffset", h.ShadowNormalOffset);
-            break;
-        }
-        case AssetType::Placement:
-        {
-            CPayloadPrinter<CpkgPlacementData> p(payload, out, 4);
-            const auto &h = p.Header("CpkgPlacementData");
-            p.Field("NodeIndex", int64_t(h.NodeIndex));
-            p.Field("PlacementIndex", int64_t(h.PlacementIndex));
-            p.String("TargetNode", h.TargetNode);
-            p.String("Bundle", h.Bundle);
-            p.Field("Mobility", EnumText(h.Mobility, MobilityName));
-            p.Transform("Transform", h.Transform);
-            break;
-        }
         case AssetType::Skybox:
         {
             CPayloadPrinter<CpkgSkyboxData> p(payload, out, 4);
@@ -492,15 +426,6 @@ namespace
             p.Field("BackgroundColor", h.BackgroundColor);
             break;
         }
-        case AssetType::MeshInstance:
-        {
-            CPayloadPrinter<CpkgMeshInstanceData> p(payload, out, 4);
-            const auto &h = p.Header("CpkgMeshInstanceData");
-            p.Field("NodeIndex", int64_t(h.NodeIndex));
-            p.String("MeshData", h.MeshData);
-            p.String("Skin", h.Skin);
-            break;
-        }
         case AssetType::Animation:
         {
             CPayloadPrinter<CpkgAnimationData> p(payload, out, 4);
@@ -517,14 +442,71 @@ namespace
             p.Field("Duration", h.Duration);
             break;
         }
-        case AssetType::MeshField:
+        case AssetType::WorldObjectTemplate:
         {
-            CPayloadPrinter<CpkgMeshFieldData> p(payload, out, 4);
-            const auto &h = p.Header("CpkgMeshFieldData");
-            p.Field("NodeIndex", int64_t(h.NodeIndex));
-            p.Field("CullDistance", h.CullDistance);
-            p.String("MeshData", h.MeshData);
-            p.Count("Transforms", h.Transforms);
+            CPayloadPrinter<CpkgWorldObjectTemplateData> p(payload, out, 4);
+            const auto &h = p.Header("CpkgWorldObjectTemplateData");
+            p.Elements("Nodes", h.Nodes, [&p](const CpkgTemplateNode &node)
+            {
+                p.String("Name", node.Name);
+                p.Transform("LocalTransform", node.LocalTransform);
+                p.Field("ParentIndex", int64_t(node.ParentIndex));
+                p.Field("Mobility", EnumText(node.Mobility, MobilityName));
+            });
+            p.Elements("Placements", h.Placements, [&p](const CpkgPlacement &placement)
+            {
+                p.String("Name", placement.Name);
+                p.String("TargetNode", placement.TargetNode);
+                p.String("Bundle", placement.Bundle);
+                p.Transform("Transform", placement.Transform);
+                p.Field("NodeIndex", int64_t(placement.NodeIndex));
+                p.Field("PlacementIndex", int64_t(placement.PlacementIndex));
+                p.Field("Mobility", EnumText(placement.Mobility, MobilityName));
+            });
+            p.Elements("MeshInstances", h.MeshInstances, [&p](const CpkgTemplateMeshInstance &instance)
+            {
+                p.String("MeshData", instance.MeshData);
+                p.Field("NodeIndex", int64_t(instance.NodeIndex));
+            });
+            p.Elements("MeshFields", h.MeshFields, [&p](const CpkgMeshField &field)
+            {
+                p.String("Name", field.Name);
+                p.String("MeshData", field.MeshData);
+                p.Count("Transforms", field.Transforms);
+                p.Field("NodeIndex", int64_t(field.NodeIndex));
+                p.Field("CullDistance", field.CullDistance);
+            });
+            p.Elements("Cameras", h.Cameras, [&p](const CpkgTemplateCamera &camera)
+            {
+                p.Field("NodeIndex", int64_t(camera.NodeIndex));
+                p.Field("NearClip", camera.NearClip);
+                p.Field("FarClip", camera.FarClip);
+                p.Field("FovAngle", camera.FovAngle);
+                p.Field("ExposureStops", camera.ExposureStops);
+            });
+            p.Elements("Lights", h.Lights, [&p](const CpkgTemplateLight &light)
+            {
+                p.Field("NodeIndex", int64_t(light.NodeIndex));
+                p.Field("Type", EnumText(light.Type, LightTypeName));
+                p.Field("Color", light.Color);
+                p.Field("Intensity", light.Intensity);
+                p.Field("Flags", LightFlagsText(light.Flags));
+                p.Field("AttenuationConstant", light.AttenuationConstant);
+                p.Field("AttenuationLinear", light.AttenuationLinear);
+                p.Field("AttenuationQuadratic", light.AttenuationQuadratic);
+                p.Field("Range", light.Range);
+                p.Field("SpotInnerAngle", light.SpotInnerAngle);
+                p.Field("SpotOuterAngle", light.SpotOuterAngle);
+                p.Field("ShadowResolution", int64_t(light.ShadowResolution));
+                p.Field("ShadowConstantBias", light.ShadowConstantBias);
+                p.Field("ShadowSlopeScaleBias", light.ShadowSlopeScaleBias);
+                p.Field("ShadowNormalOffset", light.ShadowNormalOffset);
+            });
+            p.Elements("Clips", h.Clips, [&p](const CpkgAnimationClip &clip)
+            {
+                p.String("Name", clip.Name);
+                p.String("Animation", clip.Animation);
+            });
             break;
         }
         default:
@@ -625,20 +607,13 @@ const char *AssetTypeName(AssetType type)
 {
     switch (type)
     {
-    case AssetType::TransformNode:      return "TransformNode";
     case AssetType::MeshData:           return "MeshData";
     case AssetType::Material:           return "Material";
     case AssetType::Image:              return "Image";
-    case AssetType::AnimationClip:      return "AnimationClip";
-    case AssetType::MeshSkin:           return "MeshSkin";
-    case AssetType::Camera:             return "Camera";
-    case AssetType::Light:              return "Light";
-    case AssetType::Placement:          return "Placement";
     case AssetType::Skybox:             return "Skybox";
     case AssetType::WorldSettings:      return "WorldSettings";
-    case AssetType::MeshInstance:       return "MeshInstance";
     case AssetType::Animation:          return "Animation";
-    case AssetType::MeshField:          return "MeshField";
+    case AssetType::WorldObjectTemplate: return "WorldObjectTemplate";
     default:                            return nullptr;
     }
 }

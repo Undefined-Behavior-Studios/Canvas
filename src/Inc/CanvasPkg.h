@@ -85,21 +85,14 @@ struct CpkgSpan
 //------------------------------------------------------------------------------------------------
 enum class AssetType : uint32_t
 {
-    Unknown           = 0,   // sentinel; never assigned to a real asset
-    TransformNode     = 1,
-    MeshData          = 2,
-    Material          = 3,
-    Image             = 4,
-    AnimationClip     = 5,   // see CpkgAnimationClipData
-    MeshSkin          = 6,
-    Camera            = 7,
-    Light             = 8,
-    Placement         = 9,   // see Placements
-    Skybox            = 10,
-    WorldSettings     = 11,  // see Worlds
-    MeshInstance      = 12,
-    Animation         = 17,  // see CpkgAnimationData
-    MeshField         = 18,  // see CpkgMeshFieldData
+    Unknown             = 0,   // sentinel; never assigned to a real asset
+    MeshData            = 2,
+    Material            = 3,
+    Image               = 4,
+    Skybox              = 10,
+    WorldSettings       = 11,  // see Worlds
+    Animation           = 17,  // see CpkgAnimationData
+    WorldObjectTemplate = 19,  // see CpkgWorldObjectTemplateData
 };
 
 // True for the shared asset types; false for the local ones and for Unknown.
@@ -110,7 +103,6 @@ constexpr bool CpkgIsSharedAssetType(AssetType type)
     case AssetType::Image:
     case AssetType::Material:
     case AssetType::MeshData:
-    case AssetType::MeshSkin:
     case AssetType::Animation:
     case AssetType::Skybox:
         return true;
@@ -197,16 +189,26 @@ enum class CpkgMobility : uint32_t
 };
 
 //------------------------------------------------------------------------------------------------
-// Bundle structure
+// World object templates: the entries of the tables of CpkgWorldObjectTemplateData, which
+// reference each other by their index in their table
 
-struct CpkgPlacementData
+struct CpkgTemplateNode
 {
-    int32_t         NodeIndex      = -1;                    // asset index of the node of this bundle the placement attaches to; -1 = none
-    int32_t         PlacementIndex = -1;                    // asset index of the placement whose nested instance holds TargetNode; -1 = none
+    CpkgSpan<char>  Name;                                // empty = unnamed
+    CpkgTransform   LocalTransform;                      // relative to the parent node; a bone's rest transform
+    int32_t         ParentIndex = -1;                    // an earlier node; -1 = instance transform
+    CpkgMobility    Mobility    = CpkgMobility::Static;  // inherited by descendants
+};
+
+struct CpkgPlacement
+{
+    CpkgSpan<char>  Name;                                   // empty = unnamed
     CpkgSpan<char>  TargetNode;                             // nested node path within PlacementIndex's nested instance; required with PlacementIndex, empty otherwise
     CpkgSpan<char>  Bundle;                                 // bundle path to the placed bundle; required
-    CpkgMobility    Mobility       = CpkgMobility::Static;  // mobility of the nested instance's instance transform
     CpkgTransform   Transform;                              // relative to what the placement attaches to
+    int32_t         NodeIndex      = -1;                    // the node of this bundle the placement attaches to; -1 = none
+    int32_t         PlacementIndex = -1;                    // an earlier placement, whose nested instance holds TargetNode; -1 = none
+    CpkgMobility    Mobility       = CpkgMobility::Static;  // mobility of the nested instance's instance transform
     uint32_t        Padding        = 0;
 };
 
@@ -221,34 +223,27 @@ struct CpkgWorldSettingsData
     CpkgSpan<CpkgWorldRegionRef>  Regions;
     CpkgSpan<CpkgSpan<char>>      Skyboxes;                    // asset paths to Skybox assets; each required
     int32_t                       DefaultSkybox         = -1;  // position in Skyboxes (not an asset index); -1 = none
-    int32_t                       ActiveCameraIndex     = -1;  // asset index of a Camera in this bundle; -1 = none
+    int32_t                       ActiveCameraIndex     = -1;  // a camera of this bundle's template; -1 = none
     float                         BackgroundColor[4]    = { 0.0f, 0.0f, 0.0f, 1.0f };  // linear RGBA; the background while no skybox is in effect
-};
-
-struct CpkgTransformNodeData
-{
-    int32_t         ParentIndex = -1;                    // asset index of the parent node; -1 = instance transform
-    CpkgMobility    Mobility    = CpkgMobility::Static;  // inherited by descendants
-    CpkgTransform   LocalTransform;                      // relative to the parent node; a bone's rest transform
 };
 
 //------------------------------------------------------------------------------------------------
 // Mesh attachments
 
-struct CpkgMeshInstanceData
+struct CpkgTemplateMeshInstance
 {
-    int32_t         NodeIndex = -1;  // asset index of the node this mesh instance attaches to; required
+    CpkgSpan<char>  MeshData;        // asset path to a MeshData; required; a skinned mesh's bones bind to this bundle's nodes by name
+    int32_t         NodeIndex = -1;  // the node this mesh instance attaches to; required
     uint32_t        Padding   = 0;
-    CpkgSpan<char>  MeshData;        // asset path to a MeshData; required
-    CpkgSpan<char>  Skin;            // asset path to a MeshSkin; null = not skinned; its bones bind to this bundle's nodes by name
 };
 
-struct CpkgMeshFieldData
+struct CpkgMeshField
 {
-    int32_t                  NodeIndex    = -1;    // asset index of the node this mesh field attaches to; -1 = instance transform
-    float                    CullDistance = 0.0f;  // meters from the camera beyond which entries are not drawn; 0 = no limit
+    CpkgSpan<char>           Name;                 // empty = unnamed
     CpkgSpan<char>           MeshData;             // asset path to a MeshData; required
     CpkgSpan<CpkgTransform>  Transforms;           // one drawn copy per entry, relative to NodeIndex; at least one
+    int32_t                  NodeIndex    = -1;    // the node this mesh field attaches to; -1 = instance transform
+    float                    CullDistance = 0.0f;  // meters from the camera beyond which entries are not drawn; 0 = no limit
 };
 
 //------------------------------------------------------------------------------------------------
@@ -276,16 +271,18 @@ struct CpkgMeshDataGroup
     CpkgSpan<CpkgVertexNormal>      Normals;             // required by every topology
     CpkgSpan<CpkgVertexUV>          UV0;                 // required by PatchList4CP, optional otherwise
     CpkgSpan<CpkgVertexTangent>     Tangents;            // optional
-    CpkgSpan<CpkgVertexBoneIndices> BoneIndices;         // optional; bones of the mesh's skin
+    CpkgSpan<CpkgVertexBoneIndices> BoneIndices;         // optional; indices into the mesh's Bones
     CpkgSpan<CpkgVertexBoneWeights> BoneWeights;         // optional
 };
 
 struct CpkgMeshData
 {
-    CpkgPrimitiveTopology           Topology = CpkgPrimitiveTopology::TriangleList;
-    CpkgAABB                        LocalBounds;         // empty sentinel = no bounds declared
-    uint32_t                        Padding = 0;
     CpkgSpan<CpkgMeshDataGroup>     Groups;
+    CpkgSpan<CpkgSpan<char>>        Bones;               // per bone, its name; empty = not skinned
+    CpkgSpan<CpkgTransform>         BindPoses;           // per bone, same order as Bones: the bone's transform at bind time, in the mesh's space
+    CpkgAABB                        LocalBounds;         // empty sentinel = no bounds declared
+    CpkgPrimitiveTopology           Topology = CpkgPrimitiveTopology::TriangleList;
+    uint32_t                        Padding = 0;
 };
 
 //------------------------------------------------------------------------------------------------
@@ -397,20 +394,6 @@ struct CpkgAnimationData
     uint32_t                          Padding  = 0;
 };
 
-struct CpkgAnimationClipData
-{
-    CpkgSpan<char>  Animation;  // asset path to an Animation asset; required; its tracks bind to this bundle's nodes by name
-};
-
-//------------------------------------------------------------------------------------------------
-// Skins
-
-struct CpkgMeshSkinData
-{
-    CpkgSpan<CpkgSpan<char>>    Bones;      // per skin bone, its name; at least one
-    CpkgSpan<CpkgTransform>     BindPoses;  // per skin bone, same order as Bones: the bone's transform at bind time, in the mesh's space
-};
-
 //------------------------------------------------------------------------------------------------
 // Cameras and lights
 
@@ -431,18 +414,18 @@ enum class CpkgLightFlags : uint32_t
 };
 CANVAS_ENUM_FLAG_OPERATORS(CpkgLightFlags)
 
-struct CpkgCameraData
+struct CpkgTemplateCamera
 {
-    int32_t NodeIndex     = -1;         // asset index of the node this camera attaches to; required
+    int32_t NodeIndex     = -1;         // the node this camera attaches to; required
     float   NearClip      = 0.1f;
     float   FarClip       = 1000.0f;
     float   FovAngle      = 0.785398f;  // vertical field of view, radians
     float   ExposureStops = 0.0f;
 };
 
-struct CpkgLightData
+struct CpkgTemplateLight
 {
-    int32_t   NodeIndex            = -1;     // asset index of the node this light attaches to; required
+    int32_t   NodeIndex            = -1;     // the node this light attaches to; required
     CpkgLightType Type             = CpkgLightType::Point;
     float     Color[4]             = { 1.0f, 1.0f, 1.0f, 1.0f };  // linear RGBA
     float     Intensity            = 1.0f;
@@ -463,6 +446,27 @@ struct CpkgLightData
     float     ShadowConstantBias   = 1e-4f;
     float     ShadowSlopeScaleBias = 2.0f;
     float     ShadowNormalOffset   = 0.5f;   // in shadow-map texels
+};
+
+//------------------------------------------------------------------------------------------------
+// World object template
+
+struct CpkgAnimationClip
+{
+    CpkgSpan<char>  Name;       // required
+    CpkgSpan<char>  Animation;  // asset path to an Animation asset; required; its tracks bind to this bundle's nodes by name
+};
+
+// A bundle's template: what each of its instances is built from.
+struct CpkgWorldObjectTemplateData
+{
+    CpkgSpan<CpkgTemplateNode>          Nodes;             // parents before children
+    CpkgSpan<CpkgPlacement>             Placements;
+    CpkgSpan<CpkgTemplateMeshInstance>  MeshInstances;
+    CpkgSpan<CpkgMeshField>             MeshFields;
+    CpkgSpan<CpkgTemplateCamera>        Cameras;
+    CpkgSpan<CpkgTemplateLight>         Lights;
+    CpkgSpan<CpkgAnimationClip>         Clips;
 };
 
 //------------------------------------------------------------------------------------------------
@@ -506,25 +510,24 @@ CPKG_ASSERT_ON_DISK(CpkgAssetTableEntry,
 CPKG_ASSERT_ON_DISK(CpkgTransform,
     &CpkgTransform::Scale, &CpkgTransform::Rotation, &CpkgTransform::Translation);
 CPKG_ASSERT_ON_DISK(CpkgAABB, &CpkgAABB::Min, &CpkgAABB::Max);
-CPKG_ASSERT_ON_DISK(CpkgPlacementData,
-    &CpkgPlacementData::NodeIndex, &CpkgPlacementData::PlacementIndex,
-    &CpkgPlacementData::TargetNode, &CpkgPlacementData::Bundle,
-    &CpkgPlacementData::Mobility, &CpkgPlacementData::Transform, &CpkgPlacementData::Padding);
+CPKG_ASSERT_ON_DISK(CpkgTemplateNode,
+    &CpkgTemplateNode::Name, &CpkgTemplateNode::LocalTransform, &CpkgTemplateNode::ParentIndex, &CpkgTemplateNode::Mobility);
+CPKG_ASSERT_ON_DISK(CpkgPlacement,
+    &CpkgPlacement::Name, &CpkgPlacement::TargetNode, &CpkgPlacement::Bundle,
+    &CpkgPlacement::Transform, &CpkgPlacement::NodeIndex, &CpkgPlacement::PlacementIndex,
+    &CpkgPlacement::Mobility, &CpkgPlacement::Padding);
 CPKG_ASSERT_ON_DISK(CpkgWorldRegionRef,
     &CpkgWorldRegionRef::Region, &CpkgWorldRegionRef::StreamingBounds);
 CPKG_ASSERT_ON_DISK(CpkgWorldSettingsData,
     &CpkgWorldSettingsData::Regions, &CpkgWorldSettingsData::Skyboxes,
     &CpkgWorldSettingsData::DefaultSkybox, &CpkgWorldSettingsData::ActiveCameraIndex,
     &CpkgWorldSettingsData::BackgroundColor);
-CPKG_ASSERT_ON_DISK(CpkgTransformNodeData,
-    &CpkgTransformNodeData::ParentIndex, &CpkgTransformNodeData::Mobility,
-    &CpkgTransformNodeData::LocalTransform);
-CPKG_ASSERT_ON_DISK(CpkgMeshInstanceData,
-    &CpkgMeshInstanceData::NodeIndex, &CpkgMeshInstanceData::Padding,
-    &CpkgMeshInstanceData::MeshData, &CpkgMeshInstanceData::Skin);
-CPKG_ASSERT_ON_DISK(CpkgMeshFieldData,
-    &CpkgMeshFieldData::NodeIndex, &CpkgMeshFieldData::CullDistance,
-    &CpkgMeshFieldData::MeshData, &CpkgMeshFieldData::Transforms);
+CPKG_ASSERT_ON_DISK(CpkgTemplateMeshInstance,
+    &CpkgTemplateMeshInstance::MeshData, &CpkgTemplateMeshInstance::NodeIndex,
+    &CpkgTemplateMeshInstance::Padding);
+CPKG_ASSERT_ON_DISK(CpkgMeshField,
+    &CpkgMeshField::Name, &CpkgMeshField::MeshData, &CpkgMeshField::Transforms,
+    &CpkgMeshField::NodeIndex, &CpkgMeshField::CullDistance);
 CPKG_ASSERT_ON_DISK(CpkgVertexPosition, &CpkgVertexPosition::XYZ);
 CPKG_ASSERT_ON_DISK(CpkgVertexNormal, &CpkgVertexNormal::XYZ);
 CPKG_ASSERT_ON_DISK(CpkgVertexUV, &CpkgVertexUV::UV);
@@ -536,8 +539,8 @@ CPKG_ASSERT_ON_DISK(CpkgMeshDataGroup,
     &CpkgMeshDataGroup::UV0, &CpkgMeshDataGroup::Tangents, &CpkgMeshDataGroup::BoneIndices,
     &CpkgMeshDataGroup::BoneWeights);
 CPKG_ASSERT_ON_DISK(CpkgMeshData,
-    &CpkgMeshData::Topology, &CpkgMeshData::LocalBounds, &CpkgMeshData::Padding,
-    &CpkgMeshData::Groups);
+    &CpkgMeshData::Groups, &CpkgMeshData::Bones, &CpkgMeshData::BindPoses, &CpkgMeshData::LocalBounds,
+    &CpkgMeshData::Topology, &CpkgMeshData::Padding);
 CPKG_ASSERT_ON_DISK(CpkgDisplacementData,
     &CpkgDisplacementData::DisplacementMap, &CpkgDisplacementData::MapScale,
     &CpkgDisplacementData::MapBias, &CpkgDisplacementData::MinTessFactor,
@@ -563,20 +566,22 @@ CPKG_ASSERT_ON_DISK(CpkgAnimationTrack,
     &CpkgAnimationTrack::Property, &CpkgAnimationTrack::Padding);
 CPKG_ASSERT_ON_DISK(CpkgAnimationData,
     &CpkgAnimationData::Tracks, &CpkgAnimationData::Duration, &CpkgAnimationData::Padding);
-CPKG_ASSERT_ON_DISK(CpkgAnimationClipData, &CpkgAnimationClipData::Animation);
-CPKG_ASSERT_ON_DISK(CpkgMeshSkinData,
-    &CpkgMeshSkinData::Bones, &CpkgMeshSkinData::BindPoses);
-CPKG_ASSERT_ON_DISK(CpkgCameraData,
-    &CpkgCameraData::NodeIndex, &CpkgCameraData::NearClip, &CpkgCameraData::FarClip,
-    &CpkgCameraData::FovAngle, &CpkgCameraData::ExposureStops);
-CPKG_ASSERT_ON_DISK(CpkgLightData,
-    &CpkgLightData::NodeIndex, &CpkgLightData::Type, &CpkgLightData::Color,
-    &CpkgLightData::Intensity, &CpkgLightData::Flags, &CpkgLightData::AttenuationConstant,
-    &CpkgLightData::AttenuationLinear, &CpkgLightData::AttenuationQuadratic,
-    &CpkgLightData::Range, &CpkgLightData::SpotInnerAngle, &CpkgLightData::SpotOuterAngle,
-    &CpkgLightData::ShadowResolution, &CpkgLightData::ShadowConstantBias,
-    &CpkgLightData::ShadowSlopeScaleBias, &CpkgLightData::ShadowNormalOffset);
+CPKG_ASSERT_ON_DISK(CpkgTemplateCamera,
+    &CpkgTemplateCamera::NodeIndex, &CpkgTemplateCamera::NearClip, &CpkgTemplateCamera::FarClip,
+    &CpkgTemplateCamera::FovAngle, &CpkgTemplateCamera::ExposureStops);
+CPKG_ASSERT_ON_DISK(CpkgTemplateLight,
+    &CpkgTemplateLight::NodeIndex, &CpkgTemplateLight::Type, &CpkgTemplateLight::Color,
+    &CpkgTemplateLight::Intensity, &CpkgTemplateLight::Flags, &CpkgTemplateLight::AttenuationConstant,
+    &CpkgTemplateLight::AttenuationLinear, &CpkgTemplateLight::AttenuationQuadratic,
+    &CpkgTemplateLight::Range, &CpkgTemplateLight::SpotInnerAngle, &CpkgTemplateLight::SpotOuterAngle,
+    &CpkgTemplateLight::ShadowResolution, &CpkgTemplateLight::ShadowConstantBias,
+    &CpkgTemplateLight::ShadowSlopeScaleBias, &CpkgTemplateLight::ShadowNormalOffset);
 
+CPKG_ASSERT_ON_DISK(CpkgAnimationClip, &CpkgAnimationClip::Name, &CpkgAnimationClip::Animation);
+CPKG_ASSERT_ON_DISK(CpkgWorldObjectTemplateData,
+    &CpkgWorldObjectTemplateData::Nodes, &CpkgWorldObjectTemplateData::Placements, &CpkgWorldObjectTemplateData::MeshInstances,
+    &CpkgWorldObjectTemplateData::MeshFields, &CpkgWorldObjectTemplateData::Cameras, &CpkgWorldObjectTemplateData::Lights,
+    &CpkgWorldObjectTemplateData::Clips);
 #undef CPKG_ASSERT_ON_DISK
 
 //------------------------------------------------------------------------------------------------

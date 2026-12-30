@@ -28,13 +28,21 @@ const char *AssetTypeNoun(AssetType type)
     case AssetType::Skybox: return "a skybox";
     case AssetType::Material: return "a material";
     case AssetType::MeshData: return "a mesh";
-    case AssetType::MeshSkin: return "a skin";
     case AssetType::Animation: return "an animation";
-    case AssetType::TransformNode: return "a node";
-    case AssetType::Placement: return "a placement";
-    case AssetType::MeshField: return "a mesh field";
-    case AssetType::AnimationClip: return "a clip";
     default: return "an asset";
+    }
+}
+
+// What a template entry of table is, with its article, such as "a node", for a diagnostic.
+const char *EntryNoun(TemplateTable table)
+{
+    switch (table)
+    {
+    case TemplateTable::Nodes: return "a node";
+    case TemplateTable::Placements: return "a placement";
+    case TemplateTable::MeshFields: return "a mesh field";
+    case TemplateTable::Clips: return "a clip";
+    default: return "an entry";
     }
 }
 
@@ -162,13 +170,15 @@ private:
         add(bundle.Images);
         add(bundle.Materials);
         add(bundle.Meshes);
-        add(bundle.Skins);
         add(bundle.Animations);
         add(bundle.Skyboxes);
-        for (const LocalAsset &asset : layout.GetLocalAssets())
+        for (const std::vector<TemplateEntry> &table : layout.GetTables())
         {
-            if (asset.pName)
-                names.push_back(asset.pName);
+            for (const TemplateEntry &entry : table)
+            {
+                if (entry.pName)
+                    names.push_back(entry.pName);
+            }
         }
 
         std::stable_sort(names.begin(), names.end(), [](const SourceString *pA, const SourceString *pB)
@@ -321,17 +331,17 @@ private:
     }
 
     // Reports a name that does not name a node of the bundle. Returns the node, or null.
-    const LocalAsset *CheckNodeName(const CBundleLayout &layout, const SourceString &name)
+    const TemplateEntry *CheckNodeName(const CBundleLayout &layout, const SourceString &name)
     {
-        const LocalAsset *pNamed = layout.FindNamed(name.Text);
+        const TemplateEntry *pNamed = layout.FindNamed(name.Text);
         if (!pNamed)
         {
             Error(name.Where, "the bundle has no node " + Quoted(name.Text));
             return nullptr;
         }
-        if (pNamed->Type != AssetType::TransformNode)
+        if (pNamed->Table != TemplateTable::Nodes)
         {
-            Error(name.Where, Quoted(name.Text) + " is " + AssetTypeNoun(pNamed->Type) + ", not a node");
+            Error(name.Where, Quoted(name.Text) + " is " + EntryNoun(pNamed->Table) + ", not a node");
             return nullptr;
         }
         return pNamed;
@@ -351,13 +361,13 @@ private:
             CheckMaterial(bundle, material.Value);
         for (const auto &mesh : bundle.Meshes)
             CheckMesh(bundle, mesh.Value);
-        for (const auto &skin : bundle.Skins)
-            CheckSkin(skin.Value);
         for (const auto &animation : bundle.Animations)
             CheckAnimation(animation.Value);
         for (const auto &skybox : bundle.Skyboxes)
             CheckSkybox(bundle, skybox.Value);
-        CheckLocalAssets(bundleIndex, layout);
+        CheckTemplate(bundleIndex, layout);
+        if (bundle.World)
+            CheckWorld(bundle, layout, *bundle.World);
     }
 
     static std::string Size(uint32_t width, uint32_t height)
@@ -480,9 +490,7 @@ private:
 
     void CheckMesh(const SourceBundle &bundle, const SourceMesh &mesh)
     {
-        bool skinned = false;
-        for (const SourceMeshGroup &group : mesh.Groups)
-            skinned = skinned || group.BoneIndices || group.BoneWeights;
+        const bool skinned = !mesh.Bones.empty();
 
         for (const SourceMeshGroup &group : mesh.Groups)
         {
@@ -497,7 +505,9 @@ private:
             if (!group.UV0 && mesh.Topology == Canvas::CpkgPrimitiveTopology::PatchList4CP)
                 Error(group.Where, "a group of a \"patchList4CP\" mesh needs \"uv0\"");
             if (skinned && !(group.BoneIndices && group.BoneWeights))
-                Error(group.Where, "a group of a skinned mesh needs \"boneIndices\" and \"boneWeights\"");
+                Error(group.Where, "a group of a mesh with \"bones\" needs \"boneIndices\" and \"boneWeights\"");
+            if (!skinned && (group.BoneIndices || group.BoneWeights))
+                Error(group.Where, "a group with \"boneIndices\" or \"boneWeights\" needs its mesh to have \"bones\"");
 
             CheckStreamCount(group.Normals, 3, vertexCount);
             CheckStreamCount(group.UV0, 2, vertexCount);
@@ -506,7 +516,10 @@ private:
             CheckStreamCount(group.BoneWeights, 4, vertexCount);
             if (group.BoneWeights)
                 CheckBoneWeights(*group.BoneWeights);
+            if (skinned && group.BoneIndices && group.BoneWeights)
+                CheckBoneIndices(*group.BoneIndices, *group.BoneWeights, mesh.Bones.size());
         }
+        CheckBones(mesh);
 
         if (mesh.BoundsForm == SourceBoundsForm::Declared)
             CheckBounds(mesh.Bounds);
@@ -542,25 +555,42 @@ private:
         }
     }
 
-    void CheckSkin(const SourceSkin &skin)
+    // Reports a repeated bone name, and bind poses that are not one per bone.
+    void CheckBones(const SourceMesh &mesh)
     {
-        for (size_t i = 0; i < skin.Bones.size(); ++i)
+        for (size_t i = 0; i < mesh.Bones.size(); ++i)
         {
-            const SourceString &bone = skin.Bones[i];
+            const SourceString &bone = mesh.Bones[i];
             const auto same = [&](const SourceString &other) { return other.Text == bone.Text; };
-            if (std::any_of(skin.Bones.begin(), skin.Bones.begin() + i, same))
-                Error(bone.Where, "the skin already has a bone named " + Quoted(bone.Text));
+            if (std::any_of(mesh.Bones.begin(), mesh.Bones.begin() + i, same))
+                Error(bone.Where, "the mesh already has a bone named " + Quoted(bone.Text));
         }
 
-        if (skin.BindPoses.size() != skin.Bones.size())
+        if (mesh.BindPoses.size() != mesh.Bones.size())
         {
-            Error(skin.BindPosesWhere, "expected " + Plural(skin.Bones.size(), "bind pose") + ", one per bone; found "
-                + std::to_string(skin.BindPoses.size()));
+            Error(mesh.BindPosesWhere, "expected " + Plural(mesh.Bones.size(), "bind pose") + ", one per bone; found "
+                + std::to_string(mesh.BindPoses.size()));
         }
-        for (const SourceTransform &pose : skin.BindPoses)
+        for (const SourceTransform &pose : mesh.BindPoses)
         {
             if (pose.Rotation)
                 CheckRotation(*pose.Rotation);
+        }
+    }
+
+    // Reports the first influence with a nonzero weight whose bone index is not less than
+    // boneCount.
+    void CheckBoneIndices(const SourceArray<uint32_t> &indices, const SourceArray<float> &weights, size_t boneCount)
+    {
+        const size_t count = std::min(indices.Values.size(), weights.Values.size());
+        for (size_t i = 0; i < count; ++i)
+        {
+            if (weights.Values[i] != 0.0f && indices.Values[i] >= boneCount)
+            {
+                Error(indices.Where, "expected the bone index of each weighted influence to be less than the mesh's "
+                    + Plural(boneCount, "bone") + "; vertex " + std::to_string(i / 4) + " uses bone " + std::to_string(indices.Values[i]));
+                return;
+            }
         }
     }
 
@@ -654,40 +684,24 @@ private:
     //--------------------------------------------------------------------------------------------
     // Bundle structure
 
-    void CheckLocalAssets(size_t bundleIndex, const CBundleLayout &layout)
+    void CheckTemplate(size_t bundleIndex, const CBundleLayout &layout)
     {
         const SourceBundle &bundle = m_Package.Bundles[bundleIndex];
-        for (const LocalAsset &asset : layout.GetLocalAssets())
+        for (const TemplateEntry &node : layout.GetTable(TemplateTable::Nodes))
+            CheckTransform(std::get<const SourceNode *>(node.pSource)->Transform);
+        for (const TemplateEntry &placement : layout.GetTable(TemplateTable::Placements))
+            CheckPlacement(bundleIndex, layout, placement);
+        for (const TemplateEntry &instance : layout.GetTable(TemplateTable::MeshInstances))
+            CheckMeshInstance(bundle, layout, *std::get<const SourceMeshInstance *>(instance.pSource));
+        for (const TemplateEntry &entry : layout.GetTable(TemplateTable::MeshFields))
         {
-            switch (asset.Type)
-            {
-            case AssetType::TransformNode:
-                CheckTransform(std::get<const SourceNode *>(asset.pSource)->Transform);
-                break;
-            case AssetType::Placement:
-                CheckPlacement(bundleIndex, layout, asset);
-                break;
-            case AssetType::MeshInstance:
-                CheckMeshInstance(bundle, layout, *std::get<const SourceMeshInstance *>(asset.pSource));
-                break;
-            case AssetType::MeshField:
-            {
-                const SourceMeshField &field = *std::get<const SourceMeshField *>(asset.pSource);
-                CheckAssetPath(bundle, field.Mesh, AssetType::MeshData);
-                for (const SourceTransform &transform : field.Transforms)
-                    CheckTransform(transform);
-                break;
-            }
-            case AssetType::AnimationClip:
-                CheckClip(bundleIndex, layout, *std::get<const SourceClip *>(asset.pSource));
-                break;
-            case AssetType::WorldSettings:
-                CheckWorld(bundle, layout, *std::get<const SourceWorld *>(asset.pSource));
-                break;
-            default:
-                break;
-            }
+            const SourceMeshField &field = *std::get<const SourceMeshField *>(entry.pSource);
+            CheckAssetPath(bundle, field.Mesh, AssetType::MeshData);
+            for (const SourceTransform &transform : field.Transforms)
+                CheckTransform(transform);
         }
+        for (const TemplateEntry &clip : layout.GetTable(TemplateTable::Clips))
+            CheckClip(bundleIndex, layout, *std::get<const SourceClip *>(clip.pSource));
     }
 
     // Checks that a bundle path names a bundle other than a world bundle. Returns the bundle when
@@ -718,12 +732,12 @@ private:
         return pBundle;
     }
 
-    void CheckPlacement(size_t bundleIndex, const CBundleLayout &layout, const LocalAsset &asset)
+    void CheckPlacement(size_t bundleIndex, const CBundleLayout &layout, const TemplateEntry &entry)
     {
-        const SourcePlacement &placement = *std::get<const SourcePlacement *>(asset.pSource);
+        const SourcePlacement &placement = *std::get<const SourcePlacement *>(entry.pSource);
         CheckTransform(placement.Transform);
         if (placement.Node)
-            CheckTargetNode(*std::get<const SourcePlacement *>(layout.GetAsset(asset.Reference).pSource), *placement.Node);
+            CheckTargetNode(*std::get<const SourcePlacement *>(layout.GetEntry(TemplateTable::Placements, entry.Reference).pSource), *placement.Node);
         const SourceBundle *pPlaced = CheckBundlePath(placement.Bundle);
         if (!pPlaced)
             return;
@@ -749,18 +763,18 @@ private:
                 return;     // in another package, or reported at the placement's bundle
             const CBundleLayout &layout = m_Layouts[size_t(pBundle - m_Package.Bundles.data())];
             const bool last = i + 1 == names.size();
-            const AssetType expected = last ? AssetType::TransformNode : AssetType::Placement;
+            const TemplateTable expected = last ? TemplateTable::Nodes : TemplateTable::Placements;
             const std::string name = Quoted(std::string(names[i]));
-            const LocalAsset *pNamed = layout.FindNamed(names[i]);
+            const TemplateEntry *pNamed = layout.FindNamed(names[i]);
             if (!pNamed)
             {
                 Error(path.Where, "the bundle " + Quoted(pBundle->Name.Text) + " has no " + (last ? "node " : "placement ") + name);
                 return;
             }
-            if (pNamed->Type != expected)
+            if (pNamed->Table != expected)
             {
-                Error(path.Where, name + " of the bundle " + Quoted(pBundle->Name.Text) + " is " + AssetTypeNoun(pNamed->Type)
-                    + ", not " + AssetTypeNoun(expected));
+                Error(path.Where, name + " of the bundle " + Quoted(pBundle->Name.Text) + " is " + EntryNoun(pNamed->Table)
+                    + ", not " + EntryNoun(expected));
                 return;
             }
             if (!last)
@@ -770,35 +784,31 @@ private:
 
     void CheckMeshInstance(const SourceBundle &bundle, const CBundleLayout &layout, const SourceMeshInstance &instance)
     {
-        CheckAssetPath(bundle, instance.Mesh, AssetType::MeshData);
-        if (!instance.Skin)
+        // The bones of a mesh in this package each name a node of the bundle; the loader checks
+        // those of a mesh in another package.
+        const AssetTarget mesh = CheckAssetPath(bundle, instance.Mesh, AssetType::MeshData);
+        if (mesh.State != AssetTarget::Kind::Asset)
             return;
-
-        // The bones of a skin in this package each name a node of the bundle; the loader checks
-        // those of a skin in another package.
-        const AssetTarget skin = CheckAssetPath(bundle, *instance.Skin, AssetType::MeshSkin);
-        if (skin.State != AssetTarget::Kind::Asset)
-            return;
-        for (const SourceString &bone : skin.pBundle->Skins[skin.Index].Value.Bones)
-            CheckBoundNode(layout, bone, instance.Skin->Where, true);
+        for (const SourceString &bone : mesh.pBundle->Meshes[mesh.Index].Value.Bones)
+            CheckBoundNode(layout, bone, instance.Mesh.Where, true);
     }
 
-    // The TransformNode of the bundle named by name, a bone of a skin, or else the node of an
+    // The node of the bundle named by name, a bone of a mesh, or else the node of an
     // animation's track, or null after reporting at where, the reference to that asset. An
     // animation's node that names nothing of the bundle is a warning: the clip leaves out its
     // tracks.
-    const LocalAsset *CheckBoundNode(const CBundleLayout &layout, const SourceString &name, const SourceLocation &where, bool skin)
+    const TemplateEntry *CheckBoundNode(const CBundleLayout &layout, const SourceString &name, const SourceLocation &where, bool bone)
     {
-        const LocalAsset *pNamed = layout.FindNamed(name.Text);
-        if (pNamed && pNamed->Type == AssetType::TransformNode)
+        const TemplateEntry *pNamed = layout.FindNamed(name.Text);
+        if (pNamed && pNamed->Table == TemplateTable::Nodes)
             return pNamed;
-        const std::string named = std::string(skin ? "the skin's bone " : "the animation's node ") + Quoted(name.Text);
-        if (!pNamed && skin)
+        const std::string named = std::string(bone ? "the mesh's bone " : "the animation's node ") + Quoted(name.Text);
+        if (!pNamed && bone)
             Error(where, named + " names no node of the bundle");
         else if (!pNamed)
             Warning(where, named + " names no node of the bundle; the clip leaves out its tracks");
         else
-            Error(where, named + " names " + AssetTypeNoun(pNamed->Type) + ", not a node");
+            Error(where, named + " names " + EntryNoun(pNamed->Table) + ", not a node");
         return nullptr;
     }
 
@@ -814,20 +824,20 @@ private:
         {
             if (!checked.insert(track.Node.Text).second)
                 continue;
-            const LocalAsset *pNode = CheckBoundNode(layout, track.Node, clip.Animation.Where, false);
+            const TemplateEntry *pNode = CheckBoundNode(layout, track.Node, clip.Animation.Where, false);
             if (pNode && !IsMovable(bundleIndex, pNode->Index))
                 Error(clip.Animation.Where, "the animation animates " + Quoted(track.Node.Text) + ", whose effective mobility is not \"movable\"");
         }
     }
 
-    // Whether the node at asset index node of the bundle has an effective mobility of Movable. A
+    // Whether the node at index node of the bundle has an effective mobility of Movable. A
     // root node's instance counts as Static.
     bool IsMovable(size_t bundleIndex, int32_t node) const
     {
         const CBundleLayout &layout = m_Layouts[bundleIndex];
-        for (int32_t at = node; at != -1; at = layout.GetAsset(at).Reference)
+        for (int32_t at = node; at != -1; at = layout.GetEntry(TemplateTable::Nodes, at).Reference)
         {
-            if (std::get<const SourceNode *>(layout.GetAsset(at).pSource)->Mobility == Canvas::CpkgMobility::Movable)
+            if (std::get<const SourceNode *>(layout.GetEntry(TemplateTable::Nodes, at).pSource)->Mobility == Canvas::CpkgMobility::Movable)
                 return true;
         }
         return false;
@@ -850,7 +860,7 @@ private:
         }
         if (world.ActiveCamera)
         {
-            const LocalAsset *pNode = CheckNodeName(layout, *world.ActiveCamera);
+            const TemplateEntry *pNode = CheckNodeName(layout, *world.ActiveCamera);
             if (pNode && layout.CameraOf(pNode->Index) == -1)
                 Error(world.ActiveCamera->Where, "the node " + Quoted(world.ActiveCamera->Text) + " has no \"camera\"");
         }
@@ -863,12 +873,10 @@ private:
     std::vector<size_t> PlacedBundles(const CBundleLayout &layout) const
     {
         std::vector<size_t> placed;
-        for (const LocalAsset &asset : layout.GetLocalAssets())
+        for (const TemplateEntry &placement : layout.GetTable(TemplateTable::Placements))
         {
-            if (asset.Type != AssetType::Placement)
-                continue;
             bool otherPackage = false;
-            const SourceBundle *pPlaced = m_Lookup.ResolveBundlePath(std::get<const SourcePlacement *>(asset.pSource)->Bundle.Text, &otherPackage);
+            const SourceBundle *pPlaced = m_Lookup.ResolveBundlePath(std::get<const SourcePlacement *>(placement.pSource)->Bundle.Text, &otherPackage);
             if (!pPlaced)
                 continue;
             const size_t index = size_t(pPlaced - m_Package.Bundles.data());
@@ -955,8 +963,6 @@ AssetTarget CPackageLookup::ResolveAssetPath(const SourceBundle &from, std::stri
         target.Type = AssetType::Material;
     else if (FindNamed(pBundle->Meshes, name, &target.Index))
         target.Type = AssetType::MeshData;
-    else if (FindNamed(pBundle->Skins, name, &target.Index))
-        target.Type = AssetType::MeshSkin;
     else if (FindNamed(pBundle->Animations, name, &target.Index))
         target.Type = AssetType::Animation;
     else

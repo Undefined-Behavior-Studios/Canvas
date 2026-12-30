@@ -15,9 +15,9 @@ namespace fs = std::filesystem;
 
 using Canvas::CpkgInterpolation;
 using Canvas::CpkgAnimationProperty;
-using Canvas::CpkgCameraData;
+using Canvas::CpkgTemplateCamera;
 using Canvas::CpkgImageDimension;
-using Canvas::CpkgLightData;
+using Canvas::CpkgTemplateLight;
 using Canvas::CpkgMobility;
 using Canvas::CpkgPrimitiveTopology;
 using Canvas::CpkgLightType;
@@ -1030,7 +1030,7 @@ private:
     {
         pBundle->Where = At(value, pointer);
         if (!ExpectObject(value, pointer,
-            { "name", "images", "materials", "meshes", "skins", "animations", "skyboxes", "nodes",
+            { "name", "images", "materials", "meshes", "animations", "skyboxes", "nodes",
               "placements", "meshFields", "clips", "world", "imports" },
             { "name" }))
         {
@@ -1041,7 +1041,6 @@ private:
         ReadAssetMap(value, "images", pointer, &pBundle->Images, &CSourceLoader::ReadImage);
         ReadAssetMap(value, "materials", pointer, &pBundle->Materials, &CSourceLoader::ReadMaterial);
         ReadAssetMap(value, "meshes", pointer, &pBundle->Meshes, &CSourceLoader::ReadMesh);
-        ReadAssetMap(value, "skins", pointer, &pBundle->Skins, &CSourceLoader::ReadSkin);
         ReadAssetMap(value, "animations", pointer, &pBundle->Animations, &CSourceLoader::ReadAnimation);
         ReadAssetMap(value, "skyboxes", pointer, &pBundle->Skyboxes, &CSourceLoader::ReadSkybox);
         ReadOptionalList(value, "nodes", pointer, [&](const Json &entry, const std::string &entryPointer)
@@ -1191,7 +1190,7 @@ private:
     void ReadMesh(const Json &value, const std::string &pointer, SourceMesh *pMesh)
     {
         pMesh->Where = At(value, pointer);
-        if (!ExpectObject(value, pointer, { "topology", "bounds", "groups" }, { "groups" }))
+        if (!ExpectObject(value, pointer, { "topology", "bounds", "groups", "bones", "bindPoses" }, { "groups" }))
             return;
 
         ReadDefaultedEnum(value, "topology", pointer, kTopologies, &pMesh->Topology);
@@ -1228,25 +1227,21 @@ private:
             ReadOptionalArray(entry, "boneIndices", entryPointer, 4, &group.BoneIndices);
             ReadOptionalArray(entry, "boneWeights", entryPointer, 4, &group.BoneWeights);
         });
-    }
-
-    void ReadSkin(const Json &value, const std::string &pointer, SourceSkin *pSkin)
-    {
-        pSkin->Where = At(value, pointer);
-        if (!ExpectObject(value, pointer, { "bones", "bindPoses" }, { "bones", "bindPoses" }))
-            return;
 
         ReadRequiredList(value, "bones", pointer, "bone", [&](const Json &entry, const std::string &entryPointer)
         {
             SourceString bone;
             if (ReadName(entry, entryPointer, &bone))
-                pSkin->Bones.push_back(std::move(bone));
+                pMesh->Bones.push_back(std::move(bone));
         });
-        if (const Json *pPoses = Member(value, "bindPoses"))
-            pSkin->BindPosesWhere = At(*pPoses, Child(pointer, "bindPoses"));
+        const Json *pPoses = Member(value, "bindPoses");
+        if (pPoses)
+            pMesh->BindPosesWhere = At(*pPoses, Child(pointer, "bindPoses"));
+        if (!Member(value, "bones") != !pPoses)
+            Error(value, pointer, pPoses ? "a mesh with \"bindPoses\" needs \"bones\"" : "a mesh with \"bones\" needs \"bindPoses\"");
         ReadRequiredList(value, "bindPoses", pointer, "bind pose", [&](const Json &entry, const std::string &entryPointer)
         {
-            ReadTransform(entry, entryPointer, &pSkin->BindPoses.emplace_back());
+            ReadTransform(entry, entryPointer, &pMesh->BindPoses.emplace_back());
         });
     }
 
@@ -1337,10 +1332,9 @@ private:
         {
             SourceMeshInstance &instance = pAttachments->MeshInstances.emplace_back();
             instance.Where = At(entry, entryPointer);
-            if (!ExpectObject(entry, entryPointer, { "mesh", "skin" }, { "mesh" }))
+            if (!ExpectObject(entry, entryPointer, { "mesh" }, { "mesh" }))
                 return;
             ReadRequiredString(entry, "mesh", entryPointer, &CSourceLoader::ReadAssetPath, &instance.Mesh);
-            ReadOptionalString(entry, "skin", entryPointer, &CSourceLoader::ReadAssetPath, &instance.Skin);
         });
 
         ReadOptionalList(object, "meshFields", pointer, [&](const Json &entry, const std::string &entryPointer)
@@ -1443,7 +1437,7 @@ private:
         if (!ExpectObject(value, pointer, { "nearClip", "farClip", "fovAngle", "exposureStops" }))
             return;
 
-        const CpkgCameraData defaults;
+        const CpkgTemplateCamera defaults;
         ReadOptionalNumber(value, "nearClip", pointer, defaults.NearClip, &pCamera->NearClip);
         ReadOptionalNumber(value, "farClip", pointer, defaults.FarClip, &pCamera->FarClip);
         ReadOptionalNumber(value, "fovAngle", pointer, defaults.FovAngle, &pCamera->FovAngle);
@@ -1463,7 +1457,7 @@ private:
             return;
         }
 
-        const CpkgLightData defaults;
+        const CpkgTemplateLight defaults;
         ReadOptionalEnum(value, "type", pointer, kLightTypes, std::optional<CpkgLightType>(), &pLight->Type);
         ReadOptionalVector(value, "color", pointer, Canvas::Math::FloatVector3{ defaults.Color[0], defaults.Color[1], defaults.Color[2] }, &pLight->Color);
         ReadOptionalNumber(value, "intensity", pointer, defaults.Intensity, &pLight->Intensity);
@@ -1586,7 +1580,7 @@ private:
         if (const Json *pNames = Member(value, "names"))
         {
             const std::string namesPointer = Child(pointer, "names");
-            if (ExpectObject(*pNames, namesPointer, { "images", "materials", "meshes", "skins", "animations", "clips", "nodes" }))
+            if (ExpectObject(*pNames, namesPointer, { "images", "materials", "meshes", "animations", "clips", "nodes" }))
             {
                 for (size_t kind = 0; kind < std::size(kImportKinds); ++kind)
                     ReadOptionalString(*pNames, kImportKinds[kind].pKey, namesPointer, &CSourceLoader::ReadNameTemplate, &pImport->Names[kind]);
@@ -1596,7 +1590,7 @@ private:
         if (const Json *pRename = Member(value, "rename"))
         {
             const std::string renamePointer = Child(pointer, "rename");
-            if (ExpectObject(*pRename, renamePointer, { "images", "materials", "meshes", "skins", "animations", "clips", "nodes" }))
+            if (ExpectObject(*pRename, renamePointer, { "images", "materials", "meshes", "animations", "clips", "nodes" }))
             {
                 for (size_t kind = 0; kind < std::size(kImportKinds); ++kind)
                 {

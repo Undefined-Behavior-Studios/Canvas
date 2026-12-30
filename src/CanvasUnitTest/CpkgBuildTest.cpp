@@ -328,18 +328,76 @@ namespace
         return i;
     }
 
-    // The index of the asset of type, of the bundle, that attaches to the node at nodeIndex; the
-    // asset count when none does.
-    template <class TData>
-    uint32_t AttachedIndex(const CCpkgReader &reader, uint32_t bundle, AssetType type, uint32_t nodeIndex)
+    // The WorldObjectTemplate asset of a bundle: its tables, and the text its entries hold.
+    class CTemplate
     {
-        for (uint32_t i = 0; i < reader.GetAssetCount(bundle); ++i)
+    public:
+        CTemplate(const CCpkgReader &reader, uint32_t bundle) :
+            m_Payload(reader, bundle, IndexOf(reader, bundle)),
+            m_Found(IndexOf(reader, bundle) < reader.GetAssetCount(bundle))
         {
-            if (reader.GetAssetType(bundle, i) == type && CPayload(reader, bundle, i).Header<TData>().NodeIndex == int32_t(nodeIndex))
-                return i;
+            EXPECT_TRUE(m_Found) << "bundle " << bundle << " has no WorldObjectTemplate";
         }
-        return reader.GetAssetCount(bundle);
-    }
+
+        const CpkgWorldObjectTemplateData &Data() const
+        {
+            static const CpkgWorldObjectTemplateData empty;
+            return m_Found ? m_Payload.Header<CpkgWorldObjectTemplateData>() : empty;
+        }
+
+        template <class T>
+        std::span<const T> Elements(const CpkgSpan<T> &span) const
+        {
+            return m_Found ? m_Payload.Elements<CpkgWorldObjectTemplateData>(span) : std::span<const T>();
+        }
+
+        std::string Text(const CpkgSpan<char> &span) const
+        {
+            const std::span<const char> chars = Elements(span);
+            return std::string(chars.begin(), chars.end());
+        }
+
+        std::span<const CpkgTemplateNode> Nodes() const { return Elements(Data().Nodes); }
+        std::span<const CpkgPlacement> Placements() const { return Elements(Data().Placements); }
+        std::span<const CpkgTemplateMeshInstance> MeshInstances() const { return Elements(Data().MeshInstances); }
+        std::span<const CpkgMeshField> MeshFields() const { return Elements(Data().MeshFields); }
+        std::span<const CpkgTemplateCamera> Cameras() const { return Elements(Data().Cameras); }
+        std::span<const CpkgTemplateLight> Lights() const { return Elements(Data().Lights); }
+        std::span<const CpkgAnimationClip> Clips() const { return Elements(Data().Clips); }
+
+        // The index of the entry of entries named name; entries.size() when none is.
+        template <class T>
+        int32_t Find(std::span<const T> entries, std::string_view name) const
+        {
+            int32_t i = 0;
+            while (size_t(i) < entries.size() && Text(entries[size_t(i)].Name) != name)
+                ++i;
+            return i;
+        }
+
+        // The index of the entry of entries that attaches to the node at node; entries.size()
+        // when none does.
+        template <class T>
+        static int32_t Attached(std::span<const T> entries, int32_t node)
+        {
+            int32_t i = 0;
+            while (size_t(i) < entries.size() && entries[size_t(i)].NodeIndex != node)
+                ++i;
+            return i;
+        }
+
+    private:
+        static uint32_t IndexOf(const CCpkgReader &reader, uint32_t bundle)
+        {
+            uint32_t i = 0;
+            while (i < reader.GetAssetCount(bundle) && reader.GetAssetType(bundle, i) != AssetType::WorldObjectTemplate)
+                ++i;
+            return i;
+        }
+
+        CPayload m_Payload;
+        bool m_Found;
+    };
 }
 
 //------------------------------------------------------------------------------------------------
@@ -395,9 +453,11 @@ TEST_F(CpkgBuild, WritesSharedAssets)
     },
     {
       "name": "Rig",
-      "skins": {
-        "GoblinSkin": { "bones": ["Spine", "Hips"], "bindPoses": [ { "translation": [0, 0, 1.5] }, { "translation": [0, 0, 1] } ] },
-        "TrollSkin": { "bones": ["Root"], "bindPoses": [ { "rotation": [1, 0, 0, 0], "scale": [2, 2, 2] } ] }
+      "meshes": {
+        "Goblin": { "groups": [ { "positions": [0, 0, 0], "normals": [0, 0, 1], "boneIndices": [1, 0, 0, 0], "boneWeights": [1, 0, 0, 0] } ],
+                    "bones": ["Spine", "Hips"], "bindPoses": [ { "translation": [0, 0, 1.5] }, { "translation": [0, 0, 1] } ] },
+        "Troll": { "groups": [ { "positions": [0, 0, 0], "normals": [0, 0, 1], "boneIndices": [0, 0, 0, 0], "boneWeights": [1, 0, 0, 0] } ],
+                   "bones": ["Root"], "bindPoses": [ { "rotation": [1, 0, 0, 0], "scale": [2, 2, 2] } ] }
       },
       "animations": { "Walk": { "tracks": [
         { "node": "Hips", "property": "rotation", "times": [0, 1], "values": [0, 0, 0, 1, 0, 0, 1, 0] },
@@ -496,16 +556,17 @@ TEST_F(CpkgBuild, WritesSharedAssets)
     }
 
     ASSERT_EQ(reader.GetAssetCount(1), 3u);
-    EXPECT_EQ(reader.GetAssetType(1, 0), AssetType::MeshSkin);
-    EXPECT_EQ(reader.GetAssetName(1, 1), "TrollSkin");
+    EXPECT_EQ(reader.GetAssetType(1, 0), AssetType::MeshData);
+    EXPECT_EQ(reader.GetAssetName(1, 1), "Troll");
     EXPECT_EQ(reader.GetAssetType(1, 2), AssetType::Animation);
     {
         const CPayload payload(reader, 1, 0);
-        const CpkgMeshSkinData &skin = payload.Header<CpkgMeshSkinData>();
-        const std::span<const CpkgSpan<char>> bones = payload.Elements<CpkgMeshSkinData>(skin.Bones);
+        const CpkgMeshData &mesh = payload.Header<CpkgMeshData>();
+        const std::span<const CpkgSpan<char>> bones = payload.Elements<CpkgMeshData>(mesh.Bones);
         ASSERT_EQ(bones.size(), 2u);
-        EXPECT_EQ(payload.Text<CpkgMeshSkinData>(bones[0]), "Spine");
-        const std::span<const CpkgTransform> poses = payload.Elements<CpkgMeshSkinData>(skin.BindPoses);
+        EXPECT_EQ(payload.Text<CpkgMeshData>(bones[0]), "Spine");
+        EXPECT_EQ(payload.Elements<CpkgMeshData>(payload.Elements<CpkgMeshData>(mesh.Groups)[0].BoneIndices)[0].Index[0], 1u);
+        const std::span<const CpkgTransform> poses = payload.Elements<CpkgMeshData>(mesh.BindPoses);
         ASSERT_EQ(poses.size(), 2u);
         EXPECT_EQ(poses[0].Translation[2], 1.5f);
         EXPECT_EQ(poses[0].Rotation[3], 1.0f);
@@ -514,7 +575,7 @@ TEST_F(CpkgBuild, WritesSharedAssets)
     }
     {
         const CPayload payload(reader, 1, 1);
-        const std::span<const CpkgTransform> poses = payload.Elements<CpkgMeshSkinData>(payload.Header<CpkgMeshSkinData>().BindPoses);
+        const std::span<const CpkgTransform> poses = payload.Elements<CpkgMeshData>(payload.Header<CpkgMeshData>().BindPoses);
         ASSERT_EQ(poses.size(), 1u);
         EXPECT_EQ(poses[0].Rotation[0], 1.0f);
         EXPECT_EQ(poses[0].Rotation[3], 0.0f);
@@ -633,16 +694,19 @@ TEST_F(CpkgBuild, WritesBundleStructure)
   "bundles": [
     {
       "name": "Goblin",
-      "meshes": { "Body": { "groups": [ { "positions": [0, 0, 0], "normals": [0, 0, 1], "boneIndices": [0, 0, 0, 0], "boneWeights": [1, 0, 0, 0] } ] } },
-      "skins": { "Skin": { "bones": ["Hips"], "bindPoses": [ {} ] } },
+      "meshes": {
+        "Body": { "groups": [ { "positions": [0, 0, 0], "normals": [0, 0, 1], "boneIndices": [0, 0, 0, 0], "boneWeights": [1, 0, 0, 0] } ],
+                  "bones": ["Hips"], "bindPoses": [ {} ] },
+        "Hat": { "groups": [ { "positions": [0, 0, 0], "normals": [0, 0, 1] } ] }
+      },
       "nodes": [
         {
           "name": "Goblin", "mobility": "movable",
-          "meshInstances": [ { "mesh": "Body", "skin": "Skin" } ],
+          "meshInstances": [ { "mesh": "Body" } ],
           "children": [
             { "name": "Hips", "translation": [0, 0, 1], "children": [ { "name": "Hand_R", "rotation": [0, 0, 0, 1] } ] },
             { "name": "Eyes", "translation": [0.1, 0, 1.6],
-              "meshInstances": [ { "mesh": "Body", "skin": "Skin" }, { "mesh": "Body" } ],
+              "meshInstances": [ { "mesh": "Body" }, { "mesh": "Hat" } ],
               "camera": { "fovAngle": 1.2 },
               "light": { "type": "spot", "color": [1, 0.5, 0.25], "castsShadows": true } }
           ]
@@ -687,124 +751,112 @@ TEST_F(CpkgBuild, WritesBundleStructure)
         }
     };
 
-    // The shared assets, then the hierarchy in pre-order: a node, then its children. Then each
-    // kind of attachment in the order of its nodes.
-    expectAssets(0, {
-        { AssetType::MeshData, "Body" }, { AssetType::MeshSkin, "Skin" },
-        { AssetType::TransformNode, "Goblin" }, { AssetType::TransformNode, "Hips" }, { AssetType::TransformNode, "Hand_R" },
-        { AssetType::TransformNode, "Eyes" }, { AssetType::MeshInstance, "" }, { AssetType::MeshInstance, "" },
-        { AssetType::MeshInstance, "" }, { AssetType::Camera, "" }, { AssetType::Light, "" },
-    });
+    // The shared assets, then the template.
+    expectAssets(0, { { AssetType::MeshData, "Body" }, { AssetType::MeshData, "Hat" }, { AssetType::WorldObjectTemplate, "" } });
     {
-        const CPayload payload(reader, 0, 2);
-        const CpkgTransformNodeData &goblin = payload.Header<CpkgTransformNodeData>();
-        EXPECT_EQ(goblin.ParentIndex, -1);
-        EXPECT_EQ(goblin.Mobility, CpkgMobility::Movable);
-    }
-    {
+        // The hierarchy in pre-order: a node, then its children. Then each kind of attachment in
+        // the order of its nodes.
+        const CTemplate objectTemplate(reader, 0);
+        const std::span<const CpkgTemplateNode> nodes = objectTemplate.Nodes();
+        ASSERT_EQ(nodes.size(), 4u);
+        const char *names[] = { "Goblin", "Hips", "Hand_R", "Eyes" };
+        for (size_t i = 0; i < nodes.size(); ++i)
+            EXPECT_EQ(objectTemplate.Text(nodes[i].Name), names[i]) << i;
+        EXPECT_EQ(nodes[0].ParentIndex, -1);
+        EXPECT_EQ(nodes[0].Mobility, CpkgMobility::Movable);
+
         // A bone is a node, whose local transform is its rest transform.
-        const CPayload payload(reader, 0, 3);
-        const CpkgTransformNodeData &hips = payload.Header<CpkgTransformNodeData>();
-        EXPECT_EQ(hips.ParentIndex, 2);
-        EXPECT_EQ(hips.LocalTransform.Translation[2], 1.0f);
-    }
-    {
-        const CPayload payload(reader, 0, 4);
-        const CpkgTransformNodeData &hand = payload.Header<CpkgTransformNodeData>();
-        EXPECT_EQ(hand.ParentIndex, 3);
-        EXPECT_EQ(hand.Mobility, CpkgMobility::Static);
-        EXPECT_EQ(hand.LocalTransform.Rotation[3], 1.0f);
-    }
-    {
-        const CPayload payload(reader, 0, 5);
-        const CpkgTransformNodeData &eyes = payload.Header<CpkgTransformNodeData>();
-        EXPECT_EQ(eyes.ParentIndex, 2);
-        EXPECT_EQ(eyes.LocalTransform.Translation[2], 1.6f);
-    }
-    {
-        const int32_t nodes[] = { 2, 5, 5 };
-        for (uint32_t i = 0; i < 3; ++i)
+        EXPECT_EQ(nodes[1].ParentIndex, 0);
+        EXPECT_EQ(nodes[1].LocalTransform.Translation[2], 1.0f);
+        EXPECT_EQ(nodes[2].ParentIndex, 1);
+        EXPECT_EQ(nodes[2].Mobility, CpkgMobility::Static);
+        EXPECT_EQ(nodes[2].LocalTransform.Rotation[3], 1.0f);
+        EXPECT_EQ(nodes[3].ParentIndex, 0);
+        EXPECT_EQ(nodes[3].LocalTransform.Translation[2], 1.6f);
+
+        const std::span<const CpkgTemplateMeshInstance> instances = objectTemplate.MeshInstances();
+        ASSERT_EQ(instances.size(), 3u);
+        const int32_t owners[] = { 0, 3, 3 };
+        for (size_t i = 0; i < instances.size(); ++i)
         {
-            const CPayload payload(reader, 0, 6 + i);
-            const CpkgMeshInstanceData &instance = payload.Header<CpkgMeshInstanceData>();
-            EXPECT_EQ(instance.NodeIndex, nodes[i]) << i;
-            EXPECT_EQ(payload.Text<CpkgMeshInstanceData>(instance.MeshData), "Body") << i;
-            EXPECT_EQ(payload.Text<CpkgMeshInstanceData>(instance.Skin), i < 2 ? "Skin" : "") << i;
+            EXPECT_EQ(instances[i].NodeIndex, owners[i]) << i;
+            EXPECT_EQ(objectTemplate.Text(instances[i].MeshData), i < 2 ? "Body" : "Hat") << i;
         }
-    }
-    {
-        const CPayload payload(reader, 0, 9);
-        const CpkgCameraData &camera = payload.Header<CpkgCameraData>();
-        EXPECT_EQ(camera.NodeIndex, 5);
-        EXPECT_EQ(camera.FovAngle, 1.2f);
-        EXPECT_EQ(camera.NearClip, 0.1f);
-    }
-    {
-        const CPayload payload(reader, 0, 10);
-        const CpkgLightData &light = payload.Header<CpkgLightData>();
-        EXPECT_EQ(light.NodeIndex, 5);
-        EXPECT_EQ(light.Type, CpkgLightType::Spot);
-        EXPECT_EQ(light.Color[2], 0.25f);
-        EXPECT_EQ(light.Color[3], 1.0f);
-        EXPECT_EQ(light.Flags, CpkgLightFlags::Enabled | CpkgLightFlags::CastsShadows);
-        EXPECT_EQ(light.Range, 100.0f);
+
+        const std::span<const CpkgTemplateCamera> cameras = objectTemplate.Cameras();
+        ASSERT_EQ(cameras.size(), 1u);
+        EXPECT_EQ(cameras[0].NodeIndex, 3);
+        EXPECT_EQ(cameras[0].FovAngle, 1.2f);
+        EXPECT_EQ(cameras[0].NearClip, 0.1f);
+
+        const std::span<const CpkgTemplateLight> lights = objectTemplate.Lights();
+        ASSERT_EQ(lights.size(), 1u);
+        EXPECT_EQ(lights[0].NodeIndex, 3);
+        EXPECT_EQ(lights[0].Type, CpkgLightType::Spot);
+        EXPECT_EQ(lights[0].Color[2], 0.25f);
+        EXPECT_EQ(lights[0].Color[3], 1.0f);
+        EXPECT_EQ(lights[0].Flags, CpkgLightFlags::Enabled | CpkgLightFlags::CastsShadows);
+        EXPECT_EQ(lights[0].Range, 100.0f);
+
+        EXPECT_TRUE(objectTemplate.Placements().empty());
+        EXPECT_TRUE(objectTemplate.MeshFields().empty());
+        EXPECT_TRUE(objectTemplate.Clips().empty());
     }
 
     expectAssets(1, { { AssetType::MeshData, "Blade" } });
 
-    // The bundle's nodes, then its placements, each placement followed by the placements that
-    // attach into its nested instance; then the mesh fields attached to nodes, then the bundle's own.
-    expectAssets(2, {
-        { AssetType::TransformNode, "Fire" }, { AssetType::Placement, "Lamp" }, { AssetType::Placement, "Goblin1" },
-        { AssetType::Placement, "Sword1" }, { AssetType::Placement, "" },
-        { AssetType::MeshField, "" }, { AssetType::MeshField, "Grass" },
-    });
+    expectAssets(2, { { AssetType::WorldObjectTemplate, "" } });
     {
-        const CPayload payload(reader, 2, 1);
-        const CpkgPlacementData &lamp = payload.Header<CpkgPlacementData>();
+        const CTemplate objectTemplate(reader, 2);
+        ASSERT_EQ(objectTemplate.Nodes().size(), 1u);
+        EXPECT_EQ(objectTemplate.Text(objectTemplate.Nodes()[0].Name), "Fire");
+
+        // The placements, each followed by the placements that attach into its nested instance.
+        const std::span<const CpkgPlacement> placements = objectTemplate.Placements();
+        ASSERT_EQ(placements.size(), 4u);
+        const char *names[] = { "Lamp", "Goblin1", "Sword1", "" };
+        for (size_t i = 0; i < placements.size(); ++i)
+            EXPECT_EQ(objectTemplate.Text(placements[i].Name), names[i]) << i;
+
+        const CpkgPlacement &lamp = placements[0];
         EXPECT_EQ(lamp.NodeIndex, 0);
         EXPECT_EQ(lamp.PlacementIndex, -1);
         EXPECT_EQ(lamp.TargetNode.Count, 0u);
         EXPECT_EQ(lamp.Mobility, CpkgMobility::Static);
-        EXPECT_EQ(payload.Text<CpkgPlacementData>(lamp.Bundle), "Levels/Sword");
+        EXPECT_EQ(objectTemplate.Text(lamp.Bundle), "Levels/Sword");
         EXPECT_EQ(lamp.Transform.Translation[2], 2.0f);
-    }
-    {
-        const CPayload payload(reader, 2, 2);
-        const CpkgPlacementData &goblin = payload.Header<CpkgPlacementData>();
+
+        const CpkgPlacement &goblin = placements[1];
         EXPECT_EQ(goblin.NodeIndex, -1);
         EXPECT_EQ(goblin.Mobility, CpkgMobility::Movable);
         EXPECT_EQ(goblin.Transform.Translation[0], 12.0f);
-    }
-    {
+
         // A placement in a placement's placements attaches into its nested instance.
-        const CPayload payload(reader, 2, 3);
-        const CpkgPlacementData &sword = payload.Header<CpkgPlacementData>();
+        const CpkgPlacement &sword = placements[2];
         EXPECT_EQ(sword.NodeIndex, -1);
-        EXPECT_EQ(sword.PlacementIndex, 2);
-        EXPECT_EQ(payload.Text<CpkgPlacementData>(sword.TargetNode), "Hand_R");
+        EXPECT_EQ(sword.PlacementIndex, 1);
+        EXPECT_EQ(objectTemplate.Text(sword.TargetNode), "Hand_R");
         EXPECT_NEAR(sword.Transform.Rotation[2], 0.70710678f, 1e-6f);
         EXPECT_NEAR(sword.Transform.Rotation[3], 0.70710678f, 1e-6f);
-    }
-    {
-        const CPayload trees(reader, 2, 4);
-        EXPECT_EQ(trees.Header<CpkgPlacementData>().NodeIndex, -1);
-        EXPECT_EQ(trees.Text<CpkgPlacementData>(trees.Header<CpkgPlacementData>().Bundle), "Others/Trees");
-    }
-    {
-        const CPayload payload(reader, 2, 5);
-        const CpkgMeshFieldData &fire = payload.Header<CpkgMeshFieldData>();
+
+        EXPECT_EQ(placements[3].NodeIndex, -1);
+        EXPECT_EQ(objectTemplate.Text(placements[3].Bundle), "Others/Trees");
+
+        // The mesh fields attached to nodes, then the bundle's own.
+        const std::span<const CpkgMeshField> fields = objectTemplate.MeshFields();
+        ASSERT_EQ(fields.size(), 2u);
+        const CpkgMeshField &fire = fields[0];
+        EXPECT_EQ(objectTemplate.Text(fire.Name), "");
         EXPECT_EQ(fire.NodeIndex, 0);
         EXPECT_EQ(fire.CullDistance, 0.0f);
-        EXPECT_EQ(payload.Text<CpkgMeshFieldData>(fire.MeshData), "Sword/Blade");
-        const std::span<const CpkgTransform> transforms = payload.Elements<CpkgMeshFieldData>(fire.Transforms);
+        EXPECT_EQ(objectTemplate.Text(fire.MeshData), "Sword/Blade");
+        const std::span<const CpkgTransform> transforms = objectTemplate.Elements(fire.Transforms);
         ASSERT_EQ(transforms.size(), 2u);
         EXPECT_EQ(transforms[1].Translation[0], 1.0f);
         EXPECT_EQ(transforms[1].Scale[0], 1.0f);
-    }
-    {
-        const CPayload payload(reader, 2, 6);
-        const CpkgMeshFieldData &grass = payload.Header<CpkgMeshFieldData>();
+
+        const CpkgMeshField &grass = fields[1];
+        EXPECT_EQ(objectTemplate.Text(grass.Name), "Grass");
         EXPECT_EQ(grass.NodeIndex, -1);
         EXPECT_EQ(grass.CullDistance, 60.0f);
     }
@@ -864,11 +916,9 @@ TEST_F(CpkgBuild, WritesClipsAndWorlds)
     ASSERT_EQ(reader.Open("levels.cpkg"), CpkgResult::Success);
     ASSERT_EQ(reader.GetBundleCount(), 3u);
 
-    // Animations come first, as shared assets, and clips follow the attachments, in source order.
+    // Animations come first, as shared assets, then the template, whose clips are in source order.
     const std::pair<AssetType, std::string_view> door[] = {
-        { AssetType::Animation, "Swing.anim" }, { AssetType::Animation, "Fixed.anim" }, { AssetType::TransformNode, "Frame" },
-        { AssetType::TransformNode, "Hinge" }, { AssetType::TransformNode, "Panel" }, { AssetType::AnimationClip, "Swing" },
-        { AssetType::AnimationClip, "Fixed" }, { AssetType::AnimationClip, "Remote" },
+        { AssetType::Animation, "Swing.anim" }, { AssetType::Animation, "Fixed.anim" }, { AssetType::WorldObjectTemplate, "" },
     };
     ASSERT_EQ(reader.GetAssetCount(0), std::size(door));
     for (uint32_t i = 0; i < std::size(door); ++i)
@@ -891,18 +941,22 @@ TEST_F(CpkgBuild, WritesClipsAndWorlds)
         EXPECT_EQ(CPayload(reader, 0, 1).Header<CpkgAnimationData>().Duration, 4.0f);
     }
     {
-        const CPayload swing(reader, 0, 5);
-        EXPECT_EQ(swing.Text<CpkgAnimationClipData>(swing.Header<CpkgAnimationClipData>().Animation), "Swing.anim");
-        const CPayload remote(reader, 0, 7);
-        EXPECT_EQ(remote.Text<CpkgAnimationClipData>(remote.Header<CpkgAnimationClipData>().Animation), "Others/Rigs/Wave");
+        const CTemplate objectTemplate(reader, 0);
+        const std::span<const CpkgAnimationClip> clips = objectTemplate.Clips();
+        ASSERT_EQ(clips.size(), 3u);
+        EXPECT_EQ(objectTemplate.Text(clips[0].Name), "Swing");
+        EXPECT_EQ(objectTemplate.Text(clips[0].Animation), "Swing.anim");
+        EXPECT_EQ(objectTemplate.Text(clips[1].Name), "Fixed");
+        EXPECT_EQ(objectTemplate.Text(clips[2].Name), "Remote");
+        EXPECT_EQ(objectTemplate.Text(clips[2].Animation), "Others/Rigs/Wave");
     }
 
     // The world settings come last.
-    ASSERT_EQ(reader.GetAssetCount(1), 4u);
-    EXPECT_EQ(reader.GetAssetType(1, 2), AssetType::Camera);
-    EXPECT_EQ(reader.GetAssetType(1, 3), AssetType::WorldSettings);
+    ASSERT_EQ(reader.GetAssetCount(1), 3u);
+    EXPECT_EQ(reader.GetAssetType(1, 1), AssetType::WorldObjectTemplate);
+    EXPECT_EQ(reader.GetAssetType(1, 2), AssetType::WorldSettings);
     {
-        const CPayload payload(reader, 1, 3);
+        const CPayload payload(reader, 1, 2);
         const CpkgWorldSettingsData &world = payload.Header<CpkgWorldSettingsData>();
         const std::span<const CpkgWorldRegionRef> regions = payload.Elements<CpkgWorldSettingsData>(world.Regions);
         ASSERT_EQ(regions.size(), 2u);
@@ -913,7 +967,7 @@ TEST_F(CpkgBuild, WritesClipsAndWorlds)
         ASSERT_EQ(skyboxes.size(), 2u);
         EXPECT_EQ(payload.Text<CpkgWorldSettingsData>(skyboxes[1]), "Others/Skies/Night");
         EXPECT_EQ(world.DefaultSkybox, 1);
-        EXPECT_EQ(world.ActiveCameraIndex, 2);
+        EXPECT_EQ(world.ActiveCameraIndex, 0);
         EXPECT_EQ(world.BackgroundColor[2], 0.3f);
     }
     {
@@ -998,16 +1052,19 @@ TEST_F(CpkgBuild, ReportsBundleStructureErrors)
   "bundles": [
     {
       "name": "Goblin",
-      "skins": {
-        "Skin": { "bones": ["Root", "Hips", "Spot"], "bindPoses": [ {}, {}, {} ] },
-        "Tail": { "bones": ["Loop"], "bindPoses": [ {} ] }
+      "materials": { "Skin": {} },
+      "meshes": {
+        "Body": { "groups": [ { "positions": [0, 0, 0], "normals": [0, 0, 1] } ] },
+        "Rigged": { "groups": [ { "positions": [0, 0, 0], "normals": [0, 0, 1], "boneIndices": [0, 0, 0, 0], "boneWeights": [1, 0, 0, 0] } ],
+                    "bones": ["Root", "Hips", "Spot"], "bindPoses": [ {}, {}, {} ] },
+        "Tail": { "groups": [ { "positions": [0, 0, 0], "normals": [0, 0, 1], "boneIndices": [0, 0, 0, 0], "boneWeights": [1, 0, 0, 0] } ],
+                  "bones": ["Loop"], "bindPoses": [ {} ] }
       },
-      "meshes": { "Body": { "groups": [ { "positions": [0, 0, 0], "normals": [0, 0, 1] } ] } },
       "nodes": [
         { "name": "Root" },
         { "name": "Body", "children": [ { "name": "Neck" } ] },
-        { "name": "Rig", "meshInstances": [ { "mesh": "Body", "skin": "Skin" } ], "children": [ { "rotation": [0, 0, 0, 0] } ] },
-        { "name": "Plain", "meshInstances": [ { "mesh": "Skin", "skin": "Tail" } ] }
+        { "name": "Rig", "meshInstances": [ { "mesh": "Rigged" } ], "children": [ { "rotation": [0, 0, 0, 0] } ] },
+        { "name": "Plain", "meshInstances": [ { "mesh": "Skin" }, { "mesh": "Tail" } ] }
       ],
       "placements": [ { "name": "Spot", "bundle": "Goblin" }, { "bundle": "Arena" }, { "bundle": "Nowhere" }, { "bundle": "Levels/Camp" } ],
       "meshFields": [ { "mesh": "Skin", "transforms": [ { "rotation": [0, 0, 0.7071, 0.7071] } ] } ]
@@ -1025,7 +1082,7 @@ TEST_F(CpkgBuild, ReportsBundleStructureErrors)
         ] },
         { "bundle": "Others/Goblin", "placements": [ { "bundle": "Sword", "node": "Anything" } ] }
       ],
-      "nodes": [ { "name": "Fire", "meshInstances": [ { "mesh": "Goblin/Body", "skin": "Goblin/Tail" } ] } ]
+      "nodes": [ { "name": "Fire", "meshInstances": [ { "mesh": "Goblin/Tail" } ] } ]
     },
     { "name": "Sword" },
     { "name": "Arena", "world": {} }
@@ -1037,25 +1094,25 @@ TEST_F(CpkgBuild, ReportsBundleStructureErrors)
     EXPECT_TRUE(MatchesSchema(CanvasSchema::PackageSource, "levels.cpkg.json"));
     EXPECT_EQ(result.Status, CpkgTool::kExitError);
     EXPECT_EQ(result.Err,
-        "levels.cpkg.json:14:19: error: the bundle already uses the name \"Body\" [/bundles/0/nodes/1/name]\n"
-        "levels.cpkg.json:15:71: error: the skin's bone \"Hips\" names no node of the bundle [/bundles/0/nodes/2/meshInstances/0/skin]\n"
-        "levels.cpkg.json:15:71: error: the skin's bone \"Spot\" names a placement, not a node [/bundles/0/nodes/2/meshInstances/0/skin]\n"
-        "levels.cpkg.json:15:111: error: expected a unit quaternion; its squared length is 0 [/bundles/0/nodes/2/children/0/rotation]\n"
-        "levels.cpkg.json:16:57: error: \"Skin\" is a skin, not a mesh [/bundles/0/nodes/3/meshInstances/0/mesh]\n"
-        "levels.cpkg.json:16:73: error: the skin's bone \"Loop\" names no node of the bundle [/bundles/0/nodes/3/meshInstances/0/skin]\n"
-        "levels.cpkg.json:18:51: error: the bundle places itself [/bundles/0/placements/0/bundle]\n"
-        "levels.cpkg.json:18:75: error: \"Arena\" is a world bundle, which a bundle path cannot name [/bundles/0/placements/1/bundle]\n"
-        "levels.cpkg.json:18:98: error: the package has no bundle \"Nowhere\" [/bundles/0/placements/2/bundle]\n"
-        "levels.cpkg.json:18:123: error: \"Levels/Camp\" places this bundle, directly or through the bundles it places [/bundles/0/placements/3/bundle]\n"
-        "levels.cpkg.json:19:33: error: \"Skin\" is a skin, not a mesh [/bundles/0/meshFields/0/mesh]\n"
-        "levels.cpkg.json:19:71: error: expected a unit quaternion; its squared length is 0.999981 [/bundles/0/meshFields/0/transforms/0/rotation]\n"
-        "levels.cpkg.json:24:34: error: \"Goblin\" places this bundle, directly or through the bundles it places [/bundles/1/placements/0/bundle]\n"
-        "levels.cpkg.json:25:40: error: the bundle \"Goblin\" has no node \"Hand\" [/bundles/1/placements/0/placements/0/node]\n"
-        "levels.cpkg.json:26:40: error: \"Spot\" of the bundle \"Goblin\" is a placement, not a node [/bundles/1/placements/0/placements/1/node]\n"
-        "levels.cpkg.json:27:40: error: \"Rig\" of the bundle \"Goblin\" is a node, not a placement [/bundles/1/placements/0/placements/2/node]\n"
-        "levels.cpkg.json:29:40: error: the bundle \"Goblin\" has no placement \"Nowhere\" [/bundles/1/placements/0/placements/4/node]\n"
-        "levels.cpkg.json:30:109: error: the bundle \"Sword\" has no node \"Hilt\" [/bundles/1/placements/0/placements/5/placements/0/node]\n"
-        "levels.cpkg.json:34:88: error: the skin's bone \"Loop\" names a placement, not a node [/bundles/1/nodes/0/meshInstances/0/skin]\n");
+        "levels.cpkg.json:17:19: error: the bundle already uses the name \"Body\" [/bundles/0/nodes/1/name]\n"
+        "levels.cpkg.json:18:55: error: the mesh's bone \"Hips\" names no node of the bundle [/bundles/0/nodes/2/meshInstances/0/mesh]\n"
+        "levels.cpkg.json:18:55: error: the mesh's bone \"Spot\" names a placement, not a node [/bundles/0/nodes/2/meshInstances/0/mesh]\n"
+        "levels.cpkg.json:18:97: error: expected a unit quaternion; its squared length is 0 [/bundles/0/nodes/2/children/0/rotation]\n"
+        "levels.cpkg.json:19:57: error: \"Skin\" is a material, not a mesh [/bundles/0/nodes/3/meshInstances/0/mesh]\n"
+        "levels.cpkg.json:19:77: error: the mesh's bone \"Loop\" names no node of the bundle [/bundles/0/nodes/3/meshInstances/1/mesh]\n"
+        "levels.cpkg.json:21:51: error: the bundle places itself [/bundles/0/placements/0/bundle]\n"
+        "levels.cpkg.json:21:75: error: \"Arena\" is a world bundle, which a bundle path cannot name [/bundles/0/placements/1/bundle]\n"
+        "levels.cpkg.json:21:98: error: the package has no bundle \"Nowhere\" [/bundles/0/placements/2/bundle]\n"
+        "levels.cpkg.json:21:123: error: \"Levels/Camp\" places this bundle, directly or through the bundles it places [/bundles/0/placements/3/bundle]\n"
+        "levels.cpkg.json:22:33: error: \"Skin\" is a material, not a mesh [/bundles/0/meshFields/0/mesh]\n"
+        "levels.cpkg.json:22:71: error: expected a unit quaternion; its squared length is 0.999981 [/bundles/0/meshFields/0/transforms/0/rotation]\n"
+        "levels.cpkg.json:27:34: error: \"Goblin\" places this bundle, directly or through the bundles it places [/bundles/1/placements/0/bundle]\n"
+        "levels.cpkg.json:28:40: error: the bundle \"Goblin\" has no node \"Hand\" [/bundles/1/placements/0/placements/0/node]\n"
+        "levels.cpkg.json:29:40: error: \"Spot\" of the bundle \"Goblin\" is a placement, not a node [/bundles/1/placements/0/placements/1/node]\n"
+        "levels.cpkg.json:30:40: error: \"Rig\" of the bundle \"Goblin\" is a node, not a placement [/bundles/1/placements/0/placements/2/node]\n"
+        "levels.cpkg.json:32:40: error: the bundle \"Goblin\" has no placement \"Nowhere\" [/bundles/1/placements/0/placements/4/node]\n"
+        "levels.cpkg.json:33:109: error: the bundle \"Sword\" has no node \"Hilt\" [/bundles/1/placements/0/placements/5/placements/0/node]\n"
+        "levels.cpkg.json:37:65: error: the mesh's bone \"Loop\" names a placement, not a node [/bundles/1/nodes/0/meshInstances/0/mesh]\n");
 }
 
 //------------------------------------------------------------------------------------------------
@@ -1078,14 +1135,18 @@ TEST_F(CpkgBuild, ReportsValidationErrorsInDocumentOrder)
       "meshes": {
         "Tri": { "topology": "patchList4CP", "bounds": { "min": [0, 0, 1], "max": [1, 1, 0] },
                  "groups": [ { "material": "Plastic", "positions": [0, 0, 0, 1, 0, 0], "normals": [0, 0, 1], "boneWeights": [1, 0, 0, 0, 0.75, 0.5, 0, 0] },
-                             { "positions": [], "normals": [] } ] }
+                             { "positions": [], "normals": [] } ],
+                 "bones": ["Hips"], "bindPoses": [ {} ] }
       }
     },
     {
       "name": "Rig",
-      "skins": {
-        "Skin": { "bones": ["Hips", "Hips"], "bindPoses": [ {} ] },
-        "Borrowed": { "bones": ["Root"], "bindPoses": [ { "rotation": [0, 0, 0, 0] } ] }
+      "meshes": {
+        "Doubled": { "groups": [ { "positions": [0, 0, 0], "normals": [0, 0, 1], "boneIndices": [0, 0, 2, 3], "boneWeights": [0.5, 0, 0.5, 0] } ],
+                     "bones": ["Hips", "Hips"], "bindPoses": [ {} ] },
+        "Borrowed": { "groups": [ { "positions": [0, 0, 0], "normals": [0, 0, 1], "boneIndices": [0, 0, 0, 0], "boneWeights": [1, 0, 0, 0] } ],
+                      "bones": ["Root"], "bindPoses": [ { "rotation": [0, 0, 0, 0] } ] },
+        "Loose": { "groups": [ { "positions": [0, 0, 0], "normals": [0, 0, 1], "boneIndices": [0, 0, 0, 0] } ] }
       },
       "animations": { "Walk": { "tracks": [
         { "node": "Hips", "property": "rotation", "times": [1, 0], "values": [0, 0, 0, 1, 0, 0, 0, 0] },
@@ -1108,24 +1169,26 @@ TEST_F(CpkgBuild, ReportsValidationErrorsInDocumentOrder)
         "levels.cpkg.json:9:99: error: the package has no bundle \"Missing\" [/bundles/0/skyboxes/Night/image]\n"
         "levels.cpkg.json:11:56: error: expected \"min\" <= \"max\" on every axis [/bundles/0/meshes/Tri/bounds]\n"
         "levels.cpkg.json:12:30: error: a group of a \"patchList4CP\" mesh needs \"uv0\" [/bundles/0/meshes/Tri/groups/0]\n"
-        "levels.cpkg.json:12:30: error: a group of a skinned mesh needs \"boneIndices\" and \"boneWeights\" [/bundles/0/meshes/Tri/groups/0]\n"
+        "levels.cpkg.json:12:30: error: a group of a mesh with \"bones\" needs \"boneIndices\" and \"boneWeights\" [/bundles/0/meshes/Tri/groups/0]\n"
         "levels.cpkg.json:12:44: error: the bundle has no asset \"Plastic\" [/bundles/0/meshes/Tri/groups/0/material]\n"
         "levels.cpkg.json:12:99: error: expected 2 vertices, as \"positions\" holds; found 1 [/bundles/0/meshes/Tri/groups/0/normals]\n"
         "levels.cpkg.json:12:125: error: expected bone weights of at least 0 with a sum of at most 1; vertex 1's weights sum to 1.25 [/bundles/0/meshes/Tri/groups/0/boneWeights]\n"
         "levels.cpkg.json:13:30: error: a group of a \"patchList4CP\" mesh needs \"uv0\" [/bundles/0/meshes/Tri/groups/1]\n"
-        "levels.cpkg.json:13:30: error: a group of a skinned mesh needs \"boneIndices\" and \"boneWeights\" [/bundles/0/meshes/Tri/groups/1]\n"
+        "levels.cpkg.json:13:30: error: a group of a mesh with \"bones\" needs \"boneIndices\" and \"boneWeights\" [/bundles/0/meshes/Tri/groups/1]\n"
         "levels.cpkg.json:13:45: error: expected at least one vertex [/bundles/0/meshes/Tri/groups/1/positions]\n"
-        "levels.cpkg.json:19:37: error: the skin already has a bone named \"Hips\" [/bundles/1/skins/Skin/bones/1]\n"
-        "levels.cpkg.json:19:59: error: expected 2 bind poses, one per bone; found 1 [/bundles/1/skins/Skin/bindPoses]\n"
-        "levels.cpkg.json:20:71: error: expected a unit quaternion; its squared length is 0 [/bundles/1/skins/Borrowed/bindPoses/0/rotation]\n"
-        "levels.cpkg.json:23:60: error: expected nondecreasing times; key 1 is earlier than key 0 [/bundles/1/animations/Walk/tracks/0/times]\n"
-        "levels.cpkg.json:23:78: error: expected unit quaternions; key 1 has squared length 0 [/bundles/1/animations/Walk/tracks/0/values]\n"
-        "levels.cpkg.json:24:9: error: a track with a \"cubic\" key needs \"tangents\" [/bundles/1/animations/Walk/tracks/1]\n"
-        "levels.cpkg.json:24:19: error: the animation already has a \"rotation\" track for \"Hips\" [/bundles/1/animations/Walk/tracks/1/node]\n"
-        "levels.cpkg.json:24:75: error: expected 4 numbers, 4 for each of 1 key; found 5 [/bundles/1/animations/Walk/tracks/1/values]\n"
-        "levels.cpkg.json:24:109: error: expected 1 interpolation, one per key; found 2 [/bundles/1/animations/Walk/tracks/1/interpolation]\n"
-        "levels.cpkg.json:25:57: error: expected at least one key [/bundles/1/animations/Walk/tracks/2/times]\n"
-        "levels.cpkg.json:25:87: error: expected no tangents, since no key is \"cubic\"; found 3 [/bundles/1/animations/Walk/tracks/2/tangents]\n"
+        "levels.cpkg.json:20:97: error: expected the bone index of each weighted influence to be less than the mesh's 2 bones; vertex 0 uses bone 2 [/bundles/1/meshes/Doubled/groups/0/boneIndices]\n"
+        "levels.cpkg.json:21:40: error: the mesh already has a bone named \"Hips\" [/bundles/1/meshes/Doubled/bones/1]\n"
+        "levels.cpkg.json:21:62: error: expected 2 bind poses, one per bone; found 1 [/bundles/1/meshes/Doubled/bindPoses]\n"
+        "levels.cpkg.json:23:71: error: expected a unit quaternion; its squared length is 0 [/bundles/1/meshes/Borrowed/bindPoses/0/rotation]\n"
+        "levels.cpkg.json:24:32: error: a group with \"boneIndices\" or \"boneWeights\" needs its mesh to have \"bones\" [/bundles/1/meshes/Loose/groups/0]\n"
+        "levels.cpkg.json:27:60: error: expected nondecreasing times; key 1 is earlier than key 0 [/bundles/1/animations/Walk/tracks/0/times]\n"
+        "levels.cpkg.json:27:78: error: expected unit quaternions; key 1 has squared length 0 [/bundles/1/animations/Walk/tracks/0/values]\n"
+        "levels.cpkg.json:28:9: error: a track with a \"cubic\" key needs \"tangents\" [/bundles/1/animations/Walk/tracks/1]\n"
+        "levels.cpkg.json:28:19: error: the animation already has a \"rotation\" track for \"Hips\" [/bundles/1/animations/Walk/tracks/1/node]\n"
+        "levels.cpkg.json:28:75: error: expected 4 numbers, 4 for each of 1 key; found 5 [/bundles/1/animations/Walk/tracks/1/values]\n"
+        "levels.cpkg.json:28:109: error: expected 1 interpolation, one per key; found 2 [/bundles/1/animations/Walk/tracks/1/interpolation]\n"
+        "levels.cpkg.json:29:57: error: expected at least one key [/bundles/1/animations/Walk/tracks/2/times]\n"
+        "levels.cpkg.json:29:87: error: expected no tangents, since no key is \"cubic\"; found 3 [/bundles/1/animations/Walk/tracks/2/tangents]\n"
         "parts.cbundle.json:3:23: error: the package already has a bundle named \"Looks\" [/bundle/name]\n"
         "parts.cbundle.json:3:82: error: the bundle has no asset \"Sky\" [/bundle/materials/Steel/textures/normal]\n"
         "parts.cbundle.json:3:107: error: the bundle already uses the name \"Steel\" [/bundle/meshes/Steel]\n"
@@ -1446,18 +1509,19 @@ TEST_F(CpkgBuild, ImportsNodes)
         ASSERT_EQ(result.Err, "") << folded;
         CCpkgReader reader;
         ASSERT_EQ(reader.Open("levels.cpkg"), CpkgResult::Success);
-        const uint32_t root = AssetIndex(reader, 0, "Root");
-        const uint32_t body = AssetIndex(reader, 0, "Body");
-        const uint32_t lamp = AssetIndex(reader, 0, "Lamp");
-        const uint32_t eye = AssetIndex(reader, 0, "Camera1");
-        const uint32_t grip = AssetIndex(reader, 0, "Grip");
-        const uint32_t count = reader.GetAssetCount(0);
+        const CTemplate objectTemplate(reader, 0);
+        const std::span<const CpkgTemplateNode> nodes = objectTemplate.Nodes();
+        const int32_t root = objectTemplate.Find(nodes, "Root");
+        const int32_t body = objectTemplate.Find(nodes, "Body");
+        const int32_t lamp = objectTemplate.Find(nodes, "Lamp");
+        const int32_t eye = objectTemplate.Find(nodes, "Camera1");
+        const int32_t grip = objectTemplate.Find(nodes, "Grip");
+        const int32_t count = int32_t(nodes.size());
         ASSERT_TRUE(root < count && body < count && lamp < count && eye < count && grip < count) << folded;
 
         {
-            const CPayload payload(reader, 0, body);
-            const CpkgTransformNodeData &node = payload.Header<CpkgTransformNodeData>();
-            EXPECT_EQ(node.ParentIndex, int32_t(root));
+            const CpkgTemplateNode &node = nodes[size_t(body)];
+            EXPECT_EQ(node.ParentIndex, root);
             EXPECT_EQ(node.Mobility, CpkgMobility::Movable);
             const CpkgTransform &transform = node.LocalTransform;
             const float translation[] = { 0.0f, 0.0f, 2.0f };
@@ -1471,30 +1535,27 @@ TEST_F(CpkgBuild, ImportsNodes)
                 EXPECT_NEAR(transform.Rotation[i], rotation[i], 1e-5f) << folded << i;
         }
         {
-            const CPayload payload(reader, 0, lamp);
-            const CpkgTransformNodeData &node = payload.Header<CpkgTransformNodeData>();
-            EXPECT_EQ(node.ParentIndex, int32_t(body));
+            const CpkgTemplateNode &node = nodes[size_t(lamp)];
+            EXPECT_EQ(node.ParentIndex, body);
             EXPECT_NEAR(node.LocalTransform.Translation[0], 1.0f, 1e-5f) << folded;
-            EXPECT_EQ(CPayload(reader, 0, grip).Header<CpkgTransformNodeData>().ParentIndex, int32_t(body));
+            EXPECT_EQ(nodes[size_t(grip)].ParentIndex, body);
         }
         {
             const CPayload payload(reader, 0, AssetIndex(reader, 0, "Body.mesh"));
             EXPECT_NEAR(payload.Header<CpkgMeshData>().LocalBounds.Max[2], 1.0f, 1e-5f) << folded;
         }
 
-        const uint32_t instance = AttachedIndex<CpkgMeshInstanceData>(reader, 0, AssetType::MeshInstance, body);
-        ASSERT_LT(instance, count);
-        {
-            const CPayload payload(reader, 0, instance);
-            EXPECT_EQ(payload.Text<CpkgMeshInstanceData>(payload.Header<CpkgMeshInstanceData>().MeshData), "Body.mesh");
-        }
+        const std::span<const CpkgTemplateMeshInstance> instances = objectTemplate.MeshInstances();
+        const int32_t instance = CTemplate::Attached(instances, body);
+        ASSERT_LT(size_t(instance), instances.size());
+        EXPECT_EQ(objectTemplate.Text(instances[size_t(instance)].MeshData), "Body.mesh");
 
         // The edit sets the light's intensity, and keeps the rest of what the file gives it.
-        const uint32_t light = AttachedIndex<CpkgLightData>(reader, 0, AssetType::Light, lamp);
-        ASSERT_LT(light, count);
+        const std::span<const CpkgTemplateLight> lights = objectTemplate.Lights();
+        const int32_t light = CTemplate::Attached(lights, lamp);
+        ASSERT_LT(size_t(light), lights.size());
         {
-            const CPayload payload(reader, 0, light);
-            const CpkgLightData &data = payload.Header<CpkgLightData>();
+            const CpkgTemplateLight &data = lights[size_t(light)];
             EXPECT_EQ(data.Type, CpkgLightType::Point);
             EXPECT_EQ(data.Intensity, 2.0f);
             EXPECT_EQ(data.Color[1], 0.5f);
@@ -1502,11 +1563,11 @@ TEST_F(CpkgBuild, ImportsNodes)
 
         // The camera's clip planes are distances, converted to meters, and its vertical field of
         // view is in radians.
-        const uint32_t camera = AttachedIndex<CpkgCameraData>(reader, 0, AssetType::Camera, eye);
-        ASSERT_LT(camera, count);
+        const std::span<const CpkgTemplateCamera> cameras = objectTemplate.Cameras();
+        const int32_t camera = CTemplate::Attached(cameras, eye);
+        ASSERT_LT(size_t(camera), cameras.size());
         {
-            const CPayload payload(reader, 0, camera);
-            const CpkgCameraData &data = payload.Header<CpkgCameraData>();
+            const CpkgTemplateCamera &data = cameras[size_t(camera)];
             EXPECT_NEAR(data.NearClip, 0.1f, 1e-6f) << folded;
             EXPECT_NEAR(data.FarClip, 10.0f, 1e-5f) << folded;
             EXPECT_NEAR(data.FovAngle, 1.04719755f, 1e-5f);
@@ -1515,7 +1576,7 @@ TEST_F(CpkgBuild, ImportsNodes)
 }
 
 //------------------------------------------------------------------------------------------------
-TEST_F(CpkgBuild, ImportsBonesAndSkins)
+TEST_F(CpkgBuild, ImportsBonesAndSkinnedMeshes)
 {
     WriteText("goblin.fbx", SkinnedFbx());
     WriteText("levels.cpkg.json", R"({
@@ -1526,7 +1587,7 @@ TEST_F(CpkgBuild, ImportsBonesAndSkins)
       "name": "Goblin",
       "imports": [
         { "file": "goblin.fbx" },
-        { "file": "goblin.fbx", "nodes": false, "names": { "meshes": "B_{name}.mesh", "skins": "B_{name}.skin" } }
+        { "file": "goblin.fbx", "nodes": false, "names": { "meshes": "B_{name}.mesh" } }
       ]
     }
   ]
@@ -1541,55 +1602,43 @@ TEST_F(CpkgBuild, ImportsBonesAndSkins)
     // A bone builds a node, whose local transform is its rest transform, where the skin bound
     // it, and content on a bone is under its node. A bone that is a root node of the file builds
     // a root node.
-    const uint32_t armature = AssetIndex(reader, 0, "Armature");
-    const uint32_t hips = AssetIndex(reader, 0, "Hips");
-    const uint32_t hand = AssetIndex(reader, 0, "Hand");
-    const uint32_t sword = AssetIndex(reader, 0, "Sword");
-    const uint32_t tail = AssetIndex(reader, 0, "Tail");
-    const uint32_t body = AssetIndex(reader, 0, "Body");
-    ASSERT_TRUE(armature < count && hips < count && hand < count && sword < count && tail < count && body < count);
-    {
-        const CPayload payload(reader, 0, hips);
-        const CpkgTransformNodeData &node = payload.Header<CpkgTransformNodeData>();
-        EXPECT_EQ(node.ParentIndex, int32_t(armature));
-        EXPECT_NEAR(node.LocalTransform.Translation[2], 1.0f, 1e-6f);
-    }
-    {
-        const CPayload payload(reader, 0, hand);
-        const CpkgTransformNodeData &node = payload.Header<CpkgTransformNodeData>();
-        EXPECT_EQ(node.ParentIndex, int32_t(hips));
-        EXPECT_NEAR(node.LocalTransform.Translation[0], 0.5f, 1e-6f);
-    }
-    {
-        const CPayload payload(reader, 0, sword);
-        const CpkgTransformNodeData &node = payload.Header<CpkgTransformNodeData>();
-        EXPECT_EQ(node.ParentIndex, int32_t(hand));
-        EXPECT_NEAR(node.LocalTransform.Translation[1], 0.25f, 1e-6f);
-    }
-    {
-        const CPayload payload(reader, 0, tail);
-        EXPECT_EQ(payload.Header<CpkgTransformNodeData>().ParentIndex, -1);
-    }
+    const CTemplate objectTemplate(reader, 0);
+    const std::span<const CpkgTemplateNode> tree = objectTemplate.Nodes();
+    const int32_t armature = objectTemplate.Find(tree, "Armature");
+    const int32_t hips = objectTemplate.Find(tree, "Hips");
+    const int32_t hand = objectTemplate.Find(tree, "Hand");
+    const int32_t sword = objectTemplate.Find(tree, "Sword");
+    const int32_t tail = objectTemplate.Find(tree, "Tail");
+    const int32_t body = objectTemplate.Find(tree, "Body");
+    const int32_t nodeCount = int32_t(tree.size());
+    ASSERT_TRUE(armature < nodeCount && hips < nodeCount && hand < nodeCount && sword < nodeCount && tail < nodeCount && body < nodeCount);
+    EXPECT_EQ(tree[size_t(hips)].ParentIndex, armature);
+    EXPECT_NEAR(tree[size_t(hips)].LocalTransform.Translation[2], 1.0f, 1e-6f);
+    EXPECT_EQ(tree[size_t(hand)].ParentIndex, hips);
+    EXPECT_NEAR(tree[size_t(hand)].LocalTransform.Translation[0], 0.5f, 1e-6f);
+    EXPECT_EQ(tree[size_t(sword)].ParentIndex, hand);
+    EXPECT_NEAR(tree[size_t(sword)].LocalTransform.Translation[1], 0.25f, 1e-6f);
+    EXPECT_EQ(tree[size_t(tail)].ParentIndex, -1);
 
-    // A skin names its bones by their nodes' names, with or without nodes. Its bind poses are its
-    // bones' transforms in the mesh's space when bound, and its mesh's bone streams name its
-    // bones, strongest first, with the weights the file gives them. Without nodes, the mesh's
-    // space is turned to Canvas's axes, so the file's +X is +Y.
+    // A skinned mesh names its bones by their nodes' names, with or without nodes. Its bind
+    // poses are its bones' transforms in the mesh's space when bound, and its bone streams name
+    // its bones, strongest first, with the weights the file gives them. Without nodes, the
+    // mesh's space is turned to Canvas's axes, so the file's +X is +Y.
     for (const bool nodes : { true, false })
     {
-        const char *pSkin = nodes ? "Body.skin" : "B_Body.skin";
-        const uint32_t skin = AssetIndex(reader, 0, pSkin);
-        ASSERT_LT(skin, count) << pSkin;
-        const CPayload payload(reader, 0, skin);
-        const CpkgMeshSkinData &data = payload.Header<CpkgMeshSkinData>();
-        const std::span<const CpkgSpan<char>> bones = payload.Elements<CpkgMeshSkinData>(data.Bones);
+        const char *pMesh = nodes ? "Body.mesh" : "B_Body.mesh";
+        const uint32_t mesh = AssetIndex(reader, 0, pMesh);
+        ASSERT_LT(mesh, count) << pMesh;
+        const CPayload payload(reader, 0, mesh);
+        const CpkgMeshData &data = payload.Header<CpkgMeshData>();
+        const std::span<const CpkgSpan<char>> bones = payload.Elements<CpkgMeshData>(data.Bones);
         ASSERT_EQ(bones.size(), 2u);
-        EXPECT_EQ(payload.Text<CpkgMeshSkinData>(bones[0]), "Hips");
-        EXPECT_EQ(payload.Text<CpkgMeshSkinData>(bones[1]), "Hand");
-        const std::span<const CpkgTransform> poses = payload.Elements<CpkgMeshSkinData>(data.BindPoses);
+        EXPECT_EQ(payload.Text<CpkgMeshData>(bones[0]), "Hips");
+        EXPECT_EQ(payload.Text<CpkgMeshData>(bones[1]), "Hand");
+        const std::span<const CpkgTransform> poses = payload.Elements<CpkgMeshData>(data.BindPoses);
         ASSERT_EQ(poses.size(), 2u);
-        EXPECT_NEAR(poses[1].Translation[nodes ? 0 : 1], 0.5f, 1e-6f) << pSkin;
-        EXPECT_NEAR(poses[1].Translation[2], 1.0f, 1e-6f) << pSkin;
+        EXPECT_NEAR(poses[1].Translation[nodes ? 0 : 1], 0.5f, 1e-6f) << pMesh;
+        EXPECT_NEAR(poses[1].Translation[2], 1.0f, 1e-6f) << pMesh;
     }
     {
         const CPayload payload(reader, 0, AssetIndex(reader, 0, "Body.mesh"));
@@ -1607,13 +1656,10 @@ TEST_F(CpkgBuild, ImportsBonesAndSkins)
         EXPECT_NEAR(weights[2].Weight[1], 0.25f, 1e-6f);
     }
 
-    const uint32_t meshInstance = AttachedIndex<CpkgMeshInstanceData>(reader, 0, AssetType::MeshInstance, body);
-    ASSERT_LT(meshInstance, count);
-    {
-        const CPayload payload(reader, 0, meshInstance);
-        const CpkgMeshInstanceData &data = payload.Header<CpkgMeshInstanceData>();
-        EXPECT_EQ(payload.Text<CpkgMeshInstanceData>(data.Skin), "Body.skin");
-    }
+    const std::span<const CpkgTemplateMeshInstance> instances = objectTemplate.MeshInstances();
+    const int32_t meshInstance = CTemplate::Attached(instances, body);
+    ASSERT_LT(size_t(meshInstance), instances.size());
+    EXPECT_EQ(objectTemplate.Text(instances[size_t(meshInstance)].MeshData), "Body.mesh");
 }
 
 //------------------------------------------------------------------------------------------------
@@ -1629,7 +1675,7 @@ TEST_F(CpkgBuild, ImportsClips)
       "imports": [
         { "file": "goblin.fbx" },
         { "file": "goblin.fbx", "nodes": false,
-          "names": { "meshes": "B_{name}.mesh", "skins": "B_{name}.skin", "animations": "B_{name}.anim" } }
+          "names": { "meshes": "B_{name}.mesh", "animations": "B_{name}.anim" } }
       ]
     }
   ]
@@ -1647,8 +1693,6 @@ TEST_F(CpkgBuild, ImportsClips)
     // after the action. The animation tracks a bone and a node that is not one. The import
     // without nodes builds an animation of the same tracks, its values in Canvas's axes, and no
     // clip. The nodes the clip animates are movable.
-    const uint32_t clip = AssetIndex(reader, 0, "Wave");
-    ASSERT_LT(clip, count);
     for (const char *pAnimation : { "Wave.anim", "B_Wave.anim" })
     {
         const uint32_t index = AssetIndex(reader, 0, pAnimation);
@@ -1689,20 +1733,21 @@ TEST_F(CpkgBuild, ImportsClips)
         ASSERT_EQ(interpolations.size(), 2u);
         EXPECT_EQ(interpolations[0], CpkgInterpolation::Step);
     }
-    {
-        const CPayload payload(reader, 0, clip);
-        EXPECT_EQ(payload.Text<CpkgAnimationClipData>(payload.Header<CpkgAnimationClipData>().Animation), "Wave.anim");
-    }
-    EXPECT_EQ(AssetIndex(reader, 0, "B_Wave"), count);   // no clip for the import without nodes
+    const CTemplate objectTemplate(reader, 0);
+    const std::span<const CpkgAnimationClip> clips = objectTemplate.Clips();
+    ASSERT_EQ(clips.size(), 1u);    // no clip for the import without nodes
+    EXPECT_EQ(objectTemplate.Text(clips[0].Name), "Wave");
+    EXPECT_EQ(objectTemplate.Text(clips[0].Animation), "Wave.anim");
+    const std::span<const CpkgTemplateNode> nodes = objectTemplate.Nodes();
     for (const char *pNode : { "Sword", "Hips" })
     {
-        const CPayload payload(reader, 0, AssetIndex(reader, 0, pNode));
-        EXPECT_EQ(payload.Header<CpkgTransformNodeData>().Mobility, CpkgMobility::Movable) << pNode;
+        const int32_t node = objectTemplate.Find(nodes, pNode);
+        ASSERT_LT(size_t(node), nodes.size()) << pNode;
+        EXPECT_EQ(nodes[size_t(node)].Mobility, CpkgMobility::Movable) << pNode;
     }
-    {
-        const CPayload payload(reader, 0, AssetIndex(reader, 0, "Armature"));
-        EXPECT_EQ(payload.Header<CpkgTransformNodeData>().Mobility, CpkgMobility::Static);
-    }
+    const int32_t armature = objectTemplate.Find(nodes, "Armature");
+    ASSERT_LT(size_t(armature), nodes.size());
+    EXPECT_EQ(nodes[size_t(armature)].Mobility, CpkgMobility::Static);
 }
 
 //------------------------------------------------------------------------------------------------
@@ -1810,14 +1855,11 @@ TEST_F(CpkgBuild, ImportsTheFbxAssets)
             EXPECT_GT(reader.GetAssetCount(0), 0u) << file;
 
             // No root node carries a scale for the file's unit, only the scales authored in Blender.
-            for (uint32_t i = 0; i < reader.GetAssetCount(0); ++i)
+            const CTemplate objectTemplate(reader, 0);
+            for (const CpkgTemplateNode &node : objectTemplate.Nodes())
             {
-                if (reader.GetAssetType(0, i) != AssetType::TransformNode)
-                    continue;
-                const CPayload payload(reader, 0, i);
-                const CpkgTransformNodeData &node = payload.Header<CpkgTransformNodeData>();
                 for (size_t axis = 0; node.ParentIndex == -1 && axis < 3; ++axis)
-                    EXPECT_LT(std::abs(node.LocalTransform.Scale[axis]), 10.0f) << file << ": " << reader.GetAssetName(0, i);
+                    EXPECT_LT(std::abs(node.LocalTransform.Scale[axis]), 10.0f) << file << ": " << objectTemplate.Text(node.Name);
             }
         }
     }

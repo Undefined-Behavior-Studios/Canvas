@@ -16,7 +16,19 @@ constexpr char kCpkgMagic[4] = { 'C', 'P', 'K', 'G' };
 // True for a named AssetType enumerator other than Unknown.
 constexpr bool CpkgIsKnownAssetType(AssetType type)
 {
-    return uint32_t(type) >= uint32_t(AssetType::TransformNode) && uint32_t(type) <= uint32_t(AssetType::MeshField);
+    switch (type)
+    {
+    case AssetType::MeshData:
+    case AssetType::Material:
+    case AssetType::Image:
+    case AssetType::Skybox:
+    case AssetType::WorldSettings:
+    case AssetType::Animation:
+    case AssetType::WorldObjectTemplate:
+        return true;
+    default:
+        return false;
+    }
 }
 
 // True for a named CpkgCodec enumerator.
