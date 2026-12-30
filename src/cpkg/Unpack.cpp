@@ -330,7 +330,7 @@ struct Local
     int32_t Owner = -1;             // for an attachment, the node it attaches to
     int32_t Camera = -1;
     int32_t Light = -1;
-    std::vector<int32_t> Placements;
+    std::vector<int32_t> Placements;    // for a placement, those that attach into its nested instance
     std::vector<int32_t> MeshInstances;
     std::vector<int32_t> MeshFields;
     std::vector<int32_t> Children;
@@ -401,7 +401,7 @@ private:
 
     bool IsNode(int32_t index) const
     {
-        return IsType(index, AssetType::TransformNode) || IsType(index, AssetType::ImportNode);
+        return IsType(index, AssetType::TransformNode);
     }
 
     const std::string &NameOf(int32_t index) const { return m_Bundle.Assets[size_t(index)].Name; }
@@ -452,22 +452,24 @@ private:
             break;
         }
 
-        case AssetType::ImportNode:
-        {
-            const CView<CpkgImportNodeData> view(Asset().Payload);
-            const int32_t placement = view.Header().PlacementIndex;
-            if (!IsType(placement, AssetType::Placement))
-                Problem("its placement is not a placement of the bundle");
-            else if (NameOf(placement).empty())
-                Problem("its placement is unnamed, and a source names the placement an import node refers to");
-            m_ImportNodes.push_back(index);
-            break;
-        }
-
         case AssetType::Placement:
         {
             const CView<CpkgPlacementData> view(Asset().Payload);
-            Attach(view.Header().NodeIndex, &Local::Placements, &m_Placements);
+            const CpkgPlacementData &placement = view.Header();
+            if (placement.PlacementIndex == -1)
+            {
+                if (placement.TargetNode.Count != 0)
+                    Problem("it has a target node but attaches into no placement");
+                Attach(placement.NodeIndex, &Local::Placements, &m_Placements);
+            }
+            else if (placement.NodeIndex != -1)
+                Problem("it attaches to both a node and a placement");
+            else if (!IsType(placement.PlacementIndex, AssetType::Placement) || placement.PlacementIndex >= index)
+                Problem("it attaches into no placement before it");
+            else if (placement.TargetNode.Count == 0)
+                Problem("it attaches into a placement but has no target node");
+            else
+                m_Locals[size_t(placement.PlacementIndex)].Placements.push_back(index);
             break;
         }
 
@@ -499,15 +501,11 @@ private:
             break;
         }
 
-        case AssetType::ExportList:
         case AssetType::WorldSettings:
-        {
-            int32_t &only = type == AssetType::ExportList ? m_Exports : m_World;
-            if (only != -1)
-                Problem(std::string("the bundle has another ") + (type == AssetType::ExportList ? "export list" : "WorldSettings") + ", and a source builds one");
-            only = index;
+            if (m_World != -1)
+                Problem("the bundle has another WorldSettings, and a source builds one");
+            m_World = index;
             break;
-        }
 
         default:
             Problem("its type is not one a source builds");
@@ -515,7 +513,7 @@ private:
         }
 
         const bool sourceNames = type != AssetType::MeshInstance && type != AssetType::Camera
-            && type != AssetType::Light && type != AssetType::ExportList && type != AssetType::WorldSettings;
+            && type != AssetType::Light && type != AssetType::WorldSettings;
         if (named && !sourceNames)
             Problem("it is named, and a source names no asset of its type");
     }
@@ -758,9 +756,6 @@ private:
         case AssetType::TransformNode:
             This().Object = TransformNode();
             break;
-        case AssetType::ImportNode:
-            This().Object = ImportNode();
-            break;
         case AssetType::Placement:
             This().Object = Placement();
             break;
@@ -778,9 +773,6 @@ private:
             break;
         case AssetType::AnimationClip:
             m_Clips[name] = Clip();
-            break;
-        case AssetType::ExportList:
-            m_ExportsJson = Exports();
             break;
         case AssetType::WorldSettings:
             m_WorldJson = World();
@@ -1026,19 +1018,6 @@ private:
         return json;
     }
 
-    Json ImportNode()
-    {
-        const CView<CpkgImportNodeData> view(Asset().Payload);
-        const CpkgImportNodeData &node = view.Header();
-        Json json = Json::object();
-        if (!Asset().Name.empty())
-            json["name"] = Asset().Name;
-        json["placement"] = IsType(node.PlacementIndex, AssetType::Placement) ? NameOf(node.PlacementIndex) : std::string();
-        json["export"] = view.Text(node.ExportName);
-        AddTransform(json, node.LocalTransform);
-        return json;
-    }
-
     Json Placement()
     {
         const CView<CpkgPlacementData> view(Asset().Payload);
@@ -1049,6 +1028,8 @@ private:
         json["bundle"] = view.Text(placement.Bundle);
         AddMobility(json, placement.Mobility);
         AddTransform(json, placement.Transform);
+        if (placement.TargetNode.Count != 0)
+            json["node"] = view.Text(placement.TargetNode);
         return json;
     }
 
@@ -1232,20 +1213,6 @@ private:
         return json;
     }
 
-    Json Exports()
-    {
-        const CView<CpkgExportListData> view(Asset().Payload);
-        Json json = Json::array();
-        for (int32_t node : view.Elements(view.Header().NodeIndices))
-        {
-            if (!IsNode(node))
-                Problem("an exported node is not a node of the bundle");
-            else
-                json.push_back(NodeName(node, "an exported node"));
-        }
-        return json;
-    }
-
     Json World()
     {
         const CView<CpkgWorldSettingsData> view(Asset().Payload);
@@ -1305,6 +1272,21 @@ private:
         return array;
     }
 
+    // The placements at indices, each with the placements that attach into its nested instance.
+    Json AssemblePlacements(const std::vector<int32_t> &indices)
+    {
+        Json array = Json::array();
+        for (int32_t index : indices)
+        {
+            Local &local = m_Locals[size_t(index)];
+            Json placement = std::move(local.Object);
+            if (!local.Placements.empty())
+                placement["placements"] = AssemblePlacements(local.Placements);
+            array.push_back(std::move(placement));
+        }
+        return array;
+    }
+
     // The node at index, with what it holds and attaches.
     Json AssembleNode(int32_t index)
     {
@@ -1319,7 +1301,7 @@ private:
         if (local.Light != -1)
             node["light"] = std::move(m_Locals[size_t(local.Light)].Object);
         if (!local.Placements.empty())
-            node["placements"] = TakeObjects(local.Placements);
+            node["placements"] = AssemblePlacements(local.Placements);
         if (!local.Children.empty())
         {
             Json children = Json::array();
@@ -1357,13 +1339,10 @@ private:
         };
         nodes("nodes", m_Roots);
         if (!m_Placements.empty())
-            bundle["placements"] = TakeObjects(m_Placements);
+            bundle["placements"] = AssemblePlacements(m_Placements);
         if (!m_MeshFields.empty())
             bundle["meshFields"] = TakeObjects(m_MeshFields);
-        nodes("importNodes", m_ImportNodes);
         map("clips", m_Clips);
-        if (m_Exports != -1)
-            bundle["exports"] = std::move(m_ExportsJson);
         if (m_World != -1)
             bundle["world"] = std::move(m_WorldJson);
         return bundle;
@@ -1381,8 +1360,6 @@ private:
     std::vector<int32_t> m_Roots;
     std::vector<int32_t> m_Placements;
     std::vector<int32_t> m_MeshFields;
-    std::vector<int32_t> m_ImportNodes;
-    int32_t m_Exports = -1;
     int32_t m_World = -1;
 
     Json m_Images = Json::object();
@@ -1392,7 +1369,6 @@ private:
     Json m_SkeletalAnimations = Json::object();
     Json m_Skyboxes = Json::object();
     Json m_Clips = Json::object();
-    Json m_ExportsJson;
     Json m_WorldJson;
     std::vector<ArrayFile> m_ArrayFiles;
     std::vector<OutputFile> m_ImageFiles;   // each Path in the bundle's directory

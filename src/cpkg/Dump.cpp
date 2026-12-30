@@ -471,8 +471,10 @@ namespace
             CPayloadPrinter<CpkgPlacementData> p(payload, out, 4);
             const auto &h = p.Header("CpkgPlacementData");
             p.Field("NodeIndex", int64_t(h.NodeIndex));
-            p.Field("Mobility", EnumText(h.Mobility, MobilityName));
+            p.Field("PlacementIndex", int64_t(h.PlacementIndex));
+            p.String("TargetNode", h.TargetNode);
             p.String("Bundle", h.Bundle);
+            p.Field("Mobility", EnumText(h.Mobility, MobilityName));
             p.Transform("Transform", h.Transform);
             break;
         }
@@ -507,29 +509,6 @@ namespace
             p.Field("NodeIndex", int64_t(h.NodeIndex));
             p.String("MeshData", h.MeshData);
             p.String("Skin", h.Skin);
-            break;
-        }
-        case AssetType::ImportNode:
-        {
-            CPayloadPrinter<CpkgImportNodeData> p(payload, out, 4);
-            const auto &h = p.Header("CpkgImportNodeData");
-            p.Field("PlacementIndex", int64_t(h.PlacementIndex));
-            p.String("ExportName", h.ExportName);
-            p.Transform("LocalTransform", h.LocalTransform);
-            break;
-        }
-        case AssetType::ExportList:
-        {
-            CPayloadPrinter<CpkgExportListData> p(payload, out, 4);
-            const auto &h = p.Header("CpkgExportListData");
-            std::string indices;
-            for (const int32_t index : p.Resolve(h.NodeIndices, "NodeIndices"))
-            {
-                if (!indices.empty())
-                    indices += ", ";
-                indices += std::to_string(index);
-            }
-            p.Field("NodeIndices", indices);
             break;
         }
         case AssetType::SkeletalAnimation:
@@ -667,8 +646,6 @@ const char *AssetTypeName(AssetType type)
     case AssetType::Skybox:             return "Skybox";
     case AssetType::WorldSettings:      return "WorldSettings";
     case AssetType::MeshInstance:       return "MeshInstance";
-    case AssetType::ImportNode:         return "ImportNode";
-    case AssetType::ExportList:         return "ExportList";
     case AssetType::SkeletalAnimation:  return "SkeletalAnimation";
     case AssetType::MeshField:          return "MeshField";
     default:                            return nullptr;

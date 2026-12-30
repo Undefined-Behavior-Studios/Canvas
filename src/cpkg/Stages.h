@@ -68,28 +68,23 @@ private:
 // One local asset of a bundle, at its place in the bundle's append order.
 struct LocalAsset
 {
-    using Source = std::variant<const SourceNode *, const SourceImportNode *, const SourcePlacement *,
-        const SourceMeshInstance *, const SourceMeshField *, const SourceCamera *,
-        const SourceLight *, const SourceClip *, const std::vector<SourceString> *, const SourceWorld *>;
+    using Source = std::variant<const SourceNode *, const SourcePlacement *, const SourceMeshInstance *,
+        const SourceMeshField *, const SourceCamera *, const SourceLight *, const SourceClip *, const SourceWorld *>;
 
     Canvas::AssetType Type = Canvas::AssetType::Unknown;
-    Source pSource;                         // the source it builds from; for an ExportList, the bundle's exports
+    Source pSource;                         // the source it builds from
     const SourceString *pName = nullptr;    // null when unnamed
     int32_t Index = -1;                     // its asset index
 
     // The asset index of the asset it is relative to or attaches to: a TransformNode's
-    // ParentIndex, an ImportNode's PlacementIndex, or the NodeIndex of any other. -1 for none.
+    // ParentIndex, the PlacementIndex of a Placement that attaches into a nested instance, or the
+    // NodeIndex of any other. -1 for none.
     int32_t Reference = -1;
 };
 
 // The Resolve stage for one bundle's local assets: places them in CanvasPkg's canonical order, as
 // PackageSource.md defines it, and resolves the names they refer to each other by. Validate uses
-// it to check references by name, and Write to encode them. Every reference that resolves is
-// resolved, so Validate can report each one that does not, and Write can rely on the result for
-// a bundle that passed Validate:
-// - An import node's placement is the placement of that name, wherever it is. An import node
-//   whose placement is not found, or attaches within the import node, follows the other
-//   hierarchy assets, with Reference -1 or a later index.
+// it to check references by name, and Write to encode them.
 class CBundleLayout
 {
 public:
@@ -109,9 +104,6 @@ public:
     // The asset index of the Camera attached to the node at asset index node, or -1.
     int32_t CameraOf(int32_t node) const;
 
-    // True for TransformNode and ImportNode.
-    static bool IsNode(Canvas::AssetType type);
-
 private:
     struct Owner
     {
@@ -123,14 +115,12 @@ private:
     LocalAsset &Add(Canvas::AssetType type, LocalAsset::Source pSource, const std::optional<SourceString> &name, int32_t reference);
     void AddNode(const SourceNode &node, int32_t parent);
     void AddAttachments(int32_t node, const SourceAttachments &attachments);
-    void AddPlacement(const SourcePlacement &placement, int32_t node);
-    void AddImportNode(size_t importIndex, int32_t placement);
+    void AddPlacement(const SourcePlacement &placement, int32_t reference);
 
     const SourceBundle &m_Bundle;
     int32_t m_FirstIndex = 0;
     std::vector<LocalAsset> m_Assets;
     std::vector<Owner> m_Owners;            // in append order
-    std::vector<bool> m_ImportNodeAdded;    // per entry of the bundle's importNodes
     std::unordered_map<std::string_view, int32_t> m_Names;
 };
 

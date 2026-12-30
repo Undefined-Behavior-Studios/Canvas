@@ -306,12 +306,14 @@ struct SourcePlacement
     SourceString Bundle;
     std::optional<Canvas::CpkgMobility> Mobility;
     SourceTransform Transform;
+    std::optional<SourceString> Node;           // the nested node path; held by a placement in a placement's placements
+    std::vector<SourcePlacement> Placements;    // those that attach into this placement's nested instance
     SourceLocation Where;
 };
 
 struct SourceNode;
 
-// What a node, an import node, or an edit attaches.
+// What a node or an edit attaches.
 struct SourceAttachments
 {
     std::vector<SourceMeshInstance> MeshInstances;
@@ -327,16 +329,6 @@ struct SourceNode
     std::optional<SourceString> Name;
     SourceTransform Transform;
     std::optional<Canvas::CpkgMobility> Mobility;
-    SourceAttachments Attachments;
-    SourceLocation Where;
-};
-
-struct SourceImportNode
-{
-    std::optional<SourceString> Name;
-    SourceString Placement;
-    SourceString Export;
-    SourceTransform Transform;
     SourceAttachments Attachments;
     SourceLocation Where;
 };
@@ -424,9 +416,7 @@ struct SourceBundle
     std::vector<SourceNode> Nodes;
     std::vector<SourcePlacement> Placements;
     std::vector<SourceMeshField> MeshFields;
-    std::vector<SourceImportNode> ImportNodes;
     std::vector<SourceNamed<SourceClip>> Clips;
-    std::optional<std::vector<SourceString>> Exports;
     std::optional<SourceWorld> World;
     std::vector<SourceImport> Imports;
     SourceLocation Where;

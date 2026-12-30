@@ -31,7 +31,6 @@ const char *AssetTypeNoun(AssetType type)
     case AssetType::MeshSkin: return "a skin";
     case AssetType::SkeletalAnimation: return "a skeletal animation";
     case AssetType::TransformNode: return "a node";
-    case AssetType::ImportNode: return "an import node";
     case AssetType::Placement: return "a placement";
     case AssetType::MeshField: return "a mesh field";
     case AssetType::AnimationClip: return "a clip";
@@ -330,7 +329,7 @@ private:
             Error(name.Where, "the bundle has no node " + Quoted(name.Text));
             return nullptr;
         }
-        if (!CBundleLayout::IsNode(pNamed->Type))
+        if (pNamed->Type != AssetType::TransformNode)
         {
             Error(name.Where, Quoted(name.Text) + " is " + AssetTypeNoun(pNamed->Type) + ", not a node");
             return nullptr;
@@ -665,11 +664,8 @@ private:
             case AssetType::TransformNode:
                 CheckTransform(std::get<const SourceNode *>(asset.pSource)->Transform);
                 break;
-            case AssetType::ImportNode:
-                CheckImportNode(layout, asset);
-                break;
             case AssetType::Placement:
-                CheckPlacement(bundleIndex, *std::get<const SourcePlacement *>(asset.pSource));
+                CheckPlacement(bundleIndex, layout, asset);
                 break;
             case AssetType::MeshInstance:
                 CheckMeshInstance(bundle, layout, *std::get<const SourceMeshInstance *>(asset.pSource));
@@ -685,9 +681,6 @@ private:
             case AssetType::AnimationClip:
                 CheckClip(bundleIndex, layout, *std::get<const SourceClip *>(asset.pSource));
                 break;
-            case AssetType::ExportList:
-                CheckExports(layout, *std::get<const std::vector<SourceString> *>(asset.pSource));
-                break;
             case AssetType::WorldSettings:
                 CheckWorld(bundle, layout, *std::get<const SourceWorld *>(asset.pSource));
                 break;
@@ -695,35 +688,6 @@ private:
                 break;
             }
         }
-    }
-
-    void CheckImportNode(const CBundleLayout &layout, const LocalAsset &asset)
-    {
-        const SourceImportNode &node = *std::get<const SourceImportNode *>(asset.pSource);
-        CheckTransform(node.Transform);
-        if (asset.Reference == -1)
-        {
-            if (const LocalAsset *pNamed = layout.FindNamed(node.Placement.Text))
-                Error(node.Placement.Where, Quoted(node.Placement.Text) + " is " + AssetTypeNoun(pNamed->Type) + ", not a placement");
-            else
-                Error(node.Placement.Where, "the bundle has no placement " + Quoted(node.Placement.Text));
-            return;
-        }
-        if (asset.Reference > asset.Index)
-        {
-            Error(node.Placement.Where, "the placement " + Quoted(node.Placement.Text) + " attaches within this import node");
-            return;
-        }
-
-        // The export is checked when the placed bundle is in this package.
-        const SourcePlacement &placement = *std::get<const SourcePlacement *>(layout.GetAsset(asset.Reference).pSource);
-        bool otherPackage = false;
-        const SourceBundle *pPlaced = m_Lookup.ResolveBundlePath(placement.Bundle.Text, &otherPackage);
-        if (!pPlaced)
-            return;
-        const auto &exports = pPlaced->Exports;
-        if (!exports || std::none_of(exports->begin(), exports->end(), [&](const SourceString &name) { return name.Text == node.Export.Text; }))
-            Error(node.Export.Where, "the bundle " + Quoted(pPlaced->Name.Text) + " exports no node " + Quoted(node.Export.Text));
     }
 
     // Checks that a bundle path names a bundle other than a world bundle. Returns the bundle when
@@ -754,9 +718,12 @@ private:
         return pBundle;
     }
 
-    void CheckPlacement(size_t bundleIndex, const SourcePlacement &placement)
+    void CheckPlacement(size_t bundleIndex, const CBundleLayout &layout, const LocalAsset &asset)
     {
+        const SourcePlacement &placement = *std::get<const SourcePlacement *>(asset.pSource);
         CheckTransform(placement.Transform);
+        if (placement.Node)
+            CheckTargetNode(*std::get<const SourcePlacement *>(layout.GetAsset(asset.Reference).pSource), *placement.Node);
         const SourceBundle *pPlaced = CheckBundlePath(placement.Bundle);
         if (!pPlaced)
             return;
@@ -765,6 +732,40 @@ private:
             Error(placement.Bundle.Where, "the bundle places itself");
         else if (Places(placedIndex, bundleIndex))
             Error(placement.Bundle.Where, Quoted(placement.Bundle.Text) + " places this bundle, directly or through the bundles it places");
+    }
+
+    // Each name of path, a nested node path within the nested instance of placement, but the last
+    // names a placement of the bundle reached so far, and the last names a node of the last
+    // bundle reached. The loader checks the names past a bundle in another package.
+    void CheckTargetNode(const SourcePlacement &placement, const SourceString &path)
+    {
+        const std::vector<std::string_view> names = PathNames(path.Text);
+        const SourcePlacement *pAt = &placement;
+        for (size_t i = 0; i < names.size(); ++i)
+        {
+            bool otherPackage = false;
+            const SourceBundle *pBundle = m_Lookup.ResolveBundlePath(pAt->Bundle.Text, &otherPackage);
+            if (!pBundle || pBundle->World)
+                return;     // in another package, or reported at the placement's bundle
+            const CBundleLayout &layout = m_Layouts[size_t(pBundle - m_Package.Bundles.data())];
+            const bool last = i + 1 == names.size();
+            const AssetType expected = last ? AssetType::TransformNode : AssetType::Placement;
+            const std::string name = Quoted(std::string(names[i]));
+            const LocalAsset *pNamed = layout.FindNamed(names[i]);
+            if (!pNamed)
+            {
+                Error(path.Where, "the bundle " + Quoted(pBundle->Name.Text) + " has no " + (last ? "node " : "placement ") + name);
+                return;
+            }
+            if (pNamed->Type != expected)
+            {
+                Error(path.Where, name + " of the bundle " + Quoted(pBundle->Name.Text) + " is " + AssetTypeNoun(pNamed->Type)
+                    + ", not " + AssetTypeNoun(expected));
+                return;
+            }
+            if (!last)
+                pAt = std::get<const SourcePlacement *>(pNamed->pSource);
+        }
     }
 
     void CheckMeshInstance(const SourceBundle &bundle, const CBundleLayout &layout, const SourceMeshInstance &instance)
@@ -796,18 +797,9 @@ private:
             Error(where, named + " names no node of the bundle");
         else if (!pNamed)
             Warning(where, named + " names no node of the bundle; the clip leaves out its track");
-        else if (pNamed->Type == AssetType::ImportNode)
-            Error(where, named + " names an import node, which cannot be a bone");
         else
             Error(where, named + " names " + AssetTypeNoun(pNamed->Type) + ", not a node");
         return nullptr;
-    }
-
-    // Each export names a node. Load reports a repeated export.
-    void CheckExports(const CBundleLayout &layout, const std::vector<SourceString> &exports)
-    {
-        for (const SourceString &name : exports)
-            CheckNodeName(layout, name);
     }
 
     void CheckClip(size_t bundleIndex, const CBundleLayout &layout, const SourceClip &clip)
@@ -820,9 +812,7 @@ private:
             CheckTrack(track);
             if (const LocalAsset *pNode = CheckNodeName(layout, track.Target))
             {
-                if (pNode->Type == AssetType::ImportNode)
-                    Error(track.Target.Where, Quoted(track.Target.Text) + " is an import node, which a clip track cannot animate");
-                else if (!MayMove(bundleIndex, pNode->Index))
+                if (!IsMovable(bundleIndex, pNode->Index))
                     Error(track.Target.Where, "the clip animates " + Quoted(track.Target.Text) + ", whose effective mobility is not \"movable\"");
                 animated.emplace_back(pNode->Index, track.Property);
             }
@@ -857,7 +847,7 @@ private:
                 const LocalAsset *pNode = CheckBoneNode(layout, track.Target, path.Where, false);
                 if (!pNode)
                     continue;
-                if (!MayMove(bundleIndex, pNode->Index))
+                if (!IsMovable(bundleIndex, pNode->Index))
                     Error(path.Where, "the animation animates " + Quoted(track.Target.Text) + ", whose effective mobility is not \"movable\"");
                 const std::pair<int32_t, Canvas::CpkgAnimationProperty> property(pNode->Index, track.Property);
                 if (std::find(animated.begin(), animated.end(), property) != animated.end())
@@ -873,57 +863,15 @@ private:
         }
     }
 
-    // Whether the node at asset index node of the bundle has an effective mobility of Movable, or
-    // may: an import node may be under content in another package, or in a placement cycle that
-    // Validate reports. A root node's instance counts as Static.
-    bool MayMove(size_t bundleIndex, int32_t node)
+    // Whether the node at asset index node of the bundle has an effective mobility of Movable. A
+    // root node's instance counts as Static.
+    bool IsMovable(size_t bundleIndex, int32_t node) const
     {
-        std::vector<std::pair<size_t, int32_t>> visited;
-        return MayMove(bundleIndex, node, visited);
-    }
-
-    // visited holds the nodes being checked, to end a cycle.
-    bool MayMove(size_t bundleIndex, int32_t node, std::vector<std::pair<size_t, int32_t>> &visited)
-    {
-        if (std::find(visited.begin(), visited.end(), std::make_pair(bundleIndex, node)) != visited.end())
-            return true;
-        visited.emplace_back(bundleIndex, node);
-        struct CPop
-        {
-            std::vector<std::pair<size_t, int32_t>> &Stack;
-            ~CPop() { Stack.pop_back(); }
-        } pop{ visited };
-
         const CBundleLayout &layout = m_Layouts[bundleIndex];
-        for (int32_t at = node; at != -1;)
+        for (int32_t at = node; at != -1; at = layout.GetAsset(at).Reference)
         {
-            const LocalAsset &asset = layout.GetAsset(at);
-            if (asset.Type == AssetType::TransformNode)
-            {
-                if (std::get<const SourceNode *>(asset.pSource)->Mobility == Canvas::CpkgMobility::Movable)
-                    return true;
-                at = asset.Reference;
-                continue;
-            }
-
-            // An import node moves with its placement and with the node it represents.
-            if (asset.Reference == -1 || asset.Reference > asset.Index)
+            if (std::get<const SourceNode *>(layout.GetAsset(at).pSource)->Mobility == Canvas::CpkgMobility::Movable)
                 return true;
-            const LocalAsset &placementAsset = layout.GetAsset(asset.Reference);
-            const SourcePlacement &placement = *std::get<const SourcePlacement *>(placementAsset.pSource);
-            if (placement.Mobility == Canvas::CpkgMobility::Movable)
-                return true;
-            bool otherPackage = false;
-            const SourceBundle *pPlaced = m_Lookup.ResolveBundlePath(placement.Bundle.Text, &otherPackage);
-            if (!pPlaced)
-                return true;
-            const size_t placedIndex = size_t(pPlaced - m_Package.Bundles.data());
-            const LocalAsset *pExported = m_Layouts[placedIndex].FindNamed(std::get<const SourceImportNode *>(asset.pSource)->Export.Text);
-            if (!pExported || !CBundleLayout::IsNode(pExported->Type) || MayMove(placedIndex, pExported->Index, visited))
-                return true;
-            if (placementAsset.Reference != -1 && MayMove(bundleIndex, placementAsset.Reference, visited))
-                return true;
-            return false;
         }
         return false;
     }

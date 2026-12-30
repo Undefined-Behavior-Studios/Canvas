@@ -297,12 +297,14 @@ TEST_F(CpkgCli, DumpPayloadArrays)
         ASSERT_EQ(image.SetHeader(imageData), CpkgResult::Success);
         ASSERT_EQ(writer.AppendAsset(AssetType::Image, "Skin", CpkgCodec::None, image.GetPayload()), CpkgResult::Success);
 
-        CCpkgPayloadBuilder<CpkgExportListData> exports;
-        CpkgExportListData exportData;
-        const int32_t indices[2] = { 0, 2 };
-        ASSERT_EQ(exports.Append(std::span(indices), &exportData.NodeIndices), CpkgResult::Success);
-        ASSERT_EQ(exports.SetHeader(exportData), CpkgResult::Success);
-        ASSERT_EQ(writer.AppendAsset(AssetType::ExportList, "", CpkgCodec::None, exports.GetPayload()), CpkgResult::Success);
+        CCpkgPayloadBuilder<CpkgPlacementData> placement;
+        CpkgPlacementData placementData;
+        placementData.PlacementIndex = 2;
+        placementData.Mobility = CpkgMobility::Movable;
+        AppendString(placement, "Weapons/Sword", &placementData.Bundle);
+        AppendString(placement, "Goblin/Hand_R", &placementData.TargetNode);
+        ASSERT_EQ(placement.SetHeader(placementData), CpkgResult::Success);
+        ASSERT_EQ(writer.AppendAsset(AssetType::Placement, "", CpkgCodec::None, placement.GetPayload()), CpkgResult::Success);
 
         CpkgLightData light;
         light.Flags = CpkgLightFlags::Enabled | CpkgLightFlags::CastsShadows;
@@ -361,7 +363,15 @@ TEST_F(CpkgCli, DumpPayloadArrays)
         "    Images: 1\n"
         "      [0]: 5 bytes\n"
         "--\n"
-        "    NodeIndices: 0, 2\n"
+        "    NodeIndex: -1\n"
+        "    PlacementIndex: 2\n"
+        "    TargetNode: \"Goblin/Hand_R\"\n"
+        "    Bundle: \"Weapons/Sword\"\n"
+        "    Mobility: Movable\n"
+        "    Transform:\n"
+        "      Scale: 1, 1, 1\n"
+        "      Rotation: 0, 0, 0, 1\n"
+        "      Translation: 0, 0, 0\n"
         "--\n"
         "    NodeIndex: -1\n"
         "    Type: Point\n"
