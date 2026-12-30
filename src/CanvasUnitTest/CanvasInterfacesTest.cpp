@@ -48,15 +48,15 @@ static bool AlmostEqual(const Canvas::Math::FloatMatrix4x4 &m0, const Canvas::Ma
     return true;
 }
 
-// Emplaces an instance of pTemplate in pWorld and attaches it to node of pParent, or leaves it at
+// Emplaces an instance of pModel in pWorld and attaches it to node of pParent, or leaves it at
 // the top level when pParent is nullptr.
-Gem::Result InstantiateTemplate(Canvas::XWorld *pWorld, Canvas::XWorldObjectTemplate *pTemplate, Canvas::XWorldObject *pParent,
+Gem::Result InstantiateModel(Canvas::XWorld *pWorld, Canvas::XModel *pModel, Canvas::XWorldObject *pParent,
                                 uint32_t node, Canvas::XWorldObject **ppObject)
 {
     if (!ppObject)
         return Gem::Result::BadPointer;
     Gem::TGemPtr<Canvas::XWorldObject> pObject;
-    Gem::Result result = pWorld->GetSceneGraph()->EmplaceWorldObject(pTemplate, nullptr, &pObject);
+    Gem::Result result = pWorld->GetSceneGraph()->EmplaceWorldObject(pModel, nullptr, &pObject);
     if (Gem::Succeeded(result) && pParent)
         result = pObject->Attach(pParent, node, false);
     if (Gem::Succeeded(result))
@@ -64,7 +64,7 @@ Gem::Result InstantiateTemplate(Canvas::XWorld *pWorld, Canvas::XWorldObjectTemp
     return result;
 }
 
-// Emplaces a world object with no template in pWorld, named name, and attaches it to node of
+// Emplaces a world object with no model in pWorld, named name, and attaches it to node of
 // pParent, or leaves it at the top level when pParent is nullptr.
 void EmplaceObject(Canvas::XWorld *pWorld, const char *name, Canvas::XWorldObject *pParent, uint32_t node,
                    Gem::TGemPtr<Canvas::XWorldObject> &pObject)
@@ -472,7 +472,7 @@ TEST(CanvasInterfacesTest, WorldObjectTopLevelAndAttached)
     Gem::TGemPtr<Canvas::XWorld> pWorld;
     ASSERT_TRUE(Succeeded(CreateTestWorld(pEngine, &pWorld, "StatesWorld")));
 
-    // A world object made with no template has a root node alone, with no elements, named after
+    // A world object made with no model has a root node alone, with no elements, named after
     // it, at the top level: state alone, such as a game's rules
     Gem::TGemPtr<Canvas::XWorldObject> pRules;
     ASSERT_TRUE(Succeeded(pWorld->GetSceneGraph()->EmplaceWorldObject(nullptr, "Rules", &pRules)));
@@ -517,7 +517,7 @@ TEST(CanvasInterfacesTest, WorldObjectEmplaceErrors)
     // An Emplace method's output pointer is optional
     EXPECT_TRUE(Succeeded(pWorld->GetSceneGraph()->EmplaceWorldObject(nullptr, "Unreferenced", nullptr)));
 
-    // A world object with no template is in the world that made it, at the top level
+    // A world object with no model is in the world that made it, at the top level
     Gem::TGemPtr<Canvas::XWorldObject> pObject;
     ASSERT_TRUE(Succeeded(pWorld->GetSceneGraph()->EmplaceWorldObject(nullptr, "Object", &pObject)));
     EXPECT_EQ(pWorld->GetSceneGraph(), pObject->GetSceneGraph());
@@ -1518,7 +1518,7 @@ TEST(CanvasInterfacesTest, LightProperties)
 }
 
 // ============================================================
-// XWorldObjectTemplate Tests
+// XModel Tests
 // ============================================================
 namespace {
 
@@ -1568,10 +1568,10 @@ Gem::TGemPtr<Canvas::XGfxMeshData> CreateTriangle(Canvas::XGfxDevice *pDevice, c
     return pMesh;
 }
 
-// The tables of a world object template, which a test fills entry by entry.  Each Add copies its
+// The tables of a model, which a test fills entry by entry.  Each Add copies its
 // entry, and the arrays and names it points to, and returns the entry's index.  Desc describes
-// the tables, which stay valid while the TemplateTables does; Create makes a template of them.
-class TemplateTables
+// the tables, which stay valid while the ModelTables does; Create makes a model of them.
+class ModelTables
 {
     XEngine *m_pEngine;
     std::string m_Name;
@@ -1589,10 +1589,10 @@ class TemplateTables
     std::vector<Canvas::XGfxMeshData *>             m_MeshData;
     std::vector<Canvas::XGfxMaterial *>             m_Materials;
     std::vector<Canvas::XGfxSurface *>              m_Textures;
-    std::vector<Canvas::TemplateNodeDesc>           m_Nodes;
-    std::vector<Canvas::TemplateMeshDesc>           m_Meshes;
-    std::vector<Canvas::TemplateCameraDesc>         m_Cameras;
-    std::vector<Canvas::TemplateLightDesc>          m_Lights;
+    std::vector<Canvas::ModelNodeDesc>           m_Nodes;
+    std::vector<Canvas::ModelMeshDesc>           m_Meshes;
+    std::vector<Canvas::ModelCameraDesc>         m_Cameras;
+    std::vector<Canvas::ModelLightDesc>          m_Lights;
     std::vector<Canvas::AnimationTargetDesc>        m_Targets;
     std::vector<Canvas::AnimationClipDesc>          m_Clips;
 
@@ -1612,7 +1612,7 @@ class TemplateTables
     }
 
 public:
-    TemplateTables(XEngine *pEngine, const char *name) :
+    ModelTables(XEngine *pEngine, const char *name) :
         m_pEngine(pEngine),
         m_Name(name)
     {}
@@ -1635,7 +1635,7 @@ public:
         return Push(m_Textures, pTexture);
     }
 
-    uint32_t AddNode(Canvas::TemplateNodeDesc desc)
+    uint32_t AddNode(Canvas::ModelNodeDesc desc)
     {
         desc.Name = Keep(desc.Name);
         return Push(m_Nodes, desc);
@@ -1643,14 +1643,14 @@ public:
 
     uint32_t AddNode(const char *name, uint32_t parent, const Canvas::Transform &transform = {})
     {
-        Canvas::TemplateNodeDesc desc{};
+        Canvas::ModelNodeDesc desc{};
         desc.Name           = name;
         desc.ParentIndex    = parent;
         desc.LocalTransform = transform;
         return AddNode(desc);
     }
 
-    uint32_t AddMesh(Canvas::TemplateMeshDesc desc)
+    uint32_t AddMesh(Canvas::ModelMeshDesc desc)
     {
         desc.Name                 = Keep(desc.Name);
         desc.pBoneNodeIndices = KeepArray(m_Indices, desc.pBoneNodeIndices, desc.BoneCount);
@@ -1658,13 +1658,13 @@ public:
         return Push(m_Meshes, desc);
     }
 
-    uint32_t AddCamera(Canvas::TemplateCameraDesc desc)
+    uint32_t AddCamera(Canvas::ModelCameraDesc desc)
     {
         desc.Name = Keep(desc.Name);
         return Push(m_Cameras, desc);
     }
 
-    uint32_t AddLight(Canvas::TemplateLightDesc desc)
+    uint32_t AddLight(Canvas::ModelLightDesc desc)
     {
         desc.Name = Keep(desc.Name);
         return Push(m_Lights, desc);
@@ -1675,7 +1675,7 @@ public:
         return Push(m_Targets, desc);
     }
 
-    // A node animation target of the given type for a template node.
+    // A node animation target of the given type for a model node.
     uint32_t AddNodeTarget(uint32_t node, Canvas::AnimationTargetType type)
     {
         Canvas::AnimationTargetDesc target{};
@@ -1709,9 +1709,9 @@ public:
         return Push(m_Clips, desc);
     }
 
-    Canvas::WorldObjectTemplateDesc Desc() const
+    Canvas::ModelDesc Desc() const
     {
-        Canvas::WorldObjectTemplateDesc desc{};
+        Canvas::ModelDesc desc{};
         desc.MeshDataCount        = static_cast<uint32_t>(m_MeshData.size());
         desc.ppMeshData           = m_MeshData.data();
         desc.MaterialCount        = static_cast<uint32_t>(m_Materials.size());
@@ -1733,20 +1733,20 @@ public:
         return desc;
     }
 
-    Gem::TGemPtr<Canvas::XWorldObjectTemplate> Create() const
+    Gem::TGemPtr<Canvas::XModel> Create() const
     {
-        Gem::TGemPtr<Canvas::XWorldObjectTemplate> pTemplate;
-        EXPECT_TRUE(Succeeded(m_pEngine->GetAssetLibrary()->CreateWorldObjectTemplate(Desc(), m_Name.c_str(), &pTemplate)));
-        return pTemplate;
+        Gem::TGemPtr<Canvas::XModel> pModel;
+        EXPECT_TRUE(Succeeded(m_pEngine->GetAssetLibrary()->CreateModel(Desc(), m_Name.c_str(), &pModel)));
+        return pModel;
     }
 };
 
-// The result of creating a template of desc, which on failure leaves no template.
-Gem::Result TryCreateTemplate(XEngine *pEngine, const Canvas::WorldObjectTemplateDesc &desc)
+// The result of creating a model of desc, which on failure leaves no model.
+Gem::Result TryCreateModel(XEngine *pEngine, const Canvas::ModelDesc &desc)
 {
-    Gem::TGemPtr<Canvas::XWorldObjectTemplate> pTemplate;
-    const Gem::Result result = pEngine->GetAssetLibrary()->CreateWorldObjectTemplate(desc, "Tried", &pTemplate);
-    EXPECT_EQ(Gem::Succeeded(result), pTemplate.Get() != nullptr);
+    Gem::TGemPtr<Canvas::XModel> pModel;
+    const Gem::Result result = pEngine->GetAssetLibrary()->CreateModel(desc, "Tried", &pModel);
+    EXPECT_EQ(Gem::Succeeded(result), pModel.Get() != nullptr);
     return result;
 }
 
@@ -1765,7 +1765,7 @@ T *FindElement(Canvas::XWorldObject *pObject, uint32_t node)
 
 } // anonymous namespace
 
-TEST(CanvasInterfacesTest, AssetLibraryCreatesTemplates)
+TEST(CanvasInterfacesTest, AssetLibraryCreatesModels)
 {
     Gem::TGemPtr<XEngine> pEngine;
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
@@ -1777,39 +1777,39 @@ TEST(CanvasInterfacesTest, AssetLibraryCreatesTemplates)
     EXPECT_TRUE(pEngine->GetAssetLibrary() == pLibrary);
     EXPECT_TRUE(pLibrary->GetEngine() == pEngine.Get());
 
-    Canvas::TemplateNodeDesc nodes[1] = {};
+    Canvas::ModelNodeDesc nodes[1] = {};
     nodes[0].Name = "Root";
-    Canvas::WorldObjectTemplateDesc desc{};
+    Canvas::ModelDesc desc{};
     desc.NodeCount = 1;
     desc.pNodes    = nodes;
 
-    EXPECT_EQ(Gem::Result::BadPointer, pLibrary->CreateWorldObjectTemplate(desc, "First", nullptr));
+    EXPECT_EQ(Gem::Result::BadPointer, pLibrary->CreateModel(desc, "First", nullptr));
 
-    Gem::TGemPtr<Canvas::XWorldObjectTemplate> pTemplate;
-    EXPECT_TRUE(Succeeded(pLibrary->CreateWorldObjectTemplate(desc, "First", &pTemplate)));
-    ASSERT_NE(pTemplate.Get(), nullptr);
-    EXPECT_STREQ("First", pTemplate->GetName());
-    EXPECT_TRUE(pTemplate->GetEngine() == pEngine.Get());
-    EXPECT_EQ(1u, pTemplate->GetNodeCount());
+    Gem::TGemPtr<Canvas::XModel> pModel;
+    EXPECT_TRUE(Succeeded(pLibrary->CreateModel(desc, "First", &pModel)));
+    ASSERT_NE(pModel.Get(), nullptr);
+    EXPECT_STREQ("First", pModel->GetName());
+    EXPECT_TRUE(pModel->GetEngine() == pEngine.Get());
+    EXPECT_EQ(1u, pModel->GetNodeCount());
 
-    // A template has at least one node, and a failed Create leaves no template.
+    // A model has at least one node, and a failed Create leaves no model.
     desc.NodeCount = 0;
-    Gem::TGemPtr<Canvas::XWorldObjectTemplate> pEmpty;
-    EXPECT_EQ(Gem::Result::InvalidArg, pLibrary->CreateWorldObjectTemplate(desc, "Empty", &pEmpty));
+    Gem::TGemPtr<Canvas::XModel> pEmpty;
+    EXPECT_EQ(Gem::Result::InvalidArg, pLibrary->CreateModel(desc, "Empty", &pEmpty));
     EXPECT_EQ(pEmpty.Get(), nullptr);
 
     // A table with a count has entries.
     desc.NodeCount = 1;
     desc.pNodes    = nullptr;
-    EXPECT_EQ(Gem::Result::BadPointer, TryCreateTemplate(pEngine, desc));
+    EXPECT_EQ(Gem::Result::BadPointer, TryCreateModel(pEngine, desc));
 
-    // Create copies the description, so later changes to it leave the template as it was.
+    // Create copies the description, so later changes to it leave the model as it was.
     nodes[0].Name = "Changed";
-    EXPECT_EQ(1u, pTemplate->GetNodeCount());
-    EXPECT_STREQ("Root", pTemplate->GetNodeName(0));
+    EXPECT_EQ(1u, pModel->GetNodeCount());
+    EXPECT_STREQ("Root", pModel->GetNodeName(0));
 }
 
-TEST(CanvasInterfacesTest, WorldObjectTemplateResources)
+TEST(CanvasInterfacesTest, ModelResources)
 {
     using namespace Canvas::Math;
 
@@ -1817,7 +1817,7 @@ TEST(CanvasInterfacesTest, WorldObjectTemplateResources)
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
     CreateTestEngineAndDevice(pEngine, pDevice);
 
-    TemplateTables tables(pEngine, "ResourceTemplate");
+    ModelTables tables(pEngine, "ResourceModel");
 
     auto pMesh = CreateTriangle(pDevice, "TriMesh");
     uint32_t meshIndex = InvalidIndex;
@@ -1828,48 +1828,48 @@ TEST(CanvasInterfacesTest, WorldObjectTemplateResources)
     EXPECT_TRUE(Succeeded(pDevice->CreateMaterial(&pMaterial)));
     tables.AddMaterial(pMaterial);
 
-    // A mesh names mesh data of the template.
+    // A mesh names mesh data of the model.
     const uint32_t node = tables.AddNode("Node", InvalidIndex, Translation(5.0f, 0.0f, 0.0f));
-    Canvas::TemplateMeshDesc mesh{};
+    Canvas::ModelMeshDesc mesh{};
     mesh.NodeIndex     = node;
     mesh.MeshDataIndex = 1;
     {
-        Canvas::WorldObjectTemplateDesc desc = tables.Desc();
+        Canvas::ModelDesc desc = tables.Desc();
         desc.MeshCount = 1;
         desc.pMeshes   = &mesh;
-        EXPECT_EQ(Gem::Result::OutOfRange, TryCreateTemplate(pEngine, desc));
+        EXPECT_EQ(Gem::Result::OutOfRange, TryCreateModel(pEngine, desc));
     }
     mesh.MeshDataIndex = meshIndex;
     tables.AddMesh(mesh);
 
     // A resource of a table is not nullptr.
     {
-        Canvas::WorldObjectTemplateDesc desc = tables.Desc();
+        Canvas::ModelDesc desc = tables.Desc();
         Canvas::XGfxMeshData *const nullMeshData[1] = {};
         desc.ppMeshData = nullMeshData;
-        EXPECT_EQ(Gem::Result::BadPointer, TryCreateTemplate(pEngine, desc));
+        EXPECT_EQ(Gem::Result::BadPointer, TryCreateModel(pEngine, desc));
     }
 
-    auto pTemplate = tables.Create();
-    ASSERT_NE(pTemplate.Get(), nullptr);
-    EXPECT_EQ(1u, pTemplate->GetMeshDataCount());
-    EXPECT_TRUE(pTemplate->GetMeshData(0) == pMesh.Get());
-    EXPECT_EQ(pTemplate->GetMeshData(1), nullptr); // out of range
-    EXPECT_EQ(1u, pTemplate->GetMaterialCount());
-    EXPECT_TRUE(pTemplate->GetMaterial(0) == pMaterial.Get());
-    EXPECT_EQ(0u, pTemplate->GetTextureCount());
-    EXPECT_EQ(0u, pTemplate->GetCameraCount());
-    EXPECT_EQ(0u, pTemplate->GetAnimationClipCount());
+    auto pModel = tables.Create();
+    ASSERT_NE(pModel.Get(), nullptr);
+    EXPECT_EQ(1u, pModel->GetMeshDataCount());
+    EXPECT_TRUE(pModel->GetMeshData(0) == pMesh.Get());
+    EXPECT_EQ(pModel->GetMeshData(1), nullptr); // out of range
+    EXPECT_EQ(1u, pModel->GetMaterialCount());
+    EXPECT_TRUE(pModel->GetMaterial(0) == pMaterial.Get());
+    EXPECT_EQ(0u, pModel->GetTextureCount());
+    EXPECT_EQ(0u, pModel->GetCameraCount());
+    EXPECT_EQ(0u, pModel->GetAnimationClipCount());
 
     // Bounds enclose the triangle where its node places it.
-    const AABB bounds = pTemplate->GetBounds();
+    const AABB bounds = pModel->GetBounds();
     EXPECT_FALSE(bounds.IsEmpty());
     EXPECT_NEAR(5.0f, bounds.Min.X, 1e-5f);
     EXPECT_NEAR(6.0f, bounds.Max.X, 1e-5f);
     EXPECT_NEAR(1.0f, bounds.Max.Y, 1e-5f);
 }
 
-TEST(CanvasInterfacesTest, WorldObjectTemplateValidatesIndices)
+TEST(CanvasInterfacesTest, ModelValidatesIndices)
 {
     using namespace Canvas::Math;
 
@@ -1877,10 +1877,10 @@ TEST(CanvasInterfacesTest, WorldObjectTemplateValidatesIndices)
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
     CreateTestEngineAndDevice(pEngine, pDevice);
 
-    // A valid template: a root node, two bones under it, a socket on the second bone, and a
+    // A valid model: a root node, two bones under it, a socket on the second bone, and a
     // mesh skinned to the second bone, a camera, and a light.  Each case changes one entry,
     // then restores it.
-    Canvas::TemplateNodeDesc nodes[4] = {};
+    Canvas::ModelNodeDesc nodes[4] = {};
     nodes[0].Name        = "Root";
     nodes[1].Name        = "Bone0";
     nodes[1].ParentIndex = 0;
@@ -1893,19 +1893,19 @@ TEST(CanvasInterfacesTest, WorldObjectTemplateValidatesIndices)
     Canvas::XGfxMeshData *const meshData[1] = { pTriangle.Get() };
     uint32_t skinBone = 2;
     const FloatMatrix4x4 invBind = FloatMatrix4x4::Identity();
-    Canvas::TemplateMeshDesc mesh{};
+    Canvas::ModelMeshDesc mesh{};
     mesh.NodeIndex        = 0;
     mesh.MeshDataIndex    = 0;
     mesh.BoneCount        = 1;
     mesh.pBoneNodeIndices = &skinBone;
     mesh.pInvBindPoses    = &invBind;
 
-    Canvas::TemplateCameraDesc camera{};
+    Canvas::ModelCameraDesc camera{};
     camera.NodeIndex = 3;
-    Canvas::TemplateLightDesc light{};
+    Canvas::ModelLightDesc light{};
     light.NodeIndex = 3;
 
-    Canvas::WorldObjectTemplateDesc desc{};
+    Canvas::ModelDesc desc{};
     desc.MeshDataCount = 1;
     desc.ppMeshData    = meshData;
     desc.NodeCount     = 4;
@@ -1916,39 +1916,39 @@ TEST(CanvasInterfacesTest, WorldObjectTemplateValidatesIndices)
     desc.pCameras      = &camera;
     desc.LightCount    = 1;
     desc.pLights       = &light;
-    EXPECT_TRUE(Succeeded(TryCreateTemplate(pEngine, desc)));
+    EXPECT_TRUE(Succeeded(TryCreateModel(pEngine, desc)));
 
     // A node's parent is an earlier node.
     nodes[0].ParentIndex = 0;
-    EXPECT_EQ(Gem::Result::OutOfRange, TryCreateTemplate(pEngine, desc));
+    EXPECT_EQ(Gem::Result::OutOfRange, TryCreateModel(pEngine, desc));
     nodes[0].ParentIndex = InvalidIndex;
     nodes[1].ParentIndex = 2;
-    EXPECT_EQ(Gem::Result::OutOfRange, TryCreateTemplate(pEngine, desc));
+    EXPECT_EQ(Gem::Result::OutOfRange, TryCreateModel(pEngine, desc));
     nodes[1].ParentIndex = 0;
 
-    // A camera and a light are on nodes of the template.
+    // A camera and a light are on nodes of the model.
     camera.NodeIndex = 5;
-    EXPECT_EQ(Gem::Result::OutOfRange, TryCreateTemplate(pEngine, desc));
+    EXPECT_EQ(Gem::Result::OutOfRange, TryCreateModel(pEngine, desc));
     camera.NodeIndex = 3;
     light.NodeIndex = 5;
-    EXPECT_EQ(Gem::Result::OutOfRange, TryCreateTemplate(pEngine, desc));
+    EXPECT_EQ(Gem::Result::OutOfRange, TryCreateModel(pEngine, desc));
     light.NodeIndex = 3;
 
-    // A skinned mesh's bones are nodes of the template, and its skin tables are present.
+    // A skinned mesh's bones are nodes of the model, and its skin tables are present.
     skinBone = 4;
-    EXPECT_EQ(Gem::Result::OutOfRange, TryCreateTemplate(pEngine, desc));
+    EXPECT_EQ(Gem::Result::OutOfRange, TryCreateModel(pEngine, desc));
     skinBone = 2;
     mesh.pInvBindPoses = nullptr;
-    EXPECT_EQ(Gem::Result::BadPointer, TryCreateTemplate(pEngine, desc));
+    EXPECT_EQ(Gem::Result::BadPointer, TryCreateModel(pEngine, desc));
     mesh.pInvBindPoses = &invBind;
     mesh.pBoneNodeIndices = nullptr;
-    EXPECT_EQ(Gem::Result::BadPointer, TryCreateTemplate(pEngine, desc));
+    EXPECT_EQ(Gem::Result::BadPointer, TryCreateModel(pEngine, desc));
     mesh.pBoneNodeIndices = &skinBone;
 
-    EXPECT_TRUE(Succeeded(TryCreateTemplate(pEngine, desc)));
+    EXPECT_TRUE(Succeeded(TryCreateModel(pEngine, desc)));
 }
 
-TEST(CanvasInterfacesTest, TemplateAuthoringAndInstantiation)
+TEST(CanvasInterfacesTest, ModelAuthoringAndInstantiation)
 {
     using namespace Canvas::Math;
 
@@ -1956,11 +1956,11 @@ TEST(CanvasInterfacesTest, TemplateAuthoringAndInstantiation)
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
     CreateTestEngineAndDevice(pEngine, pDevice);
 
-    // A template with a simple hierarchy:
+    // A model with a simple hierarchy:
     //   - NodeA (mesh)
     //   - NodeB
     //       - NodeC (mesh)
-    TemplateTables tables(pEngine, "TestTemplate");
+    ModelTables tables(pEngine, "TestModel");
 
     auto pMesh = CreateTriangle(pDevice, "SharedMesh");
     uint32_t meshIndex = InvalidIndex;
@@ -1970,45 +1970,45 @@ TEST(CanvasInterfacesTest, TemplateAuthoringAndInstantiation)
     const uint32_t nodeB = tables.AddNode("NodeB", InvalidIndex, Translation(0.0f, 2.0f, 0.0f));
     const uint32_t nodeC = tables.AddNode("NodeC", nodeB, Translation(0.0f, 0.0f, 3.0f));
 
-    Canvas::TemplateMeshDesc mesh{};
+    Canvas::ModelMeshDesc mesh{};
     mesh.MeshDataIndex = meshIndex;
     mesh.Name = "MeshA"; mesh.NodeIndex = nodeA;
     tables.AddMesh(mesh);
     mesh.Name = "MeshC"; mesh.NodeIndex = nodeC;
     tables.AddMesh(mesh);
 
-    auto pTemplate = tables.Create();
-    ASSERT_NE(pTemplate.Get(), nullptr);
+    auto pModel = tables.Create();
+    ASSERT_NE(pModel.Get(), nullptr);
 
-    // The template's node table, parents first
-    EXPECT_EQ(3u, pTemplate->GetNodeCount());
-    EXPECT_STREQ("NodeC", pTemplate->GetNodeName(nodeC));
-    EXPECT_EQ(nodeB, pTemplate->GetNodeParent(nodeC));
-    EXPECT_EQ(InvalidIndex, pTemplate->GetNodeParent(nodeA));
+    // The model's node table, parents first
+    EXPECT_EQ(3u, pModel->GetNodeCount());
+    EXPECT_STREQ("NodeC", pModel->GetNodeName(nodeC));
+    EXPECT_EQ(nodeB, pModel->GetNodeParent(nodeC));
+    EXPECT_EQ(InvalidIndex, pModel->GetNodeParent(nodeA));
     Canvas::Transform transform;
-    EXPECT_TRUE(Succeeded(pTemplate->GetNodeTransform(nodeC, &transform)));
+    EXPECT_TRUE(Succeeded(pModel->GetNodeTransform(nodeC, &transform)));
     EXPECT_TRUE(AlmostEqual(transform.Translation, FloatVector4(0.0f, 0.0f, 3.0f, 1.0f)));
-    EXPECT_EQ(Gem::Result::InvalidArg, pTemplate->GetNodeTransform(3, &transform));
+    EXPECT_EQ(Gem::Result::InvalidArg, pModel->GetNodeTransform(3, &transform));
 
     // Instantiate into a scene
     Gem::TGemPtr<Canvas::XWorld> pWorld;
     EXPECT_TRUE(Succeeded(CreateTestWorld(pEngine, &pWorld, "TestWorld")));
 
     Gem::TGemPtr<Canvas::XWorldObject> pInstance;
-    EXPECT_TRUE(Succeeded(InstantiateTemplate(pWorld, pTemplate, nullptr, 0, &pInstance)));
+    EXPECT_TRUE(Succeeded(InstantiateModel(pWorld, pModel, nullptr, 0, &pInstance)));
 
     // The instance is a world object in the world, whose root node is the instance root
     ASSERT_NE(pInstance.Get(), nullptr);
     EXPECT_TRUE(pInstance->GetSceneGraph() == pWorld->GetSceneGraph());
-    EXPECT_STREQ("TestTemplate", pInstance->GetName());
-    EXPECT_EQ(pInstance->GetAnimationController(), nullptr); // no clips in the template
+    EXPECT_STREQ("TestModel", pInstance->GetName());
+    EXPECT_EQ(pInstance->GetAnimationController(), nullptr); // no clips in the model
 
     // The instance root is at the top level
     Canvas::XWorldObject *pParent = pInstance;
     pInstance->GetParent(&pParent, nullptr);
     EXPECT_EQ(nullptr, pParent);
 
-    // Node 0 is the instance root, and template node i is node i + 1: NodeA and NodeB under the
+    // Node 0 is the instance root, and model node i is node i + 1: NodeA and NodeB under the
     // instance root, NodeC under NodeB
     ASSERT_EQ(4u, pInstance->GetNodeCount());
     const uint32_t instanceA = nodeA + 1, instanceB = nodeB + 1, instanceC = nodeC + 1;
@@ -2018,12 +2018,12 @@ TEST(CanvasInterfacesTest, TemplateAuthoringAndInstantiation)
     EXPECT_EQ(0u, pInstance->GetNodeParent(instanceB));
     EXPECT_EQ(instanceB, pInstance->GetNodeParent(instanceC));
 
-    // Transforms come from the template nodes
+    // Transforms come from the model nodes
     EXPECT_TRUE(AlmostEqual(pInstance->GetNodeTransform(instanceA).Translation, FloatVector4(1.0f, 0.0f, 0.0f, 1.0f)));
     EXPECT_TRUE(AlmostEqual(pInstance->GetNodeTransform(instanceB).Translation, FloatVector4(0.0f, 2.0f, 0.0f, 1.0f)));
     EXPECT_TRUE(AlmostEqual(pInstance->GetNodeTransform(instanceC).Translation, FloatVector4(0.0f, 0.0f, 3.0f, 1.0f)));
 
-    // Mesh instances share the template's mesh data
+    // Mesh instances share the model's mesh data
     EXPECT_EQ(2u, pInstance->GetElementCount());
     Canvas::XMeshInstance *pMeshA = FindElement<Canvas::XMeshInstance>(pInstance, instanceA);
     ASSERT_NE(pMeshA, nullptr);
@@ -2036,7 +2036,7 @@ TEST(CanvasInterfacesTest, TemplateAuthoringAndInstantiation)
     EXPECT_EQ(0u, pMeshC->GetSkinBoneCount());
 }
 
-TEST(CanvasInterfacesTest, TemplateInstantiateTransformIndependence)
+TEST(CanvasInterfacesTest, ModelInstantiateTransformIndependence)
 {
     using namespace Canvas::Math;
 
@@ -2044,18 +2044,18 @@ TEST(CanvasInterfacesTest, TemplateInstantiateTransformIndependence)
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
     CreateTestEngineAndDevice(pEngine, pDevice);
 
-    TemplateTables tables(pEngine, "TestTemplate");
+    ModelTables tables(pEngine, "TestModel");
     tables.AddNode("NodeA", InvalidIndex, Translation(1.0f, 0.0f, 0.0f));
-    auto pTemplate = tables.Create();
-    ASSERT_NE(pTemplate.Get(), nullptr);
+    auto pModel = tables.Create();
+    ASSERT_NE(pModel.Get(), nullptr);
 
     // Create scene and instantiate twice
     Gem::TGemPtr<Canvas::XWorld> pWorld;
     EXPECT_TRUE(Succeeded(CreateTestWorld(pEngine, &pWorld, "TestWorld")));
 
     Gem::TGemPtr<Canvas::XWorldObject> pInstance1, pInstance2;
-    EXPECT_TRUE(Succeeded(InstantiateTemplate(pWorld, pTemplate, nullptr, 0, &pInstance1)));
-    EXPECT_TRUE(Succeeded(InstantiateTemplate(pWorld, pTemplate, nullptr, 0, &pInstance2)));
+    EXPECT_TRUE(Succeeded(InstantiateModel(pWorld, pModel, nullptr, 0, &pInstance1)));
+    EXPECT_TRUE(Succeeded(InstantiateModel(pWorld, pModel, nullptr, 0, &pInstance2)));
 
     // Both instances should exist independently
     ASSERT_EQ(2u, pInstance1->GetNodeCount());
@@ -2064,14 +2064,14 @@ TEST(CanvasInterfacesTest, TemplateInstantiateTransformIndependence)
     // Modify instance 1's NodeA transform
     SetNodeTranslation(pInstance1, 1, FloatVector4(99.0f, 0.0f, 0.0f, 0.0f));
 
-    // Instance 2 and the template are unaffected
+    // Instance 2 and the model are unaffected
     EXPECT_TRUE(AlmostEqual(pInstance2->GetNodeTransform(1).Translation, FloatVector4(1.0f, 0.0f, 0.0f, 1.0f)));
     Canvas::Transform transform;
-    EXPECT_TRUE(Succeeded(pTemplate->GetNodeTransform(0, &transform)));
+    EXPECT_TRUE(Succeeded(pModel->GetNodeTransform(0, &transform)));
     EXPECT_TRUE(AlmostEqual(transform.Translation, FloatVector4(1.0f, 0.0f, 0.0f, 1.0f)));
 }
 
-TEST(CanvasInterfacesTest, TemplateInstantiateCopiesTransforms)
+TEST(CanvasInterfacesTest, ModelInstantiateCopiesTransforms)
 {
     using namespace Canvas::Math;
 
@@ -2084,16 +2084,16 @@ TEST(CanvasInterfacesTest, TemplateInstantiateCopiesTransforms)
     transform.Rotation    = FloatQuaternion::FromEulerXYZ(0.0f, 0.0f, 0.5f);
     transform.Scale       = FloatVector4(100.0f, 2.0f, 0.5f, 0.0f);
 
-    TemplateTables tables(pEngine, "TestTemplate");
+    ModelTables tables(pEngine, "TestModel");
     tables.AddNode("Scaled", InvalidIndex, transform);
-    auto pTemplate = tables.Create();
-    ASSERT_NE(pTemplate.Get(), nullptr);
+    auto pModel = tables.Create();
+    ASSERT_NE(pModel.Get(), nullptr);
 
     Gem::TGemPtr<Canvas::XWorld> pWorld;
     EXPECT_TRUE(Succeeded(CreateTestWorld(pEngine, &pWorld, "TestWorld")));
 
     Gem::TGemPtr<Canvas::XWorldObject> pInstance;
-    EXPECT_TRUE(Succeeded(InstantiateTemplate(pWorld, pTemplate, nullptr, 0, &pInstance)));
+    EXPECT_TRUE(Succeeded(InstantiateModel(pWorld, pModel, nullptr, 0, &pInstance)));
     ASSERT_EQ(2u, pInstance->GetNodeCount());
     const Canvas::Transform copied = pInstance->GetNodeTransform(1);
     EXPECT_TRUE(AlmostEqual(copied.Translation, transform.Translation));
@@ -2101,7 +2101,7 @@ TEST(CanvasInterfacesTest, TemplateInstantiateCopiesTransforms)
     EXPECT_TRUE(AlmostEqual(copied.Scale, transform.Scale));
 }
 
-TEST(CanvasInterfacesTest, TemplateCameraInstantiation)
+TEST(CanvasInterfacesTest, ModelCameraInstantiation)
 {
     using namespace Canvas::Math;
 
@@ -2109,11 +2109,11 @@ TEST(CanvasInterfacesTest, TemplateCameraInstantiation)
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
     CreateTestEngineAndDevice(pEngine, pDevice);
 
-    TemplateTables tables(pEngine, "CameraTemplate");
+    ModelTables tables(pEngine, "CameraModel");
     const uint32_t camNode = tables.AddNode("CamNode", InvalidIndex, Translation(0.0f, -5.0f, 2.0f));
 
-    Canvas::TemplateCameraDesc camera{};
-    camera.Name             = "TemplateCamera";
+    Canvas::ModelCameraDesc camera{};
+    camera.Name             = "ModelCamera";
     camera.NodeIndex        = camNode;
     camera.Camera.FovAngle  = 1.2f;
     camera.Camera.NearClip  = 0.5f;
@@ -2121,22 +2121,22 @@ TEST(CanvasInterfacesTest, TemplateCameraInstantiation)
     uint32_t cameraIndex = InvalidIndex;
     cameraIndex = tables.AddCamera(camera);
 
-    auto pTemplate = tables.Create();
-    ASSERT_NE(pTemplate.Get(), nullptr);
-    EXPECT_EQ(1u, pTemplate->GetCameraCount());
+    auto pModel = tables.Create();
+    ASSERT_NE(pModel.Get(), nullptr);
+    EXPECT_EQ(1u, pModel->GetCameraCount());
 
     Gem::TGemPtr<Canvas::XWorld> pWorld;
     EXPECT_TRUE(Succeeded(CreateTestWorld(pEngine, &pWorld, "TestWorld")));
 
     Gem::TGemPtr<Canvas::XWorldObject> pInstance;
-    EXPECT_TRUE(Succeeded(InstantiateTemplate(pWorld, pTemplate, nullptr, 0, &pInstance)));
+    EXPECT_TRUE(Succeeded(InstantiateModel(pWorld, pModel, nullptr, 0, &pInstance)));
 
-    // The instance's camera is on the instance's node for the camera's template node, and
-    // carries the template camera's name and properties
+    // The instance's camera is on the instance's node for the camera's model node, and
+    // carries the model camera's name and properties
     const uint32_t instanceCamNode = camNode + 1;
     Canvas::XCamera *pCamera = FindElement<Canvas::XCamera>(pInstance, instanceCamNode);
     ASSERT_NE(pCamera, nullptr);
-    EXPECT_STREQ("TemplateCamera", pCamera->GetName());
+    EXPECT_STREQ("ModelCamera", pCamera->GetName());
     EXPECT_EQ(1.2f, pCamera->GetFovAngle());
     EXPECT_EQ(0.5f, pCamera->GetNearClip());
     EXPECT_EQ(500.0f, pCamera->GetFarClip());
@@ -2145,7 +2145,7 @@ TEST(CanvasInterfacesTest, TemplateCameraInstantiation)
     EXPECT_TRUE(AlmostEqual(pInstance->GetNodeTransform(instanceCamNode).Translation, FloatVector4(0.0f, -5.0f, 2.0f, 1.0f)));
 }
 
-TEST(CanvasInterfacesTest, TemplateLightInstantiation)
+TEST(CanvasInterfacesTest, ModelLightInstantiation)
 {
     using namespace Canvas::Math;
 
@@ -2153,10 +2153,10 @@ TEST(CanvasInterfacesTest, TemplateLightInstantiation)
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
     CreateTestEngineAndDevice(pEngine, pDevice);
 
-    TemplateTables tables(pEngine, "LightTemplate");
+    ModelTables tables(pEngine, "LightModel");
     const uint32_t lightNode = tables.AddNode("LightNode", InvalidIndex);
 
-    Canvas::TemplateLightDesc light{};
+    Canvas::ModelLightDesc light{};
     light.Name             = "PointLight";
     light.NodeIndex        = lightNode;
     light.Light.Type       = Canvas::LightType::Point;
@@ -2165,14 +2165,14 @@ TEST(CanvasInterfacesTest, TemplateLightInstantiation)
     light.Light.Range      = 50.0f;
     tables.AddLight(light);
 
-    auto pTemplate = tables.Create();
-    ASSERT_NE(pTemplate.Get(), nullptr);
+    auto pModel = tables.Create();
+    ASSERT_NE(pModel.Get(), nullptr);
 
     Gem::TGemPtr<Canvas::XWorld> pWorld;
     EXPECT_TRUE(Succeeded(CreateTestWorld(pEngine, &pWorld, "TestWorld")));
 
     Gem::TGemPtr<Canvas::XWorldObject> pInstance;
-    EXPECT_TRUE(Succeeded(InstantiateTemplate(pWorld, pTemplate, nullptr, 0, &pInstance)));
+    EXPECT_TRUE(Succeeded(InstantiateModel(pWorld, pModel, nullptr, 0, &pInstance)));
 
     EXPECT_EQ(1u, pInstance->GetElementCount());
     Canvas::XLight *pLight = FindElement<Canvas::XLight>(pInstance, lightNode + 1);
@@ -2184,31 +2184,31 @@ TEST(CanvasInterfacesTest, TemplateLightInstantiation)
     EXPECT_TRUE(pLight->GetFlags() == Canvas::LightFlags::Enabled);
 }
 
-// Emplacing a world object from a template instantiates it in the world, with an instance root that
+// Emplacing a world object from a model instantiates it in the world, with an instance root that
 // has no parent: the world object is at the top level until it is attached.
-TEST(CanvasInterfacesTest, TemplateInstantiateTopLevel)
+TEST(CanvasInterfacesTest, ModelInstantiateTopLevel)
 {
     Gem::TGemPtr<XEngine> pEngine;
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
     CreateTestEngineAndDevice(pEngine, pDevice);
 
-    TemplateTables tables(pEngine, "TestTemplate");
+    ModelTables tables(pEngine, "TestModel");
     tables.AddNode("Node", InvalidIndex);
-    auto pTemplate = tables.Create();
-    ASSERT_NE(pTemplate.Get(), nullptr);
+    auto pModel = tables.Create();
+    ASSERT_NE(pModel.Get(), nullptr);
 
     Gem::TGemPtr<Canvas::XWorld> pWorld;
     ASSERT_TRUE(Succeeded(CreateTestWorld(pEngine, &pWorld, "TestWorld")));
 
     Gem::TGemPtr<Canvas::XWorldObject> pInstance, pNamed;
-    ASSERT_TRUE(Succeeded(pWorld->GetSceneGraph()->EmplaceWorldObject(pTemplate, nullptr, &pInstance)));
-    ASSERT_TRUE(Succeeded(pWorld->GetSceneGraph()->EmplaceWorldObject(pTemplate, "Named", &pNamed)));
-    EXPECT_STREQ("TestTemplate", pInstance->GetName());
+    ASSERT_TRUE(Succeeded(pWorld->GetSceneGraph()->EmplaceWorldObject(pModel, nullptr, &pInstance)));
+    ASSERT_TRUE(Succeeded(pWorld->GetSceneGraph()->EmplaceWorldObject(pModel, "Named", &pNamed)));
+    EXPECT_STREQ("TestModel", pInstance->GetName());
     EXPECT_STREQ("Named", pNamed->GetName());
     Canvas::XWorldObject *pParent = pInstance;
     pInstance->GetParent(&pParent, nullptr);
     EXPECT_EQ(nullptr, pParent);
-    EXPECT_STREQ("TestTemplate", pInstance->GetNodeName(0));
+    EXPECT_STREQ("TestModel", pInstance->GetNodeName(0));
     EXPECT_STREQ("Named", pNamed->GetNodeName(0));
     EXPECT_EQ(2u, pInstance->GetNodeCount());
 
@@ -2237,24 +2237,24 @@ TEST(CanvasInterfacesTest, SkeletonBonesAreNodes)
     Canvas::Transform kneeRest = Translation(0.0f, 0.0f, -0.5f);
     kneeRest.Rotation = FloatQuaternion::FromEulerXYZ(0.0f, 0.0f, 0.5f);
 
-    TemplateTables tables(pEngine, "Rig");
+    ModelTables tables(pEngine, "Rig");
     const uint32_t armature = tables.AddNode("Armature", InvalidIndex, Translation(10.0f, 0.0f, 0.0f));
     const uint32_t hip      = tables.AddNode("Hip", armature, Translation(0.0f, 0.0f, 1.0f));
     const uint32_t knee     = tables.AddNode("Knee", hip, kneeRest);
     const uint32_t socket   = tables.AddNode("KneeSocket", knee, Translation(1.0f, 0.0f, 0.0f));
     const uint32_t prop     = tables.AddNode("Prop", socket);
 
-    auto pTemplate = tables.Create();
-    ASSERT_NE(pTemplate.Get(), nullptr);
-    EXPECT_EQ(5u, pTemplate->GetNodeCount());
-    EXPECT_EQ(knee, pTemplate->GetNodeParent(socket));
+    auto pModel = tables.Create();
+    ASSERT_NE(pModel.Get(), nullptr);
+    EXPECT_EQ(5u, pModel->GetNodeCount());
+    EXPECT_EQ(knee, pModel->GetNodeParent(socket));
 
     Gem::TGemPtr<Canvas::XWorld> pWorld;
     EXPECT_TRUE(Succeeded(CreateTestWorld(pEngine, &pWorld, "TestWorld")));
     Gem::TGemPtr<Canvas::XWorldObject> pInstance;
-    EXPECT_TRUE(Succeeded(InstantiateTemplate(pWorld, pTemplate, nullptr, 0, &pInstance)));
+    EXPECT_TRUE(Succeeded(InstantiateModel(pWorld, pModel, nullptr, 0, &pInstance)));
 
-    // Template node i is node i + 1, bones included.
+    // Model node i is node i + 1, bones included.
     const uint32_t hipNode = hip + 1, kneeNode = knee + 1, socketNode = socket + 1, propNode = prop + 1;
     ASSERT_EQ(6u, pInstance->GetNodeCount());
     EXPECT_STREQ("Knee", pInstance->GetNodeName(kneeNode));
@@ -2280,9 +2280,9 @@ TEST(CanvasInterfacesTest, SkeletonBonesAreNodes)
     EXPECT_TRUE(AlmostEqual(pInstance->GetNodeGlobalMatrix(socketNode), pReference->GetNodeGlobalMatrix(refSocket)));
     EXPECT_TRUE(AlmostEqual(pInstance->GetNodeGlobalMatrix(propNode), pInstance->GetNodeGlobalMatrix(socketNode)));
 
-    // The template keeps each bone's rest transform, which returns the bone to rest.
+    // The model keeps each bone's rest transform, which returns the bone to rest.
     Canvas::Transform rest;
-    EXPECT_TRUE(Succeeded(pTemplate->GetNodeTransform(knee, &rest)));
+    EXPECT_TRUE(Succeeded(pModel->GetNodeTransform(knee, &rest)));
     pInstance->SetNodeTransform(kneeNode, rest);
     SetNodeRotation(pReference, refKnee, kneeRest.Rotation);
     EXPECT_TRUE(AlmostEqual(pInstance->GetNodeGlobalMatrix(socketNode), pReference->GetNodeGlobalMatrix(refSocket)));
@@ -2298,7 +2298,7 @@ TEST(CanvasInterfacesTest, SkinBindingComputesPalette)
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
     CreateTestEngineAndDevice(pEngine, pDevice);
 
-    TemplateTables tables(pEngine, "Skinned");
+    ModelTables tables(pEngine, "Skinned");
     const uint32_t armature = tables.AddNode("Armature", InvalidIndex, Translation(0.0f, 5.0f, 0.0f));
     const uint32_t body     = tables.AddNode("Body", armature, Translation(3.0f, 3.0f, 3.0f));
     const uint32_t root     = tables.AddNode("Root", armature, Translation(1.0f, 0.0f, 0.0f));
@@ -2309,7 +2309,7 @@ TEST(CanvasInterfacesTest, SkinBindingComputesPalette)
     uint32_t boneNodeIndices[2] = { tip, root };
     FloatMatrix4x4 invBinds[2] = { FloatMatrix4x4::Identity(), FloatMatrix4x4::Identity() };
     invBinds[1][3][0] = 5.0f; // distinguish the second pose
-    Canvas::TemplateMeshDesc mesh{};
+    Canvas::ModelMeshDesc mesh{};
     mesh.NodeIndex        = body;
     mesh.MeshDataIndex    = meshIndex;
     mesh.BoneCount        = 2;
@@ -2317,8 +2317,8 @@ TEST(CanvasInterfacesTest, SkinBindingComputesPalette)
     mesh.pInvBindPoses    = invBinds;
     tables.AddMesh(mesh);
 
-    auto pTemplate = tables.Create();
-    ASSERT_NE(pTemplate.Get(), nullptr);
+    auto pModel = tables.Create();
+    ASSERT_NE(pModel.Get(), nullptr);
 
     // The builder copied the inverse bind poses.
     invBinds[1][3][0] = 99.0f;
@@ -2326,10 +2326,10 @@ TEST(CanvasInterfacesTest, SkinBindingComputesPalette)
     Gem::TGemPtr<Canvas::XWorld> pWorld;
     EXPECT_TRUE(Succeeded(CreateTestWorld(pEngine, &pWorld, "TestWorld")));
     Gem::TGemPtr<Canvas::XWorldObject> pInstance;
-    EXPECT_TRUE(Succeeded(InstantiateTemplate(pWorld, pTemplate, nullptr, 0, &pInstance)));
+    EXPECT_TRUE(Succeeded(InstantiateModel(pWorld, pModel, nullptr, 0, &pInstance)));
 
-    // Template node i is node i + 1, so the skin's bones are the instance's nodes for its
-    // template's bone nodes.
+    // Model node i is node i + 1, so the skin's bones are the instance's nodes for its
+    // model's bone nodes.
     const uint32_t bodyNode = body + 1, rootNode = root + 1, tipNode = tip + 1;
     ASSERT_EQ(5u, pInstance->GetNodeCount());
     Canvas::XMeshInstance *pMesh = FindElement<Canvas::XMeshInstance>(pInstance, bodyNode);
@@ -2356,7 +2356,7 @@ TEST(CanvasInterfacesTest, SkinBindingComputesPalette)
     };
     ExpectPalette();
 
-    // The template's bounds place the skinned mesh by its rest palette and, for the share its
+    // The model's bounds place the skinned mesh by its rest palette and, for the share its
     // weights leave, by its node.
     {
         FloatMatrix4x4 palette[2];
@@ -2367,7 +2367,7 @@ TEST(CanvasInterfacesTest, SkinBindingComputesPalette)
         expected.ExpandToInclude(local.Transform(pInstance->GetNodeGlobalMatrix(bodyNode)));
         for (const FloatMatrix4x4 &m : palette)
             expected.ExpandToInclude(local.Transform(m));
-        const AABB bounds = pTemplate->GetBounds();
+        const AABB bounds = pModel->GetBounds();
         EXPECT_TRUE(AlmostEqual(bounds.Min, expected.Min));
         EXPECT_TRUE(AlmostEqual(bounds.Max, expected.Max));
     }
@@ -2408,8 +2408,8 @@ TEST(CanvasInterfacesTest, SkinBindingComputesPalette)
 }
 
 // Exercises the per-instance controller's playback, clip-time looping at the Duration
-// boundary, and bind-pose restoration.  Also confirms the controller keeps the template's
-// shared clip data alive after the caller releases its own template reference.
+// boundary, and rest-pose restoration.  Also confirms the controller keeps the model's
+// shared clip data alive after the caller releases its own model reference.
 TEST(CanvasInterfacesTest, AnimationControllerPlaybackLoopAndReset)
 {
     using namespace Canvas::Math;
@@ -2418,8 +2418,8 @@ TEST(CanvasInterfacesTest, AnimationControllerPlaybackLoopAndReset)
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
     CreateTestEngineAndDevice(pEngine, pDevice);
 
-    // A template with a single node authored at a distinctive bind pose.
-    TemplateTables tables(pEngine, "AnimTemplate");
+    // A model with a single node authored at a distinctive rest pose.
+    ModelTables tables(pEngine, "AnimModel");
     const uint32_t node = tables.AddNode("Bone", InvalidIndex, Translation(7.0f, 7.0f, 7.0f));
 
     // One clip translating X from 0 to 40 over 2 seconds.
@@ -2430,26 +2430,26 @@ TEST(CanvasInterfacesTest, AnimationControllerPlaybackLoopAndReset)
     const Canvas::AnimationClipDesc clip = Clip("Slide", 2.0f, &track, &target, 1);
     tables.AddAnimationClip(clip);
 
-    auto pTemplate = tables.Create();
-    ASSERT_NE(pTemplate.Get(), nullptr);
-    EXPECT_EQ(1u, pTemplate->GetAnimationClipCount());
-    EXPECT_STREQ("Slide", pTemplate->GetAnimationClipName(0));
+    auto pModel = tables.Create();
+    ASSERT_NE(pModel.Get(), nullptr);
+    EXPECT_EQ(1u, pModel->GetAnimationClipCount());
+    EXPECT_STREQ("Slide", pModel->GetAnimationClipName(0));
 
     Gem::TGemPtr<Canvas::XWorld> pWorld;
     EXPECT_TRUE(Succeeded(CreateTestWorld(pEngine, &pWorld, "AnimWorld")));
 
     Gem::TGemPtr<Canvas::XWorldObject> pInstance;
-    EXPECT_TRUE(Succeeded(InstantiateTemplate(pWorld, pTemplate, nullptr, 0, &pInstance)));
+    EXPECT_TRUE(Succeeded(InstantiateModel(pWorld, pModel, nullptr, 0, &pInstance)));
     ASSERT_NE(pInstance->GetAnimationController(), nullptr);
 
     Canvas::XAnimationController* pCtrl = pInstance->GetAnimationController();
-    // Template node 0 is the instance's node 1
+    // Model node 0 is the instance's node 1
     const uint32_t instanceNode = 1;
     ASSERT_LT(instanceNode, pInstance->GetNodeCount());
 
-    // Releasing the caller's template reference must not invalidate the controller's clips:
-    // the controller holds its own strong reference to the template.
-    pTemplate = nullptr;
+    // Releasing the caller's model reference must not invalidate the controller's clips:
+    // the controller holds its own strong reference to the model.
+    pModel = nullptr;
 
     EXPECT_EQ(1u, pCtrl->GetClipCount());
     EXPECT_EQ(0u, pCtrl->FindClip("Slide"));
@@ -2489,7 +2489,7 @@ TEST(CanvasInterfacesTest, WorldUpdateAdvancesTopLevelAndAttachedWorldObjects)
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
     CreateTestEngineAndDevice(pEngine, pDevice);
 
-    TemplateTables tables(pEngine, "SlideTemplate");
+    ModelTables tables(pEngine, "SlideModel");
     const uint32_t node = tables.AddNode("Body", InvalidIndex, Translation(0.0f, 0.0f, 0.0f));
     const uint32_t target = tables.AddNodeTarget(node, Canvas::AnimationTargetType::NodeTranslation);
     const float times[2] = { 0.0f, 2.0f };
@@ -2497,17 +2497,17 @@ TEST(CanvasInterfacesTest, WorldUpdateAdvancesTopLevelAndAttachedWorldObjects)
     const Canvas::AnimationTrackDesc track = Track(Canvas::AnimationValueType::Float3, times, values, 2);
     const Canvas::AnimationClipDesc clip = Clip("Slide", 2.0f, &track, &target, 1);
     tables.AddAnimationClip(clip);
-    auto pTemplate = tables.Create();
-    ASSERT_NE(pTemplate.Get(), nullptr);
+    auto pModel = tables.Create();
+    ASSERT_NE(pModel.Get(), nullptr);
 
     Gem::TGemPtr<Canvas::XWorld> pWorld;
     ASSERT_TRUE(Succeeded(CreateTestWorld(pEngine, &pWorld, "PoolWorld")));
 
     // Two instances at the top level, and one attached to a node of the first
     Gem::TGemPtr<Canvas::XWorldObject> pShown, pRider, pPooled;
-    ASSERT_TRUE(Succeeded(InstantiateTemplate(pWorld, pTemplate, nullptr, 0, &pShown)));
-    ASSERT_TRUE(Succeeded(InstantiateTemplate(pWorld, pTemplate, pShown, 1, &pRider)));
-    ASSERT_TRUE(Succeeded(InstantiateTemplate(pWorld, pTemplate, nullptr, 0, &pPooled)));
+    ASSERT_TRUE(Succeeded(InstantiateModel(pWorld, pModel, nullptr, 0, &pShown)));
+    ASSERT_TRUE(Succeeded(InstantiateModel(pWorld, pModel, pShown, 1, &pRider)));
+    ASSERT_TRUE(Succeeded(InstantiateModel(pWorld, pModel, nullptr, 0, &pPooled)));
     Canvas::XAnimationController *pShownCtrl = pShown->GetAnimationController();
     Canvas::XAnimationController *pRiderCtrl = pRider->GetAnimationController();
     Canvas::XAnimationController *pPooledCtrl = pPooled->GetAnimationController();
@@ -2543,7 +2543,7 @@ TEST(CanvasInterfacesTest, WorldUpdateSkipsInactiveWorldObjects)
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
     CreateTestEngineAndDevice(pEngine, pDevice);
 
-    TemplateTables tables(pEngine, "SlideTemplate");
+    ModelTables tables(pEngine, "SlideModel");
     const uint32_t node = tables.AddNode("Body", InvalidIndex, Translation(0.0f, 0.0f, 0.0f));
     const uint32_t target = tables.AddNodeTarget(node, Canvas::AnimationTargetType::NodeTranslation);
     const float times[2] = { 0.0f, 8.0f };
@@ -2551,8 +2551,8 @@ TEST(CanvasInterfacesTest, WorldUpdateSkipsInactiveWorldObjects)
     const Canvas::AnimationTrackDesc track = Track(Canvas::AnimationValueType::Float3, times, values, 2);
     const Canvas::AnimationClipDesc clip = Clip("Slide", 8.0f, &track, &target, 1);
     tables.AddAnimationClip(clip);
-    auto pTemplate = tables.Create();
-    ASSERT_NE(pTemplate.Get(), nullptr);
+    auto pModel = tables.Create();
+    ASSERT_NE(pModel.Get(), nullptr);
 
     Gem::TGemPtr<Canvas::XWorld> pWorld, pOtherWorld;
     ASSERT_TRUE(Succeeded(CreateTestWorld(pEngine, &pWorld, "PoolWorld")));
@@ -2564,7 +2564,7 @@ TEST(CanvasInterfacesTest, WorldUpdateSkipsInactiveWorldObjects)
     Canvas::XAnimationController *pControllers[kCount] = {};
     for (int i = 0; i < kCount; ++i)
     {
-        ASSERT_TRUE(Succeeded(InstantiateTemplate(pWorld, pTemplate, nullptr, 0, &pObjects[i])));
+        ASSERT_TRUE(Succeeded(InstantiateModel(pWorld, pModel, nullptr, 0, &pObjects[i])));
         pControllers[i] = pObjects[i]->GetAnimationController();
         ASSERT_NE(pControllers[i], nullptr);
         ASSERT_TRUE(Succeeded(pControllers[i]->Play(0, 0.0f)));
@@ -2611,7 +2611,7 @@ TEST(CanvasInterfacesTest, WorldUpdateSkipsInactiveWorldObjects)
 
 namespace
 {
-// A world object with no template named name, its root node at the given local translation,
+// A world object with no model named name, its root node at the given local translation,
 // attached to node of pParent, or at the top level when pParent is nullptr.
 void MakeObject(Canvas::XWorld *pWorld, Canvas::XWorldObject *pParent, uint32_t node, const char *name,
                 float x, float y, float z, Gem::TGemPtr<Canvas::XWorldObject> &pObject)
@@ -2712,7 +2712,7 @@ TEST(CanvasInterfacesTest, WorldObjectPlace)
     EXPECT_EQ(Gem::Result::InvalidArg, w.pCar->Attach(w.pDriver, 0, false));
     EXPECT_EQ(Gem::Result::BadPointer, w.pCar->Attach(nullptr, 0, false));
 
-    // A world object made with no template is placed like any other
+    // A world object made with no model is placed like any other
     Gem::TGemPtr<Canvas::XWorldObject> pRules;
     ASSERT_TRUE(Succeeded(w.pWorld->GetSceneGraph()->EmplaceWorldObject(nullptr, nullptr, &pRules)));
     EXPECT_TRUE(Succeeded(pRules->Attach(pScene, ground, false)));
@@ -4457,7 +4457,7 @@ TEST(CanvasInterfacesTest, WorldObjectRemovalFromTopLevel)
     EXPECT_TRUE(IsAttachedTo(w.pDriver, nullptr, 0));
     listener.onEvent = nullptr;
 
-    // A world object made with no template is removed like any other
+    // A world object made with no model is removed like any other
     Gem::TGemPtr<Canvas::XWorldObject> pRules;
     ASSERT_TRUE(Succeeded(w.pWorld->GetSceneGraph()->EmplaceWorldObject(nullptr, "Rules", &pRules)));
     ASSERT_TRUE(Succeeded(w.pWorld->GetSceneGraph()->RemoveWorldObject(pRules)));
@@ -4542,7 +4542,7 @@ TEST(CanvasInterfacesTest, AnimationControllerCrossFadeBlend)
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
     CreateTestEngineAndDevice(pEngine, pDevice);
 
-    TemplateTables tables(pEngine, "BlendTemplate");
+    ModelTables tables(pEngine, "BlendModel");
     const uint32_t node = tables.AddNode("Bone", InvalidIndex);
 
     // Two single-key clips that hold the node at constant, distinct translations.
@@ -4558,18 +4558,18 @@ TEST(CanvasInterfacesTest, AnimationControllerCrossFadeBlend)
     const Canvas::AnimationClipDesc clipB = Clip("B", 10.0f, &trackB, &target, 1);
     tables.AddAnimationClip(clipB);
 
-    auto pTemplate = tables.Create();
-    ASSERT_NE(pTemplate.Get(), nullptr);
+    auto pModel = tables.Create();
+    ASSERT_NE(pModel.Get(), nullptr);
 
     Gem::TGemPtr<Canvas::XWorld> pWorld;
     EXPECT_TRUE(Succeeded(CreateTestWorld(pEngine, &pWorld, "BlendWorld")));
 
     Gem::TGemPtr<Canvas::XWorldObject> pInstance;
-    EXPECT_TRUE(Succeeded(InstantiateTemplate(pWorld, pTemplate, nullptr, 0, &pInstance)));
+    EXPECT_TRUE(Succeeded(InstantiateModel(pWorld, pModel, nullptr, 0, &pInstance)));
     ASSERT_NE(pInstance->GetAnimationController(), nullptr);
 
     Canvas::XAnimationController* pCtrl = pInstance->GetAnimationController();
-    // Template node 0 is the instance's node 1
+    // Model node 0 is the instance's node 1
     const uint32_t instanceNode = 1;
     ASSERT_LT(instanceNode, pInstance->GetNodeCount());
 
@@ -4607,7 +4607,7 @@ TEST(CanvasInterfacesTest, AnimationControllerDrivesBones)
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
     CreateTestEngineAndDevice(pEngine, pDevice);
 
-    TemplateTables tables(pEngine, "ArmTemplate");
+    ModelTables tables(pEngine, "ArmModel");
     const uint32_t armature = tables.AddNode("Armature", InvalidIndex);
     const uint32_t arm      = tables.AddNode("Arm", armature, Translation(0.0f, 0.0f, 1.0f));
     const uint32_t hand     = tables.AddNode("Hand", arm);
@@ -4622,16 +4622,16 @@ TEST(CanvasInterfacesTest, AnimationControllerDrivesBones)
     const Canvas::AnimationClipDesc clip = Clip("Swing", 2.0f, &track, &target, 1);
     tables.AddAnimationClip(clip);
 
-    auto pTemplate = tables.Create();
-    ASSERT_NE(pTemplate.Get(), nullptr);
+    auto pModel = tables.Create();
+    ASSERT_NE(pModel.Get(), nullptr);
 
     Gem::TGemPtr<Canvas::XWorld> pWorld;
     EXPECT_TRUE(Succeeded(CreateTestWorld(pEngine, &pWorld, "ArmWorld")));
     Gem::TGemPtr<Canvas::XWorldObject> pInstance;
-    EXPECT_TRUE(Succeeded(InstantiateTemplate(pWorld, pTemplate, nullptr, 0, &pInstance)));
+    EXPECT_TRUE(Succeeded(InstantiateModel(pWorld, pModel, nullptr, 0, &pInstance)));
     ASSERT_NE(pInstance->GetAnimationController(), nullptr);
 
-    // Template node i is the instance's node i + 1.
+    // Model node i is the instance's node i + 1.
     const uint32_t armNode = arm + 1, handNode = hand + 1;
     ASSERT_EQ(4u, pInstance->GetNodeCount());
 
@@ -4658,15 +4658,15 @@ TEST(CanvasInterfacesTest, AnimationControllerFillsUntrackedTargets)
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
     CreateTestEngineAndDevice(pEngine, pDevice);
 
-    TemplateTables tables(pEngine, "PropertyTemplate");
+    ModelTables tables(pEngine, "PropertyModel");
 
-    // Bind pose: translated, turned 90 degrees about Z, and scaled by 2.
+    // Rest pose: translated, turned 90 degrees about Z, and scaled by 2.
     const float s45 = std::sqrt(0.5f);
-    Canvas::Transform bind;
-    bind.Translation = FloatVector4(7.0f, 7.0f, 7.0f, 1.0f);
-    bind.Rotation    = FloatQuaternion(0.0f, 0.0f, s45, s45);
-    bind.Scale       = FloatVector4(2.0f, 2.0f, 2.0f, 0.0f);
-    const uint32_t node = tables.AddNode("Node", InvalidIndex, bind);
+    Canvas::Transform rest;
+    rest.Translation = FloatVector4(7.0f, 7.0f, 7.0f, 1.0f);
+    rest.Rotation    = FloatQuaternion(0.0f, 0.0f, s45, s45);
+    rest.Scale       = FloatVector4(2.0f, 2.0f, 2.0f, 0.0f);
+    const uint32_t node = tables.AddNode("Node", InvalidIndex, rest);
 
     // "Spin" turns from identity to 90 degrees about X over 2 seconds; "Slide" moves along X.
     const uint32_t rotationTarget    = tables.AddNodeTarget(node, Canvas::AnimationTargetType::NodeRotation);
@@ -4681,32 +4681,32 @@ TEST(CanvasInterfacesTest, AnimationControllerFillsUntrackedTargets)
     const Canvas::AnimationClipDesc slideClip = Clip("Slide", 4.0f, &slideTrack, &translationTarget, 1);
     tables.AddAnimationClip(slideClip);
 
-    auto pTemplate = tables.Create();
-    ASSERT_NE(pTemplate.Get(), nullptr);
+    auto pModel = tables.Create();
+    ASSERT_NE(pModel.Get(), nullptr);
     Gem::TGemPtr<Canvas::XWorld> pWorld;
     EXPECT_TRUE(Succeeded(CreateTestWorld(pEngine, &pWorld, "PropertyWorld")));
     Gem::TGemPtr<Canvas::XWorldObject> pInstance;
-    EXPECT_TRUE(Succeeded(InstantiateTemplate(pWorld, pTemplate, nullptr, 0, &pInstance)));
+    EXPECT_TRUE(Succeeded(InstantiateModel(pWorld, pModel, nullptr, 0, &pInstance)));
     ASSERT_NE(pInstance->GetAnimationController(), nullptr);
     Canvas::XAnimationController *pCtrl = pInstance->GetAnimationController();
-    // Template node 0 is the instance's node 1
+    // Model node 0 is the instance's node 1
     const uint32_t instanceNode = 1;
     ASSERT_LT(instanceNode, pInstance->GetNodeCount());
 
-    // Halfway through Spin: 45 degrees about X, with translation and scale at the bind pose.
+    // Halfway through Spin: 45 degrees about X, with translation and scale at the rest pose.
     const float s225 = std::sin(0.3926991f), c225 = std::cos(0.3926991f);
     EXPECT_TRUE(Succeeded(pCtrl->PlayByName("Spin", 0.0f)));
     EXPECT_TRUE(Succeeded(pCtrl->Update(1.0f)));
     EXPECT_TRUE(AlmostEqual(pInstance->GetNodeTransform(instanceNode).Rotation, FloatQuaternion(s225, 0.0f, 0.0f, c225)));
-    EXPECT_TRUE(AlmostEqual(pInstance->GetNodeTransform(instanceNode).Translation, bind.Translation));
-    EXPECT_TRUE(AlmostEqual(pInstance->GetNodeTransform(instanceNode).Scale, bind.Scale));
+    EXPECT_TRUE(AlmostEqual(pInstance->GetNodeTransform(instanceNode).Translation, rest.Translation));
+    EXPECT_TRUE(AlmostEqual(pInstance->GetNodeTransform(instanceNode).Scale, rest.Scale));
 
-    // Slide moves the node and returns its rotation to the bind pose.
+    // Slide moves the node and returns its rotation to the rest pose.
     EXPECT_TRUE(Succeeded(pCtrl->PlayByName("Slide", 0.0f)));
     EXPECT_TRUE(Succeeded(pCtrl->Update(1.0f)));
     EXPECT_TRUE(AlmostEqual(pInstance->GetNodeTransform(instanceNode).Translation, FloatVector4(5.0f, 0.0f, 0.0f, 1.0f)));
-    EXPECT_TRUE(AlmostEqual(pInstance->GetNodeTransform(instanceNode).Rotation, bind.Rotation));
-    EXPECT_TRUE(AlmostEqual(pInstance->GetNodeTransform(instanceNode).Scale, bind.Scale));
+    EXPECT_TRUE(AlmostEqual(pInstance->GetNodeTransform(instanceNode).Rotation, rest.Rotation));
+    EXPECT_TRUE(AlmostEqual(pInstance->GetNodeTransform(instanceNode).Scale, rest.Scale));
 }
 
 // A step track holds each key's value until the next key.
@@ -4718,7 +4718,7 @@ TEST(CanvasInterfacesTest, AnimationControllerStepInterpolation)
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
     CreateTestEngineAndDevice(pEngine, pDevice);
 
-    TemplateTables tables(pEngine, "StepTemplate");
+    ModelTables tables(pEngine, "StepModel");
     const uint32_t node = tables.AddNode("Node", InvalidIndex);
 
     const uint32_t target = tables.AddNodeTarget(node, Canvas::AnimationTargetType::NodeTranslation);
@@ -4729,15 +4729,15 @@ TEST(CanvasInterfacesTest, AnimationControllerStepInterpolation)
     const Canvas::AnimationClipDesc clip = Clip("Step", 3.0f, &track, &target, 1);
     tables.AddAnimationClip(clip);
 
-    auto pTemplate = tables.Create();
-    ASSERT_NE(pTemplate.Get(), nullptr);
+    auto pModel = tables.Create();
+    ASSERT_NE(pModel.Get(), nullptr);
     Gem::TGemPtr<Canvas::XWorld> pWorld;
     EXPECT_TRUE(Succeeded(CreateTestWorld(pEngine, &pWorld, "StepWorld")));
     Gem::TGemPtr<Canvas::XWorldObject> pInstance;
-    EXPECT_TRUE(Succeeded(InstantiateTemplate(pWorld, pTemplate, nullptr, 0, &pInstance)));
+    EXPECT_TRUE(Succeeded(InstantiateModel(pWorld, pModel, nullptr, 0, &pInstance)));
     ASSERT_NE(pInstance->GetAnimationController(), nullptr);
     Canvas::XAnimationController *pCtrl = pInstance->GetAnimationController();
-    // Template node 0 is the instance's node 1
+    // Model node 0 is the instance's node 1
     const uint32_t instanceNode = 1;
     ASSERT_LT(instanceNode, pInstance->GetNodeCount());
 
@@ -4750,12 +4750,12 @@ TEST(CanvasInterfacesTest, AnimationControllerStepInterpolation)
     EXPECT_TRUE(AlmostEqual(pInstance->GetNodeTransform(instanceNode).Translation, FloatVector4(20.0f, 0.0f, 0.0f, 1.0f)));
 }
 
-// Instantiates pTemplate in pWorld and returns the instance's animation controller.
-Canvas::XAnimationController *InstantiateAnimated(Canvas::XWorldObjectTemplate *pTemplate, Canvas::XWorld *pWorld,
+// Instantiates pModel in pWorld and returns the instance's animation controller.
+Canvas::XAnimationController *InstantiateAnimated(Canvas::XModel *pModel, Canvas::XWorld *pWorld,
     Gem::TGemPtr<Canvas::XWorldObject> &pInstance)
 {
     pInstance = nullptr;
-    EXPECT_TRUE(Succeeded(InstantiateTemplate(pWorld, pTemplate, nullptr, 0, &pInstance)));
+    EXPECT_TRUE(Succeeded(InstantiateModel(pWorld, pModel, nullptr, 0, &pInstance)));
     return pInstance ? pInstance->GetAnimationController() : nullptr;
 }
 
@@ -4782,7 +4782,7 @@ TEST(CanvasInterfacesTest, AnimationControllerCubicInterpolation)
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
     CreateTestEngineAndDevice(pEngine, pDevice);
 
-    TemplateTables tables(pEngine, "CubicTemplate");
+    ModelTables tables(pEngine, "CubicModel");
     const uint32_t node = tables.AddNode("Node", InvalidIndex);
 
     const uint32_t curveTarget    = tables.AddValueTarget(AnimationValueType::Float);
@@ -4843,14 +4843,14 @@ TEST(CanvasInterfacesTest, AnimationControllerCubicInterpolation)
     const Canvas::AnimationClipDesc clip = Clip("Curves", 5.0f, tracks, targets, 7);
     tables.AddAnimationClip(clip);
 
-    auto pTemplate = tables.Create();
-    ASSERT_NE(pTemplate.Get(), nullptr);
+    auto pModel = tables.Create();
+    ASSERT_NE(pModel.Get(), nullptr);
     Gem::TGemPtr<Canvas::XWorld> pWorld;
     EXPECT_TRUE(Succeeded(CreateTestWorld(pEngine, &pWorld, "CubicWorld")));
     Gem::TGemPtr<Canvas::XWorldObject> pInstance;
-    Canvas::XAnimationController *pCtrl = InstantiateAnimated(pTemplate.Get(), pWorld.Get(), pInstance);
+    Canvas::XAnimationController *pCtrl = InstantiateAnimated(pModel.Get(), pWorld.Get(), pInstance);
     ASSERT_NE(pCtrl, nullptr);
-    // Template node 0 is the instance's node 1
+    // Model node 0 is the instance's node 1
     const uint32_t instanceNode = 1;
     ASSERT_LT(instanceNode, pInstance->GetNodeCount());
     EXPECT_TRUE(Succeeded(pCtrl->Play(0, 0.0f)));
@@ -4890,7 +4890,7 @@ TEST(CanvasInterfacesTest, AnimationControllerSharedKeyTimes)
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
     CreateTestEngineAndDevice(pEngine, pDevice);
 
-    TemplateTables tables(pEngine, "SharedKeyTemplate");
+    ModelTables tables(pEngine, "SharedKeyModel");
     tables.AddNode("Node", InvalidIndex);
 
     const uint32_t firstTarget = tables.AddValueTarget(AnimationValueType::Float);
@@ -4914,12 +4914,12 @@ TEST(CanvasInterfacesTest, AnimationControllerSharedKeyTimes)
     const Canvas::AnimationClipDesc clip = Clip("Shared", 3.0f, tracks, targets, 3);
     tables.AddAnimationClip(clip);
 
-    auto pTemplate = tables.Create();
-    ASSERT_NE(pTemplate.Get(), nullptr);
+    auto pModel = tables.Create();
+    ASSERT_NE(pModel.Get(), nullptr);
     Gem::TGemPtr<Canvas::XWorld> pWorld;
     EXPECT_TRUE(Succeeded(CreateTestWorld(pEngine, &pWorld, "SharedKeyWorld")));
     Gem::TGemPtr<Canvas::XWorldObject> pInstance;
-    Canvas::XAnimationController *pCtrl = InstantiateAnimated(pTemplate.Get(), pWorld.Get(), pInstance);
+    Canvas::XAnimationController *pCtrl = InstantiateAnimated(pModel.Get(), pWorld.Get(), pInstance);
     ASSERT_NE(pCtrl, nullptr);
     EXPECT_TRUE(Succeeded(pCtrl->Play(0, 0.0f)));
 
@@ -4945,7 +4945,7 @@ TEST(CanvasInterfacesTest, AnimationControllerValueTargets)
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
     CreateTestEngineAndDevice(pEngine, pDevice);
 
-    TemplateTables tables(pEngine, "WindTemplate");
+    ModelTables tables(pEngine, "WindModel");
     tables.AddNode("Node", InvalidIndex);
 
     const uint32_t wind = tables.AddValueTarget(Canvas::AnimationValueType::Float2);
@@ -4958,12 +4958,12 @@ TEST(CanvasInterfacesTest, AnimationControllerValueTargets)
     const Canvas::AnimationClipDesc still = Clip("Still", 4.0f, nullptr, nullptr, 0);
     tables.AddAnimationClip(still);
 
-    auto pTemplate = tables.Create();
-    ASSERT_NE(pTemplate.Get(), nullptr);
+    auto pModel = tables.Create();
+    ASSERT_NE(pModel.Get(), nullptr);
     Gem::TGemPtr<Canvas::XWorld> pWorld;
     EXPECT_TRUE(Succeeded(CreateTestWorld(pEngine, &pWorld, "WindWorld")));
     Gem::TGemPtr<Canvas::XWorldObject> pInstance;
-    Canvas::XAnimationController *pCtrl = InstantiateAnimated(pTemplate.Get(), pWorld.Get(), pInstance);
+    Canvas::XAnimationController *pCtrl = InstantiateAnimated(pModel.Get(), pWorld.Get(), pInstance);
     ASSERT_NE(pCtrl, nullptr);
 
     // GetTargetValue writes exactly the target's components and nothing past them.
@@ -5003,7 +5003,7 @@ TEST(CanvasInterfacesTest, AnimationControllerValueTargets)
 }
 
 // AddAnimationTarget and AddAnimationClip validate their descriptors; a rejected call adds nothing.
-TEST(CanvasInterfacesTest, WorldObjectTemplateValidatesAnimation)
+TEST(CanvasInterfacesTest, ModelValidatesAnimation)
 {
     using Canvas::AnimationValueType;
     using Canvas::AnimationInterpolation;
@@ -5013,10 +5013,10 @@ TEST(CanvasInterfacesTest, WorldObjectTemplateValidatesAnimation)
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
     CreateTestEngineAndDevice(pEngine, pDevice);
 
-    TemplateTables tables(pEngine, "ValidationTemplate");
+    ModelTables tables(pEngine, "ValidationModel");
     const uint32_t node = tables.AddNode("Node", InvalidIndex);
 
-    // A valid template: a translation and a rotation target on the node, two Value targets, and
+    // A valid model: a translation and a rotation target on the node, two Value targets, and
     // a clip whose track drives the translation.  Each case changes one entry, then restores it.
     const uint32_t translation = 0;
     const uint32_t rotation = 1;
@@ -5038,53 +5038,53 @@ TEST(CanvasInterfacesTest, WorldObjectTemplateValidatesAnimation)
     uint32_t trackTarget = translation;
     Canvas::AnimationClipDesc clip = Clip("Clip", 1.0f, &track, &trackTarget, 1);
 
-    Canvas::WorldObjectTemplateDesc desc = tables.Desc();
+    Canvas::ModelDesc desc = tables.Desc();
     desc.AnimationTargetCount = 4;
     desc.pAnimationTargets    = targets;
     desc.AnimationClipCount   = 1;
     desc.pAnimationClips      = &clip;
-    EXPECT_TRUE(Succeeded(TryCreateTemplate(pEngine, desc)));
+    EXPECT_TRUE(Succeeded(TryCreateModel(pEngine, desc)));
 
     // A target's type is known, and a Value target's value type.
     targets[translation].Type = static_cast<AnimationTargetType>(7);
-    EXPECT_EQ(Gem::Result::InvalidArg, TryCreateTemplate(pEngine, desc));
+    EXPECT_EQ(Gem::Result::InvalidArg, TryCreateModel(pEngine, desc));
     targets[translation].Type = AnimationTargetType::NodeTranslation;
     targets[2].ValueType = static_cast<AnimationValueType>(5);
-    EXPECT_EQ(Gem::Result::InvalidArg, TryCreateTemplate(pEngine, desc));
+    EXPECT_EQ(Gem::Result::InvalidArg, TryCreateModel(pEngine, desc));
     targets[2].ValueType = AnimationValueType::Float;
 
     // A target's node exists, and there is one target of each type per node.
     targets[translation].Index = 7;
-    EXPECT_EQ(Gem::Result::OutOfRange, TryCreateTemplate(pEngine, desc));
+    EXPECT_EQ(Gem::Result::OutOfRange, TryCreateModel(pEngine, desc));
     targets[translation].Index = node;
     targets[rotation].Type = AnimationTargetType::NodeTranslation;
-    EXPECT_EQ(Gem::Result::AlreadyExists, TryCreateTemplate(pEngine, desc));
+    EXPECT_EQ(Gem::Result::AlreadyExists, TryCreateModel(pEngine, desc));
     targets[rotation].Type = AnimationTargetType::NodeRotation;
 
     // A clip needs its track and target arrays, and each track its keys.
     clip.pTrackTargets = nullptr;
-    EXPECT_EQ(Gem::Result::BadPointer, TryCreateTemplate(pEngine, desc));
+    EXPECT_EQ(Gem::Result::BadPointer, TryCreateModel(pEngine, desc));
     clip.pTrackTargets = &trackTarget;
     track.pTimes = nullptr;
-    EXPECT_EQ(Gem::Result::BadPointer, TryCreateTemplate(pEngine, desc));
+    EXPECT_EQ(Gem::Result::BadPointer, TryCreateModel(pEngine, desc));
     track.pTimes = times;
 
     // A track's value type and interpolation are known, its key times are in order, and it drives
     // an existing target of its value type.
     track.ValueType = static_cast<AnimationValueType>(5);
-    EXPECT_EQ(Gem::Result::InvalidArg, TryCreateTemplate(pEngine, desc));
+    EXPECT_EQ(Gem::Result::InvalidArg, TryCreateModel(pEngine, desc));
     track.ValueType = AnimationValueType::Float3;
     track.pInterpolations = unknown;
-    EXPECT_EQ(Gem::Result::InvalidArg, TryCreateTemplate(pEngine, desc));
+    EXPECT_EQ(Gem::Result::InvalidArg, TryCreateModel(pEngine, desc));
     track.pInterpolations = nullptr;
     const float unsorted[2] = { 1.0f, 0.0f };
     track.pTimes = unsorted;
-    EXPECT_EQ(Gem::Result::InvalidArg, TryCreateTemplate(pEngine, desc));
+    EXPECT_EQ(Gem::Result::InvalidArg, TryCreateModel(pEngine, desc));
     track.pTimes = times;
     trackTarget = 4;
-    EXPECT_EQ(Gem::Result::OutOfRange, TryCreateTemplate(pEngine, desc));
+    EXPECT_EQ(Gem::Result::OutOfRange, TryCreateModel(pEngine, desc));
     trackTarget = rotation;
-    EXPECT_EQ(Gem::Result::InvalidArg, TryCreateTemplate(pEngine, desc));
+    EXPECT_EQ(Gem::Result::InvalidArg, TryCreateModel(pEngine, desc));
     trackTarget = translation;
 
     // A clip drives each target with at most one track.
@@ -5092,17 +5092,17 @@ TEST(CanvasInterfacesTest, WorldObjectTemplateValidatesAnimation)
     const uint32_t sameTarget[2] = { translation, translation };
     const Canvas::AnimationClipDesc twice = Clip("Twice", 1.0f, twoTracks, sameTarget, 2);
     desc.pAnimationClips = &twice;
-    EXPECT_EQ(Gem::Result::InvalidArg, TryCreateTemplate(pEngine, desc));
+    EXPECT_EQ(Gem::Result::InvalidArg, TryCreateModel(pEngine, desc));
     desc.pAnimationClips = &clip;
 
     // A track with a cubic key needs its tangents, whatever its value type.
     track.pInterpolations = cubic;
-    EXPECT_EQ(Gem::Result::BadPointer, TryCreateTemplate(pEngine, desc));
+    EXPECT_EQ(Gem::Result::BadPointer, TryCreateModel(pEngine, desc));
     track.pTangents = tangents;
-    EXPECT_TRUE(Succeeded(TryCreateTemplate(pEngine, desc)));
+    EXPECT_TRUE(Succeeded(TryCreateModel(pEngine, desc)));
     trackTarget = rotation;
     track.ValueType = AnimationValueType::Quaternion;
-    EXPECT_TRUE(Succeeded(TryCreateTemplate(pEngine, desc)));
+    EXPECT_TRUE(Succeeded(TryCreateModel(pEngine, desc)));
 }
 
 // A world object makes the scene elements on its nodes, holds them in the order they were made,
@@ -5159,29 +5159,29 @@ TEST(CanvasInterfacesTest, WorldObjectSceneElements)
     EXPECT_TRUE(Succeeded(pWorld->Update(0.0f)));
 }
 
-// An instance's root node, node 0, is the instance root, and template node i is its node i + 1,
-// with the template's elements on the matching nodes.
+// An instance's root node, node 0, is the instance root, and model node i is its node i + 1,
+// with the model's elements on the matching nodes.
 TEST(CanvasInterfacesTest, WorldObjectInstanceNodes)
 {
     Gem::TGemPtr<XEngine> pEngine;
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
     CreateTestEngineAndDevice(pEngine, pDevice);
 
-    TemplateTables tables(pEngine, "Car");
+    ModelTables tables(pEngine, "Car");
     const uint32_t body  = tables.AddNode("Body", InvalidIndex);
     const uint32_t mount = tables.AddNode("DashCamMount", body);
     tables.AddNode("Wheel", body);
-    Canvas::TemplateCameraDesc camera;
+    Canvas::ModelCameraDesc camera;
     camera.Name = "DashCam";
     camera.NodeIndex = mount;
     tables.AddCamera(camera);
-    auto pTemplate = tables.Create();
-    ASSERT_NE(nullptr, pTemplate.Get());
+    auto pModel = tables.Create();
+    ASSERT_NE(nullptr, pModel.Get());
 
     Gem::TGemPtr<Canvas::XWorld> pWorld;
     ASSERT_TRUE(Succeeded(CreateTestWorld(pEngine, &pWorld, "InstanceWorld")));
     Gem::TGemPtr<Canvas::XWorldObject> pCar;
-    ASSERT_TRUE(Succeeded(pWorld->GetSceneGraph()->EmplaceWorldObject(pTemplate, "Car1", &pCar)));
+    ASSERT_TRUE(Succeeded(pWorld->GetSceneGraph()->EmplaceWorldObject(pModel, "Car1", &pCar)));
     ASSERT_EQ(4u, pCar->GetNodeCount());
     EXPECT_STREQ("Car1", pCar->GetNodeName(0));
     EXPECT_STREQ("Body", pCar->GetNodeName(body + 1));
@@ -5196,21 +5196,21 @@ TEST(CanvasInterfacesTest, WorldObjectInstanceNodes)
     EXPECT_EQ(pCar.Get(), pDashCam->GetWorldObject());
     EXPECT_EQ(mount + 1, pDashCam->GetNode());
 
-    // Appended nodes follow the template's
+    // Appended nodes follow the model's
     uint32_t extra = InvalidIndex;
     ASSERT_TRUE(Succeeded(pCar->AppendNode(body + 1, "Spoiler", Canvas::Transform{}, &extra)));
     EXPECT_EQ(4u, extra);
 }
 
-// An instance of a template with clips holds its own animation controller; an instance of a
-// template without clips, and a world object the app builds, hold none.
+// An instance of a model with clips holds its own animation controller; an instance of a
+// model without clips, and a world object the app builds, hold none.
 TEST(CanvasInterfacesTest, WorldObjectAnimationController)
 {
     Gem::TGemPtr<XEngine> pEngine;
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
     CreateTestEngineAndDevice(pEngine, pDevice);
 
-    TemplateTables animatedTables(pEngine, "Animated");
+    ModelTables animatedTables(pEngine, "Animated");
     animatedTables.AddNode("Node", InvalidIndex);
     const uint32_t target = animatedTables.AddValueTarget(Canvas::AnimationValueType::Float);
     const float times[1]  = { 0.0f };
@@ -5221,7 +5221,7 @@ TEST(CanvasInterfacesTest, WorldObjectAnimationController)
     auto pAnimated = animatedTables.Create();
     ASSERT_NE(pAnimated.Get(), nullptr);
 
-    TemplateTables stillTables(pEngine, "Still");
+    ModelTables stillTables(pEngine, "Still");
     stillTables.AddNode("Node", InvalidIndex);
     auto pStill = stillTables.Create();
     ASSERT_NE(pStill.Get(), nullptr);

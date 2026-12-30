@@ -1,11 +1,11 @@
 //================================================================================================
-// WorldObjectTemplate
+// Model
 //
-// TemplateContent       : the tables of one world object template - shared device resources,
-//                         template nodes, the elements on them, and animation clips.  CreateWorldObjectTemplate validates every index
-//                         between tables, so a template's content is always consistent.
+// ModelContent       : the tables of one model - shared device resources,
+//                         model nodes, the elements on them, and animation clips.  CreateModel validates every index
+//                         between tables, so a model's content is always consistent.
 //
-// CWorldObjectTemplate  : an immutable template.  Its content is fixed when it is created, so
+// CModel  : an immutable model.  Its content is fixed when it is created, so
 //                         any number of instances (and threads) may read it at once.
 //================================================================================================
 
@@ -26,7 +26,7 @@ class CWorldObject;
 #pragma warning(push)
 #pragma warning(disable: 4324) // structure padded due to alignment specifier
 #endif
-struct TemplateNodeData
+struct ModelNodeData
 {
     std::string         Name;
     uint32_t            ParentIndex = InvalidIndex;   // less than the node's own index
@@ -36,39 +36,39 @@ struct TemplateNodeData
 #pragma warning(pop)
 #endif
 
-struct TemplateMeshData
+struct ModelMeshData
 {
     std::string                         Name;
     uint32_t                            NodeIndex     = InvalidIndex;
     uint32_t                            MeshDataIndex = InvalidIndex;
-    std::vector<uint32_t>               BoneNodeIndices;    // template nodes; empty when unskinned
+    std::vector<uint32_t>               BoneNodeIndices;    // model nodes; empty when unskinned
     std::vector<Math::FloatMatrix4x4>   InvBindPoses;       // parallel to BoneNodeIndices
 };
 
-struct TemplateCameraData
+struct ModelCameraData
 {
     std::string         Name;
     uint32_t            NodeIndex = InvalidIndex;
     CameraDesc          Camera;
 };
 
-struct TemplateLightData
+struct ModelLightData
 {
     std::string         Name;
     uint32_t            NodeIndex = InvalidIndex;
     LightDesc           Light;
 };
 
-struct TemplateContent
+struct ModelContent
 {
     std::vector<Gem::TGemPtr<XGfxMeshData>> MeshData;
     std::vector<Gem::TGemPtr<XGfxMaterial>> Materials;
     std::vector<Gem::TGemPtr<XGfxSurface>>  Textures;
 
-    std::vector<TemplateNodeData>       Nodes;          // parents first
-    std::vector<TemplateMeshData>       Meshes;
-    std::vector<TemplateCameraData>     Cameras;
-    std::vector<TemplateLightData>      Lights;
+    std::vector<ModelNodeData>       Nodes;          // parents first
+    std::vector<ModelMeshData>       Meshes;
+    std::vector<ModelCameraData>     Cameras;
+    std::vector<ModelLightData>      Lights;
     std::vector<AnimTarget>             AnimTargets;
     std::vector<CAnimationClip>         AnimClips;
 
@@ -76,19 +76,19 @@ struct TemplateContent
 };
 
 //------------------------------------------------------------------------------------------------
-class CWorldObjectTemplate :
-    public TObject<XWorldObjectTemplate>
+class CModel :
+    public TObject<XModel>
 {
-    TemplateContent m_Content;     // immutable after construction
+    ModelContent m_Content;     // immutable after construction
 
 public:
     BEGIN_GEM_INTERFACE_MAP()
         GEM_INTERFACE_ENTRY(XObject)
-        GEM_INTERFACE_ENTRY(XWorldObjectTemplate)
+        GEM_INTERFACE_ENTRY(XModel)
     END_GEM_INTERFACE_MAP()
 
-    // Moves content into the template.
-    CWorldObjectTemplate(XEngine *pEngine, TemplateContent &content) :
+    // Moves content into the model.
+    CModel(XEngine *pEngine, ModelContent &content) :
         TObject(pEngine),
         m_Content(std::move(content))
     {}
@@ -96,12 +96,12 @@ public:
     void Initialize() {}
     void Uninitialize() {}
 
-    // Validates desc, copies it into a new template named name, and registers the template with
-    // pEngine.  Logs the entry at fault on failure.  ppTemplate is not nullptr.
-    static Gem::Result Create(XEngine *pEngine, const WorldObjectTemplateDesc &desc, const char *name,
-        XWorldObjectTemplate **ppTemplate);
+    // Validates desc, copies it into a new model named name, and registers the model with
+    // pEngine.  Logs the entry at fault on failure.  ppModel is not nullptr.
+    static Gem::Result Create(XEngine *pEngine, const ModelDesc &desc, const char *name,
+        XModel **ppModel);
 
-public: // XWorldObjectTemplate methods
+public: // XModel methods
     GEMMETHOD_(uint32_t, GetMeshDataCount)() final
     {
         return static_cast<uint32_t>(m_Content.MeshData.size());
@@ -178,8 +178,8 @@ public: // XWorldObjectTemplate methods
     }
 
     // Makes an instance in pObject, a world object with its root node alone, the instance root:
-    // the nodes and elements of the template, template node i as its node i + 1, and, when the
-    // template has clips, the instance's animation controller, which pObject holds.
+    // the nodes and elements of the model, model node i as its node i + 1, and, when the
+    // model has clips, the instance's animation controller, which pObject holds.
     Gem::Result Instantiate(CWorldObject *pObject);
 };
 

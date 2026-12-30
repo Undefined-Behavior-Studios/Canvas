@@ -384,20 +384,20 @@ struct ImportedFixture
         return pStack;
     }
 
-    // Builds the imported scene into a template with BuildWorldObjectTemplate, which makes one
-    // template node per imported node, bones included, and instantiates it at the origin.  With no clip, the instance stays
+    // Builds the imported scene into a model with BuildModel, which makes one
+    // model node per imported node, bones included, and instantiates it at the origin.  With no clip, the instance stays
     // at the bind pose, and every imported node's world matrix and every skin palette must
     // match the imported hierarchy's.  With a clip, the instance's animation controller plays
     // it to a key time (see ClipKeyTime), and they must match ufbx's evaluation there.  With
     // a prior clip too, the controller first plays the prior clip and then switches to clip.
-    void ExpectBuiltTemplateMatches(std::string_view clipName = {}, std::string_view priorClipName = {})
+    void ExpectBuiltModelMatches(std::string_view clipName = {}, std::string_view priorClipName = {})
     {
-        Gem::TGemPtr<XWorldObjectTemplate> pTemplate;
-        ASSERT_TRUE(Succeeded(Fbx::BuildWorldObjectTemplate(pEngine, Scene, Fbx::BuildTemplateOptions{}, &pTemplate)));
+        Gem::TGemPtr<XModel> pModel;
+        ASSERT_TRUE(Succeeded(Fbx::BuildModel(pEngine, Scene, Fbx::BuildModelOptions{}, &pModel)));
         Gem::TGemPtr<XWorld> pWorld;
-        ASSERT_TRUE(Succeeded(CreateTestWorld(pEngine, &pWorld, "BuiltTemplateWorld")));
+        ASSERT_TRUE(Succeeded(CreateTestWorld(pEngine, &pWorld, "BuiltModelWorld")));
         Gem::TGemPtr<XWorldObject> pInstance;
-        ASSERT_TRUE(Succeeded(pWorld->GetSceneGraph()->EmplaceWorldObject(pTemplate, nullptr, &pInstance)));
+        ASSERT_TRUE(Succeeded(pWorld->GetSceneGraph()->EmplaceWorldObject(pModel, nullptr, &pInstance)));
 
         std::unique_ptr<ufbx_scene, decltype(&ufbx_free_scene)> posed(nullptr, &ufbx_free_scene);
         if (!clipName.empty())
@@ -724,8 +724,8 @@ TEST(CanvasFbxTest, SwitchingClipsResetsNodesTheyShare)
 {
     ImportedFixture f;
     ASSERT_TRUE(f.Load("data:SwitchClipsDisjointBones.fbx"));
-    f.ExpectBuiltTemplateMatches("Turn", "Raise");
-    f.ExpectBuiltTemplateMatches("Raise", "Turn");
+    f.ExpectBuiltModelMatches("Turn", "Raise");
+    f.ExpectBuiltModelMatches("Raise", "Turn");
 }
 
 // The tick's clips animate different properties of its bones. After each switch, the animation
@@ -735,9 +735,9 @@ TEST(CanvasFbxTest, SwitchingTickClipsMatchesUfbx)
     ImportedFixture f;
     if (!f.Load("Tick.fbx"))
         GTEST_SKIP() << "FBX asset not available";
-    f.ExpectBuiltTemplateMatches("Bite", "Walk");
-    f.ExpectBuiltTemplateMatches("Walk", "Idle");
-    f.ExpectBuiltTemplateMatches("Idle", "Bite");
+    f.ExpectBuiltModelMatches("Bite", "Walk");
+    f.ExpectBuiltModelMatches("Walk", "Idle");
+    f.ExpectBuiltModelMatches("Idle", "Bite");
 }
 
 // A clip leaves bone C unanimated, and C's stored rotation is 0.25 degrees from bind.
@@ -854,8 +854,8 @@ TEST(CanvasFbxTest, AnimatedSkinMatchesUfbx)
     f.ExpectClipMatchesUfbx("Walk");
 }
 
-// BuildWorldObjectTemplate's template nodes, bones among them, and skins reproduce the imported bind pose.
-TEST(CanvasFbxTest, BuiltTemplateMatchesBindPose)
+// BuildModel's model nodes, bones among them, and skins reproduce the imported bind pose.
+TEST(CanvasFbxTest, BuiltModelMatchesBindPose)
 {
     std::vector<const char *> assets(std::begin(kAllAssets), std::end(kAllAssets));
     assets.insert(assets.end(), std::begin(kSkinnedAssets), std::end(kSkinnedAssets));
@@ -868,15 +868,15 @@ TEST(CanvasFbxTest, BuiltTemplateMatchesBindPose)
         if (!f.Load(asset))
             continue;
         anyLoaded = true;
-        f.ExpectBuiltTemplateMatches();
+        f.ExpectBuiltModelMatches();
     }
     if (!anyLoaded)
         GTEST_SKIP() << "No FBX assets available";
 }
 
-// Clips played by a built template's animation controller, on its bones and template nodes,
+// Clips played by a built model's animation controller, on its bones and model nodes,
 // pose the instance as ufbx evaluates the clip.
-TEST(CanvasFbxTest, BuiltTemplateClipMatchesUfbx)
+TEST(CanvasFbxTest, BuiltModelClipMatchesUfbx)
 {
     const std::pair<const char *, const char *> clips[] = {
         { "data:ClipHoldsBindPose.fbx",           "Hold" },
@@ -893,7 +893,7 @@ TEST(CanvasFbxTest, BuiltTemplateClipMatchesUfbx)
         ImportedFixture f;
         if (!f.Load(asset))
             continue;
-        f.ExpectBuiltTemplateMatches(clip);
+        f.ExpectBuiltModelMatches(clip);
     }
 }
 

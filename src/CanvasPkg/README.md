@@ -1,6 +1,6 @@
 # CanvasPkg
 
-A CanvasPkg (Cpkg) is a package file containing world data - including models, geometry, materials, textures, lights, cameras, animations, (and eventually scripts, sounds, and other world data). The file is organized into bundles which contain related assets. A shared asset, such as a mesh or a texture, may be referenced by path from any bundle of any package in the same [project](#projects), and a bundle's [template](#cpkgworldobjecttemplatedata-assettypeworldobjecttemplate) holds its nodes and the content attached to them, which reference each other by index. For example, a bundle might contain model data with a node hierarchy and its bones, meshes, materials, textures, animation clips. Other bundles might contain sky-box texture, scripts, music or sound effects.
+A CanvasPkg (Cpkg) is a package file containing world data - including models, geometry, materials, textures, lights, cameras, animations, (and eventually scripts, sounds, and other world data). The file is organized into bundles which contain related assets. A shared asset, such as a mesh or a texture, may be referenced by path from any bundle of any package in the same [project](#projects), and a bundle's [model](#cpkgmodeldata-assettypemodel) holds its nodes and the content attached to them, which reference each other by index. For example, a bundle might contain model data with a node hierarchy and its bones, meshes, materials, textures, animation clips. Other bundles might contain sky-box texture, scripts, music or sound effects.
 
 CanvasPkg is a static library. A call that can fail returns a `CpkgResult`.
 
@@ -47,8 +47,8 @@ Each kind of name has its own scope:
 |---|---|---|
 | Package | Never | The package itself; a [project](#projects) gives each package it lists a project name unique within the project |
 | Bundle | Never | Its package |
-| Asset | For a [local asset](#shared-and-local-assets); a shared asset is always named | Its bundle, across all asset types and [template](#cpkgworldobjecttemplatedata-assettypeworldobjecttemplate) entries |
-| Template entry | For an unnamed node, placement, or mesh field | Its bundle, across all asset types and template entries |
+| Asset | For a [local asset](#shared-and-local-assets); a shared asset is always named | Its bundle, across all asset types and [model](#cpkgmodeldata-assettypemodel) entries |
+| Model entry | For an unnamed node, placement, or mesh field | Its bundle, across all asset types and model entries |
 
 ## Assets
 
@@ -67,11 +67,11 @@ Every asset type is one of two classes, fixed by its `AssetType`. The class deci
 | Class | Asset types | Referenced by | Across instances |
 |---|---|---|---|
 | **Shared** | `Image`, `Material`, `MeshData`, `Animation`, `Skybox` | [Asset path](#paths) only | One asset, common to every instance |
-| **Local** | `WorldObjectTemplate`, `WorldSettings` | Its type: a bundle holds at most one of each | Part of each instance |
+| **Local** | `Model`, `WorldSettings` | Its type: a bundle holds at most one of each | Part of each instance |
 
 **A shared asset references other assets only by path,** so its meaning is independent of the bundle that holds it, and any bundle of any package in its project may reference it. A bundle may hold only shared assets, such as a material library that other bundles reference. A shared asset is always named, since a path finds it by name.
 
-**A local asset describes its own bundle.** A bundle's `WorldObjectTemplate` holds what each of its instances is built from, and a world bundle's `WorldSettings` its world's settings. A local asset is unnamed, since its type identifies it within its bundle.
+**A local asset describes its own bundle.** A bundle's `Model` holds what each of its instances is built from, and a world bundle's `WorldSettings` its world's settings. A local asset is unnamed, since its type identifies it within its bundle.
 
 `CanvasPkg.h` classifies each type with a `constexpr` helper, so every writer and reader classifies them identically:
 
@@ -82,7 +82,7 @@ constexpr bool CpkgIsSharedAssetType(AssetType type);
 
 ### Append Order
 
-The canonical order of a bundle's assets is: `Image`, `Skybox`, `Material`, `MeshData`, `Animation`, `WorldObjectTemplate`, `WorldSettings`. Assets reference each other only by [path](#paths), so any order is well formed, and a producer that follows the canonical order lists each bundle's shared assets first.
+The canonical order of a bundle's assets is: `Image`, `Skybox`, `Material`, `MeshData`, `Animation`, `Model`, `WorldSettings`. Assets reference each other only by [path](#paths), so any order is well formed, and a producer that follows the canonical order lists each bundle's shared assets first.
 
 ### Paths
 
@@ -178,13 +178,13 @@ A package's **declared name** is the name `CCpkgWriter::Open` stores in its file
 
 ## Instantiation Model
 
-This section describes, at a high level, how the content of a package becomes objects in a Canvas world. The [Canvas engine spec](../CanvasCore/README.md) defines the actual mapping to engine objects (world objects and their nodes, `XWorldObjectTemplate`, GPU resources, physics bodies). What this section defines is what a package *declares*, so that any conforming engine instantiates it the same way.
+This section describes, at a high level, how the content of a package becomes objects in a Canvas world. The [Canvas engine spec](../CanvasCore/README.md) defines the actual mapping to engine objects (world objects and their nodes, `XModel`, GPU resources, physics bodies). What this section defines is what a package *declares*, so that any conforming engine instantiates it the same way.
 
 **The package declares structural roles; the engine user supplies gameplay meaning.** A package says what its content is and how the engine may treat it: which bundles a bundle places and where they attach, whether placed content may move, and (later) what collision or scripts are attached.
 
 ### Instances
 
-The engine can **instantiate** any bundle any number of times, and each resulting **instance** is independent of the others. An instance is built from the bundle's [template](#cpkgworldobjecttemplatedata-assettypeworldobjecttemplate): its nodes and placements, the attachments on its nodes, such as [mesh instances](#mesh-instances) and [mesh fields](#mesh-fields), and its clips. A bundle that holds only shared assets, such as an image library, has no template: other bundles reference its assets by path. How the engine represents an instance is defined by the [Canvas engine spec](../CanvasCore/README.md).
+The engine can **instantiate** any bundle any number of times, and each resulting **instance** is independent of the others. An instance is built from the bundle's [model](#cpkgmodeldata-assettypemodel): its nodes and placements, the attachments on its nodes, such as [mesh instances](#mesh-instances) and [mesh fields](#mesh-fields), and its clips. A bundle that holds only shared assets, such as an image library, has no model: other bundles reference its assets by path. How the engine represents an instance is defined by the [Canvas engine spec](../CanvasCore/README.md).
 
 The engine instantiates a bundle as a nested instance of a bundle that places it (see [Placements](#placements)), as a [world bundle](#worlds) or one of its [world regions](#world-regions), or when the engine user requests one at runtime, for example to spawn an enemy. Nothing in a bundle records how it is used, and one bundle may be both placed and used as a region.
 
@@ -194,7 +194,7 @@ Each instance has an **instance transform**, which depends on what the instance 
 
 ### Placements
 
-A bundle may **place** other bundles. Each **placement** in its [template](#cpkgworldobjecttemplatedata-assettypeworldobjecttemplate)'s `Placements` declares one **nested instance** of one **placed bundle** within the bundle's space, with the placement's declared [mobility](#mobility). When the engine instantiates a bundle, it also instantiates each bundle it places, once per placement.
+A bundle may **place** other bundles. Each **placement** in its [model](#cpkgmodeldata-assettypemodel)'s `Placements` declares one **nested instance** of one **placed bundle** within the bundle's space, with the placement's declared [mobility](#mobility). When the engine instantiates a bundle, it also instantiates each bundle it places, once per placement.
 
 A placement attaches to one of three things: a [node](#nodes) of its own bundle (`NodeIndex`), a node of another placement's nested instance (`PlacementIndex` and `TargetNode`, see [Attaching to Nested Instances](#attaching-to-nested-instances)), or, when both indices are `-1`, the instance transform of the bundle holding the placement. At most one of `NodeIndex` and `PlacementIndex` names an entry. The placement's `Transform` is relative to what it attaches to, and that transform, composed with what it is relative to, is the nested instance's **placement transform**, which serves as its instance transform. A placement references the placed bundle by [bundle path](#paths): `bundle` for a bundle in the same package, or `package/bundle` for a bundle in another package, where `package` names that package as the [project](#projects) resolves it. Placed bundles are therefore shared across packages: world regions in several packages can each place a goblin bundle stored once in a shared characters package.
 
@@ -238,7 +238,7 @@ A **world region** is a bundle that a [world](#worlds) lists in its `Regions`, t
 
 A **world** is the top-level unit a game loads: one place, such as a level, a map, or an open world, made of always-present content and world regions. A world is declared by a **world bundle**, a bundle that holds exactly one `AssetType::WorldSettings` asset. A bundle holding a `WorldSettings` asset is always a world bundle.
 
-Besides its `WorldSettings` asset, a world bundle may hold assets of any type: the world's always-present content, such as the nodes and placements of its template, and shared assets such as the world's `Skybox` assets.
+Besides its `WorldSettings` asset, a world bundle may hold assets of any type: the world's always-present content, such as the nodes and placements of its model, and shared assets such as the world's `Skybox` assets.
 
 A world bundle's [instance transform](#instances) is the world origin, so its content is positioned in world space, as a region's is. A world bundle is used only as a world, so neither a placement nor a region list references one. A [project](../CanvasProject/README.md#worlds) lists the worlds it offers. How and when a world and its regions are instantiated is defined by the [Canvas engine spec](../CanvasCore/README.md).
 
@@ -255,7 +255,7 @@ struct CpkgWorldSettingsData
     CpkgSpan<CpkgWorldRegionRef>  Regions;
     CpkgSpan<CpkgSpan<char>>      Skyboxes;                    // asset paths to Skybox assets; each required
     int32_t                       DefaultSkybox         = -1;  // position in Skyboxes (not an asset index); -1 = none
-    int32_t                       ActiveCameraIndex     = -1;  // a camera of this bundle's template; -1 = none
+    int32_t                       ActiveCameraIndex     = -1;  // a camera of this bundle's model; -1 = none
     float                         BackgroundColor[4]    = { 0.0f, 0.0f, 0.0f, 1.0f };  // linear RGBA; the background while no skybox is in effect
 };
 ```
@@ -264,7 +264,7 @@ struct CpkgWorldSettingsData
 
 **Skyboxes** lists every `Skybox` asset the world uses, such as day, dusk, and night skies. Each entry is an asset path, so a skybox may live in the world bundle or in a shared sky bundle that several worlds use. `DefaultSkybox` declares the skybox in effect when the world starts, or none. `BackgroundColor` declares the background while no skybox is in effect.
 
-**ActiveCameraIndex** declares the world's initial camera: it names an entry of the `Cameras` of the world bundle's template. A world with no authored camera, such as one whose game creates a player camera at runtime, leaves it at `-1`.
+**ActiveCameraIndex** declares the world's initial camera: it names an entry of the `Cameras` of the world bundle's model. A world with no authored camera, such as one whose game creates a player camera at runtime, leaves it at `-1`.
 
 ### Mobility
 
@@ -310,7 +310,7 @@ Mobility passes only from parent to child. A region's `Movable` camera rig makes
 
 **Every payload has the same shape: a header struct at offset 0, followed by a data area holding the payload's variable-length arrays.** The `AssetType` determines the header struct (`CpkgMeshData` for `AssetType::MeshData`, and so on). The header refers to each array through a `CpkgSpan<T>` member, and an array's elements may themselves hold spans. A payload with no variable-length data is exactly its header, with no data area. The structs in this section follow the [On-Disk Encoding](#on-disk-encoding) rules, and [Payload Layout](#payload-layout) defines spans and the data area.
 
-A relationship between assets is stored according to the referenced asset's [class](#shared-and-local-assets). A field referencing a shared asset - the mesh data a mesh instance draws, the material a mesh group draws with, an image a material samples - is an asset path (see [Paths](#paths)). A field referencing an entry of the bundle's [template](#cpkgworldobjecttemplatedata-assettypeworldobjecttemplate) - a node's parent, the node a camera attaches to - is that entry's index in its table. A shared asset that deforms or animates nodes - a skinned mesh, an animation - names each node, and the name binds to the node of that name in each bundle that uses it (see [Bones](#nodes)). A placement that attaches into a nested instance names its target node by a nested node path (see [Attaching to Nested Instances](#attaching-to-nested-instances)). Records correspond to the descriptors in `CanvasCore.h`/`CanvasGfx.h`: `MeshDataDesc`, `TemplateMeshDesc`, `AnimationClipDesc`, and so on, and a template's tables to the tables of `WorldObjectTemplateDesc`.
+A relationship between assets is stored according to the referenced asset's [class](#shared-and-local-assets). A field referencing a shared asset - the mesh data a mesh instance draws, the material a mesh group draws with, an image a material samples - is an asset path (see [Paths](#paths)). A field referencing an entry of the bundle's [model](#cpkgmodeldata-assettypemodel) - a node's parent, the node a camera attaches to - is that entry's index in its table. A shared asset that deforms or animates nodes - a skinned mesh, an animation - names each node, and the name binds to the node of that name in each bundle that uses it (see [Bones](#nodes)). A placement that attaches into a nested instance names its target node by a nested node path (see [Attaching to Nested Instances](#attaching-to-nested-instances)). Records correspond to the descriptors in `CanvasCore.h`/`CanvasGfx.h`: `MeshDataDesc`, `ModelMeshDesc`, `AnimationClipDesc`, and so on, and a model's tables to the tables of `ModelDesc`.
 
 ### Conventions
 
@@ -328,7 +328,7 @@ Every payload stores values in the Canvas engine's own conventions, so they need
 - `CpkgVertexTangent::XYZW[3]` is +1 or -1, and the bitangent is `XYZW[3] * cross(N, T)`.
 - Angles are radians and times are seconds.
 
-**Transforms.** Every transform a payload stores is a `CpkgTransform`. `CpkgTemplateNode`, `CpkgPlacement`, and `CpkgMeshField` use it for local transforms, `CpkgMeshData` for bind poses, and an [animation track](#animation-tracks) animates one of a local transform's properties.
+**Transforms.** Every transform a payload stores is a `CpkgTransform`. `CpkgModelNode`, `CpkgPlacement`, and `CpkgMeshField` use it for local transforms, `CpkgMeshData` for bind poses, and an [animation track](#animation-tracks) animates one of a local transform's properties.
 
 ```cpp
 struct CpkgTransform
@@ -339,7 +339,7 @@ struct CpkgTransform
 };
 ```
 
-**Colors.** Every color stored as `float` is linear RGB with straight (non-premultiplied) alpha where alpha is meaningful. This covers `BaseColorFactor`, `EmissiveFactor` (its alpha is unused), and `CpkgTemplateLight::Color`. These values are not sRGB-encoded.
+**Colors.** Every color stored as `float` is linear RGB with straight (non-premultiplied) alpha where alpha is meaningful. This covers `BaseColorFactor`, `EmissiveFactor` (its alpha is unused), and `CpkgModelLight::Color`. These values are not sRGB-encoded.
 
 **Image color space depends on the binding role, not on the image.** `CpkgImageData` stores no color space. The field that references an image declares how its pixel data is interpreted:
 
@@ -370,11 +370,11 @@ enum class AssetType : uint32_t
     Skybox              = 10,
     WorldSettings       = 11,  // see Worlds
     Animation           = 17,  // see CpkgAnimationData
-    WorldObjectTemplate = 19,  // see CpkgWorldObjectTemplateData
+    Model               = 19,  // see CpkgModelData
 };
 ```
 
-This covers everything `XWorldObjectTemplate` round-trips except its template-level bounds (see [Future Directions](#future-directions)).
+This covers everything `XModel` round-trips except its overall bounds (see [Future Directions](#future-directions)).
 
 ### Compression
 
@@ -518,44 +518,44 @@ for (const CpkgMeshDataGroup &group : groups)
 
 The helpers check only structure. Schema rules - parallel counts, the streams each topology requires, index ordering - are defined by each schema below.
 
-### CpkgWorldObjectTemplateData (AssetType::WorldObjectTemplate)
+### CpkgModelData (AssetType::Model)
 
-A bundle's **template** is what each of its [instances](#instances) is built from: its nodes, the content attached to them, its [placements](#placements), and its clips. It is the bundle's `WorldObjectTemplate` asset, one payload of tables that correspond to the tables of `WorldObjectTemplateDesc`. A bundle with no template holds only shared assets.
+A bundle's **model** is what each of its [instances](#instances) is built from: its nodes, the content attached to them, its [placements](#placements), and its clips. It is the bundle's `Model` asset, one payload of tables that correspond to the tables of `ModelDesc`. A bundle with no model entries has no `Model` asset.
 
-Variable size. The payload's header is one `CpkgWorldObjectTemplateData`, whose spans refer to its tables in the data area, and the entries' spans to their names, paths, and transforms:
+Variable size. The payload's header is one `CpkgModelData`, whose spans refer to its tables in the data area, and the entries' spans to their names, paths, and transforms:
 
 ```cpp
-struct CpkgWorldObjectTemplateData
+struct CpkgModelData
 {
-    CpkgSpan<CpkgTemplateNode>          Nodes;             // parents before children
-    CpkgSpan<CpkgPlacement>             Placements;        // see Placements
-    CpkgSpan<CpkgTemplateMeshInstance>  MeshInstances;
-    CpkgSpan<CpkgMeshField>             MeshFields;
-    CpkgSpan<CpkgTemplateCamera>        Cameras;
-    CpkgSpan<CpkgTemplateLight>         Lights;
-    CpkgSpan<CpkgAnimationClip>         Clips;
+    CpkgSpan<CpkgModelNode>          Nodes;             // parents before children
+    CpkgSpan<CpkgPlacement>          Placements;        // see Placements
+    CpkgSpan<CpkgModelMeshInstance>  MeshInstances;
+    CpkgSpan<CpkgMeshField>          MeshFields;
+    CpkgSpan<CpkgModelCamera>        Cameras;
+    CpkgSpan<CpkgModelLight>         Lights;
+    CpkgSpan<CpkgAnimationClip>      Clips;
 };
 ```
 
-**Entries reference each other by index.** An index field names an entry of a table of the same template by its position in the table, counting from 0:
+**Entries reference each other by index.** An index field names an entry of a table of the same model by its position in the table, counting from 0:
 
 | Field | Held by | Names an entry of |
 |---|---|---|
 | `ParentIndex` | Node | `Nodes`, earlier than the node |
 | `NodeIndex` | Placement, mesh instance, mesh field, camera, light | `Nodes` |
 | `PlacementIndex` | Placement | `Placements`, earlier than the placement |
-| `ActiveCameraIndex` | [`WorldSettings`](#worlds) | `Cameras` of the world bundle's template |
+| `ActiveCameraIndex` | [`WorldSettings`](#worlds) | `Cameras` of the world bundle's model |
 
 A parent therefore precedes its children in `Nodes`, a placement precedes the placements that attach into its nested instance, and each table resolves in one forward pass. `-1` is an index field's "none", where its comment allows it.
 
-**Names.** Nodes, placements, mesh fields, and clips carry a `Name` that follows the [name rules](#names). An empty `Name` leaves a node, placement, or mesh field unnamed, and every clip is named. The names of a bundle's template entries and of its assets are unique within the bundle.
+**Names.** Nodes, placements, mesh fields, and clips carry a `Name` that follows the [name rules](#names). An empty `Name` leaves a node, placement, or mesh field unnamed, and every clip is named. The names of a bundle's model entries and of its assets are unique within the bundle.
 
 #### Nodes
 
 A **node** is one entry of a bundle's node hierarchy: a name, a parent, and a local transform.
 
 ```cpp
-struct CpkgTemplateNode
+struct CpkgModelNode
 {
     CpkgSpan<char>  Name;                                // empty = unnamed
     CpkgTransform   LocalTransform;                      // relative to the parent node (see Conventions)
@@ -570,14 +570,14 @@ struct CpkgTemplateNode
 
 Content may attach to a bone, such as a sword in a hand or a helmet on a head. A **socket** is a child node of a bone, for content that sits at an offset from the bone, moves relative to it, or carries a name of its own, such as a grip named `Weapon_R` that a placing bundle attaches a sword to.
 
-Template meshes, mesh fields, cameras, lights, and [placements](#placements) each attach to one node through a `NodeIndex` field. A node may have any number of attachments, of any types, or none; a node with none is a pure transform, such as a pivot. `NodeIndex` is required, except that a placement's or a mesh field's may be `-1`, which makes it relative to the instance transform.
+Mesh instances, mesh fields, cameras, lights, and [placements](#placements) each attach to one node through a `NodeIndex` field. A node may have any number of attachments, of any types, or none; a node with none is a pure transform, such as a pivot. `NodeIndex` is required, except that a placement's or a mesh field's may be `-1`, which makes it relative to the instance transform.
 
 #### Mesh Instances
 
 A **mesh instance** is a shared `MeshData` drawn at a node, deformed by its bones when the mesh is [skinned](#skinned-meshes). Each instance of the bundle has a mesh instance of its own on its copy of the node, and all of them draw the same mesh.
 
 ```cpp
-struct CpkgTemplateMeshInstance
+struct CpkgModelMeshInstance
 {
     CpkgSpan<char>  MeshData;        // asset path to a MeshData; required
     int32_t         NodeIndex = -1;  // the node this mesh instance attaches to; required
@@ -589,7 +589,7 @@ struct CpkgTemplateMeshInstance
 
 #### Mesh Fields
 
-A **mesh field** is many copies of one mesh attached to a node, such as the flowers on a hillside, the grass of a meadow, or the seats of a stadium: the node draws a shared `MeshData` once at each entry of `Transforms`. The entries of a mesh field are drawn content only, with no nodes, attachments, or skins of their own, so a field of any size is one entry of the template. Each instance of the bundle has its own mesh field, and all of them draw the same mesh at the same transforms.
+A **mesh field** is many copies of one mesh attached to a node, such as the flowers on a hillside, the grass of a meadow, or the seats of a stadium: the node draws a shared `MeshData` once at each entry of `Transforms`. The entries of a mesh field are drawn content only, with no nodes, attachments, or skins of their own, so a field of any size is one entry of the model. Each instance of the bundle has its own mesh field, and all of them draw the same mesh at the same transforms.
 
 ```cpp
 struct CpkgMeshField
@@ -609,7 +609,7 @@ Each entry is relative to the node the mesh field attaches to, or to the instanc
 A **camera** is attached to a node: its clip planes, vertical field of view, and exposure.
 
 ```cpp
-struct CpkgTemplateCamera
+struct CpkgModelCamera
 {
     int32_t NodeIndex     = -1;         // the node this camera attaches to; required
     float   NearClip      = 0.1f;
@@ -640,7 +640,7 @@ enum class CpkgLightFlags : uint32_t
     Enabled      = 1 << 1,
 };
 
-struct CpkgTemplateLight
+struct CpkgModelLight
 {
     int32_t   NodeIndex            = -1;     // the node this light attaches to; required
     CpkgLightType Type             = CpkgLightType::Point;
@@ -742,7 +742,7 @@ struct CpkgMeshData
 
 #### Skinned Meshes
 
-A mesh is **skinned** when its `Bones` is non-empty. A skinned mesh deforms by [bones](#nodes), and corresponds to an `XGfxMeshData` together with the skin of each `TemplateMeshDesc` that draws it. It names its bones, so like any shared asset it may live in any bundle.
+A mesh is **skinned** when its `Bones` is non-empty. A skinned mesh deforms by [bones](#nodes), and corresponds to an `XGfxMeshData` together with the skin of each `ModelMeshDesc` that draws it. It names its bones, so like any shared asset it may live in any bundle.
 
 A mesh's **bones** are the entries of its parallel `Bones` and `BindPoses` arrays, in the mesh's own order. `Bones[i]` names bone `i`, and it follows the node of that name in the bundle of the [mesh instance](#mesh-instances) that draws the mesh. `BindPoses.Count` equals `Bones.Count`.
 
@@ -1179,7 +1179,7 @@ Directions the current design leaves room for, by area. This section is not part
 ### Content
 
 - **Per-instance overrides**: a placement's nested instance is an unmodified instance of the placed bundle. Overrides such as material swaps or script parameters would extend `CpkgPlacement` with an override list.
-- **Bundle-level settings**: template-level metadata that `XWorldObjectTemplate` carries, such as its overall bounds, would extend `CpkgWorldObjectTemplateData`.
+- **Bundle-level settings**: metadata that `XModel` carries, such as its overall bounds, would extend `CpkgModelData`.
 - **World attributes**: `CpkgWorldSettingsData` holds the world-wide settings the engine has today. Settings such as gravity, spawn points, or global lighting would extend it as the engine grows them.
 - **World variants**: content subsets of one world toggled on and off at runtime, such as a town before and after its destruction.
 - **Local sky overrides**: volumes that override the active skybox within a bounded area and blend by camera position.

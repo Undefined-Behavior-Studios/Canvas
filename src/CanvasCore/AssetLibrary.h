@@ -32,8 +32,8 @@ public:
     void Uninitialize() {}
 
 public: // XAssetLibrary methods
-    GEMMETHOD(CreateWorldObjectTemplate)(const WorldObjectTemplateDesc &desc, _In_opt_z_ const char *name,
-        _Out_ XWorldObjectTemplate **ppTemplate) final;
+    GEMMETHOD(CreateModel)(const ModelDesc &desc, _In_opt_z_ const char *name,
+        _Out_ XModel **ppModel) final;
 };
 
 }

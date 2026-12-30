@@ -1,11 +1,11 @@
 //================================================================================================
 // Animation - runtime clip storage and per-instance animation controller
 //
-// AnimTarget       : one animation target of a template: a property of a node's local
+// AnimTarget       : one animation target of a model: a property of a node's local
 //                    transform, or a value the application reads.
 //
-// CAnimationClip   : immutable, shared clip data stored on CWorldObjectTemplate.  All instances
-//                    of a template share the same clip data.  Each track drives one target,
+// CAnimationClip   : immutable, shared clip data stored on CModel.  All instances
+//                    of a model share the same clip data.  Each track drives one target,
 //                    by index.
 //
 // CAnimationController : mutable per-instance evaluator, held by the instance root node so
@@ -54,13 +54,13 @@ constexpr AnimationValueType TargetValueType(AnimationTargetType type) noexcept
 }
 
 //================================================================================================
-// Template animation data (shared across instances)
+// Model animation data (shared across instances)
 //================================================================================================
 
 struct AnimTarget
 {
     AnimationTargetType     Type          = AnimationTargetType::NodeTranslation;
-    uint32_t                Index         = InvalidIndex;  // node targets only: a template node
+    uint32_t                Index         = InvalidIndex;  // node targets only: a model node
     AnimationValueType      ValueType     = AnimationValueType::Float3;
 };
 
@@ -111,26 +111,26 @@ class CAnimationController :
         AnimationValueType      ValueType = AnimationValueType::Float3;
     };
 
-    // Strong reference to the template that owns the shared clip data.  The controller stores
-    // raw pointers into the template's clip vector, so it must keep the template alive for its
-    // own lifetime; an instance is otherwise free to outlive the template it was created from (as it
+    // Strong reference to the model that owns the shared clip data.  The controller stores
+    // raw pointers into the model's clip vector, so it must keep the model alive for its
+    // own lifetime; an instance is otherwise free to outlive the model it was created from (as it
     // does for mesh/material data, which instances co-own via their own Gem references).
-    Gem::TGemPtr<XWorldObjectTemplate>  m_pTemplate;
+    Gem::TGemPtr<XModel>  m_pModel;
 
-    // Shared clip definitions - pointer into m_pTemplate's vector (kept alive by m_pTemplate above)
+    // Shared clip definitions - pointer into m_pModel's vector (kept alive by m_pModel above)
     std::vector<CAnimationClip> const*  m_pClipDefs = nullptr;
 
     std::vector<BoundTransform>         m_Transforms;       // one per transform any target writes
     std::vector<Transform>              m_TransformScratch; // parallel to m_Transforms
-    std::vector<BoundTarget>            m_Targets;          // parallel to the template's targets
-    std::vector<Math::FloatVector4>     m_BindValues;       // parallel to m_Targets
+    std::vector<BoundTarget>            m_Targets;          // parallel to the model's targets
+    std::vector<Math::FloatVector4>     m_RestValues;       // parallel to m_Targets
     std::vector<Math::FloatVector4>     m_Values;           // parallel to m_Targets; as last applied
     std::vector<Math::FloatVector4>     m_Pose;             // parallel to m_Targets; scratch for evaluation
 
     uint32_t    m_ActiveClipIndex   = 0;
     float       m_Time              = 0.0f;
     bool        m_IsPlaying         = false;
-    bool        m_InBindPose        = true;
+    bool        m_InRestPose        = true;
 
     // Blend state
     std::vector<Math::FloatVector4> m_BlendFromPose;    // parallel to m_Targets; empty when not blending
@@ -177,16 +177,16 @@ public:
     //--------------------------------------------------------------------------------------------
     // Called once after construction, before the instance root holds the controller.
     //
-    // pTemplate  : template that owns the clip data; held by a strong reference so the controller
+    // pModel  : model that owns the clip data; held by a strong reference so the controller
     //              can keep the shared clips alive for its own lifetime
-    // targets    : pTemplate's animation targets
-    // clipDefs   : pTemplate's clip list (the controller stores raw pointers into it)
-    // pObject    : the instance, whose node i + 1 is template node i
+    // targets    : pModel's animation targets
+    // clipDefs   : pModel's clip list (the controller stores raw pointers into it)
+    // pObject    : the instance, whose node i + 1 is model node i
     //
-    // Every target must be in range; XAssetLibrary::CreateWorldObjectTemplate checks this.
+    // Every target must be in range; XAssetLibrary::CreateModel checks this.
     //--------------------------------------------------------------------------------------------
-    void BuildFromTemplate(
-        XWorldObjectTemplate* pTemplate,
+    void BuildFromModel(
+        XModel* pModel,
         const std::vector<AnimTarget>& targets,
         const std::vector<CAnimationClip>& clipDefs,
         CWorldObject* pObject);

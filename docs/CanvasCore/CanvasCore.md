@@ -8,7 +8,7 @@ Every interface follows the CanvasCore [thread rules](../../src/CanvasCore/READM
 
 | Interface                                         | Description                                |
 |---------------------------------------------------|--------------------------------------------|
-| [`XAnimationController`](XAnimationController.md) | The playback of a template instance's clips |
+| [`XAnimationController`](XAnimationController.md) | The playback of a model instance's clips   |
 | [`XAssetLibrary`](XAssetLibrary.md)               | Creates the engine's assets                |
 | [`XCamera`](XCamera.md)                           | A perspective camera                       |
 | [`XEngine`](XEngine.md)                           | Holds an app's device, renderer, session   |
@@ -19,6 +19,7 @@ Every interface follows the CanvasCore [thread rules](../../src/CanvasCore/READM
 | [`XLight`](XLight.md)                             | A light                                    |
 | [`XLogger`](XLogger.md)                           | The log sink the app implements            |
 | [`XMeshInstance`](XMeshInstance.md)               | A mesh placed in a world                   |
+| [`XModel`](XModel.md)                             | Nodes and content to instantiate           |
 | [`XObject`](XObject.md)                           | An object registered with an engine        |
 | [`XPlugin`](XPlugin.md)                           | The entry point of a plugin module         |
 | [`XRenderer`](XRenderer.md)                       | Draws frames of views                      |
@@ -30,7 +31,6 @@ Every interface follows the CanvasCore [thread rules](../../src/CanvasCore/READM
 | [`XUITextElement`](XUITextElement.md)             | Text in a UI graph                         |
 | [`XWorld`](XWorld.md)                             | A scene graph and its UI graphs            |
 | [`XWorldObject`](XWorldObject.md)                 | A world object                             |
-| [`XWorldObjectTemplate`](XWorldObjectTemplate.md) | A template for world objects               |
 
 ## Functions
 

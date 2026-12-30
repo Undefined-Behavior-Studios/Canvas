@@ -415,5 +415,5 @@ Behaviors are independent of the language that implements them:
 10. **Factories across threads.** A factory serving bindings in the game sessions of several engines may be called on more than one thread at once: whether a factory serves one engine, or every factory is thread-safe.
 11. **Reloading code.** Replacing a type's factory, and recreating the behaviors of its bindings from their parameter values.
 12. **World objects that change worlds.** Moving a world object from one world to another, which no operation does today: whether its bindings receive new behaviors from their factories, and what becomes of behaviors the app passed.
-13. **Bindings in world object templates.** How a world object template carries the bindings of the world objects created from it, and the binding row of CanvasCore's instantiation table.
+13. **Bindings in models.** How a model carries the bindings of the world objects created from it, and the binding row of CanvasCore's instantiation table.
 14. **Lasting references.** A reference a behavior may keep across callbacks that does not keep its object: a GEM weak reference, which yields a reference while its object lives and none once it is destroyed. Open: whether a world object that has left its world, or a UI graph node that has left its graph, yields one while the app still holds it.

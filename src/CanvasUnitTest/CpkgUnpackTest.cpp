@@ -404,22 +404,22 @@ TEST_F(CpkgUnpack, ReportsWhatNoSourceExpresses)
             image.Dimension = CpkgImageDimension::Texture2D;
             image.Width = image.Height = image.Depth = image.ArraySize = image.MipLevels = 1;
         });
-        AppendAsset<CpkgWorldObjectTemplateData>(writer, AssetType::WorldObjectTemplate, "", [](auto &builder, CpkgWorldObjectTemplateData &objectTemplate)
+        AppendAsset<CpkgModelData>(writer, AssetType::Model, "", [](auto &builder, CpkgModelData &model)
         {
-            CpkgTemplateNode fire;
+            CpkgModelNode fire;
             fire.Name = Text(builder, "Fire");
-            ASSERT_EQ(builder.Append(std::span(&fire, 1), &objectTemplate.Nodes), CpkgResult::Success);
+            ASSERT_EQ(builder.Append(std::span(&fire, 1), &model.Nodes), CpkgResult::Success);
             CpkgPlacement placements[2];
             placements[0].Bundle = Text(builder, "Others/Goblin");
             placements[1].NodeIndex = 0;
             placements[1].PlacementIndex = 0;
             placements[1].Bundle = Text(builder, "Others/Sword");
             placements[1].TargetNode = Text(builder, "Hand_R");
-            ASSERT_EQ(builder.Append(std::span(placements), &objectTemplate.Placements), CpkgResult::Success);
-            CpkgTemplateLight light;
+            ASSERT_EQ(builder.Append(std::span(placements), &model.Placements), CpkgResult::Success);
+            CpkgModelLight light;
             light.NodeIndex = 0;
             light.Color[3] = 0.5f;
-            ASSERT_EQ(builder.Append(std::span(&light, 1), &objectTemplate.Lights), CpkgResult::Success);
+            ASSERT_EQ(builder.Append(std::span(&light, 1), &model.Lights), CpkgResult::Success);
         });
         ASSERT_EQ(writer.EndBundle(), CpkgResult::Success);
         ASSERT_EQ(writer.Close(), CpkgResult::Success);
@@ -428,8 +428,8 @@ TEST_F(CpkgUnpack, ReportsWhatNoSourceExpresses)
     const RunResult odd = RunCpkg({ "unpack", "odd.cpkg" });
     EXPECT_EQ(odd.Err,
         "odd.cpkg: error: bundle \"Camp\", asset 0 (Image \"Sky\"): it holds images in an encoding no source's image files hold\n"
-        "odd.cpkg: error: bundle \"Camp\", asset 1 (WorldObjectTemplate): Placements[1]: it attaches to both a node and a placement\n"
-        "odd.cpkg: error: bundle \"Camp\", asset 1 (WorldObjectTemplate): Lights[0]: its color has an alpha other than 1, which no source expresses\n");
+        "odd.cpkg: error: bundle \"Camp\", asset 1 (Model): Placements[1]: it attaches to both a node and a placement\n"
+        "odd.cpkg: error: bundle \"Camp\", asset 1 (Model): Lights[0]: its color has an alpha other than 1, which no source expresses\n");
     EXPECT_EQ(odd.Status, CpkgTool::kExitError);
 
     // A source orders shared assets by type, so a mesh before a material is out of build order.

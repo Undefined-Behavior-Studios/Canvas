@@ -262,7 +262,7 @@ struct SourceMeshField
     SourceLocation Where;
 };
 
-// Omitted fields take CpkgTemplateCamera's defaults, or stay unchanged for an edit.
+// Omitted fields take CpkgModelCamera's defaults, or stay unchanged for an edit.
 struct SourceCamera
 {
     std::optional<float> NearClip;
@@ -272,7 +272,7 @@ struct SourceCamera
     SourceLocation Where;
 };
 
-// Omitted fields take CpkgTemplateLight's defaults, or stay unchanged for an edit. Type is required
+// Omitted fields take CpkgModelLight's defaults, or stay unchanged for an edit. Type is required
 // except in an edit of a node that has a light.
 struct SourceLight
 {

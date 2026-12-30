@@ -4,12 +4,12 @@ The engine's [asset library](../../src/CanvasCore/README.md#assets), which creat
 
 Inherits [`XObject`](XObject.md). Returned by [`XEngine::GetAssetLibrary`](XEngine.md#getassetlibrary).
 
-## World Object Templates
+## Models
 
-### CreateWorldObjectTemplate
+### CreateModel
 
 ```cpp
-struct WorldObjectTemplateDesc
+struct ModelDesc
 {
     uint32_t                        MeshDataCount        = 0;
     XGfxMeshData* const*            ppMeshData           = nullptr;
@@ -19,13 +19,13 @@ struct WorldObjectTemplateDesc
     XGfxSurface* const*             ppTextures           = nullptr;
 
     uint32_t                        NodeCount            = 0;
-    const TemplateNodeDesc*         pNodes               = nullptr;
+    const ModelNodeDesc*         pNodes               = nullptr;
     uint32_t                        MeshCount            = 0;
-    const TemplateMeshDesc*         pMeshes              = nullptr;
+    const ModelMeshDesc*         pMeshes              = nullptr;
     uint32_t                        CameraCount          = 0;
-    const TemplateCameraDesc*       pCameras             = nullptr;
+    const ModelCameraDesc*       pCameras             = nullptr;
     uint32_t                        LightCount           = 0;
-    const TemplateLightDesc*        pLights              = nullptr;
+    const ModelLightDesc*        pLights              = nullptr;
 
     uint32_t                        AnimationTargetCount = 0;
     const AnimationTargetDesc*      pAnimationTargets    = nullptr;
@@ -33,24 +33,24 @@ struct WorldObjectTemplateDesc
     const AnimationClipDesc*        pAnimationClips      = nullptr;
 };
 
-Gem::Result CreateWorldObjectTemplate(const WorldObjectTemplateDesc &desc, const char *name, XWorldObjectTemplate **ppTemplate);
+Gem::Result CreateModel(const ModelDesc &desc, const char *name, XModel **ppModel);
 ```
 
-Creates a [world object template](XWorldObjectTemplate.md) from `desc`, named `name`, or with no name when `name` is `nullptr` or empty, and writes a strong reference to it to `*ppTemplate`. On failure, `*ppTemplate` is set to `nullptr`, and the log names the entry at fault.
+Creates a [model](XModel.md) from `desc`, named `name`, or with no name when `name` is `nullptr` or empty, and writes a strong reference to it to `*ppModel`. On failure, `*ppModel` is set to `nullptr`, and the log names the entry at fault.
 
-`desc` holds tables, each a count and a pointer to that many entries, which may be `nullptr` when the count is 0. An entry refers to entries of other tables by their indices, and a node to an earlier node. `CreateWorldObjectTemplate` copies the tables, with the arrays and strings their entries point to, which need be valid only during the call. A name that is `nullptr` is stored as empty. A template has at least one node.
+`desc` holds tables, each a count and a pointer to that many entries, which may be `nullptr` when the count is 0. An entry refers to entries of other tables by their indices, and a node to an earlier node. `CreateModel` copies the tables, with the arrays and strings their entries point to, which need be valid only during the call. A name that is `nullptr` is stored as empty. A model has at least one node.
 
 | Result        | When                                                                                     |
 |---------------|------------------------------------------------------------------------------------------|
-| `BadPointer`  | `ppTemplate` is `nullptr`, or a table with a nonzero count is `nullptr`                  |
+| `BadPointer`  | `ppModel` is `nullptr`, or a table with a nonzero count is `nullptr`                  |
 | `InvalidArg`  | `NodeCount` is 0                                                                         |
-| `OutOfMemory` | The template cannot be created                                                           |
+| `OutOfMemory` | The model cannot be created                                                           |
 
 Each table below gives the further results of its entries.
 
 ### Device Resources
 
-`ppMeshData`, `ppMaterials`, and `ppTextures` list device resources of the engine's [graphics device](XEngine.md#getgfxdevice-getrenderer), which the template retains, and which every instance shares. A mesh names its mesh data by index. The template retains its materials and textures so they live as long as it does.
+`ppMeshData`, `ppMaterials`, and `ppTextures` list device resources of the engine's [graphics device](XEngine.md#getgfxdevice-getrenderer), which the model retains, and which every instance shares. A mesh names its mesh data by index. The model retains its materials and textures so they live as long as it does.
 
 | Result       | When                          |
 |--------------|-------------------------------|
@@ -59,7 +59,7 @@ Each table below gives the further results of its entries.
 ### Nodes
 
 ```cpp
-struct TemplateNodeDesc
+struct ModelNodeDesc
 {
     const char*         Name           = nullptr;
     uint32_t            ParentIndex    = InvalidIndex;
@@ -67,9 +67,9 @@ struct TemplateNodeDesc
 };
 ```
 
-A `pNodes` entry is a template node, a child of the earlier node `ParentIndex`, or a top-level node, whose node in an instance is a child of the instance's root node, when `ParentIndex` is `InvalidIndex`. `LocalTransform` is relative to the parent. Instantiating the template makes template node `i` the instance's node `i + 1`.
+A `pNodes` entry is a model node, a child of the earlier node `ParentIndex`, or a top-level node, whose node in an instance is a child of the instance's root node, when `ParentIndex` is `InvalidIndex`. `LocalTransform` is relative to the parent. Instantiating the model makes model node `i` the instance's node `i + 1`.
 
-Each of a skeleton's **bones** has a template node, with the bone's rest transform as its `LocalTransform`, and a **socket**, such as a hand that holds a sword, is a node whose parent is a bone's node. Animating a bone's node, or setting its transform, moves its sockets and the content under them.
+Each of a skeleton's **bones** has a model node, with the bone's rest transform as its `LocalTransform`, and a **socket**, such as a hand that holds a sword, is a node whose parent is a bone's node. Animating a bone's node, or setting its transform, moves its sockets and the content under them.
 
 | Result       | When                                   |
 |--------------|----------------------------------------|
@@ -78,7 +78,7 @@ Each of a skeleton's **bones** has a template node, with the bone's rest transfo
 ### Meshes
 
 ```cpp
-struct TemplateMeshDesc
+struct ModelMeshDesc
 {
     const char*                     Name             = nullptr;
     uint32_t                        NodeIndex        = InvalidIndex;
@@ -89,7 +89,7 @@ struct TemplateMeshDesc
 };
 ```
 
-A `pMeshes` entry is a mesh that draws the mesh data `MeshDataIndex` on the node `NodeIndex`. A skinned mesh has `BoneCount` skin bones: skin bone `i` is the template node `pBoneNodeIndices[i]`, with the inverse bind matrix `pInvBindPoses[i]`, and each instance's mesh instance has the [skin](XMeshInstance.md#skin-binding) of those template nodes' nodes in the instance. An unskinned mesh has `BoneCount` 0.
+A `pMeshes` entry is a mesh that draws the mesh data `MeshDataIndex` on the node `NodeIndex`. A skinned mesh has `BoneCount` skin bones: skin bone `i` is the model node `pBoneNodeIndices[i]`, with the inverse bind matrix `pInvBindPoses[i]`, and each instance's mesh instance has the [skin](XMeshInstance.md#skin-binding) of those model nodes' nodes in the instance. An unskinned mesh has `BoneCount` 0.
 
 | Result       | When                                                                              |
 |--------------|-----------------------------------------------------------------------------------|
@@ -108,7 +108,7 @@ struct CameraDesc
     float           ExposureStops = 0.0f;
 };
 
-struct TemplateCameraDesc
+struct ModelCameraDesc
 {
     const char*     Name      = nullptr;
     uint32_t        NodeIndex = InvalidIndex;
@@ -139,7 +139,7 @@ struct LightDesc
     float               SpotOuterAngle       = 1.047198f;
 };
 
-struct TemplateLightDesc
+struct ModelLightDesc
 {
     const char*         Name      = nullptr;
     uint32_t            NodeIndex = InvalidIndex;
@@ -155,7 +155,7 @@ A `pLights` entry is a [light](XLight.md) of the type and with the properties in
 
 ## Animation
 
-A template's **animation targets** are the values its clips animate in each instance: the local translation, rotation, or scale of a node, such as a bone, or a value the app reads from the [animation controller](XAnimationController.md). A **track** is the keys of one value over a clip's time, and a **clip** pairs each of its tracks with the target it drives. Targets and clips are shared by every instance.
+A model's **animation targets** are the values its clips animate in each instance: the local translation, rotation, or scale of a node, such as a bone, or a value the app reads from the [animation controller](XAnimationController.md). A **track** is the keys of one value over a clip's time, and a **clip** pairs each of its tracks with the target it drives. Targets and clips are shared by every instance.
 
 ### Animation Targets
 
@@ -176,13 +176,13 @@ struct AnimationTargetDesc
 };
 ```
 
-A `pAnimationTargets` entry is an animation target. A node target is a property of the instance's node for template node `Index`. A `Value` target has the value type `ValueType`, and every other type has the value type its comment gives. A target that is not a `Value` starts each instance at the property's value when the instance is created; a `Value` target starts at zero.
+A `pAnimationTargets` entry is an animation target. A node target is a property of the instance's node for model node `Index`. A `Value` target has the value type `ValueType`, and every other type has the value type its comment gives. A target that is not a `Value` starts each instance at the property's value when the instance is created; a `Value` target starts at zero.
 
 | Result          | When                                                                                       |
 |-----------------|--------------------------------------------------------------------------------------------|
 | `InvalidArg`    | `Type` is outside the enum, or a `Value` target's `ValueType` is outside the enum          |
-| `OutOfRange`    | A node target's `Index` names no template node                                             |
-| `AlreadyExists` | An earlier target has the same type and names the same template node                       |
+| `OutOfRange`    | A node target's `Index` names no model node                                             |
+| `AlreadyExists` | An earlier target has the same type and names the same model node                       |
 
 ### Animation Clips
 

@@ -11,6 +11,22 @@
 namespace Canvas
 {
 
+namespace
+{
+
+// Whether assets, an open bundle's asset table, holds an asset of type.
+bool HoldsAssetOfType(const std::vector<CpkgAssetTableEntry> &assets, AssetType type)
+{
+    for (const CpkgAssetTableEntry &asset : assets)
+    {
+        if (asset.Type == type)
+            return true;
+    }
+    return false;
+}
+
+} // namespace
+
 CCpkgWriter::CCpkgWriter() = default;
 
 CCpkgWriter::~CCpkgWriter()
@@ -179,6 +195,7 @@ CpkgResult CCpkgWriter::AppendAsset(AssetType assetType, std::string_view name, 
         || !CpkgIsValidName(name)
         || name.empty() == CpkgIsSharedAssetType(assetType)
         || (!name.empty() && m_AssetNames.contains(name))
+        || (!CpkgIsSharedAssetType(assetType) && HoldsAssetOfType(m_AssetTable, assetType))
         || m_AssetTable.size() >= UINT32_MAX)
     {
         return CpkgResult::InvalidArg;

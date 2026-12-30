@@ -131,7 +131,7 @@ namespace
         return "\t\t\tP: \"" + std::string(name) + "\", \"" + std::string(type) + "\", \"\", \"A\"," + std::string(values) + "\n";
     }
 
-    // A model named name, object id, of type, with properties, such as FbxProperty("Lcl Translation", ...) gives.
+    // An FBX model named name, object id, of type, with properties, such as FbxProperty("Lcl Translation", ...) gives.
     std::string FbxModel(int id, std::string_view name, std::string_view type, std::string_view properties = "")
     {
         return "\tModel: " + std::to_string(id) + ", \"Model::" + std::string(name) + "\", \"" + std::string(type) + "\" {\n\t\tVersion: 232\n"
@@ -185,7 +185,7 @@ namespace
             + FbxArray("KeyAttrDataFloat", "0,0,0,0") + FbxArray("KeyAttrRefCount", "2") + "\t}\n";
     }
 
-    // A mesh model named name, object id + 1, with model properties, and its geometry, object
+    // An FBX mesh model named name, object id + 1, with model properties, and its geometry, object
     // id, which holds the members of layers after its vertices and polygons.
     std::string FbxMesh(int id, std::string_view name, std::string_view vertices, std::string_view polygons, std::string_view layers = "",
         std::string_view properties = "")
@@ -251,7 +251,7 @@ namespace
         return "1,0,0,0,0,1,0,0,0,0,1,0," + std::string(xyz) + ",1";
     }
 
-    // A bone model named name, object id + 1, translated by xyz, and its attribute, object id.
+    // An FBX bone model named name, object id + 1, translated by xyz, and its attribute, object id.
     std::string FbxBone(int id, std::string_view name, std::string_view xyz)
     {
         return "\tNodeAttribute: " + std::to_string(id) + ", \"NodeAttribute::\", \"LimbNode\" {\n\t\tTypeFlags: \"Skeleton\"\n\t}\n"
@@ -328,27 +328,27 @@ namespace
         return i;
     }
 
-    // The WorldObjectTemplate asset of a bundle: its tables, and the text its entries hold.
-    class CTemplate
+    // The Model asset of a bundle: its tables, and the text its entries hold.
+    class CModel
     {
     public:
-        CTemplate(const CCpkgReader &reader, uint32_t bundle) :
+        CModel(const CCpkgReader &reader, uint32_t bundle) :
             m_Payload(reader, bundle, IndexOf(reader, bundle)),
             m_Found(IndexOf(reader, bundle) < reader.GetAssetCount(bundle))
         {
-            EXPECT_TRUE(m_Found) << "bundle " << bundle << " has no WorldObjectTemplate";
+            EXPECT_TRUE(m_Found) << "bundle " << bundle << " has no Model";
         }
 
-        const CpkgWorldObjectTemplateData &Data() const
+        const CpkgModelData &Data() const
         {
-            static const CpkgWorldObjectTemplateData empty;
-            return m_Found ? m_Payload.Header<CpkgWorldObjectTemplateData>() : empty;
+            static const CpkgModelData empty;
+            return m_Found ? m_Payload.Header<CpkgModelData>() : empty;
         }
 
         template <class T>
         std::span<const T> Elements(const CpkgSpan<T> &span) const
         {
-            return m_Found ? m_Payload.Elements<CpkgWorldObjectTemplateData>(span) : std::span<const T>();
+            return m_Found ? m_Payload.Elements<CpkgModelData>(span) : std::span<const T>();
         }
 
         std::string Text(const CpkgSpan<char> &span) const
@@ -357,12 +357,12 @@ namespace
             return std::string(chars.begin(), chars.end());
         }
 
-        std::span<const CpkgTemplateNode> Nodes() const { return Elements(Data().Nodes); }
+        std::span<const CpkgModelNode> Nodes() const { return Elements(Data().Nodes); }
         std::span<const CpkgPlacement> Placements() const { return Elements(Data().Placements); }
-        std::span<const CpkgTemplateMeshInstance> MeshInstances() const { return Elements(Data().MeshInstances); }
+        std::span<const CpkgModelMeshInstance> MeshInstances() const { return Elements(Data().MeshInstances); }
         std::span<const CpkgMeshField> MeshFields() const { return Elements(Data().MeshFields); }
-        std::span<const CpkgTemplateCamera> Cameras() const { return Elements(Data().Cameras); }
-        std::span<const CpkgTemplateLight> Lights() const { return Elements(Data().Lights); }
+        std::span<const CpkgModelCamera> Cameras() const { return Elements(Data().Cameras); }
+        std::span<const CpkgModelLight> Lights() const { return Elements(Data().Lights); }
         std::span<const CpkgAnimationClip> Clips() const { return Elements(Data().Clips); }
 
         // The index of the entry of entries named name; entries.size() when none is.
@@ -390,7 +390,7 @@ namespace
         static uint32_t IndexOf(const CCpkgReader &reader, uint32_t bundle)
         {
             uint32_t i = 0;
-            while (i < reader.GetAssetCount(bundle) && reader.GetAssetType(bundle, i) != AssetType::WorldObjectTemplate)
+            while (i < reader.GetAssetCount(bundle) && reader.GetAssetType(bundle, i) != AssetType::Model)
                 ++i;
             return i;
         }
@@ -751,17 +751,17 @@ TEST_F(CpkgBuild, WritesBundleStructure)
         }
     };
 
-    // The shared assets, then the template.
-    expectAssets(0, { { AssetType::MeshData, "Body" }, { AssetType::MeshData, "Hat" }, { AssetType::WorldObjectTemplate, "" } });
+    // The shared assets, then the model.
+    expectAssets(0, { { AssetType::MeshData, "Body" }, { AssetType::MeshData, "Hat" }, { AssetType::Model, "" } });
     {
         // The hierarchy in pre-order: a node, then its children. Then each kind of attachment in
         // the order of its nodes.
-        const CTemplate objectTemplate(reader, 0);
-        const std::span<const CpkgTemplateNode> nodes = objectTemplate.Nodes();
+        const CModel model(reader, 0);
+        const std::span<const CpkgModelNode> nodes = model.Nodes();
         ASSERT_EQ(nodes.size(), 4u);
         const char *names[] = { "Goblin", "Hips", "Hand_R", "Eyes" };
         for (size_t i = 0; i < nodes.size(); ++i)
-            EXPECT_EQ(objectTemplate.Text(nodes[i].Name), names[i]) << i;
+            EXPECT_EQ(model.Text(nodes[i].Name), names[i]) << i;
         EXPECT_EQ(nodes[0].ParentIndex, -1);
         EXPECT_EQ(nodes[0].Mobility, CpkgMobility::Movable);
 
@@ -774,22 +774,22 @@ TEST_F(CpkgBuild, WritesBundleStructure)
         EXPECT_EQ(nodes[3].ParentIndex, 0);
         EXPECT_EQ(nodes[3].LocalTransform.Translation[2], 1.6f);
 
-        const std::span<const CpkgTemplateMeshInstance> instances = objectTemplate.MeshInstances();
+        const std::span<const CpkgModelMeshInstance> instances = model.MeshInstances();
         ASSERT_EQ(instances.size(), 3u);
         const int32_t owners[] = { 0, 3, 3 };
         for (size_t i = 0; i < instances.size(); ++i)
         {
             EXPECT_EQ(instances[i].NodeIndex, owners[i]) << i;
-            EXPECT_EQ(objectTemplate.Text(instances[i].MeshData), i < 2 ? "Body" : "Hat") << i;
+            EXPECT_EQ(model.Text(instances[i].MeshData), i < 2 ? "Body" : "Hat") << i;
         }
 
-        const std::span<const CpkgTemplateCamera> cameras = objectTemplate.Cameras();
+        const std::span<const CpkgModelCamera> cameras = model.Cameras();
         ASSERT_EQ(cameras.size(), 1u);
         EXPECT_EQ(cameras[0].NodeIndex, 3);
         EXPECT_EQ(cameras[0].FovAngle, 1.2f);
         EXPECT_EQ(cameras[0].NearClip, 0.1f);
 
-        const std::span<const CpkgTemplateLight> lights = objectTemplate.Lights();
+        const std::span<const CpkgModelLight> lights = model.Lights();
         ASSERT_EQ(lights.size(), 1u);
         EXPECT_EQ(lights[0].NodeIndex, 3);
         EXPECT_EQ(lights[0].Type, CpkgLightType::Spot);
@@ -798,32 +798,32 @@ TEST_F(CpkgBuild, WritesBundleStructure)
         EXPECT_EQ(lights[0].Flags, CpkgLightFlags::Enabled | CpkgLightFlags::CastsShadows);
         EXPECT_EQ(lights[0].Range, 100.0f);
 
-        EXPECT_TRUE(objectTemplate.Placements().empty());
-        EXPECT_TRUE(objectTemplate.MeshFields().empty());
-        EXPECT_TRUE(objectTemplate.Clips().empty());
+        EXPECT_TRUE(model.Placements().empty());
+        EXPECT_TRUE(model.MeshFields().empty());
+        EXPECT_TRUE(model.Clips().empty());
     }
 
     expectAssets(1, { { AssetType::MeshData, "Blade" } });
 
-    expectAssets(2, { { AssetType::WorldObjectTemplate, "" } });
+    expectAssets(2, { { AssetType::Model, "" } });
     {
-        const CTemplate objectTemplate(reader, 2);
-        ASSERT_EQ(objectTemplate.Nodes().size(), 1u);
-        EXPECT_EQ(objectTemplate.Text(objectTemplate.Nodes()[0].Name), "Fire");
+        const CModel model(reader, 2);
+        ASSERT_EQ(model.Nodes().size(), 1u);
+        EXPECT_EQ(model.Text(model.Nodes()[0].Name), "Fire");
 
         // The placements, each followed by the placements that attach into its nested instance.
-        const std::span<const CpkgPlacement> placements = objectTemplate.Placements();
+        const std::span<const CpkgPlacement> placements = model.Placements();
         ASSERT_EQ(placements.size(), 4u);
         const char *names[] = { "Lamp", "Goblin1", "Sword1", "" };
         for (size_t i = 0; i < placements.size(); ++i)
-            EXPECT_EQ(objectTemplate.Text(placements[i].Name), names[i]) << i;
+            EXPECT_EQ(model.Text(placements[i].Name), names[i]) << i;
 
         const CpkgPlacement &lamp = placements[0];
         EXPECT_EQ(lamp.NodeIndex, 0);
         EXPECT_EQ(lamp.PlacementIndex, -1);
         EXPECT_EQ(lamp.TargetNode.Count, 0u);
         EXPECT_EQ(lamp.Mobility, CpkgMobility::Static);
-        EXPECT_EQ(objectTemplate.Text(lamp.Bundle), "Levels/Sword");
+        EXPECT_EQ(model.Text(lamp.Bundle), "Levels/Sword");
         EXPECT_EQ(lamp.Transform.Translation[2], 2.0f);
 
         const CpkgPlacement &goblin = placements[1];
@@ -835,28 +835,28 @@ TEST_F(CpkgBuild, WritesBundleStructure)
         const CpkgPlacement &sword = placements[2];
         EXPECT_EQ(sword.NodeIndex, -1);
         EXPECT_EQ(sword.PlacementIndex, 1);
-        EXPECT_EQ(objectTemplate.Text(sword.TargetNode), "Hand_R");
+        EXPECT_EQ(model.Text(sword.TargetNode), "Hand_R");
         EXPECT_NEAR(sword.Transform.Rotation[2], 0.70710678f, 1e-6f);
         EXPECT_NEAR(sword.Transform.Rotation[3], 0.70710678f, 1e-6f);
 
         EXPECT_EQ(placements[3].NodeIndex, -1);
-        EXPECT_EQ(objectTemplate.Text(placements[3].Bundle), "Others/Trees");
+        EXPECT_EQ(model.Text(placements[3].Bundle), "Others/Trees");
 
         // The mesh fields attached to nodes, then the bundle's own.
-        const std::span<const CpkgMeshField> fields = objectTemplate.MeshFields();
+        const std::span<const CpkgMeshField> fields = model.MeshFields();
         ASSERT_EQ(fields.size(), 2u);
         const CpkgMeshField &fire = fields[0];
-        EXPECT_EQ(objectTemplate.Text(fire.Name), "");
+        EXPECT_EQ(model.Text(fire.Name), "");
         EXPECT_EQ(fire.NodeIndex, 0);
         EXPECT_EQ(fire.CullDistance, 0.0f);
-        EXPECT_EQ(objectTemplate.Text(fire.MeshData), "Sword/Blade");
-        const std::span<const CpkgTransform> transforms = objectTemplate.Elements(fire.Transforms);
+        EXPECT_EQ(model.Text(fire.MeshData), "Sword/Blade");
+        const std::span<const CpkgTransform> transforms = model.Elements(fire.Transforms);
         ASSERT_EQ(transforms.size(), 2u);
         EXPECT_EQ(transforms[1].Translation[0], 1.0f);
         EXPECT_EQ(transforms[1].Scale[0], 1.0f);
 
         const CpkgMeshField &grass = fields[1];
-        EXPECT_EQ(objectTemplate.Text(grass.Name), "Grass");
+        EXPECT_EQ(model.Text(grass.Name), "Grass");
         EXPECT_EQ(grass.NodeIndex, -1);
         EXPECT_EQ(grass.CullDistance, 60.0f);
     }
@@ -916,9 +916,9 @@ TEST_F(CpkgBuild, WritesClipsAndWorlds)
     ASSERT_EQ(reader.Open("levels.cpkg"), CpkgResult::Success);
     ASSERT_EQ(reader.GetBundleCount(), 3u);
 
-    // Animations come first, as shared assets, then the template, whose clips are in source order.
+    // Animations come first, as shared assets, then the model, whose clips are in source order.
     const std::pair<AssetType, std::string_view> door[] = {
-        { AssetType::Animation, "Swing.anim" }, { AssetType::Animation, "Fixed.anim" }, { AssetType::WorldObjectTemplate, "" },
+        { AssetType::Animation, "Swing.anim" }, { AssetType::Animation, "Fixed.anim" }, { AssetType::Model, "" },
     };
     ASSERT_EQ(reader.GetAssetCount(0), std::size(door));
     for (uint32_t i = 0; i < std::size(door); ++i)
@@ -941,19 +941,19 @@ TEST_F(CpkgBuild, WritesClipsAndWorlds)
         EXPECT_EQ(CPayload(reader, 0, 1).Header<CpkgAnimationData>().Duration, 4.0f);
     }
     {
-        const CTemplate objectTemplate(reader, 0);
-        const std::span<const CpkgAnimationClip> clips = objectTemplate.Clips();
+        const CModel model(reader, 0);
+        const std::span<const CpkgAnimationClip> clips = model.Clips();
         ASSERT_EQ(clips.size(), 3u);
-        EXPECT_EQ(objectTemplate.Text(clips[0].Name), "Swing");
-        EXPECT_EQ(objectTemplate.Text(clips[0].Animation), "Swing.anim");
-        EXPECT_EQ(objectTemplate.Text(clips[1].Name), "Fixed");
-        EXPECT_EQ(objectTemplate.Text(clips[2].Name), "Remote");
-        EXPECT_EQ(objectTemplate.Text(clips[2].Animation), "Others/Rigs/Wave");
+        EXPECT_EQ(model.Text(clips[0].Name), "Swing");
+        EXPECT_EQ(model.Text(clips[0].Animation), "Swing.anim");
+        EXPECT_EQ(model.Text(clips[1].Name), "Fixed");
+        EXPECT_EQ(model.Text(clips[2].Name), "Remote");
+        EXPECT_EQ(model.Text(clips[2].Animation), "Others/Rigs/Wave");
     }
 
     // The world settings come last.
     ASSERT_EQ(reader.GetAssetCount(1), 3u);
-    EXPECT_EQ(reader.GetAssetType(1, 1), AssetType::WorldObjectTemplate);
+    EXPECT_EQ(reader.GetAssetType(1, 1), AssetType::Model);
     EXPECT_EQ(reader.GetAssetType(1, 2), AssetType::WorldSettings);
     {
         const CPayload payload(reader, 1, 2);
@@ -1509,18 +1509,18 @@ TEST_F(CpkgBuild, ImportsNodes)
         ASSERT_EQ(result.Err, "") << folded;
         CCpkgReader reader;
         ASSERT_EQ(reader.Open("levels.cpkg"), CpkgResult::Success);
-        const CTemplate objectTemplate(reader, 0);
-        const std::span<const CpkgTemplateNode> nodes = objectTemplate.Nodes();
-        const int32_t root = objectTemplate.Find(nodes, "Root");
-        const int32_t body = objectTemplate.Find(nodes, "Body");
-        const int32_t lamp = objectTemplate.Find(nodes, "Lamp");
-        const int32_t eye = objectTemplate.Find(nodes, "Camera1");
-        const int32_t grip = objectTemplate.Find(nodes, "Grip");
+        const CModel model(reader, 0);
+        const std::span<const CpkgModelNode> nodes = model.Nodes();
+        const int32_t root = model.Find(nodes, "Root");
+        const int32_t body = model.Find(nodes, "Body");
+        const int32_t lamp = model.Find(nodes, "Lamp");
+        const int32_t eye = model.Find(nodes, "Camera1");
+        const int32_t grip = model.Find(nodes, "Grip");
         const int32_t count = int32_t(nodes.size());
         ASSERT_TRUE(root < count && body < count && lamp < count && eye < count && grip < count) << folded;
 
         {
-            const CpkgTemplateNode &node = nodes[size_t(body)];
+            const CpkgModelNode &node = nodes[size_t(body)];
             EXPECT_EQ(node.ParentIndex, root);
             EXPECT_EQ(node.Mobility, CpkgMobility::Movable);
             const CpkgTransform &transform = node.LocalTransform;
@@ -1535,7 +1535,7 @@ TEST_F(CpkgBuild, ImportsNodes)
                 EXPECT_NEAR(transform.Rotation[i], rotation[i], 1e-5f) << folded << i;
         }
         {
-            const CpkgTemplateNode &node = nodes[size_t(lamp)];
+            const CpkgModelNode &node = nodes[size_t(lamp)];
             EXPECT_EQ(node.ParentIndex, body);
             EXPECT_NEAR(node.LocalTransform.Translation[0], 1.0f, 1e-5f) << folded;
             EXPECT_EQ(nodes[size_t(grip)].ParentIndex, body);
@@ -1545,17 +1545,17 @@ TEST_F(CpkgBuild, ImportsNodes)
             EXPECT_NEAR(payload.Header<CpkgMeshData>().LocalBounds.Max[2], 1.0f, 1e-5f) << folded;
         }
 
-        const std::span<const CpkgTemplateMeshInstance> instances = objectTemplate.MeshInstances();
-        const int32_t instance = CTemplate::Attached(instances, body);
+        const std::span<const CpkgModelMeshInstance> instances = model.MeshInstances();
+        const int32_t instance = CModel::Attached(instances, body);
         ASSERT_LT(size_t(instance), instances.size());
-        EXPECT_EQ(objectTemplate.Text(instances[size_t(instance)].MeshData), "Body.mesh");
+        EXPECT_EQ(model.Text(instances[size_t(instance)].MeshData), "Body.mesh");
 
         // The edit sets the light's intensity, and keeps the rest of what the file gives it.
-        const std::span<const CpkgTemplateLight> lights = objectTemplate.Lights();
-        const int32_t light = CTemplate::Attached(lights, lamp);
+        const std::span<const CpkgModelLight> lights = model.Lights();
+        const int32_t light = CModel::Attached(lights, lamp);
         ASSERT_LT(size_t(light), lights.size());
         {
-            const CpkgTemplateLight &data = lights[size_t(light)];
+            const CpkgModelLight &data = lights[size_t(light)];
             EXPECT_EQ(data.Type, CpkgLightType::Point);
             EXPECT_EQ(data.Intensity, 2.0f);
             EXPECT_EQ(data.Color[1], 0.5f);
@@ -1563,11 +1563,11 @@ TEST_F(CpkgBuild, ImportsNodes)
 
         // The camera's clip planes are distances, converted to meters, and its vertical field of
         // view is in radians.
-        const std::span<const CpkgTemplateCamera> cameras = objectTemplate.Cameras();
-        const int32_t camera = CTemplate::Attached(cameras, eye);
+        const std::span<const CpkgModelCamera> cameras = model.Cameras();
+        const int32_t camera = CModel::Attached(cameras, eye);
         ASSERT_LT(size_t(camera), cameras.size());
         {
-            const CpkgTemplateCamera &data = cameras[size_t(camera)];
+            const CpkgModelCamera &data = cameras[size_t(camera)];
             EXPECT_NEAR(data.NearClip, 0.1f, 1e-6f) << folded;
             EXPECT_NEAR(data.FarClip, 10.0f, 1e-5f) << folded;
             EXPECT_NEAR(data.FovAngle, 1.04719755f, 1e-5f);
@@ -1602,14 +1602,14 @@ TEST_F(CpkgBuild, ImportsBonesAndSkinnedMeshes)
     // A bone builds a node, whose local transform is its rest transform, where the skin bound
     // it, and content on a bone is under its node. A bone that is a root node of the file builds
     // a root node.
-    const CTemplate objectTemplate(reader, 0);
-    const std::span<const CpkgTemplateNode> tree = objectTemplate.Nodes();
-    const int32_t armature = objectTemplate.Find(tree, "Armature");
-    const int32_t hips = objectTemplate.Find(tree, "Hips");
-    const int32_t hand = objectTemplate.Find(tree, "Hand");
-    const int32_t sword = objectTemplate.Find(tree, "Sword");
-    const int32_t tail = objectTemplate.Find(tree, "Tail");
-    const int32_t body = objectTemplate.Find(tree, "Body");
+    const CModel model(reader, 0);
+    const std::span<const CpkgModelNode> tree = model.Nodes();
+    const int32_t armature = model.Find(tree, "Armature");
+    const int32_t hips = model.Find(tree, "Hips");
+    const int32_t hand = model.Find(tree, "Hand");
+    const int32_t sword = model.Find(tree, "Sword");
+    const int32_t tail = model.Find(tree, "Tail");
+    const int32_t body = model.Find(tree, "Body");
     const int32_t nodeCount = int32_t(tree.size());
     ASSERT_TRUE(armature < nodeCount && hips < nodeCount && hand < nodeCount && sword < nodeCount && tail < nodeCount && body < nodeCount);
     EXPECT_EQ(tree[size_t(hips)].ParentIndex, armature);
@@ -1656,10 +1656,10 @@ TEST_F(CpkgBuild, ImportsBonesAndSkinnedMeshes)
         EXPECT_NEAR(weights[2].Weight[1], 0.25f, 1e-6f);
     }
 
-    const std::span<const CpkgTemplateMeshInstance> instances = objectTemplate.MeshInstances();
-    const int32_t meshInstance = CTemplate::Attached(instances, body);
+    const std::span<const CpkgModelMeshInstance> instances = model.MeshInstances();
+    const int32_t meshInstance = CModel::Attached(instances, body);
     ASSERT_LT(size_t(meshInstance), instances.size());
-    EXPECT_EQ(objectTemplate.Text(instances[size_t(meshInstance)].MeshData), "Body.mesh");
+    EXPECT_EQ(model.Text(instances[size_t(meshInstance)].MeshData), "Body.mesh");
 }
 
 //------------------------------------------------------------------------------------------------
@@ -1733,19 +1733,19 @@ TEST_F(CpkgBuild, ImportsClips)
         ASSERT_EQ(interpolations.size(), 2u);
         EXPECT_EQ(interpolations[0], CpkgInterpolation::Step);
     }
-    const CTemplate objectTemplate(reader, 0);
-    const std::span<const CpkgAnimationClip> clips = objectTemplate.Clips();
+    const CModel model(reader, 0);
+    const std::span<const CpkgAnimationClip> clips = model.Clips();
     ASSERT_EQ(clips.size(), 1u);    // no clip for the import without nodes
-    EXPECT_EQ(objectTemplate.Text(clips[0].Name), "Wave");
-    EXPECT_EQ(objectTemplate.Text(clips[0].Animation), "Wave.anim");
-    const std::span<const CpkgTemplateNode> nodes = objectTemplate.Nodes();
+    EXPECT_EQ(model.Text(clips[0].Name), "Wave");
+    EXPECT_EQ(model.Text(clips[0].Animation), "Wave.anim");
+    const std::span<const CpkgModelNode> nodes = model.Nodes();
     for (const char *pNode : { "Sword", "Hips" })
     {
-        const int32_t node = objectTemplate.Find(nodes, pNode);
+        const int32_t node = model.Find(nodes, pNode);
         ASSERT_LT(size_t(node), nodes.size()) << pNode;
         EXPECT_EQ(nodes[size_t(node)].Mobility, CpkgMobility::Movable) << pNode;
     }
-    const int32_t armature = objectTemplate.Find(nodes, "Armature");
+    const int32_t armature = model.Find(nodes, "Armature");
     ASSERT_LT(size_t(armature), nodes.size());
     EXPECT_EQ(nodes[size_t(armature)].Mobility, CpkgMobility::Static);
 }
@@ -1855,11 +1855,11 @@ TEST_F(CpkgBuild, ImportsTheFbxAssets)
             EXPECT_GT(reader.GetAssetCount(0), 0u) << file;
 
             // No root node carries a scale for the file's unit, only the scales authored in Blender.
-            const CTemplate objectTemplate(reader, 0);
-            for (const CpkgTemplateNode &node : objectTemplate.Nodes())
+            const CModel model(reader, 0);
+            for (const CpkgModelNode &node : model.Nodes())
             {
                 for (size_t axis = 0; node.ParentIndex == -1 && axis < 3; ++axis)
-                    EXPECT_LT(std::abs(node.LocalTransform.Scale[axis]), 10.0f) << file << ": " << objectTemplate.Text(node.Name);
+                    EXPECT_LT(std::abs(node.LocalTransform.Scale[axis]), 10.0f) << file << ": " << model.Text(node.Name);
             }
         }
     }

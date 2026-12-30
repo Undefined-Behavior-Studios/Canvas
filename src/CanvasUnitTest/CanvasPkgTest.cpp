@@ -47,7 +47,7 @@ TEST(CanvasPkg, SharedAssetTypes)
         AssetType::Image, AssetType::Material, AssetType::MeshData,
         AssetType::Animation, AssetType::Skybox,
     };
-    const AssetType local[] = { AssetType::WorldObjectTemplate, AssetType::WorldSettings };
+    const AssetType local[] = { AssetType::Model, AssetType::WorldSettings };
 
     for (AssetType type : shared)
         EXPECT_TRUE(CpkgIsSharedAssetType(type)) << uint32_t(type);
@@ -61,7 +61,7 @@ TEST(CanvasPkg, DefaultsZeroEveryPadding)
 {
     // Padding members default to zero, so a struct built from its defaults writes zero bytes there.
     CpkgPlacement placement;
-    CpkgTemplateMeshInstance instance;
+    CpkgModelMeshInstance instance;
     CpkgMaterialData material{};
     CpkgImageData image{};
     CpkgSkyboxData skybox{};

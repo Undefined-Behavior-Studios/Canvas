@@ -1,8 +1,8 @@
 # XWorldObject
 
-The identity and state of something in a world, such as an instance of a [world object template](XWorldObjectTemplate.md). A world object holds its [nodes](../../src/CanvasCore/README.md#worlds-and-world-objects), packed into arrays: each a name, a local transform, and the index of its parent node, ordered parents first and addressed by index, so the world object composes their global matrices in one pass. Node 0 is its root node, whose transform is the world object's, and whose parent is a node of another world object, or none at the top level. Nodes are never removed or reparented, so an index stays valid for the world object's whole life. The scene elements on its nodes, its cameras, lights, and mesh instances, belong to it for their whole lives. Its scene graph retains it, and it retains its scene elements.
+The identity and state of something in a world, such as an instance of a [model](XModel.md). A world object holds its [nodes](../../src/CanvasCore/README.md#worlds-and-world-objects), packed into arrays: each a name, a local transform, and the index of its parent node, ordered parents first and addressed by index, so the world object composes their global matrices in one pass. Node 0 is its root node, whose transform is the world object's, and whose parent is a node of another world object, or none at the top level. Nodes are never removed or reparented, so an index stays valid for the world object's whole life. The scene elements on its nodes, its cameras, lights, and mesh instances, belong to it for their whole lives. Its scene graph retains it, and it retains its scene elements.
 
-Inherits `XObject`. Made in a world's scene graph by [`XSceneGraph::EmplaceWorldObject`](XSceneGraph.md#emplaceworldobject), and in that scene graph until it deletes it, after [`XSceneGraph::RemoveWorldObject`](XSceneGraph.md#removeworldobject) or when its world is destroyed. A world object attaches and detaches itself, and its scene graph activates, names, and removes it. A world object is an [event source](XEventSource.md), which `QueryInterface` returns; its callback thread is its world's. A world object raises events only while it is active and not queued for deletion, and holds the handlers added to it at any time.
+Inherits `XObject`. Made in a world's scene graph by [`XSceneGraph::EmplaceWorldObject`](XSceneGraph.md#emplaceworldobject), and in that scene graph until it deletes it, after [`XSceneGraph::RemoveWorldObject`](XSceneGraph.md#removeworldobject) or when its world is destroyed. A world object attaches and detaches itself, and its scene graph activates, names, and removes it. A world object is an [event source](XEventSource.md), which `QueryInterface` returns. A world object raises events only while it is active and not queued for deletion, and holds the handlers added to it at any time.
 
 ## Scene Graph
 
@@ -132,7 +132,7 @@ The scene elements on the world object's nodes, in the order they were made. `Ge
 XAnimationController *GetAnimationController();
 ```
 
-Returns a weak pointer to the world object's [animation controller](XAnimationController.md), which instantiation makes for an instance of a template that has animation clips, or `nullptr`.
+Returns a weak pointer to the world object's [animation controller](XAnimationController.md), which instantiation makes for an instance of a model that has animation clips, or `nullptr`.
 
 ## Names
 

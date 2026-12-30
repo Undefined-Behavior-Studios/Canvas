@@ -15,9 +15,9 @@ namespace fs = std::filesystem;
 
 using Canvas::CpkgInterpolation;
 using Canvas::CpkgAnimationProperty;
-using Canvas::CpkgTemplateCamera;
+using Canvas::CpkgModelCamera;
 using Canvas::CpkgImageDimension;
-using Canvas::CpkgTemplateLight;
+using Canvas::CpkgModelLight;
 using Canvas::CpkgMobility;
 using Canvas::CpkgPrimitiveTopology;
 using Canvas::CpkgLightType;
@@ -1437,7 +1437,7 @@ private:
         if (!ExpectObject(value, pointer, { "nearClip", "farClip", "fovAngle", "exposureStops" }))
             return;
 
-        const CpkgTemplateCamera defaults;
+        const CpkgModelCamera defaults;
         ReadOptionalNumber(value, "nearClip", pointer, defaults.NearClip, &pCamera->NearClip);
         ReadOptionalNumber(value, "farClip", pointer, defaults.FarClip, &pCamera->FarClip);
         ReadOptionalNumber(value, "fovAngle", pointer, defaults.FovAngle, &pCamera->FovAngle);
@@ -1457,7 +1457,7 @@ private:
             return;
         }
 
-        const CpkgTemplateLight defaults;
+        const CpkgModelLight defaults;
         ReadOptionalEnum(value, "type", pointer, kLightTypes, std::optional<CpkgLightType>(), &pLight->Type);
         ReadOptionalVector(value, "color", pointer, Canvas::Math::FloatVector3{ defaults.Color[0], defaults.Color[1], defaults.Color[2] }, &pLight->Color);
         ReadOptionalNumber(value, "intensity", pointer, defaults.Intensity, &pLight->Intensity);
