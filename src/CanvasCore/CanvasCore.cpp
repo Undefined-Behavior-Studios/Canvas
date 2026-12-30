@@ -97,7 +97,7 @@ GEMMETHODIMP CEngine::RegisterObject(XObject *pObject)
 
     if(GetLogger())
     {
-        if (pszName)
+        if (pszName && pszName[0])
         {
             Canvas::LogInfo(GetLogger(), "Registered object: %s (Name: %s)",
                            pObject->GetTypeName(), pszName);
@@ -109,7 +109,7 @@ GEMMETHODIMP CEngine::RegisterObject(XObject *pObject)
             if (Gem::Succeeded(pObject->QueryInterface(&pWorldObject)))
                 Canvas::LogInfo(GetLogger(), "Registered object: %s", pObject->GetTypeName());
             else
-                Canvas::LogError(GetLogger(), "Registered unnamed object: %s", pObject->GetTypeName());
+                Canvas::LogWarn(GetLogger(), "Registered unnamed object: %s", pObject->GetTypeName());
         }
     }
     
