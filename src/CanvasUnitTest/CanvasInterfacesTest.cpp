@@ -1531,16 +1531,17 @@ Canvas::Transform Translation(float x, float y, float z)
     return t;
 }
 
-// A track with count keys; pValues holds count packed values of the given type.
+// A track with count keys; pValues holds count packed values of the given type, and
+// pInterpolations, when not nullptr, one interpolation per key.
 Canvas::AnimationTrackDesc Track(Canvas::AnimationValueType valueType, const float *pTimes, const float *pValues,
-    uint32_t count, Canvas::AnimationInterpolation interpolation = Canvas::AnimationInterpolation::Linear)
+    uint32_t count, const Canvas::AnimationInterpolation *pInterpolations = nullptr)
 {
     Canvas::AnimationTrackDesc track{};
-    track.ValueType     = valueType;
-    track.Interpolation = interpolation;
-    track.pTimes        = pTimes;
-    track.pValues       = pValues;
-    track.KeyCount      = count;
+    track.ValueType       = valueType;
+    track.pTimes          = pTimes;
+    track.pValues         = pValues;
+    track.pInterpolations = pInterpolations;
+    track.KeyCount        = count;
     return track;
 }
 
@@ -1579,6 +1580,7 @@ class TemplateTables
     std::deque<std::vector<uint32_t>>                   m_Indices;
     std::deque<std::vector<Canvas::Math::FloatMatrix4x4>> m_Matrices;
     std::deque<std::vector<float>>                      m_Floats;
+    std::deque<std::vector<Canvas::AnimationInterpolation>> m_Interpolations;
     std::deque<std::vector<Canvas::AnimationTrackDesc>> m_Tracks;
 
     std::vector<Gem::TGemPtr<Canvas::XGfxMeshData>> m_MeshDataRefs;
@@ -1699,8 +1701,8 @@ public:
             const size_t n = Canvas::AnimationValueComponents(track.ValueType);
             track.pTimes  = KeepArray(m_Floats, track.pTimes, track.KeyCount);
             track.pValues = KeepArray(m_Floats, track.pValues, track.KeyCount * n);
-            if (track.KeyCount > 1)
-                track.pCoefficients = KeepArray(m_Floats, track.pCoefficients, (track.KeyCount - 1) * 3 * n);
+            track.pInterpolations = KeepArray(m_Interpolations, track.pInterpolations, track.KeyCount);
+            track.pTangents       = KeepArray(m_Floats, track.pTangents, 2 * track.KeyCount * n);
         }
         desc.pTracks       = tracks.data();
         desc.pTrackTargets = KeepArray(m_Indices, desc.pTrackTargets, desc.TrackCount);
@@ -2469,8 +2471,8 @@ TEST(CanvasInterfacesTest, AnimationControllerPlaybackLoopAndReset)
     EXPECT_TRUE(AlmostEqual(pInstance->GetNodeTransform(instanceNode).Translation,
                             FloatVector4(10.0f, 0.0f, 0.0f, 1.0f)));
 
-    // ResetToBindPose restores the instantiation-time TRS and stops playback.
-    pCtrl->ResetToBindPose();
+    // ResetToRestPose restores the instantiation-time TRS and stops playback.
+    pCtrl->ResetToRestPose();
     EXPECT_FALSE(pCtrl->IsPlaying());
     EXPECT_TRUE(AlmostEqual(pInstance->GetNodeTransform(instanceNode).Translation,
                             FloatVector4(7.0f, 7.0f, 7.0f, 1.0f)));
@@ -4640,8 +4642,8 @@ TEST(CanvasInterfacesTest, AnimationControllerDrivesBones)
     EXPECT_TRUE(AlmostEqual(pInstance->GetNodeTransform(armNode).Translation, FloatVector4(2.0f, 0.0f, 1.0f, 1.0f)));
     EXPECT_TRUE(AlmostEqual(GetNodeGlobalTranslation(pInstance, handNode), FloatVector4(2.0f, 0.0f, 1.0f, 1.0f)));
 
-    // ResetToBindPose returns the bone, and the hand with it, to rest.
-    pCtrl->ResetToBindPose();
+    // ResetToRestPose returns the bone, and the hand with it, to rest.
+    pCtrl->ResetToRestPose();
     EXPECT_TRUE(AlmostEqual(pInstance->GetNodeTransform(armNode).Translation, FloatVector4(0.0f, 0.0f, 1.0f, 1.0f)));
     EXPECT_TRUE(AlmostEqual(GetNodeGlobalTranslation(pInstance, handNode), FloatVector4(0.0f, 0.0f, 1.0f, 1.0f)));
 }
@@ -4722,8 +4724,8 @@ TEST(CanvasInterfacesTest, AnimationControllerStepInterpolation)
     const uint32_t target = tables.AddNodeTarget(node, Canvas::AnimationTargetType::NodeTranslation);
     const float times[3] = { 0.0f, 1.0f, 2.0f };
     const float values[9] = { 0.0f, 0.0f, 0.0f,  10.0f, 0.0f, 0.0f,  20.0f, 0.0f, 0.0f };
-    const Canvas::AnimationTrackDesc track =
-        Track(Canvas::AnimationValueType::Float3, times, values, 3, Canvas::AnimationInterpolation::Step);
+    const Canvas::AnimationInterpolation steps[3] = { Canvas::AnimationInterpolation::Step, Canvas::AnimationInterpolation::Step, Canvas::AnimationInterpolation::Step };
+    const Canvas::AnimationTrackDesc track = Track(Canvas::AnimationValueType::Float3, times, values, 3, steps);
     const Canvas::AnimationClipDesc clip = Clip("Step", 3.0f, &track, &target, 1);
     tables.AddAnimationClip(clip);
 
@@ -4767,13 +4769,14 @@ Canvas::Math::FloatVector4 ValueAt(Canvas::XAnimationController *pCtrl, uint32_t
     return Canvas::Math::FloatVector4(value[0], value[1], value[2], value[3]);
 }
 
-// A cubic segment's value is Value[i] + C1 u + C2 u^2 + C3 u^3, with u running from 0 to 1 over
-// the segment whatever its duration.
+// A cubic segment is the Hermite curve between its keys' values, leaving with the earlier key's
+// Out tangent and arriving with the later key's In tangent, each in units per second.
 TEST(CanvasInterfacesTest, AnimationControllerCubicInterpolation)
 {
     using namespace Canvas::Math;
     using Canvas::AnimationValueType;
     using Canvas::AnimationInterpolation;
+    constexpr AnimationInterpolation Cubic = AnimationInterpolation::Cubic;
 
     Gem::TGemPtr<XEngine> pEngine;
     Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
@@ -4782,53 +4785,62 @@ TEST(CanvasInterfacesTest, AnimationControllerCubicInterpolation)
     TemplateTables tables(pEngine, "CubicTemplate");
     const uint32_t node = tables.AddNode("Node", InvalidIndex);
 
-    const uint32_t curveTarget  = tables.AddValueTarget(AnimationValueType::Float);
-    const uint32_t cubicTarget  = tables.AddValueTarget(AnimationValueType::Float);
-    const uint32_t linearTarget = tables.AddValueTarget(AnimationValueType::Float);
-    const uint32_t packedTarget = tables.AddValueTarget(AnimationValueType::Float3);
-    const uint32_t jumpTarget   = tables.AddValueTarget(AnimationValueType::Float);
-    const uint32_t nodeTarget   = tables.AddNodeTarget(node, Canvas::AnimationTargetType::NodeTranslation);
+    const uint32_t curveTarget    = tables.AddValueTarget(AnimationValueType::Float);
+    const uint32_t cubicTarget    = tables.AddValueTarget(AnimationValueType::Float);
+    const uint32_t linearTarget   = tables.AddValueTarget(AnimationValueType::Float);
+    const uint32_t packedTarget   = tables.AddValueTarget(AnimationValueType::Float3);
+    const uint32_t jumpTarget     = tables.AddValueTarget(AnimationValueType::Float);
+    const uint32_t nodeTarget     = tables.AddNodeTarget(node, Canvas::AnimationTargetType::NodeTranslation);
+    const uint32_t rotationTarget = tables.AddNodeTarget(node, Canvas::AnimationTargetType::NodeRotation);
+    const AnimationInterpolation cubic[4] = { Cubic, Cubic, Cubic, Cubic };
 
-    // Segment 0 (1 s) eases from 0 to 10: the Hermite curve with zero tangents.  Segment 1
-    // (2 s) runs from 10 to 4 along an arbitrary cubic whose coefficients sum to -6.
-    const float curveTimes[3]  = { 0.0f, 1.0f, 3.0f };
-    const float curveValues[3] = { 0.0f, 10.0f, 4.0f };
-    const float curveCoefficients[6] = { 0.0f, 30.0f, -20.0f,  2.0f, -3.0f, -5.0f };
-    Canvas::AnimationTrackDesc curve = Track(AnimationValueType::Float, curveTimes, curveValues, 3, AnimationInterpolation::Cubic);
-    curve.pCoefficients = curveCoefficients;
+    // Segment 0 (1 s) eases from 0 to 10 with zero tangents. Segment 1 (2 s) runs from 10 to 4,
+    // leaving at -3 per second and arriving at 1 per second; the 2 s duration scales both.
+    const float curveTimes[3]    = { 0.0f, 1.0f, 3.0f };
+    const float curveValues[3]   = { 0.0f, 10.0f, 4.0f };
+    const float curveTangents[6] = { 0.0f, 0.0f,  0.0f, -3.0f,  1.0f, 0.0f };
+    Canvas::AnimationTrackDesc curve = Track(AnimationValueType::Float, curveTimes, curveValues, 3, cubic);
+    curve.pTangents = curveTangents;
 
-    // A cubic with only C1 is linear.
-    const float lineTimes[2]  = { 0.0f, 4.0f };
-    const float lineValues[2] = { 2.0f, 10.0f };
-    const float lineCoefficients[3] = { 8.0f, 0.0f, 0.0f };
-    Canvas::AnimationTrackDesc cubicLine = Track(AnimationValueType::Float, lineTimes, lineValues, 2, AnimationInterpolation::Cubic);
-    cubicLine.pCoefficients = lineCoefficients;
+    // A cubic whose tangents are the line's slope is linear.
+    const float lineTimes[2]    = { 0.0f, 4.0f };
+    const float lineValues[2]   = { 2.0f, 10.0f };
+    const float lineTangents[4] = { 2.0f, 2.0f,  2.0f, 2.0f };
+    Canvas::AnimationTrackDesc cubicLine = Track(AnimationValueType::Float, lineTimes, lineValues, 2, cubic);
+    cubicLine.pTangents = lineTangents;
     const Canvas::AnimationTrackDesc linearLine = Track(AnimationValueType::Float, lineTimes, lineValues, 2);
 
-    // Each component has its own coefficients: C1, C2, and C3 are each three floats.
-    const float packedTimes[2]  = { 0.0f, 2.0f };
-    const float packedValues[6] = { 1.0f, 2.0f, 3.0f,  2.0f, 3.0f, 4.0f };
-    const float packedCoefficients[9] = { 1.0f, 0.0f, 0.0f,  0.0f, 1.0f, 0.0f,  0.0f, 0.0f, 1.0f };
-    Canvas::AnimationTrackDesc packed = Track(AnimationValueType::Float3, packedTimes, packedValues, 2, AnimationInterpolation::Cubic);
-    packed.pCoefficients = packedCoefficients;
+    // Each component has its own tangents: per key, an In and an Out of three floats each.
+    const float packedTimes[2]     = { 0.0f, 2.0f };
+    const float packedValues[6]    = { 1.0f, 2.0f, 3.0f,  2.0f, 3.0f, 4.0f };
+    const float packedTangents[12] = { 0.0f, 0.0f, 0.0f,  0.5f, 0.0f, 1.0f,    0.5f, 0.0f, 0.0f,  0.0f, 0.0f, 0.0f };
+    Canvas::AnimationTrackDesc packed = Track(AnimationValueType::Float3, packedTimes, packedValues, 2, cubic);
+    packed.pTangents = packedTangents;
 
     // Two keys at t = 1 make the value jump from 10 to 20.
-    const float jumpTimes[4]  = { 0.0f, 1.0f, 1.0f, 2.0f };
-    const float jumpValues[4] = { 0.0f, 10.0f, 20.0f, 30.0f };
-    const float jumpCoefficients[9] = { 10.0f, 0.0f, 0.0f,  0.0f, 0.0f, 0.0f,  10.0f, 0.0f, 0.0f };
-    Canvas::AnimationTrackDesc jump = Track(AnimationValueType::Float, jumpTimes, jumpValues, 4, AnimationInterpolation::Cubic);
-    jump.pCoefficients = jumpCoefficients;
+    const float jumpTimes[4]    = { 0.0f, 1.0f, 1.0f, 2.0f };
+    const float jumpValues[4]   = { 0.0f, 10.0f, 20.0f, 30.0f };
+    const float jumpTangents[8] = { 10.0f, 10.0f,  10.0f, 10.0f,  10.0f, 10.0f,  10.0f, 10.0f };
+    Canvas::AnimationTrackDesc jump = Track(AnimationValueType::Float, jumpTimes, jumpValues, 4, cubic);
+    jump.pTangents = jumpTangents;
 
     // A node's translation eases from the origin to X = 10 over 2 seconds.
-    const float nodeTimes[2]  = { 0.0f, 2.0f };
-    const float nodeValues[6] = { 0.0f, 0.0f, 0.0f,  10.0f, 0.0f, 0.0f };
-    const float nodeCoefficients[9] = { 0.0f, 0.0f, 0.0f,  30.0f, 0.0f, 0.0f,  -20.0f, 0.0f, 0.0f };
-    Canvas::AnimationTrackDesc nodeTrack = Track(AnimationValueType::Float3, nodeTimes, nodeValues, 2, AnimationInterpolation::Cubic);
-    nodeTrack.pCoefficients = nodeCoefficients;
+    const float nodeTimes[2]     = { 0.0f, 2.0f };
+    const float nodeValues[6]    = { 0.0f, 0.0f, 0.0f,  10.0f, 0.0f, 0.0f };
+    const float nodeTangents[12] = {};
+    Canvas::AnimationTrackDesc nodeTrack = Track(AnimationValueType::Float3, nodeTimes, nodeValues, 2, cubic);
+    nodeTrack.pTangents = nodeTangents;
 
-    const Canvas::AnimationTrackDesc tracks[6] = { curve, cubicLine, linearLine, packed, jump, nodeTrack };
-    const uint32_t targets[6] = { curveTarget, cubicTarget, linearTarget, packedTarget, jumpTarget, nodeTarget };
-    const Canvas::AnimationClipDesc clip = Clip("Curves", 5.0f, tracks, targets, 6);
+    // A cubic rotation is normalized: halfway from identity to 90 degrees about Z, with zero
+    // tangents, it is 45 degrees about Z.
+    const float rotationValues[8]    = { 0.0f, 0.0f, 0.0f, 1.0f,  0.0f, 0.0f, 0.70710678f, 0.70710678f };
+    const float rotationTangents[16] = {};
+    Canvas::AnimationTrackDesc rotationTrack = Track(AnimationValueType::Quaternion, nodeTimes, rotationValues, 2, cubic);
+    rotationTrack.pTangents = rotationTangents;
+
+    const Canvas::AnimationTrackDesc tracks[7] = { curve, cubicLine, linearLine, packed, jump, nodeTrack, rotationTrack };
+    const uint32_t targets[7] = { curveTarget, cubicTarget, linearTarget, packedTarget, jumpTarget, nodeTarget, rotationTarget };
+    const Canvas::AnimationClipDesc clip = Clip("Curves", 5.0f, tracks, targets, 7);
     tables.AddAnimationClip(clip);
 
     auto pTemplate = tables.Create();
@@ -4848,15 +4860,15 @@ TEST(CanvasInterfacesTest, AnimationControllerCubicInterpolation)
     EXPECT_FLOAT_EQ(1.5625f,   ValueAt(pCtrl, curveTarget, 0.25f).X);    // 30/16 - 20/64
     EXPECT_FLOAT_EQ(5.0f,      ValueAt(pCtrl, curveTarget, 0.5f).X);
     EXPECT_FLOAT_EQ(10.0f,     ValueAt(pCtrl, curveTarget, 1.0f).X);
-    EXPECT_FLOAT_EQ(9.625f,    ValueAt(pCtrl, curveTarget, 2.0f).X);     // u = 0.5 in a 2 s segment
-    EXPECT_FLOAT_EQ(7.703125f, ValueAt(pCtrl, curveTarget, 2.5f).X);     // u = 0.75
+    EXPECT_FLOAT_EQ(6.0f,      ValueAt(pCtrl, curveTarget, 2.0f).X);     // u = 0.5: 7 - 0.75 - 0.25
+    EXPECT_FLOAT_EQ(4.375f,    ValueAt(pCtrl, curveTarget, 2.5f).X);     // u = 0.75: 4.9375 - 0.28125 - 0.28125
     EXPECT_FLOAT_EQ(4.0f,      ValueAt(pCtrl, curveTarget, 3.0f).X);
     EXPECT_FLOAT_EQ(4.0f,      ValueAt(pCtrl, curveTarget, 4.0f).X);     // held after the last key
 
     for (float t : { 0.0f, 0.7f, 1.9f, 3.3f, 4.5f })
         EXPECT_FLOAT_EQ(ValueAt(pCtrl, linearTarget, t).X, ValueAt(pCtrl, cubicTarget, t).X) << "t = " << t;
 
-    EXPECT_TRUE(AlmostEqual(ValueAt(pCtrl, packedTarget, 1.0f, 3), FloatVector4(1.5f, 2.25f, 3.125f, 0.0f)));
+    EXPECT_TRUE(AlmostEqual(ValueAt(pCtrl, packedTarget, 1.0f, 3), FloatVector4(1.5f, 2.5f, 3.75f, 0.0f)));
 
     EXPECT_FLOAT_EQ(5.0f,  ValueAt(pCtrl, jumpTarget, 0.5f).X);
     EXPECT_FLOAT_EQ(20.0f, ValueAt(pCtrl, jumpTarget, 1.0f).X);
@@ -4864,6 +4876,7 @@ TEST(CanvasInterfacesTest, AnimationControllerCubicInterpolation)
 
     EXPECT_TRUE(AlmostEqual(ValueAt(pCtrl, nodeTarget, 1.0f, 3), FloatVector4(5.0f, 0.0f, 0.0f, 0.0f)));
     EXPECT_TRUE(AlmostEqual(pInstance->GetNodeTransform(instanceNode).Translation, FloatVector4(5.0f, 0.0f, 0.0f, 1.0f)));
+    EXPECT_TRUE(AlmostEqual(ValueAt(pCtrl, rotationTarget, 1.0f, 4), FloatVector4(0.0f, 0.0f, 0.38268343f, 0.92387953f)));
 }
 
 // Two keys at the same time change the value instantly, to the later key's value, wherever
@@ -4890,11 +4903,12 @@ TEST(CanvasInterfacesTest, AnimationControllerSharedKeyTimes)
     const float lastValues[3]  = { 0.0f, 10.0f, 40.0f };
     const float stepTimes[3]   = { 0.0f, 1.0f, 1.0f };
     const float stepValues[3]  = { 5.0f, 6.0f, 7.0f };
+    const AnimationInterpolation steps[3] = { AnimationInterpolation::Step, AnimationInterpolation::Step, AnimationInterpolation::Step };
     const Canvas::AnimationTrackDesc tracks[3] =
     {
         Track(AnimationValueType::Float, firstTimes, firstValues, 3),
         Track(AnimationValueType::Float, lastTimes, lastValues, 3),
-        Track(AnimationValueType::Float, stepTimes, stepValues, 3, AnimationInterpolation::Step),
+        Track(AnimationValueType::Float, stepTimes, stepValues, 3, steps),
     };
     const uint32_t targets[3] = { firstTarget, lastTarget, stepTarget };
     const Canvas::AnimationClipDesc clip = Clip("Shared", 3.0f, tracks, targets, 3);
@@ -4982,7 +4996,7 @@ TEST(CanvasInterfacesTest, AnimationControllerValueTargets)
 
     EXPECT_TRUE(Succeeded(pCtrl->PlayByName("Gust", 0.0f)));
     EXPECT_TRUE(Succeeded(pCtrl->Update(2.0f)));
-    pCtrl->ResetToBindPose();
+    pCtrl->ResetToRestPose();
     EXPECT_TRUE(Succeeded(pCtrl->GetTargetValue(wind, value, 2)));
     EXPECT_FLOAT_EQ(0.0f, value[0]);
     EXPECT_FLOAT_EQ(0.0f, value[1]);
@@ -5017,7 +5031,9 @@ TEST(CanvasInterfacesTest, WorldObjectTemplateValidatesAnimation)
 
     const float times[2]  = { 0.0f, 1.0f };
     const float values[8] = { 0.0f, 0.0f, 0.0f, 1.0f,  0.0f, 0.0f, 0.0f, 1.0f };
-    const float coefficients[12] = {};
+    const float tangents[12] = {};
+    const AnimationInterpolation unknown[2] = { AnimationInterpolation::Linear, static_cast<AnimationInterpolation>(3) };
+    const AnimationInterpolation cubic[2] = { AnimationInterpolation::Cubic, AnimationInterpolation::Linear };
     Canvas::AnimationTrackDesc track = Track(AnimationValueType::Float3, times, values, 2);
     uint32_t trackTarget = translation;
     Canvas::AnimationClipDesc clip = Clip("Clip", 1.0f, &track, &trackTarget, 1);
@@ -5058,9 +5074,9 @@ TEST(CanvasInterfacesTest, WorldObjectTemplateValidatesAnimation)
     track.ValueType = static_cast<AnimationValueType>(5);
     EXPECT_EQ(Gem::Result::InvalidArg, TryCreateTemplate(pEngine, desc));
     track.ValueType = AnimationValueType::Float3;
-    track.Interpolation = static_cast<AnimationInterpolation>(3);
+    track.pInterpolations = unknown;
     EXPECT_EQ(Gem::Result::InvalidArg, TryCreateTemplate(pEngine, desc));
-    track.Interpolation = AnimationInterpolation::Linear;
+    track.pInterpolations = nullptr;
     const float unsorted[2] = { 1.0f, 0.0f };
     track.pTimes = unsorted;
     EXPECT_EQ(Gem::Result::InvalidArg, TryCreateTemplate(pEngine, desc));
@@ -5079,20 +5095,13 @@ TEST(CanvasInterfacesTest, WorldObjectTemplateValidatesAnimation)
     EXPECT_EQ(Gem::Result::InvalidArg, TryCreateTemplate(pEngine, desc));
     desc.pAnimationClips = &clip;
 
-    // A cubic track of more than one key needs its coefficients, and is not a Quaternion.
-    track.Interpolation = AnimationInterpolation::Cubic;
+    // A track with a cubic key needs its tangents, whatever its value type.
+    track.pInterpolations = cubic;
     EXPECT_EQ(Gem::Result::BadPointer, TryCreateTemplate(pEngine, desc));
-    track.pCoefficients = coefficients;
+    track.pTangents = tangents;
+    EXPECT_TRUE(Succeeded(TryCreateTemplate(pEngine, desc)));
     trackTarget = rotation;
     track.ValueType = AnimationValueType::Quaternion;
-    EXPECT_EQ(Gem::Result::InvalidArg, TryCreateTemplate(pEngine, desc));
-    track.ValueType = AnimationValueType::Float3;
-    trackTarget = translation;
-    EXPECT_TRUE(Succeeded(TryCreateTemplate(pEngine, desc)));
-
-    // A cubic track of one key has no segments, and so no coefficients.
-    track.pCoefficients = nullptr;
-    track.KeyCount = 1;
     EXPECT_TRUE(Succeeded(TryCreateTemplate(pEngine, desc)));
 }
 

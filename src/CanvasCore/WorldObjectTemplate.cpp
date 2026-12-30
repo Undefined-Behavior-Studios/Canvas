@@ -10,6 +10,8 @@
 #include "WorldObject.h"
 #include "CanvasGfx.h"
 
+#include <span>
+
 namespace Canvas
 {
 
@@ -256,6 +258,12 @@ public:
         return Gem::Result::Success;
     }
 
+    // A track's per-key interpolations; empty when every key is Linear.
+    static std::span<const AnimationInterpolation> InterpolationsOf(const AnimationTrackDesc &td)
+    {
+        return td.pInterpolations ? std::span(td.pInterpolations, td.KeyCount) : std::span<const AnimationInterpolation>();
+    }
+
     Gem::Result CopyAnimationClips()
     {
         m_Content.AnimClips.reserve(m_Desc.AnimationClipCount);
@@ -270,13 +278,15 @@ public:
             for (uint32_t ti = 0; ti < src.TrackCount; ++ti)
             {
                 const AnimationTrackDesc &td = src.pTracks[ti];
-                const bool cubic = td.Interpolation == AnimationInterpolation::Cubic;
-                if (!HasArray(td.pTimes, td.KeyCount) || !HasArray(td.pValues, td.KeyCount) ||
-                    (cubic && td.KeyCount > 1 && !td.pCoefficients))
+                if (!HasArray(td.pTimes, td.KeyCount) || !HasArray(td.pValues, td.KeyCount))
                     return Fail(Gem::Result::BadPointer, "animation clip", c, "has a track with a nullptr key table");
-                if (td.ValueType > AnimationValueType::Quaternion || td.Interpolation > AnimationInterpolation::Cubic ||
-                    (cubic && td.ValueType == AnimationValueType::Quaternion))
-                    return Fail(Gem::Result::InvalidArg, "animation clip", c, "has a track with an unknown value type or interpolation");
+                if (td.ValueType > AnimationValueType::Quaternion)
+                    return Fail(Gem::Result::InvalidArg, "animation clip", c, "has a track with an unknown value type");
+                const std::span<const AnimationInterpolation> interpolations = InterpolationsOf(td);
+                if (std::ranges::any_of(interpolations, [](AnimationInterpolation i) { return i > AnimationInterpolation::Cubic; }))
+                    return Fail(Gem::Result::InvalidArg, "animation clip", c, "has a track with an unknown interpolation");
+                if (!td.pTangents && std::ranges::find(interpolations, AnimationInterpolation::Cubic) != interpolations.end())
+                    return Fail(Gem::Result::BadPointer, "animation clip", c, "has a cubic track with no tangents");
                 if (!std::is_sorted(td.pTimes, td.pTimes + td.KeyCount))
                     return Fail(Gem::Result::InvalidArg, "animation clip", c, "has a track whose key times are out of order");
 
@@ -300,15 +310,17 @@ public:
                 const AnimationTrackDesc &td = src.pTracks[ti];
                 const size_t n = AnimationValueComponents(td.ValueType);
                 AnimTrack track;
-                track.ValueType     = td.ValueType;
-                track.Interpolation = td.Interpolation;
+                track.ValueType = td.ValueType;
                 if (td.KeyCount > 0)
                 {
                     track.Times.assign(td.pTimes, td.pTimes + td.KeyCount);
                     track.Values.assign(td.pValues, td.pValues + td.KeyCount * n);
                 }
-                if (td.Interpolation == AnimationInterpolation::Cubic && td.KeyCount > 1)
-                    track.Coefficients.assign(td.pCoefficients, td.pCoefficients + (td.KeyCount - 1) * 3 * n);
+                const std::span<const AnimationInterpolation> interpolations = InterpolationsOf(td);
+                if (std::ranges::any_of(interpolations, [](AnimationInterpolation i) { return i != AnimationInterpolation::Linear; }))
+                    track.Interpolations.assign(interpolations.begin(), interpolations.end());
+                if (std::ranges::find(interpolations, AnimationInterpolation::Cubic) != interpolations.end())
+                    track.Tangents.assign(td.pTangents, td.pTangents + 2 * size_t(td.KeyCount) * n);
                 clip.Tracks.push_back(std::move(track));
             }
             m_Content.AnimClips.push_back(std::move(clip));
