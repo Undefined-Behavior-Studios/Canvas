@@ -114,7 +114,7 @@ class CImportReader
 public:
     virtual ~CImportReader() = default;
 
-    // Builds the import's clips and skeletal animations.
+    // Builds the import's animations and clips.
     virtual void BuildClips() = 0;
 };
 

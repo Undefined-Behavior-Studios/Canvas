@@ -14,7 +14,7 @@ CBundleLayout::CBundleLayout(const SourceBundle &bundle) :
     m_Bundle(bundle)
 {
     m_FirstIndex = int32_t(bundle.Images.size() + bundle.Skyboxes.size() + bundle.Materials.size() + bundle.Meshes.size()
-        + bundle.Skins.size() + bundle.SkeletalAnimations.size());
+        + bundle.Skins.size() + bundle.Animations.size());
 
     // The hierarchy assets, in pre-order.
     for (const SourceNode &node : bundle.Nodes)

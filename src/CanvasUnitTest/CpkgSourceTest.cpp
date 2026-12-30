@@ -123,9 +123,9 @@ TEST_F(CpkgSource, LoadsEveryMember)
         "Empty": { "bounds": "none", "groups": [ { "positions": [] } ] }
       },
       "skins": { "Skin": { "bones": ["Hips", "Spine"], "bindPoses": [ {}, { "translation": [0, 0, 0.12] } ] } },
-      "skeletalAnimations": {
-        "Walk": { "tracks": [ { "bone": "Hips", "property": "rotation", "times": [0, 1], "values": [0, 0, 0, 1, 0, 0, 0, 1],
-                                "interpolation": ["step", "cubic"], "tangents": [] } ] }
+      "animations": {
+        "Walk": { "duration": 2, "tracks": [ { "node": "Hips", "property": "rotation", "times": [0, 1], "values": [0, 0, 0, 1, 0, 0, 0, 1],
+                                               "interpolation": ["step", "cubic"], "tangents": [] } ] }
       },
       "skyboxes": { "Day": { "image": "Sky", "orientation": { "degrees": [90, 0, 90] }, "intensity": 2 } },
       "nodes": [
@@ -142,8 +142,7 @@ TEST_F(CpkgSource, LoadsEveryMember)
       "placements": [ { "name": "Rider", "bundle": "Characters/Goblin", "mobility": "stationary", "rotation": [0, 0, 0, 2],
                         "placements": [ { "name": "RiderSword", "bundle": "Sword", "node": "Goblin/Hand_R" } ] } ],
       "meshFields": [ { "mesh": "Tri", "cullDistance": 60, "transforms": [ {}, { "translation": [3, 1, 0] } ] } ],
-      "clips": { "Wave": { "duration": 2, "tracks": [ { "node": "Eyes", "property": "scale", "times": [0], "values": [1, 1, 1] } ],
-                           "skeletalAnimations": ["Walk"] } },
+      "clips": { "Wave": { "animation": "Walk" } },
       "world": { "regions": [ { "region": "Village", "bounds": { "min": [0, 0, -10], "max": [64, 64, 50] } } ],
                  "skyboxes": ["Day"], "defaultSkybox": "Day", "activeCamera": "Eyes", "backgroundColor": [0.1, 0.2, 0.3, 1] },
       "imports": [
@@ -217,8 +216,9 @@ TEST_F(CpkgSource, LoadsEveryMember)
     EXPECT_FALSE(props.Skins[0].Value.BindPoses[0].Translation);
     EXPECT_EQ((*props.Skins[0].Value.BindPoses[1].Translation)[2], 0.12f);
 
-    const SourceTrack &walk = props.SkeletalAnimations[0].Value.Tracks[0];
-    EXPECT_EQ(walk.Target.Text, "Hips");
+    EXPECT_EQ(props.Animations[0].Value.Duration, 2.0f);
+    const SourceTrack &walk = props.Animations[0].Value.Tracks[0];
+    EXPECT_EQ(walk.Node.Text, "Hips");
     EXPECT_EQ(walk.Property, CpkgAnimationProperty::Rotation);
     EXPECT_TRUE(walk.InterpolationPerKey);
     EXPECT_EQ(walk.Interpolations, (std::vector<CpkgInterpolation>{ CpkgInterpolation::Step, CpkgInterpolation::Cubic }));
@@ -252,8 +252,7 @@ TEST_F(CpkgSource, LoadsEveryMember)
     ASSERT_EQ(props.Placements[0].Placements.size(), 1u);
     EXPECT_EQ(props.Placements[0].Placements[0].Node->Text, "Goblin/Hand_R");
     EXPECT_EQ(props.MeshFields[0].Transforms.size(), 2u);
-    EXPECT_EQ(props.Clips[0].Value.Duration, 2.0f);
-    EXPECT_EQ(props.Clips[0].Value.SkeletalAnimations[0].Text, "Walk");
+    EXPECT_EQ(props.Clips[0].Value.Animation.Text, "Walk");
     ASSERT_TRUE(props.World);
     EXPECT_EQ(props.World->Regions[0].Bounds.Min[2], -10.0f);
     EXPECT_EQ(props.World->ActiveCamera->Text, "Eyes");
@@ -550,9 +549,10 @@ TEST_F(CpkgSource, RejectsWhatTheSchemaRejects)
         { "node of a placement outside a placement", inBundle(R"({ "name": "B", "placements": [ { "bundle": "X", "node": "N" } ] })") },
         { "placement in a placement without a node", inBundle(R"({ "name": "B", "placements": [ { "bundle": "X", "placements": [ { "bundle": "Y" } ] } ] })") },
         { "nested node path with an empty name", inBundle(R"({ "name": "B", "placements": [ { "bundle": "X", "placements": [ { "bundle": "Y", "node": "A//N" } ] } ] })") },
-        { "repeated skeletal animation of a clip", inBundle(R"({ "name": "B", "clips": { "C": { "skeletalAnimations": ["A", "A"] } } })") },
+        { "clip without an animation", inBundle(R"({ "name": "B", "clips": { "C": {} } })") },
         { "negative cull distance", inBundle(R"({ "name": "B", "meshFields": [ { "mesh": "M", "cullDistance": -1, "transforms": [ {} ] } ] })") },
-        { "skeletal animation without tracks", inBundle(R"({ "name": "B", "skeletalAnimations": { "A": {} } })") },
+        { "animation without tracks", inBundle(R"({ "name": "B", "animations": { "A": {} } })") },
+        { "negative animation duration", inBundle(R"({ "name": "B", "animations": { "A": { "duration": -1, "tracks": [ { "node": "N", "property": "scale", "times": [0], "values": [1, 1, 1] } ] } } })") },
         { "include without .cbundle.json", inBundle(R"({ "include": "village.json" })") },
         { "binary offset not a multiple of 4", inBundle(R"({ "name": "B", "meshes": { "T": { "groups": [ { "positions": { "file": "p.bin", "offset": 2 } } ] } } })") },
         { "negative binary count", inBundle(R"({ "name": "B", "meshes": { "T": { "groups": [ { "positions": { "file": "p.bin", "count": -1 } } ] } } })") },

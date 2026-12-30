@@ -432,7 +432,7 @@ private:
         case AssetType::Material:
         case AssetType::MeshData:
         case AssetType::MeshSkin:
-        case AssetType::SkeletalAnimation:
+        case AssetType::Animation:
         case AssetType::AnimationClip:
             if (!named)
                 Problem("it is unnamed, and a source names it by its key");
@@ -671,20 +671,17 @@ private:
         ++*pArrays;
     }
 
-    template <class TTrack>
-    static void CountTrack(const TTrack &track, uint64_t *pNumbers, uint32_t *pArrays)
+    static void CountTrack(const CpkgAnimationTrack &track, uint64_t *pNumbers, uint32_t *pArrays)
     {
         CountArray(track.Times.Count, pNumbers, pArrays);
         CountArray(track.Values.Count, pNumbers, pArrays);
         CountArray(track.Tangents.Count, pNumbers, pArrays);
     }
 
-    // A skeletal animation's or a clip's track, whose target is targetKey: target.
-    template <class THeader, class TTrack>
-    Json Track(const CView<THeader> &view, const TTrack &track, const char *targetKey, Json target, ArrayFile *pFile)
+    Json Track(const CView<CpkgAnimationData> &view, const CpkgAnimationTrack &track, ArrayFile *pFile)
     {
         Json json = Json::object();
-        json[targetKey] = std::move(target);
+        json["node"] = view.Text(track.Node);
         json["property"] = Enum(kProperties, track.Property, "track property");
 
         const std::span<const float> times = view.Elements(track.Times);
@@ -750,8 +747,8 @@ private:
         case AssetType::MeshSkin:
             m_Skins[name] = Skin();
             break;
-        case AssetType::SkeletalAnimation:
-            m_SkeletalAnimations[name] = SkeletalAnimation();
+        case AssetType::Animation:
+            m_Animations[name] = Animation();
             break;
         case AssetType::TransformNode:
             This().Object = TransformNode();
@@ -988,20 +985,31 @@ private:
         return json;
     }
 
-    Json SkeletalAnimation()
+    Json Animation()
     {
-        const CView<CpkgSkeletalAnimationData> view(Asset().Payload);
-        const std::span<const CpkgBoneTrack> tracks = view.Elements(view.Header().Tracks);
+        const CView<CpkgAnimationData> view(Asset().Payload);
+        const CpkgAnimationData &animation = view.Header();
+        const std::span<const CpkgAnimationTrack> tracks = view.Elements(animation.Tracks);
         uint64_t numbers = 0;
         uint32_t arrays = 0;
-        for (const CpkgBoneTrack &track : tracks)
+        for (const CpkgAnimationTrack &track : tracks)
             CountTrack(track, &numbers, &arrays);
         ArrayFile *pFile = BeginArrays(numbers, arrays, ".anim.bin");
 
-        Json json = Json::object();
+        // The duration a build computes: the latest key time of the tracks.
+        float duration = 0.0f;
         Json tracksJson = Json::array();
-        for (const CpkgBoneTrack &track : tracks)
-            tracksJson.push_back(Track(view, track, "bone", view.Text(track.Bone), pFile));
+        for (const CpkgAnimationTrack &track : tracks)
+        {
+            tracksJson.push_back(Track(view, track, pFile));
+            const std::span<const float> times = view.Elements(track.Times);
+            if (!times.empty())
+                duration = std::max(duration, times.back());
+        }
+
+        Json json = Json::object();
+        if (!SameBits(animation.Duration, duration))
+            json["duration"] = Number(animation.Duration);
         json["tracks"] = std::move(tracksJson);
         return json;
     }
@@ -1122,94 +1130,11 @@ private:
         return json;
     }
 
-    // The latest key time of the skeletal animation at path, written in this bundle, when it is
-    // in this package and readable.
-    std::optional<float> AnimationEnd(std::string_view path) const
-    {
-        const std::vector<std::string_view> names = PathNames(path);
-        const PackageBundle *pBundle = &m_Bundle;
-        if (names.size() > 3 || (names.size() == 3 && names[0] != m_PackageName))
-            return std::nullopt;
-        if (names.size() > 1)
-        {
-            const auto found = std::find_if(m_Bundles.begin(), m_Bundles.end(),
-                [&](const PackageBundle &bundle) { return bundle.Name == names[names.size() - 2]; });
-            if (found == m_Bundles.end())
-                return std::nullopt;
-            pBundle = &*found;
-        }
-
-        for (const PackageAsset &asset : pBundle->Assets)
-        {
-            if (asset.Type != AssetType::SkeletalAnimation || asset.Name != names.back() || !asset.Readable)
-                continue;
-            try
-            {
-                const CView<CpkgSkeletalAnimationData> view(asset.Payload);
-                float end = 0.0f;
-                for (const CpkgBoneTrack &track : view.Elements(view.Header().Tracks))
-                {
-                    const std::span<const float> times = view.Elements(track.Times);
-                    if (!times.empty())
-                        end = std::max(end, times.back());
-                }
-                return end;
-            }
-            catch (const LayoutError &)
-            {
-                return std::nullopt;
-            }
-        }
-        return std::nullopt;
-    }
-
     Json Clip()
     {
         const CView<CpkgAnimationClipData> view(Asset().Payload);
-        const CpkgAnimationClipData &clip = view.Header();
-        const std::span<const CpkgNodeTrack> tracks = view.Elements(clip.Tracks);
-        uint64_t numbers = 0;
-        uint32_t arrays = 0;
-        for (const CpkgNodeTrack &track : tracks)
-            CountTrack(track, &numbers, &arrays);
-        ArrayFile *pFile = BeginArrays(numbers, arrays, ".clip.bin");
-
-        // The duration a build computes: the latest key time of the clip's tracks and of the
-        // skeletal animations it binds, when the package holds them.
-        float duration = 0.0f;
-        bool computable = true;
-        Json tracksJson = Json::array();
-        for (const CpkgNodeTrack &track : tracks)
-        {
-            Json node;
-            if (!IsType(track.NodeIndex, AssetType::TransformNode))
-                Problem("a track's node is not a TransformNode of the bundle");
-            else
-                node = NodeName(track.NodeIndex, "a track's node");
-            tracksJson.push_back(Track(view, track, "node", std::move(node), pFile));
-            const std::span<const float> times = view.Elements(track.Times);
-            if (!times.empty())
-                duration = std::max(duration, times.back());
-        }
-
-        Json animations = Json::array();
-        for (const CpkgSpan<char> &path : view.Elements(clip.SkeletalAnimations))
-        {
-            const std::string animation = view.Text(path);
-            if (const std::optional<float> end = AnimationEnd(animation))
-                duration = std::max(duration, *end);
-            else
-                computable = false;
-            animations.push_back(animation);
-        }
-
         Json json = Json::object();
-        if (!computable || !SameBits(clip.Duration, duration))
-            json["duration"] = Number(clip.Duration);
-        if (!tracksJson.empty())
-            json["tracks"] = std::move(tracksJson);
-        if (!animations.empty())
-            json["skeletalAnimations"] = std::move(animations);
+        json["animation"] = view.Text(view.Header().Animation);
         return json;
     }
 
@@ -1325,7 +1250,7 @@ private:
         map("materials", m_Materials);
         map("meshes", m_Meshes);
         map("skins", m_Skins);
-        map("skeletalAnimations", m_SkeletalAnimations);
+        map("animations", m_Animations);
         map("skyboxes", m_Skyboxes);
 
         auto nodes = [&](const char *pKey, const std::vector<int32_t> &indices)
@@ -1366,7 +1291,7 @@ private:
     Json m_Materials = Json::object();
     Json m_Meshes = Json::object();
     Json m_Skins = Json::object();
-    Json m_SkeletalAnimations = Json::object();
+    Json m_Animations = Json::object();
     Json m_Skyboxes = Json::object();
     Json m_Clips = Json::object();
     Json m_WorldJson;

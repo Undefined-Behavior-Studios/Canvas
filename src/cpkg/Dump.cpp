@@ -408,17 +408,7 @@ namespace
         {
             CPayloadPrinter<CpkgAnimationClipData> p(payload, out, 4);
             const auto &h = p.Header("CpkgAnimationClipData");
-            p.Field("Duration", h.Duration);
-            p.Elements("Tracks", h.Tracks, [&p](const CpkgNodeTrack &track)
-            {
-                p.Field("NodeIndex", int64_t(track.NodeIndex));
-                p.Field("Property", EnumText(track.Property, PropertyName));
-                p.Count("Times", track.Times);
-                p.Count("Values", track.Values);
-                p.Count("Interpolations", track.Interpolations);
-                p.Count("Tangents", track.Tangents);
-            });
-            p.Strings("SkeletalAnimations", h.SkeletalAnimations);
+            p.String("Animation", h.Animation);
             break;
         }
         case AssetType::MeshSkin:
@@ -511,19 +501,20 @@ namespace
             p.String("Skin", h.Skin);
             break;
         }
-        case AssetType::SkeletalAnimation:
+        case AssetType::Animation:
         {
-            CPayloadPrinter<CpkgSkeletalAnimationData> p(payload, out, 4);
-            const auto &h = p.Header("CpkgSkeletalAnimationData");
-            p.Elements("Tracks", h.Tracks, [&p](const CpkgBoneTrack &track)
+            CPayloadPrinter<CpkgAnimationData> p(payload, out, 4);
+            const auto &h = p.Header("CpkgAnimationData");
+            p.Elements("Tracks", h.Tracks, [&p](const CpkgAnimationTrack &track)
             {
-                p.String("Bone", track.Bone);
-                p.Field("Property", EnumText(track.Property, PropertyName));
+                p.String("Node", track.Node);
                 p.Count("Times", track.Times);
                 p.Count("Values", track.Values);
                 p.Count("Interpolations", track.Interpolations);
                 p.Count("Tangents", track.Tangents);
+                p.Field("Property", EnumText(track.Property, PropertyName));
             });
+            p.Field("Duration", h.Duration);
             break;
         }
         case AssetType::MeshField:
@@ -646,7 +637,7 @@ const char *AssetTypeName(AssetType type)
     case AssetType::Skybox:             return "Skybox";
     case AssetType::WorldSettings:      return "WorldSettings";
     case AssetType::MeshInstance:       return "MeshInstance";
-    case AssetType::SkeletalAnimation:  return "SkeletalAnimation";
+    case AssetType::Animation:          return "Animation";
     case AssetType::MeshField:          return "MeshField";
     default:                            return nullptr;
     }

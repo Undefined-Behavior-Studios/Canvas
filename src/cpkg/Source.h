@@ -221,10 +221,9 @@ struct SourceSkin
     SourceLocation Where;
 };
 
-// A track of a skeletal animation, whose Target is a bone, or of a clip, whose Target is a node.
 struct SourceTrack
 {
-    SourceString Target;
+    SourceString Node;
     Canvas::CpkgAnimationProperty Property = Canvas::CpkgAnimationProperty::Translation;
     SourceArray<float> Times;
     SourceArray<float> Values;
@@ -235,8 +234,9 @@ struct SourceTrack
     SourceLocation Where;
 };
 
-struct SourceSkeletalAnimation
+struct SourceAnimation
 {
+    std::optional<float> Duration;
     std::vector<SourceTrack> Tracks;
     SourceLocation Where;
 };
@@ -335,9 +335,7 @@ struct SourceNode
 
 struct SourceClip
 {
-    std::optional<float> Duration;
-    std::vector<SourceTrack> Tracks;
-    std::vector<SourceString> SkeletalAnimations;  // asset paths
+    SourceString Animation;     // an asset path
     SourceLocation Where;
 };
 
@@ -368,7 +366,7 @@ enum class SourceImportKind
     Materials,
     Meshes,
     Skins,
-    SkeletalAnimations,
+    Animations,
     Clips,
     Nodes,
     Count,
@@ -411,7 +409,7 @@ struct SourceBundle
     std::vector<SourceNamed<SourceMaterial>> Materials;
     std::vector<SourceNamed<SourceMesh>> Meshes;
     std::vector<SourceNamed<SourceSkin>> Skins;
-    std::vector<SourceNamed<SourceSkeletalAnimation>> SkeletalAnimations;
+    std::vector<SourceNamed<SourceAnimation>> Animations;
     std::vector<SourceNamed<SourceSkybox>> Skyboxes;
     std::vector<SourceNode> Nodes;
     std::vector<SourcePlacement> Placements;
@@ -524,7 +522,7 @@ inline constexpr ImportKindKey kImportKinds[] = {
     { SourceImportKind::Materials,          "materials" },
     { SourceImportKind::Meshes,             "meshes" },
     { SourceImportKind::Skins,              "skins" },
-    { SourceImportKind::SkeletalAnimations, "skeletalAnimations" },
+    { SourceImportKind::Animations,         "animations" },
     { SourceImportKind::Clips,              "clips" },
     { SourceImportKind::Nodes,              "nodes" },
 };

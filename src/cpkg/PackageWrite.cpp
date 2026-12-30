@@ -154,7 +154,7 @@ private:
         each(bundle.Materials, &CPackageWriter::WriteMaterial);
         each(bundle.Meshes, &CPackageWriter::WriteMesh);
         each(bundle.Skins, &CPackageWriter::WriteSkin);
-        each(bundle.SkeletalAnimations, &CPackageWriter::WriteSkeletalAnimation);
+        each(bundle.Animations, &CPackageWriter::WriteAnimation);
 
         const CBundleLayout layout(bundle);
         for (const LocalAsset &asset : layout.GetLocalAssets())
@@ -325,9 +325,8 @@ private:
         return Append(AssetType::MeshSkin, asset.Name, encoder, header);
     }
 
-    // Encodes a track's keys into the fields every track has.
-    template <class THeader, class TTrack>
-    static void EncodeKeys(CEncoder<THeader> &encoder, const SourceTrack &source, TTrack *pTrack)
+    // Encodes a track's property and keys.
+    static void EncodeKeys(CEncoder<CpkgAnimationData> &encoder, const SourceTrack &source, CpkgAnimationTrack *pTrack)
     {
         const size_t keys = source.Times.Values.size();
         pTrack->Property = source.Property;
@@ -349,21 +348,26 @@ private:
             pTrack->Tangents = encoder.Append(source.Tangents->Values);
     }
 
-    Canvas::CpkgResult WriteSkeletalAnimation(const SourceBundle &, const SourceNamed<SourceSkeletalAnimation> &asset)
+    Canvas::CpkgResult WriteAnimation(const SourceBundle &, const SourceNamed<SourceAnimation> &asset)
     {
-        const SourceSkeletalAnimation &animation = asset.Value;
-        CEncoder<CpkgSkeletalAnimationData> encoder;
-        CpkgSkeletalAnimationData header;
+        const SourceAnimation &animation = asset.Value;
+        CEncoder<CpkgAnimationData> encoder;
+        CpkgAnimationData header;
 
-        std::vector<CpkgBoneTrack> tracks;
+        // The default duration is the latest key time: a track's last, since its times are
+        // nondecreasing.
+        float duration = 0.0f;
+        std::vector<CpkgAnimationTrack> tracks;
         for (const SourceTrack &source : animation.Tracks)
         {
-            CpkgBoneTrack &track = tracks.emplace_back();
-            track.Bone = encoder.AppendText(source.Target.Text);
+            CpkgAnimationTrack &track = tracks.emplace_back();
+            track.Node = encoder.AppendText(source.Node.Text);
             EncodeKeys(encoder, source, &track);
+            duration = std::max(duration, source.Times.Values.back());
         }
         header.Tracks = encoder.Append(tracks);
-        return Append(AssetType::SkeletalAnimation, asset.Name, encoder, header);
+        header.Duration = animation.Duration.value_or(duration);
+        return Append(AssetType::Animation, asset.Name, encoder, header);
     }
 
     //--------------------------------------------------------------------------------------------
@@ -455,7 +459,7 @@ private:
             return WriteLight(asset, name);
 
         case AssetType::AnimationClip:
-            return WriteClip(layout, asset, name);
+            return WriteClip(asset, name);
 
         case AssetType::WorldSettings:
             return WriteWorld(layout, asset, name);
@@ -493,40 +497,13 @@ private:
         return Append(asset.Type, name, encoder, header);
     }
 
-    Canvas::CpkgResult WriteClip(const CBundleLayout &layout, const LocalAsset &asset, std::string_view name)
+    Canvas::CpkgResult WriteClip(const LocalAsset &asset, std::string_view name)
     {
         const SourceClip &clip = SourceOf<SourceClip>(asset);
         CEncoder<CpkgAnimationClipData> encoder;
         CpkgAnimationClipData header;
 
-        // The default duration is the latest key time: a track's last, since its times are
-        // nondecreasing. Validate requires a duration of a clip that binds an animation in
-        // another package.
-        float duration = 0.0f;
-        std::vector<CpkgNodeTrack> tracks;
-        for (const SourceTrack &source : clip.Tracks)
-        {
-            CpkgNodeTrack &track = tracks.emplace_back();
-            track.NodeIndex = layout.FindNamed(source.Target.Text)->Index;
-            EncodeKeys(encoder, source, &track);
-            duration = std::max(duration, source.Times.Values.back());
-        }
-        header.Tracks = encoder.Append(tracks);
-
-        std::vector<CpkgSpan<char>> animations;
-        for (const SourceString &path : clip.SkeletalAnimations)
-        {
-            animations.push_back(encoder.AppendText(path.Text));
-            const AssetTarget target = m_Lookup.ResolveAssetPath(layout.GetBundle(), path.Text);
-            if (target.State == AssetTarget::Kind::Asset)
-            {
-                for (const SourceTrack &track : target.pBundle->SkeletalAnimations[target.Index].Value.Tracks)
-                    duration = std::max(duration, track.Times.Values.back());
-            }
-        }
-        header.SkeletalAnimations = encoder.Append(animations);
-
-        header.Duration = clip.Duration.value_or(duration);
+        header.Animation = encoder.AppendText(clip.Animation.Text);
         return Append(asset.Type, name, encoder, header);
     }
 

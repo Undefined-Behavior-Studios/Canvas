@@ -29,7 +29,7 @@ const char *AssetTypeNoun(AssetType type)
     case AssetType::Material: return "a material";
     case AssetType::MeshData: return "a mesh";
     case AssetType::MeshSkin: return "a skin";
-    case AssetType::SkeletalAnimation: return "a skeletal animation";
+    case AssetType::Animation: return "an animation";
     case AssetType::TransformNode: return "a node";
     case AssetType::Placement: return "a placement";
     case AssetType::MeshField: return "a mesh field";
@@ -163,7 +163,7 @@ private:
         add(bundle.Materials);
         add(bundle.Meshes);
         add(bundle.Skins);
-        add(bundle.SkeletalAnimations);
+        add(bundle.Animations);
         add(bundle.Skyboxes);
         for (const LocalAsset &asset : layout.GetLocalAssets())
         {
@@ -353,8 +353,8 @@ private:
             CheckMesh(bundle, mesh.Value);
         for (const auto &skin : bundle.Skins)
             CheckSkin(skin.Value);
-        for (const auto &animation : bundle.SkeletalAnimations)
-            CheckSkeletalAnimation(animation.Value);
+        for (const auto &animation : bundle.Animations)
+            CheckAnimation(animation.Value);
         for (const auto &skybox : bundle.Skyboxes)
             CheckSkybox(bundle, skybox.Value);
         CheckLocalAssets(bundleIndex, layout);
@@ -564,7 +564,7 @@ private:
         }
     }
 
-    // Checks a track's keys. A track of a skeletal animation or a clip.
+    // Checks a track's keys.
     void CheckTrack(const SourceTrack &track)
     {
         const size_t components = track.Property == Canvas::CpkgAnimationProperty::Rotation ? 4 : 3;
@@ -626,7 +626,7 @@ private:
         }
     }
 
-    void CheckSkeletalAnimation(const SourceSkeletalAnimation &animation)
+    void CheckAnimation(const SourceAnimation &animation)
     {
         for (size_t i = 0; i < animation.Tracks.size(); ++i)
         {
@@ -634,10 +634,10 @@ private:
             CheckTrack(track);
             for (size_t j = 0; j < i; ++j)
             {
-                if (animation.Tracks[j].Target.Text == track.Target.Text && animation.Tracks[j].Property == track.Property)
+                if (animation.Tracks[j].Node.Text == track.Node.Text && animation.Tracks[j].Property == track.Property)
                 {
-                    Error(track.Target.Where, std::string("the animation already has a \"") + PropertyName(track.Property)
-                        + "\" track for " + Quoted(track.Target.Text));
+                    Error(track.Node.Where, std::string("the animation already has a \"") + PropertyName(track.Property)
+                        + "\" track for " + Quoted(track.Node.Text));
                     break;
                 }
             }
@@ -780,23 +780,23 @@ private:
         if (skin.State != AssetTarget::Kind::Asset)
             return;
         for (const SourceString &bone : skin.pBundle->Skins[skin.Index].Value.Bones)
-            CheckBoneNode(layout, bone, instance.Skin->Where, true);
+            CheckBoundNode(layout, bone, instance.Skin->Where, true);
     }
 
-    // The TransformNode of the bundle named by bone, a bone of a skin, or else of a skeletal
-    // animation, or null after reporting at where, the reference to that asset. A bone of a
-    // skeletal animation that names nothing of the bundle is a warning: the clip leaves out its
-    // track.
-    const LocalAsset *CheckBoneNode(const CBundleLayout &layout, const SourceString &bone, const SourceLocation &where, bool skin)
+    // The TransformNode of the bundle named by name, a bone of a skin, or else the node of an
+    // animation's track, or null after reporting at where, the reference to that asset. An
+    // animation's node that names nothing of the bundle is a warning: the clip leaves out its
+    // tracks.
+    const LocalAsset *CheckBoundNode(const CBundleLayout &layout, const SourceString &name, const SourceLocation &where, bool skin)
     {
-        const LocalAsset *pNamed = layout.FindNamed(bone.Text);
+        const LocalAsset *pNamed = layout.FindNamed(name.Text);
         if (pNamed && pNamed->Type == AssetType::TransformNode)
             return pNamed;
-        const std::string named = std::string(skin ? "the skin's bone " : "the animation's bone ") + Quoted(bone.Text);
+        const std::string named = std::string(skin ? "the skin's bone " : "the animation's node ") + Quoted(name.Text);
         if (!pNamed && skin)
             Error(where, named + " names no node of the bundle");
         else if (!pNamed)
-            Warning(where, named + " names no node of the bundle; the clip leaves out its track");
+            Warning(where, named + " names no node of the bundle; the clip leaves out its tracks");
         else
             Error(where, named + " names " + AssetTypeNoun(pNamed->Type) + ", not a node");
         return nullptr;
@@ -804,62 +804,19 @@ private:
 
     void CheckClip(size_t bundleIndex, const CBundleLayout &layout, const SourceClip &clip)
     {
-        const SourceBundle &bundle = m_Package.Bundles[bundleIndex];
-        std::vector<std::pair<int32_t, Canvas::CpkgAnimationProperty>> animated;    // by the clip's tracks
-        for (size_t i = 0; i < clip.Tracks.size(); ++i)
+        // The tracks of an animation in this package each animate a movable node of the bundle;
+        // the loader checks those of an animation in another package.
+        const AssetTarget animation = CheckAssetPath(m_Package.Bundles[bundleIndex], clip.Animation, AssetType::Animation);
+        if (animation.State != AssetTarget::Kind::Asset)
+            return;
+        std::unordered_set<std::string_view> checked;     // node names, each reported once
+        for (const SourceTrack &track : animation.pBundle->Animations[animation.Index].Value.Tracks)
         {
-            const SourceTrack &track = clip.Tracks[i];
-            CheckTrack(track);
-            if (const LocalAsset *pNode = CheckNodeName(layout, track.Target))
-            {
-                if (!IsMovable(bundleIndex, pNode->Index))
-                    Error(track.Target.Where, "the clip animates " + Quoted(track.Target.Text) + ", whose effective mobility is not \"movable\"");
-                animated.emplace_back(pNode->Index, track.Property);
-            }
-            for (size_t j = 0; j < i; ++j)
-            {
-                if (clip.Tracks[j].Target.Text == track.Target.Text && clip.Tracks[j].Property == track.Property)
-                {
-                    Error(track.Target.Where, std::string("the clip already has a \"") + PropertyName(track.Property)
-                        + "\" track for " + Quoted(track.Target.Text));
-                    break;
-                }
-            }
-        }
-
-        bool reportedDuration = false;
-        for (const SourceString &path : clip.SkeletalAnimations)
-        {
-            const AssetTarget animation = CheckAssetPath(bundle, path, AssetType::SkeletalAnimation);
-            if (animation.State == AssetTarget::Kind::OtherPackage && !clip.Duration && !reportedDuration)
-            {
-                Error(clip.Where, "a clip that binds a skeletal animation in another package needs \"duration\"");
-                reportedDuration = true;
-            }
-
-            // The tracks of an animation in this package each animate a movable node of the
-            // bundle, and a node property the clip animates no other way; the loader checks
-            // those of an animation in another package.
-            if (animation.State != AssetTarget::Kind::Asset)
+            if (!checked.insert(track.Node.Text).second)
                 continue;
-            for (const SourceTrack &track : animation.pBundle->SkeletalAnimations[animation.Index].Value.Tracks)
-            {
-                const LocalAsset *pNode = CheckBoneNode(layout, track.Target, path.Where, false);
-                if (!pNode)
-                    continue;
-                if (!IsMovable(bundleIndex, pNode->Index))
-                    Error(path.Where, "the animation animates " + Quoted(track.Target.Text) + ", whose effective mobility is not \"movable\"");
-                const std::pair<int32_t, Canvas::CpkgAnimationProperty> property(pNode->Index, track.Property);
-                if (std::find(animated.begin(), animated.end(), property) != animated.end())
-                {
-                    Error(path.Where, std::string("the clip already animates \"") + PropertyName(track.Property)
-                        + "\" of " + Quoted(track.Target.Text));
-                }
-                else
-                {
-                    animated.push_back(property);
-                }
-            }
+            const LocalAsset *pNode = CheckBoundNode(layout, track.Node, clip.Animation.Where, false);
+            if (pNode && !IsMovable(bundleIndex, pNode->Index))
+                Error(clip.Animation.Where, "the animation animates " + Quoted(track.Node.Text) + ", whose effective mobility is not \"movable\"");
         }
     }
 
@@ -1000,8 +957,8 @@ AssetTarget CPackageLookup::ResolveAssetPath(const SourceBundle &from, std::stri
         target.Type = AssetType::MeshData;
     else if (FindNamed(pBundle->Skins, name, &target.Index))
         target.Type = AssetType::MeshSkin;
-    else if (FindNamed(pBundle->SkeletalAnimations, name, &target.Index))
-        target.Type = AssetType::SkeletalAnimation;
+    else if (FindNamed(pBundle->Animations, name, &target.Index))
+        target.Type = AssetType::Animation;
     else
         target.State = AssetTarget::Kind::NotFound;
     return target;

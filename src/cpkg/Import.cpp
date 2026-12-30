@@ -30,7 +30,7 @@ constexpr KindInfo kKinds[] = {
     { SourceImportKind::Materials,          "material",             "{name}.material",  "Material",             false },
     { SourceImportKind::Meshes,             "mesh",                 "{name}.mesh",      "Mesh",                 false },
     { SourceImportKind::Skins,              "skin",                 "{name}.skin",      "Skin",                 false },
-    { SourceImportKind::SkeletalAnimations, "skeletal animation",   "{name}.anim",      "SkeletalAnimation",    false },
+    { SourceImportKind::Animations,         "animation",            "{name}.anim",      "Animation",            false },
     { SourceImportKind::Clips,              "clip",                 "{name}",           "Clip",                 true },
     { SourceImportKind::Nodes,              "node",                 "{name}",           "Node",                 true },
 };

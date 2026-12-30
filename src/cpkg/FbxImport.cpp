@@ -733,8 +733,8 @@ private:
     }
 
 public:
-    // Builds the clips "clips" lists, or every clip in the file, with the skeletal animation of
-    // each, and makes the nodes they animate "movable".
+    // Builds the animation of each clip in the file that "clips" lists, or of every one, with a
+    // clip that plays it when the import builds nodes, and makes the nodes they animate "movable".
     void BuildClips() override
     {
         const std::vector<ClipInFile> clips = FindClips();
@@ -771,8 +771,8 @@ private:
         SourceTrack Track;
     };
 
-    // Builds clip, at index among the file's clips, and the skeletal animation of its bone tracks,
-    // when it has any. With "nodes" false it builds the skeletal animation alone.
+    // Builds the animation of clip, at index among the file's clips, and, with "nodes" true, a
+    // clip that plays it.
     void BuildClip(const ClipInFile &clip, size_t index)
     {
         const std::string name = CImportBuilder::FileName(SourceImportKind::Clips, clip.Name, index);
@@ -800,47 +800,41 @@ private:
             }
         }
 
-        SourceClip built;
-        built.Where = m_Import.Where;
-        built.Duration = duration;
-        SourceSkeletalAnimation animation;
-        animation.Where = m_Import.Where;
-        for (const AnimatedProperty &property : animated)
+        if (animated.empty())
         {
-            if (IsBone(property.pNode))
-                animation.Tracks.push_back(property.Track);
-            else
-                built.Tracks.push_back(property.Track);
+            m_Builder.Error(m_Import.Where, described + " animates no named node, and an animation needs at least one track");
+            return;
+        }
+
+        SourceNamed<SourceAnimation> &animation = m_Builder.GetBundle().Animations.emplace_back();
+        animation.Name = m_Builder.BuiltName(SourceImportKind::Animations, name);
+        animation.Value.Where = m_Import.Where;
+        animation.Value.Duration = duration;
+        for (AnimatedProperty &property : animated)
+        {
+            animation.Value.Tracks.push_back(std::move(property.Track));
             if (m_Import.Nodes)
                 m_Animated.insert(property.pNode);
         }
 
-        if (!animation.Tracks.empty())
-        {
-            SourceNamed<SourceSkeletalAnimation> &asset = m_Builder.GetBundle().SkeletalAnimations.emplace_back();
-            asset.Name = m_Builder.BuiltName(SourceImportKind::SkeletalAnimations, name);
-            asset.Value = std::move(animation);
-            if (m_Import.Nodes)
-                built.SkeletalAnimations.push_back(asset.Name);
-        }
-
         if (m_Import.Nodes)
         {
-            SourceNamed<SourceClip> &asset = m_Builder.GetBundle().Clips.emplace_back();
-            asset.Name = m_Builder.BuiltName(SourceImportKind::Clips, name);
-            asset.Value = std::move(built);
+            SourceNamed<SourceClip> &clipAsset = m_Builder.GetBundle().Clips.emplace_back();
+            clipAsset.Name = m_Builder.BuiltName(SourceImportKind::Clips, name);
+            clipAsset.Value.Animation = animation.Name;
+            clipAsset.Value.Where = m_Import.Where;
         }
     }
 
     // Adds a track to *pAnimated for each property of node that stack animates, from the keys of
-    // baked. Reports a property another stack of the clip animates too, and, with "nodes" false,
-    // a node that is not a bone, which builds no track.
+    // baked. Reports a property another stack of the clip animates too, and an unnamed node,
+    // which builds no track.
     void AddTracks(const ufbx_anim_stack &stack, const ufbx_node &node, const ufbx_baked_node &baked, const std::string &described,
         std::vector<AnimatedProperty> *pAnimated)
     {
-        const bool bone = IsBone(&node);
         const bool isRoot = node.parent && node.parent->is_root;
-        const std::string nodeDescribed = bone ? DescribeBone(node) : m_Builder.Describe(SourceImportKind::Nodes, View(node.name));
+        const std::string nodeDescribed = IsBone(&node) ? DescribeBone(node) : m_Builder.Describe(SourceImportKind::Nodes, View(node.name));
+        const std::optional<SourceString> &nodeName = NodeName(node);
         bool reported = false;
         constexpr Canvas::CpkgAnimationProperty kAnimated[] = {
             Canvas::CpkgAnimationProperty::Translation, Canvas::CpkgAnimationProperty::Rotation, Canvas::CpkgAnimationProperty::Scale };
@@ -853,10 +847,10 @@ private:
             if (!animates)
                 continue;
 
-            if (!bone && !m_Import.Nodes)
+            if (!nodeName)
             {
                 if (!reported)
-                    m_Builder.Warning(m_Import.Where, described + " animates " + nodeDescribed + ", which builds no track, since the import builds no nodes");
+                    m_Builder.Warning(m_Import.Where, described + " animates an unnamed FBX node, which builds no track");
                 reported = true;
                 continue;
             }
@@ -874,11 +868,7 @@ private:
             SourceTrack &track = added.Track;
             track.Where = m_Import.Where;
             track.Property = property;
-            track.Target.Where = m_Import.Where;
-            if (const std::optional<SourceString> &nodeName = NodeName(node))
-                track.Target = *nodeName;
-            else
-                m_Builder.Unsupported(m_Import.Where, "the animation of an unnamed FBX node");
+            track.Node = *nodeName;
 
             switch (property)
             {

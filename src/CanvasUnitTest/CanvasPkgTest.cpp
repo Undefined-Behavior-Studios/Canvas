@@ -45,7 +45,7 @@ TEST(CanvasPkg, SharedAssetTypes)
 {
     const AssetType shared[] = {
         AssetType::Image, AssetType::Material, AssetType::MeshData, AssetType::MeshSkin,
-        AssetType::SkeletalAnimation, AssetType::Skybox,
+        AssetType::Animation, AssetType::Skybox,
     };
     const AssetType local[] = {
         AssetType::TransformNode, AssetType::Placement, AssetType::MeshInstance, AssetType::MeshField,
