@@ -178,7 +178,7 @@ public:
     XSceneElement *GetElementImpl(uint32_t index) const { return m_Elements[index].pElement.Get(); }
     uint32_t GetElementNode(uint32_t index) const { return m_Elements[index].pLink->GetNodeIndex(); }
 
-    // The controller that instantiation makes for an instance of a template with clips.
+    // The controller that instantiation makes for an instance of a model with clips.
     void SetAnimationController(XAnimationController *pController) { m_pAnimationController = pController; }
 
     // Whether node is one of the object's nodes.  When it is not, logs an error naming method.

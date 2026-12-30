@@ -322,9 +322,10 @@ TEST_F(CanvasPkgFile, WriterArgumentRules)
     EXPECT_EQ(writer.AppendAsset(AssetType::WorldSettings, "World", CpkgCodec::None, data), CpkgResult::InvalidArg);  // a local asset is unnamed
 
     ASSERT_EQ(writer.AppendAsset(AssetType::Skybox, "Sky", CpkgCodec::None, data), CpkgResult::Success);
-    ASSERT_EQ(writer.AppendAsset(AssetType::WorldObjectTemplate, "", CpkgCodec::None, data), CpkgResult::Success);
+    ASSERT_EQ(writer.AppendAsset(AssetType::Model, "", CpkgCodec::None, data), CpkgResult::Success);
     ASSERT_EQ(writer.AppendAsset(AssetType::WorldSettings, "", CpkgCodec::None, data), CpkgResult::Success);
     EXPECT_EQ(writer.AppendAsset(AssetType::Material, "Sky", CpkgCodec::None, data), CpkgResult::InvalidArg);  // unique across types
+    EXPECT_EQ(writer.AppendAsset(AssetType::WorldSettings, "", CpkgCodec::None, data), CpkgResult::InvalidArg);  // one of each local type
     ASSERT_EQ(writer.EndBundle(), CpkgResult::Success);
 
     EXPECT_EQ(writer.BeginBundle("naïve"), CpkgResult::InvalidArg);  // unique within the package

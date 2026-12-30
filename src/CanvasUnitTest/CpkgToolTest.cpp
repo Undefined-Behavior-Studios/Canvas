@@ -77,7 +77,7 @@ protected:
     }
 
     // Writes "Sample": bundle "Materials" with a material and an image whose payload is not an
-    // image's, an empty bundle "Empty", and bundle "Goblin" with a template of two nodes and a camera.
+    // image's, an empty bundle "Empty", and bundle "Goblin" with a model of two nodes and a camera.
     void WriteSample(const char *fileName)
     {
         CCpkgWriter writer;
@@ -97,19 +97,19 @@ protected:
         ASSERT_EQ(writer.EndBundle(), CpkgResult::Success);
 
         ASSERT_EQ(writer.BeginBundle("Goblin"), CpkgResult::Success);
-        CCpkgPayloadBuilder<CpkgWorldObjectTemplateData> objectTemplate;
-        CpkgWorldObjectTemplateData templateData;
-        CpkgTemplateNode nodes[2];
-        AppendString(objectTemplate, "Hand_R", &nodes[1].Name);
+        CCpkgPayloadBuilder<CpkgModelData> model;
+        CpkgModelData modelData;
+        CpkgModelNode nodes[2];
+        AppendString(model, "Hand_R", &nodes[1].Name);
         nodes[1].ParentIndex = 0;
         nodes[1].Mobility = CpkgMobility::Movable;
         nodes[1].LocalTransform.Translation[0] = 0.5f;
-        ASSERT_EQ(objectTemplate.Append(std::span(nodes), &templateData.Nodes), CpkgResult::Success);
-        CpkgTemplateCamera camera;
+        ASSERT_EQ(model.Append(std::span(nodes), &modelData.Nodes), CpkgResult::Success);
+        CpkgModelCamera camera;
         camera.NodeIndex = 1;
-        ASSERT_EQ(objectTemplate.Append(std::span(&camera, 1), &templateData.Cameras), CpkgResult::Success);
-        ASSERT_EQ(objectTemplate.SetHeader(templateData), CpkgResult::Success);
-        ASSERT_EQ(writer.AppendAsset(AssetType::WorldObjectTemplate, "", CpkgCodec::None, objectTemplate.GetPayload()), CpkgResult::Success);
+        ASSERT_EQ(model.Append(std::span(&camera, 1), &modelData.Cameras), CpkgResult::Success);
+        ASSERT_EQ(model.SetHeader(modelData), CpkgResult::Success);
+        ASSERT_EQ(writer.AppendAsset(AssetType::Model, "", CpkgCodec::None, model.GetPayload()), CpkgResult::Success);
         ASSERT_EQ(writer.EndBundle(), CpkgResult::Success);
 
         ASSERT_EQ(writer.Close(), CpkgResult::Success);
@@ -202,7 +202,7 @@ TEST_F(CpkgCli, DumpListsBundlesAndAssets)
         "Bundle 1: \"Empty\" (0 assets)\n"
         "\n"
         "Bundle 2: \"Goblin\" (1 asset)\n"
-        "  0  WorldObjectTemplate  268 bytes\n");
+        "  0  Model  268 bytes\n");
 }
 
 TEST_F(CpkgCli, DumpOneBundle)
@@ -235,7 +235,7 @@ TEST_F(CpkgCli, DumpPayloads)
         "Bundles: 3\n"
         "\n"
         "Bundle 2: \"Goblin\" (1 asset)\n"
-        "  0  WorldObjectTemplate  268 bytes\n"
+        "  0  Model  268 bytes\n"
         "    Nodes: 2\n"
         "      [0]:\n"
         "        Name: \"\"\n"
@@ -303,19 +303,19 @@ TEST_F(CpkgCli, DumpPayloadArrays)
         ASSERT_EQ(image.SetHeader(imageData), CpkgResult::Success);
         ASSERT_EQ(writer.AppendAsset(AssetType::Image, "Skin", CpkgCodec::None, image.GetPayload()), CpkgResult::Success);
 
-        CCpkgPayloadBuilder<CpkgWorldObjectTemplateData> objectTemplate;
-        CpkgWorldObjectTemplateData templateData;
+        CCpkgPayloadBuilder<CpkgModelData> model;
+        CpkgModelData modelData;
         CpkgPlacement placement;
         placement.PlacementIndex = 2;
         placement.Mobility = CpkgMobility::Movable;
-        AppendString(objectTemplate, "Weapons/Sword", &placement.Bundle);
-        AppendString(objectTemplate, "Goblin/Hand_R", &placement.TargetNode);
-        ASSERT_EQ(objectTemplate.Append(std::span(&placement, 1), &templateData.Placements), CpkgResult::Success);
-        CpkgTemplateLight light;
+        AppendString(model, "Weapons/Sword", &placement.Bundle);
+        AppendString(model, "Goblin/Hand_R", &placement.TargetNode);
+        ASSERT_EQ(model.Append(std::span(&placement, 1), &modelData.Placements), CpkgResult::Success);
+        CpkgModelLight light;
         light.Flags = CpkgLightFlags::Enabled | CpkgLightFlags::CastsShadows;
-        ASSERT_EQ(objectTemplate.Append(std::span(&light, 1), &templateData.Lights), CpkgResult::Success);
-        ASSERT_EQ(objectTemplate.SetHeader(templateData), CpkgResult::Success);
-        ASSERT_EQ(writer.AppendAsset(AssetType::WorldObjectTemplate, "", CpkgCodec::None, objectTemplate.GetPayload()), CpkgResult::Success);
+        ASSERT_EQ(model.Append(std::span(&light, 1), &modelData.Lights), CpkgResult::Success);
+        ASSERT_EQ(model.SetHeader(modelData), CpkgResult::Success);
+        ASSERT_EQ(writer.AppendAsset(AssetType::Model, "", CpkgCodec::None, model.GetPayload()), CpkgResult::Success);
 
         ASSERT_EQ(writer.EndBundle(), CpkgResult::Success);
         ASSERT_EQ(writer.Close(), CpkgResult::Success);
@@ -412,13 +412,13 @@ TEST_F(CpkgCli, DumpReportsDamagedPayloads)
         ASSERT_EQ(writer.Open("damaged.cpkg", "Damaged"), CpkgResult::Success);
         ASSERT_EQ(writer.BeginBundle("Things"), CpkgResult::Success);
         ASSERT_EQ(writer.AppendAsset(AssetType::Image, "Short", CpkgCodec::None, AsBytes("not really a png")), CpkgResult::Success);
-        CCpkgPayloadBuilder<CpkgWorldObjectTemplateData> objectTemplate;
-        CpkgWorldObjectTemplateData templateData;
-        CpkgTemplateMeshInstance instance;
+        CCpkgPayloadBuilder<CpkgModelData> model;
+        CpkgModelData modelData;
+        CpkgModelMeshInstance instance;
         instance.MeshData = { 1000, 3 };
-        ASSERT_EQ(objectTemplate.Append(std::span(&instance, 1), &templateData.MeshInstances), CpkgResult::Success);
-        ASSERT_EQ(objectTemplate.SetHeader(templateData), CpkgResult::Success);
-        ASSERT_EQ(writer.AppendAsset(AssetType::WorldObjectTemplate, "", CpkgCodec::None, objectTemplate.GetPayload()), CpkgResult::Success);
+        ASSERT_EQ(model.Append(std::span(&instance, 1), &modelData.MeshInstances), CpkgResult::Success);
+        ASSERT_EQ(model.SetHeader(modelData), CpkgResult::Success);
+        ASSERT_EQ(writer.AppendAsset(AssetType::Model, "", CpkgCodec::None, model.GetPayload()), CpkgResult::Success);
         CpkgWorldSettingsData world;
         ASSERT_EQ(writer.AppendAsset(AssetType::WorldSettings, "", CpkgCodec::None, BytesOf(world)), CpkgResult::Success);
         ASSERT_EQ(writer.EndBundle(), CpkgResult::Success);
@@ -429,10 +429,10 @@ TEST_F(CpkgCli, DumpReportsDamagedPayloads)
     EXPECT_EQ(result.Status, 1);
     EXPECT_EQ(result.Err,
         "damaged.cpkg: error: bundle \"Things\", asset 0 (Image): the payload is too small for its CpkgImageData header\n"
-        "damaged.cpkg: error: bundle \"Things\", asset 1 (WorldObjectTemplate): MeshInstances[0].MeshData breaks the payload layout rules\n");
+        "damaged.cpkg: error: bundle \"Things\", asset 1 (Model): MeshInstances[0].MeshData breaks the payload layout rules\n");
 
     // Each asset is still listed, and an asset whose payload is whole still shows its fields.
-    EXPECT_NE(result.Out.find("  0  Image                 16 bytes  \"Short\"\n  1  WorldObjectTemplate  136 bytes\n  2  WorldSettings         56 bytes\n    Regions: 0\n"),
+    EXPECT_NE(result.Out.find("  0  Image           16 bytes  \"Short\"\n  1  Model          136 bytes\n  2  WorldSettings   56 bytes\n    Regions: 0\n"),
         std::string::npos) << result.Out;
 }
 

@@ -5,7 +5,7 @@
 #include "pch.h"
 
 #include "World.h"
-#include "WorldObjectTemplate.h"
+#include "Model.h"
 
 namespace Canvas
 {
@@ -95,30 +95,30 @@ GEMMETHODIMP_(XWorld *) CSceneGraph::GetWorld()
 }
 
 //------------------------------------------------------------------------------------------------
-GEMMETHODIMP CSceneGraph::EmplaceWorldObject(XWorldObjectTemplate *pTemplate, const char *name, XWorldObject **ppObject)
+GEMMETHODIMP CSceneGraph::EmplaceWorldObject(XModel *pModel, const char *name, XWorldObject **ppObject)
 {
     CFunctionSentinel sentinel("XSceneGraph::EmplaceWorldObject", m_pEngine->GetLogger());
 
     if (ppObject)
         *ppObject = nullptr;
 
-    if (pTemplate && pTemplate->GetEngine() != m_pEngine)
+    if (pModel && pModel->GetEngine() != m_pEngine)
     {
-        Canvas::LogError(m_pEngine->GetLogger(), "XSceneGraph::EmplaceWorldObject: the template was created by another engine");
+        Canvas::LogError(m_pEngine->GetLogger(), "XSceneGraph::EmplaceWorldObject: the model was created by another engine");
         return Gem::Result::InvalidArg;
     }
 
-    // A world object is named after the template it instantiates unless a name is given
-    if (!name && pTemplate)
-        name = pTemplate->GetName();
+    // A world object is named after the model it instantiates unless a name is given
+    if (!name && pModel)
+        name = pModel->GetName();
 
     try
     {
         Gem::TGemPtr<CWorldObject> pObject;
         Gem::ThrowGemError(TObject<XWorldObject>::CreateAndRegister(&pObject, m_pEngine, name, name));
-        // A template instance's nodes go under the world object's root node, its instance root
-        if (pTemplate)
-            Gem::ThrowGemError(static_cast<CWorldObjectTemplate *>(pTemplate)->Instantiate(pObject));
+        // A model instance's nodes go under the world object's root node, its instance root
+        if (pModel)
+            Gem::ThrowGemError(static_cast<CModel *>(pModel)->Instantiate(pObject));
 
         // A world object starts at the top level, and active.  Nothing fails once it is in the
         // scene graph.

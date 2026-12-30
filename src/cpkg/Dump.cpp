@@ -442,11 +442,11 @@ namespace
             p.Field("Duration", h.Duration);
             break;
         }
-        case AssetType::WorldObjectTemplate:
+        case AssetType::Model:
         {
-            CPayloadPrinter<CpkgWorldObjectTemplateData> p(payload, out, 4);
-            const auto &h = p.Header("CpkgWorldObjectTemplateData");
-            p.Elements("Nodes", h.Nodes, [&p](const CpkgTemplateNode &node)
+            CPayloadPrinter<CpkgModelData> p(payload, out, 4);
+            const auto &h = p.Header("CpkgModelData");
+            p.Elements("Nodes", h.Nodes, [&p](const CpkgModelNode &node)
             {
                 p.String("Name", node.Name);
                 p.Transform("LocalTransform", node.LocalTransform);
@@ -463,7 +463,7 @@ namespace
                 p.Field("PlacementIndex", int64_t(placement.PlacementIndex));
                 p.Field("Mobility", EnumText(placement.Mobility, MobilityName));
             });
-            p.Elements("MeshInstances", h.MeshInstances, [&p](const CpkgTemplateMeshInstance &instance)
+            p.Elements("MeshInstances", h.MeshInstances, [&p](const CpkgModelMeshInstance &instance)
             {
                 p.String("MeshData", instance.MeshData);
                 p.Field("NodeIndex", int64_t(instance.NodeIndex));
@@ -476,7 +476,7 @@ namespace
                 p.Field("NodeIndex", int64_t(field.NodeIndex));
                 p.Field("CullDistance", field.CullDistance);
             });
-            p.Elements("Cameras", h.Cameras, [&p](const CpkgTemplateCamera &camera)
+            p.Elements("Cameras", h.Cameras, [&p](const CpkgModelCamera &camera)
             {
                 p.Field("NodeIndex", int64_t(camera.NodeIndex));
                 p.Field("NearClip", camera.NearClip);
@@ -484,7 +484,7 @@ namespace
                 p.Field("FovAngle", camera.FovAngle);
                 p.Field("ExposureStops", camera.ExposureStops);
             });
-            p.Elements("Lights", h.Lights, [&p](const CpkgTemplateLight &light)
+            p.Elements("Lights", h.Lights, [&p](const CpkgModelLight &light)
             {
                 p.Field("NodeIndex", int64_t(light.NodeIndex));
                 p.Field("Type", EnumText(light.Type, LightTypeName));
@@ -613,7 +613,7 @@ const char *AssetTypeName(AssetType type)
     case AssetType::Skybox:             return "Skybox";
     case AssetType::WorldSettings:      return "WorldSettings";
     case AssetType::Animation:          return "Animation";
-    case AssetType::WorldObjectTemplate: return "WorldObjectTemplate";
+    case AssetType::Model: return "Model";
     default:                            return nullptr;
     }
 }

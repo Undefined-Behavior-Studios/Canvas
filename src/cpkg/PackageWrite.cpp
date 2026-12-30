@@ -156,8 +156,8 @@ private:
         each(bundle.Animations, &CPackageWriter::WriteAnimation);
 
         const CBundleLayout layout(bundle);
-        if (Succeeded(result) && layout.HasTemplate())
-            result = WriteTemplate(layout);
+        if (Succeeded(result) && layout.HasModel())
+            result = WriteModel(layout);
         if (Succeeded(result) && bundle.World)
             result = WriteWorld(layout, *bundle.World);
 
@@ -362,32 +362,32 @@ private:
     // Bundle structure
 
     template <class TSource>
-    static const TSource &SourceOf(const TemplateEntry &entry)
+    static const TSource &SourceOf(const ModelEntry &entry)
     {
         return *std::get<const TSource *>(entry.pSource);
     }
 
-    // Encodes the entries of table, with encode, which fills an entry from its TemplateEntry.
+    // Encodes the entries of table, with encode, which fills an entry from its ModelEntry.
     template <class TEntry, class TEncode>
-    static CpkgSpan<TEntry> EncodeTable(CEncoder<CpkgWorldObjectTemplateData> &encoder, const CBundleLayout &layout, TemplateTable table, TEncode encode)
+    static CpkgSpan<TEntry> EncodeTable(CEncoder<CpkgModelData> &encoder, const CBundleLayout &layout, ModelTable table, TEncode encode)
     {
         std::vector<TEntry> entries;
-        for (const TemplateEntry &source : layout.GetTable(table))
+        for (const ModelEntry &source : layout.GetTable(table))
             encode(source, &entries.emplace_back());
         return encoder.Append(entries);
     }
 
-    static CpkgSpan<char> EncodeName(CEncoder<CpkgWorldObjectTemplateData> &encoder, const TemplateEntry &entry)
+    static CpkgSpan<char> EncodeName(CEncoder<CpkgModelData> &encoder, const ModelEntry &entry)
     {
         return entry.pName ? encoder.AppendText(entry.pName->Text) : CpkgSpan<char>();
     }
 
-    Canvas::CpkgResult WriteTemplate(const CBundleLayout &layout)
+    Canvas::CpkgResult WriteModel(const CBundleLayout &layout)
     {
-        CEncoder<CpkgWorldObjectTemplateData> encoder;
-        CpkgWorldObjectTemplateData header;
+        CEncoder<CpkgModelData> encoder;
+        CpkgModelData header;
 
-        header.Nodes = EncodeTable<CpkgTemplateNode>(encoder, layout, TemplateTable::Nodes, [&](const TemplateEntry &entry, CpkgTemplateNode *pNode)
+        header.Nodes = EncodeTable<CpkgModelNode>(encoder, layout, ModelTable::Nodes, [&](const ModelEntry &entry, CpkgModelNode *pNode)
         {
             const SourceNode &node = SourceOf<SourceNode>(entry);
             pNode->Name = EncodeName(encoder, entry);
@@ -396,7 +396,7 @@ private:
             pNode->Mobility = node.Mobility.value_or(CpkgMobility::Static);
         });
 
-        header.Placements = EncodeTable<CpkgPlacement>(encoder, layout, TemplateTable::Placements, [&](const TemplateEntry &entry, CpkgPlacement *pPlacement)
+        header.Placements = EncodeTable<CpkgPlacement>(encoder, layout, ModelTable::Placements, [&](const ModelEntry &entry, CpkgPlacement *pPlacement)
         {
             const SourcePlacement &placement = SourceOf<SourcePlacement>(entry);
             pPlacement->Name = EncodeName(encoder, entry);
@@ -414,14 +414,14 @@ private:
             pPlacement->Mobility = placement.Mobility.value_or(CpkgMobility::Static);
         });
 
-        header.MeshInstances = EncodeTable<CpkgTemplateMeshInstance>(encoder, layout, TemplateTable::MeshInstances, [&](const TemplateEntry &entry, CpkgTemplateMeshInstance *pInstance)
+        header.MeshInstances = EncodeTable<CpkgModelMeshInstance>(encoder, layout, ModelTable::MeshInstances, [&](const ModelEntry &entry, CpkgModelMeshInstance *pInstance)
         {
             const SourceMeshInstance &instance = SourceOf<SourceMeshInstance>(entry);
             pInstance->MeshData = encoder.AppendText(instance.Mesh.Text);
             pInstance->NodeIndex = entry.Reference;
         });
 
-        header.MeshFields = EncodeTable<CpkgMeshField>(encoder, layout, TemplateTable::MeshFields, [&](const TemplateEntry &entry, CpkgMeshField *pField)
+        header.MeshFields = EncodeTable<CpkgMeshField>(encoder, layout, ModelTable::MeshFields, [&](const ModelEntry &entry, CpkgMeshField *pField)
         {
             const SourceMeshField &field = SourceOf<SourceMeshField>(entry);
             pField->Name = EncodeName(encoder, entry);
@@ -434,7 +434,7 @@ private:
             pField->CullDistance = field.CullDistance;
         });
 
-        header.Cameras = EncodeTable<CpkgTemplateCamera>(encoder, layout, TemplateTable::Cameras, [&](const TemplateEntry &entry, CpkgTemplateCamera *pCamera)
+        header.Cameras = EncodeTable<CpkgModelCamera>(encoder, layout, ModelTable::Cameras, [&](const ModelEntry &entry, CpkgModelCamera *pCamera)
         {
             const SourceCamera &camera = SourceOf<SourceCamera>(entry);
             pCamera->NodeIndex = entry.Reference;
@@ -444,23 +444,23 @@ private:
             pCamera->ExposureStops = camera.ExposureStops.value_or(pCamera->ExposureStops);
         });
 
-        header.Lights = EncodeTable<CpkgTemplateLight>(encoder, layout, TemplateTable::Lights, [&](const TemplateEntry &entry, CpkgTemplateLight *pLight)
+        header.Lights = EncodeTable<CpkgModelLight>(encoder, layout, ModelTable::Lights, [&](const ModelEntry &entry, CpkgModelLight *pLight)
         {
             EncodeLight(SourceOf<SourceLight>(entry), entry.Reference, pLight);
         });
 
-        header.Clips = EncodeTable<CpkgAnimationClip>(encoder, layout, TemplateTable::Clips, [&](const TemplateEntry &entry, CpkgAnimationClip *pClip)
+        header.Clips = EncodeTable<CpkgAnimationClip>(encoder, layout, ModelTable::Clips, [&](const ModelEntry &entry, CpkgAnimationClip *pClip)
         {
             pClip->Name = EncodeName(encoder, entry);
             pClip->Animation = encoder.AppendText(SourceOf<SourceClip>(entry).Animation.Text);
         });
 
-        return Append(AssetType::WorldObjectTemplate, std::string_view(), encoder, header);
+        return Append(AssetType::Model, std::string_view(), encoder, header);
     }
 
-    static void EncodeLight(const SourceLight &light, int32_t node, CpkgTemplateLight *pLight)
+    static void EncodeLight(const SourceLight &light, int32_t node, CpkgModelLight *pLight)
     {
-        CpkgTemplateLight &header = *pLight;
+        CpkgModelLight &header = *pLight;
         header.NodeIndex = node;
         header.Type = light.Type.value_or(header.Type);
         if (light.Color)

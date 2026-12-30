@@ -2,7 +2,7 @@
 
 A light, a [scene element](XSceneElement.md) whose node gives its position and direction. A directional or spot light shines along its node's forward axis, the first row of the node's global matrix, in the [local basis](../../README.md#coordinate-system-and-local-basis) every node follows.
 
-Inherits [`XSceneElement`](XSceneElement.md). Made on a node by [`XWorldObject::EmplaceLight`](XWorldObject.md#emplacecamera-emplacelight-emplacemeshinstance) from a `LightDesc`, and by instantiating a [world object template](XWorldObjectTemplate.md) that has lights.
+Inherits [`XSceneElement`](XSceneElement.md). Made on a node by [`XWorldObject::EmplaceLight`](XWorldObject.md#emplacecamera-emplacelight-emplacemeshinstance) from a `LightDesc`, and by instantiating a [model](XModel.md) that has lights.
 
 ## Type
 
@@ -49,7 +49,7 @@ Returns the light's type, which is set when the light is created.
 | `SpotInnerAngle`       | 0.785398 (45 deg)  | The full angle, in radians, of a spot light's cone at full intensity        |
 | `SpotOuterAngle`       | 1.047198 (60 deg)  | The full angle, in radians, of a spot light's cone, past which it gives no light |
 
-`LightDesc` holds the light's type, `Point` by default, which stays as made, and the same properties, with the same defaults: [`XWorldObject::EmplaceLight`](XWorldObject.md#emplacecamera-emplacelight-emplacemeshinstance) makes a light from one, and a light of a [template](XAssetLibrary.md#lights) holds one.
+`LightDesc` holds the light's type, `Point` by default, which stays as made, and the same properties, with the same defaults: [`XWorldObject::EmplaceLight`](XWorldObject.md#emplacecamera-emplacelight-emplacemeshinstance) makes a light from one, and a light of a [model](XAssetLibrary.md#lights) holds one.
 
 ```cpp
 enum class LightFlags : uint32_t

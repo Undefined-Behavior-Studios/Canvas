@@ -54,7 +54,7 @@ A source refers to other content in one of two ways, matching the class of what 
 | Refers to | Written as | Built as |
 |---|---|---|
 | A [shared asset](../CanvasPkg/README.md#shared-and-local-assets) or a bundle | A [path](../CanvasPkg/README.md#paths): `asset`, `bundle/asset`, or `package/bundle/asset`; `bundle` or `package/bundle` | The same path, unchanged |
-| An entry of the bundle's [template](../CanvasPkg/README.md#cpkgworldobjecttemplatedata-assettypeworldobjecttemplate) (a node or placement) | Its name | Its index in its table |
+| An entry of the bundle's [model](../CanvasPkg/README.md#cpkgmodeldata-assettypemodel) (a node or placement) | Its name | Its index in its table |
 
 A path names another package by the name the source's author uses for it, and the [project](../CanvasProject/README.md#package-names) that lists the package resolves that name to one of its packages. A reference by name requires its target to be named.
 
@@ -97,14 +97,14 @@ A bundle is an object with a `name` and any of these members:
 | `meshes` | Map of name to [mesh](#meshes) | `MeshData` |
 | `animations` | Map of name to [animation](#animations) | `Animation` |
 | `skyboxes` | Map of name to [skybox](#skyboxes) | `Skybox` |
-| `nodes` | Array of root [nodes](#nodes) | [Template](../CanvasPkg/README.md#cpkgworldobjecttemplatedata-assettypeworldobjecttemplate) `Nodes` entries and their attachments |
+| `nodes` | Array of root [nodes](#nodes) | [Model](../CanvasPkg/README.md#cpkgmodeldata-assettypemodel) `Nodes` entries and their attachments |
 | `placements` | Array of [placements](#placements) relative to the instance transform | `Placements` entries with `NodeIndex = -1` |
 | `meshFields` | Array of [mesh fields](#mesh-fields) relative to the instance transform | `MeshFields` entries with `NodeIndex = -1` |
 | `clips` | Map of name to [animation clip](#animation-clips) | `Clips` entries |
 | `world` | A [world](#worlds) | `WorldSettings` |
 | `imports` | Array of [imports](#imports) | The assets each import builds |
 
-Each map key is the name of the asset or clip it builds. A bundle with a `nodes`, `placements`, `meshFields`, or `clips` member, or an import that builds nodes, builds a `WorldObjectTemplate` asset. A bundle with a `world` member is a world bundle.
+Each map key is the name of the asset or clip it builds. A bundle with a `nodes`, `placements`, `meshFields`, or `clips` member, or an import that builds nodes, builds a `Model` asset. A bundle with a `world` member is a world bundle.
 
 The build appends a bundle's assets in CanvasPkg's [canonical order](../CanvasPkg/README.md#append-order), type by type, and the assets of one type in source order. It appends the hierarchy assets in pre-order: the trees of `nodes` and then the bundle's `placements`, where each node is followed by its placements and its children, and each placement by the placements that attach into its nested instance. Each kind of attachment follows the order of the nodes it attaches to, and the bundle's own `meshFields` follow those attached to nodes.
 
@@ -217,11 +217,11 @@ A track in an animation builds one CanvasPkg [animation track](../CanvasPkg/READ
 | `orientation` | Identity | `Orientation`, a rotation |
 | `intensity` | `1` | `Intensity` |
 
-## Templates
+## Models
 
 ### Nodes
 
-`nodes` is a tree: each node may hold `children`, and the tree is flattened into the template's `Nodes`, parents before children, with `ParentIndex` links. A root node has `ParentIndex = -1`.
+`nodes` is a tree: each node may hold `children`, and the tree is flattened into the model's `Nodes`, parents before children, with `ParentIndex` links. A root node has `ParentIndex = -1`.
 
 ```json
 "nodes": [
@@ -487,7 +487,7 @@ An edit of a bone adds content to the bone's node, as the example's `Hand_R_Grip
 The schema checks each file's shape. A package source is also valid only when it satisfies these rules, which the build checks and reports with the file and location of the content that breaks them:
 
 - **Files.** Every named file exists and is readable. Each bundle file is included once.
-- **Names.** Bundle names are unique within the package. Asset names and the names of template entries are unique within their bundle (see [Names and References](#names-and-references)).
+- **Names.** Bundle names are unique within the package. Asset names and the names of model entries are unique within their bundle (see [Names and References](#names-and-references)).
 - **References by name.** Each refers to an existing node or placement of the same bundle, of the kind the field requires: an `activeCamera` node has a `camera`, and an import's `parent` is a node that import does not build. A placement's `node` is a nested node path: each name but the last names a placement of the bundle reached so far, and the last names a node of the last bundle reached. The build checks the paths that reach only bundles of this package; the others resolve when the content loads.
 - **Bones and animated nodes.** Each bone of a mesh instance's skinned mesh names a node of the bundle. A track of the animation a clip plays whose node names no node of the bundle is reported as a warning and left out of the clip; a name that names something else of the bundle, such as a placement, is an error. The build checks the names of the meshes and animations in this package; those of another package resolve when the content loads. A mesh's bone names are unique.
 - **Tracks.** `times` is nondecreasing, and `values`, an `interpolation` array, and `tangents` hold the number of entries its keys and `property` call for (see [Animation Tracks](../CanvasPkg/README.md#animation-tracks)). The effective mobility of each node that a clip's animation animates is `"movable"`, with the bundle's instance counting as `"static"`. An animation animates each node property at most once, and its `duration` is at least 0.

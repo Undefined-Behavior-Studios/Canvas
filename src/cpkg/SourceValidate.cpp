@@ -33,15 +33,15 @@ const char *AssetTypeNoun(AssetType type)
     }
 }
 
-// What a template entry of table is, with its article, such as "a node", for a diagnostic.
-const char *EntryNoun(TemplateTable table)
+// What a model entry of table is, with its article, such as "a node", for a diagnostic.
+const char *EntryNoun(ModelTable table)
 {
     switch (table)
     {
-    case TemplateTable::Nodes: return "a node";
-    case TemplateTable::Placements: return "a placement";
-    case TemplateTable::MeshFields: return "a mesh field";
-    case TemplateTable::Clips: return "a clip";
+    case ModelTable::Nodes: return "a node";
+    case ModelTable::Placements: return "a placement";
+    case ModelTable::MeshFields: return "a mesh field";
+    case ModelTable::Clips: return "a clip";
     default: return "an entry";
     }
 }
@@ -172,9 +172,9 @@ private:
         add(bundle.Meshes);
         add(bundle.Animations);
         add(bundle.Skyboxes);
-        for (const std::vector<TemplateEntry> &table : layout.GetTables())
+        for (const std::vector<ModelEntry> &table : layout.GetTables())
         {
-            for (const TemplateEntry &entry : table)
+            for (const ModelEntry &entry : table)
             {
                 if (entry.pName)
                     names.push_back(entry.pName);
@@ -331,15 +331,15 @@ private:
     }
 
     // Reports a name that does not name a node of the bundle. Returns the node, or null.
-    const TemplateEntry *CheckNodeName(const CBundleLayout &layout, const SourceString &name)
+    const ModelEntry *CheckNodeName(const CBundleLayout &layout, const SourceString &name)
     {
-        const TemplateEntry *pNamed = layout.FindNamed(name.Text);
+        const ModelEntry *pNamed = layout.FindNamed(name.Text);
         if (!pNamed)
         {
             Error(name.Where, "the bundle has no node " + Quoted(name.Text));
             return nullptr;
         }
-        if (pNamed->Table != TemplateTable::Nodes)
+        if (pNamed->Table != ModelTable::Nodes)
         {
             Error(name.Where, Quoted(name.Text) + " is " + EntryNoun(pNamed->Table) + ", not a node");
             return nullptr;
@@ -365,7 +365,7 @@ private:
             CheckAnimation(animation.Value);
         for (const auto &skybox : bundle.Skyboxes)
             CheckSkybox(bundle, skybox.Value);
-        CheckTemplate(bundleIndex, layout);
+        CheckModel(bundleIndex, layout);
         if (bundle.World)
             CheckWorld(bundle, layout, *bundle.World);
     }
@@ -684,23 +684,23 @@ private:
     //--------------------------------------------------------------------------------------------
     // Bundle structure
 
-    void CheckTemplate(size_t bundleIndex, const CBundleLayout &layout)
+    void CheckModel(size_t bundleIndex, const CBundleLayout &layout)
     {
         const SourceBundle &bundle = m_Package.Bundles[bundleIndex];
-        for (const TemplateEntry &node : layout.GetTable(TemplateTable::Nodes))
+        for (const ModelEntry &node : layout.GetTable(ModelTable::Nodes))
             CheckTransform(std::get<const SourceNode *>(node.pSource)->Transform);
-        for (const TemplateEntry &placement : layout.GetTable(TemplateTable::Placements))
+        for (const ModelEntry &placement : layout.GetTable(ModelTable::Placements))
             CheckPlacement(bundleIndex, layout, placement);
-        for (const TemplateEntry &instance : layout.GetTable(TemplateTable::MeshInstances))
+        for (const ModelEntry &instance : layout.GetTable(ModelTable::MeshInstances))
             CheckMeshInstance(bundle, layout, *std::get<const SourceMeshInstance *>(instance.pSource));
-        for (const TemplateEntry &entry : layout.GetTable(TemplateTable::MeshFields))
+        for (const ModelEntry &entry : layout.GetTable(ModelTable::MeshFields))
         {
             const SourceMeshField &field = *std::get<const SourceMeshField *>(entry.pSource);
             CheckAssetPath(bundle, field.Mesh, AssetType::MeshData);
             for (const SourceTransform &transform : field.Transforms)
                 CheckTransform(transform);
         }
-        for (const TemplateEntry &clip : layout.GetTable(TemplateTable::Clips))
+        for (const ModelEntry &clip : layout.GetTable(ModelTable::Clips))
             CheckClip(bundleIndex, layout, *std::get<const SourceClip *>(clip.pSource));
     }
 
@@ -732,12 +732,12 @@ private:
         return pBundle;
     }
 
-    void CheckPlacement(size_t bundleIndex, const CBundleLayout &layout, const TemplateEntry &entry)
+    void CheckPlacement(size_t bundleIndex, const CBundleLayout &layout, const ModelEntry &entry)
     {
         const SourcePlacement &placement = *std::get<const SourcePlacement *>(entry.pSource);
         CheckTransform(placement.Transform);
         if (placement.Node)
-            CheckTargetNode(*std::get<const SourcePlacement *>(layout.GetEntry(TemplateTable::Placements, entry.Reference).pSource), *placement.Node);
+            CheckTargetNode(*std::get<const SourcePlacement *>(layout.GetEntry(ModelTable::Placements, entry.Reference).pSource), *placement.Node);
         const SourceBundle *pPlaced = CheckBundlePath(placement.Bundle);
         if (!pPlaced)
             return;
@@ -763,9 +763,9 @@ private:
                 return;     // in another package, or reported at the placement's bundle
             const CBundleLayout &layout = m_Layouts[size_t(pBundle - m_Package.Bundles.data())];
             const bool last = i + 1 == names.size();
-            const TemplateTable expected = last ? TemplateTable::Nodes : TemplateTable::Placements;
+            const ModelTable expected = last ? ModelTable::Nodes : ModelTable::Placements;
             const std::string name = Quoted(std::string(names[i]));
-            const TemplateEntry *pNamed = layout.FindNamed(names[i]);
+            const ModelEntry *pNamed = layout.FindNamed(names[i]);
             if (!pNamed)
             {
                 Error(path.Where, "the bundle " + Quoted(pBundle->Name.Text) + " has no " + (last ? "node " : "placement ") + name);
@@ -797,10 +797,10 @@ private:
     // animation's track, or null after reporting at where, the reference to that asset. An
     // animation's node that names nothing of the bundle is a warning: the clip leaves out its
     // tracks.
-    const TemplateEntry *CheckBoundNode(const CBundleLayout &layout, const SourceString &name, const SourceLocation &where, bool bone)
+    const ModelEntry *CheckBoundNode(const CBundleLayout &layout, const SourceString &name, const SourceLocation &where, bool bone)
     {
-        const TemplateEntry *pNamed = layout.FindNamed(name.Text);
-        if (pNamed && pNamed->Table == TemplateTable::Nodes)
+        const ModelEntry *pNamed = layout.FindNamed(name.Text);
+        if (pNamed && pNamed->Table == ModelTable::Nodes)
             return pNamed;
         const std::string named = std::string(bone ? "the mesh's bone " : "the animation's node ") + Quoted(name.Text);
         if (!pNamed && bone)
@@ -824,7 +824,7 @@ private:
         {
             if (!checked.insert(track.Node.Text).second)
                 continue;
-            const TemplateEntry *pNode = CheckBoundNode(layout, track.Node, clip.Animation.Where, false);
+            const ModelEntry *pNode = CheckBoundNode(layout, track.Node, clip.Animation.Where, false);
             if (pNode && !IsMovable(bundleIndex, pNode->Index))
                 Error(clip.Animation.Where, "the animation animates " + Quoted(track.Node.Text) + ", whose effective mobility is not \"movable\"");
         }
@@ -835,9 +835,9 @@ private:
     bool IsMovable(size_t bundleIndex, int32_t node) const
     {
         const CBundleLayout &layout = m_Layouts[bundleIndex];
-        for (int32_t at = node; at != -1; at = layout.GetEntry(TemplateTable::Nodes, at).Reference)
+        for (int32_t at = node; at != -1; at = layout.GetEntry(ModelTable::Nodes, at).Reference)
         {
-            if (std::get<const SourceNode *>(layout.GetEntry(TemplateTable::Nodes, at).pSource)->Mobility == Canvas::CpkgMobility::Movable)
+            if (std::get<const SourceNode *>(layout.GetEntry(ModelTable::Nodes, at).pSource)->Mobility == Canvas::CpkgMobility::Movable)
                 return true;
         }
         return false;
@@ -860,7 +860,7 @@ private:
         }
         if (world.ActiveCamera)
         {
-            const TemplateEntry *pNode = CheckNodeName(layout, *world.ActiveCamera);
+            const ModelEntry *pNode = CheckNodeName(layout, *world.ActiveCamera);
             if (pNode && layout.CameraOf(pNode->Index) == -1)
                 Error(world.ActiveCamera->Where, "the node " + Quoted(world.ActiveCamera->Text) + " has no \"camera\"");
         }
@@ -873,7 +873,7 @@ private:
     std::vector<size_t> PlacedBundles(const CBundleLayout &layout) const
     {
         std::vector<size_t> placed;
-        for (const TemplateEntry &placement : layout.GetTable(TemplateTable::Placements))
+        for (const ModelEntry &placement : layout.GetTable(ModelTable::Placements))
         {
             bool otherPackage = false;
             const SourceBundle *pPlaced = m_Lookup.ResolveBundlePath(std::get<const SourcePlacement *>(placement.pSource)->Bundle.Text, &otherPackage);

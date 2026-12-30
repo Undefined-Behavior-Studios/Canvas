@@ -65,8 +65,8 @@ private:
     const SourcePackage &m_Package;
 };
 
-// The tables of a bundle's template, in CpkgWorldObjectTemplateData's order.
-enum class TemplateTable
+// The tables of a bundle's model, in CpkgModelData's order.
+enum class ModelTable
 {
     Nodes,
     Placements,
@@ -78,13 +78,13 @@ enum class TemplateTable
     Count,
 };
 
-// One entry of a table of a bundle's template.
-struct TemplateEntry
+// One entry of a table of a bundle's model.
+struct ModelEntry
 {
     using Source = std::variant<const SourceNode *, const SourcePlacement *, const SourceMeshInstance *,
         const SourceMeshField *, const SourceCamera *, const SourceLight *, const SourceClip *>;
 
-    TemplateTable Table = TemplateTable::Nodes;
+    ModelTable Table = ModelTable::Nodes;
     Source pSource;                         // the source it builds from
     const SourceString *pName = nullptr;    // null when unnamed
     int32_t Index = -1;                     // its index in its table
@@ -95,30 +95,30 @@ struct TemplateEntry
     int32_t Reference = -1;
 };
 
-// The Resolve stage for one bundle's template: places its entries in their tables, in the
+// The Resolve stage for one bundle's model: places its entries in their tables, in the
 // order PackageSource.md defines, and resolves the names they refer to each other by. Validate
 // uses it to check references by name, and Write to encode them.
 class CBundleLayout
 {
 public:
-    using Tables = std::array<std::vector<TemplateEntry>, size_t(TemplateTable::Count)>;
+    using Tables = std::array<std::vector<ModelEntry>, size_t(ModelTable::Count)>;
 
     explicit CBundleLayout(const SourceBundle &bundle);
 
     const SourceBundle &GetBundle() const { return m_Bundle; }
 
-    // The template's tables, each in its order, indexed by TemplateTable.
+    // The model's tables, each in its order, indexed by ModelTable.
     const Tables &GetTables() const { return m_Tables; }
-    const std::vector<TemplateEntry> &GetTable(TemplateTable table) const { return m_Tables[size_t(table)]; }
+    const std::vector<ModelEntry> &GetTable(ModelTable table) const { return m_Tables[size_t(table)]; }
 
     // The entry at index of table.
-    const TemplateEntry &GetEntry(TemplateTable table, int32_t index) const { return GetTable(table)[size_t(index)]; }
+    const ModelEntry &GetEntry(ModelTable table, int32_t index) const { return GetTable(table)[size_t(index)]; }
 
-    // Whether the bundle has a template: an entry in any of its tables.
-    bool HasTemplate() const;
+    // Whether the bundle has a model: an entry in any of its tables.
+    bool HasModel() const;
 
     // The entry named name, or null.
-    const TemplateEntry *FindNamed(std::string_view name) const;
+    const ModelEntry *FindNamed(std::string_view name) const;
 
     // The index of the camera attached to the node at index node, or -1.
     int32_t CameraOf(int32_t node) const;
@@ -130,8 +130,8 @@ private:
         const SourceAttachments *pAttachments;
     };
 
-    TemplateEntry &Add(TemplateTable table, TemplateEntry::Source pSource, const SourceString *pName, int32_t reference);
-    TemplateEntry &Add(TemplateTable table, TemplateEntry::Source pSource, const std::optional<SourceString> &name, int32_t reference);
+    ModelEntry &Add(ModelTable table, ModelEntry::Source pSource, const SourceString *pName, int32_t reference);
+    ModelEntry &Add(ModelTable table, ModelEntry::Source pSource, const std::optional<SourceString> &name, int32_t reference);
     void AddNode(const SourceNode &node, int32_t parent);
     void AddAttachments(int32_t node, const SourceAttachments &attachments);
     void AddPlacement(const SourcePlacement &placement, int32_t reference);
@@ -139,7 +139,7 @@ private:
     const SourceBundle &m_Bundle;
     Tables m_Tables;
     std::vector<Owner> m_Owners;            // in node order
-    std::unordered_map<std::string_view, std::pair<TemplateTable, int32_t>> m_Names;
+    std::unordered_map<std::string_view, std::pair<ModelTable, int32_t>> m_Names;
 };
 
 // The Expand stage: builds each import's content with ExpandImports, then reads the header

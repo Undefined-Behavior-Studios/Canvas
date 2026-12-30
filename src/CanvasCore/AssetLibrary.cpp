@@ -5,21 +5,21 @@
 #include "pch.h"
 
 #include "AssetLibrary.h"
-#include "WorldObjectTemplate.h"
+#include "Model.h"
 
 namespace Canvas
 {
 
 //------------------------------------------------------------------------------------------------
-GEMMETHODIMP CAssetLibrary::CreateWorldObjectTemplate(const WorldObjectTemplateDesc &desc, const char *name,
-    XWorldObjectTemplate **ppTemplate)
+GEMMETHODIMP CAssetLibrary::CreateModel(const ModelDesc &desc, const char *name,
+    XModel **ppModel)
 {
-    CFunctionSentinel sentinel("XAssetLibrary::CreateWorldObjectTemplate", m_pEngine->GetLogger());
+    CFunctionSentinel sentinel("XAssetLibrary::CreateModel", m_pEngine->GetLogger());
 
-    if (!ppTemplate)
+    if (!ppModel)
         return Gem::Result::BadPointer;
 
-    return CWorldObjectTemplate::Create(m_pEngine, desc, name, ppTemplate);
+    return CModel::Create(m_pEngine, desc, name, ppModel);
 }
 
 }

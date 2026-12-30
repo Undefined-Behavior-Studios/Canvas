@@ -324,7 +324,7 @@ struct ArrayFile
     std::string Bytes;
 };
 
-// An entry of the bundle's template, and what attaches to it when it is a node.
+// An entry of the bundle's model, and what attaches to it when it is a node.
 struct Local
 {
     std::string Name;               // for a node, its name
@@ -360,10 +360,10 @@ public:
 
         for (m_Asset = 0; m_Asset < m_Bundle.Assets.size(); ++m_Asset)
             Each(&CBundleUnpacker::Place);
-        if (m_Template != -1)
+        if (m_Model != -1)
         {
-            m_Asset = size_t(m_Template);
-            Each(&CBundleUnpacker::Template);
+            m_Asset = size_t(m_Model);
+            Each(&CBundleUnpacker::Model);
         }
         for (m_Asset = 0; m_Asset < m_Bundle.Assets.size(); ++m_Asset)
             Each(&CBundleUnpacker::Decode);
@@ -378,7 +378,7 @@ public:
 private:
     const PackageAsset &Asset() const { return m_Bundle.Assets[m_Asset]; }
 
-    // Reports a problem of the current asset, or of the template entry being decoded.
+    // Reports a problem of the current asset, or of the model entry being decoded.
     void Problem(std::string message)
     {
         m_Problems.Add(m_BundleIndex, uint32_t(m_Asset), m_Entry.empty() ? std::move(message) : m_Entry + ": " + message);
@@ -416,7 +416,7 @@ private:
     }
 
     //--------------------------------------------------------------------------------------------
-    // Finds the bundle's template and world, and checks the names of its assets.
+    // Finds the bundle's model and world, and checks the names of its assets.
 
     void Place()
     {
@@ -437,10 +437,10 @@ private:
                 Problem("it is unnamed, and a source names it by its key");
             return;
 
-        case AssetType::WorldObjectTemplate:
-            if (m_Template != -1)
-                Problem("the bundle has another WorldObjectTemplate, and a source builds one");
-            m_Template = index;
+        case AssetType::Model:
+            if (m_Model != -1)
+                Problem("the bundle has another Model, and a source builds one");
+            m_Model = index;
             break;
 
         case AssetType::WorldSettings:
@@ -458,7 +458,7 @@ private:
     }
 
     //--------------------------------------------------------------------------------------------
-    // Decodes the bundle's template: each entry's source, and where the source holds it.
+    // Decodes the bundle's model: each entry's source, and where the source holds it.
 
     // Begins the entry at index of the table named pTable: its problems name it.
     void BeginEntry(const char *pTable, size_t index)
@@ -467,7 +467,7 @@ private:
     }
 
     // The name of an entry, which a source writes as its "name".
-    std::string EntryName(const CView<CpkgWorldObjectTemplateData> &view, const CpkgSpan<char> &span)
+    std::string EntryName(const CView<CpkgModelData> &view, const CpkgSpan<char> &span)
     {
         std::string name = view.Text(span);
         if (name.starts_with('$'))
@@ -475,17 +475,17 @@ private:
         return name;
     }
 
-    void Template()
+    void Model()
     {
-        const CView<CpkgWorldObjectTemplateData> view(Asset().Payload);
-        const CpkgWorldObjectTemplateData &objectTemplate = view.Header();
-        const std::span<const CpkgTemplateNode> nodes = view.Elements(objectTemplate.Nodes);
-        const std::span<const CpkgPlacement> placements = view.Elements(objectTemplate.Placements);
-        const std::span<const CpkgTemplateMeshInstance> instances = view.Elements(objectTemplate.MeshInstances);
-        const std::span<const CpkgMeshField> fields = view.Elements(objectTemplate.MeshFields);
-        const std::span<const CpkgTemplateCamera> cameras = view.Elements(objectTemplate.Cameras);
-        const std::span<const CpkgTemplateLight> lights = view.Elements(objectTemplate.Lights);
-        const std::span<const CpkgAnimationClip> clips = view.Elements(objectTemplate.Clips);
+        const CView<CpkgModelData> view(Asset().Payload);
+        const CpkgModelData &model = view.Header();
+        const std::span<const CpkgModelNode> nodes = view.Elements(model.Nodes);
+        const std::span<const CpkgPlacement> placements = view.Elements(model.Placements);
+        const std::span<const CpkgModelMeshInstance> instances = view.Elements(model.MeshInstances);
+        const std::span<const CpkgMeshField> fields = view.Elements(model.MeshFields);
+        const std::span<const CpkgModelCamera> cameras = view.Elements(model.Cameras);
+        const std::span<const CpkgModelLight> lights = view.Elements(model.Lights);
+        const std::span<const CpkgAnimationClip> clips = view.Elements(model.Clips);
         m_Nodes.resize(nodes.size());
         m_Placements.resize(placements.size());
         m_MeshInstances.resize(instances.size());
@@ -496,7 +496,7 @@ private:
         for (size_t i = 0; i < nodes.size(); ++i)
         {
             BeginEntry("Nodes", i);
-            const CpkgTemplateNode &node = nodes[i];
+            const CpkgModelNode &node = nodes[i];
             Local &entry = m_Nodes[i];
             entry.Name = EntryName(view, node.Name);
             entry.Object = Node(entry.Name, node);
@@ -1042,7 +1042,7 @@ private:
         return json;
     }
 
-    Json Node(const std::string &name, const CpkgTemplateNode &node)
+    Json Node(const std::string &name, const CpkgModelNode &node)
     {
         Json json = Json::object();
         if (!name.empty())
@@ -1052,7 +1052,7 @@ private:
         return json;
     }
 
-    Json Placement(const CView<CpkgWorldObjectTemplateData> &view, const std::string &name, const CpkgPlacement &placement)
+    Json Placement(const CView<CpkgModelData> &view, const std::string &name, const CpkgPlacement &placement)
     {
         Json json = Json::object();
         if (!name.empty())
@@ -1065,14 +1065,14 @@ private:
         return json;
     }
 
-    Json MeshInstance(const CView<CpkgWorldObjectTemplateData> &view, const CpkgTemplateMeshInstance &instance)
+    Json MeshInstance(const CView<CpkgModelData> &view, const CpkgModelMeshInstance &instance)
     {
         Json json = Json::object();
         json["mesh"] = view.Text(instance.MeshData);
         return json;
     }
 
-    Json MeshField(const CView<CpkgWorldObjectTemplateData> &view, const std::string &name, const CpkgMeshField &field)
+    Json MeshField(const CView<CpkgModelData> &view, const std::string &name, const CpkgMeshField &field)
     {
         Json json = Json::object();
         if (!name.empty())
@@ -1087,9 +1087,9 @@ private:
         return json;
     }
 
-    Json Camera(const CpkgTemplateCamera &camera)
+    Json Camera(const CpkgModelCamera &camera)
     {
-        const CpkgTemplateCamera defaults;
+        const CpkgModelCamera defaults;
         Json json = Json::object();
         auto field = [&](const char *pKey, float value, float defaultValue)
         {
@@ -1103,9 +1103,9 @@ private:
         return json;
     }
 
-    Json Light(const CpkgTemplateLight &light)
+    Json Light(const CpkgModelLight &light)
     {
-        const CpkgTemplateLight defaults;
+        const CpkgModelLight defaults;
         Json json = Json::object();
         auto field = [&](const char *pKey, float value, float defaultValue)
         {
@@ -1285,9 +1285,9 @@ private:
     CProblems &m_Problems;
     CDirectoryNames *m_pNames = nullptr;
     size_t m_Asset = 0;
-    std::string m_Entry;            // the template entry being decoded, such as "Nodes[2]"; empty otherwise
+    std::string m_Entry;            // the model entry being decoded, such as "Nodes[2]"; empty otherwise
 
-    // The template's tables, and what the bundle itself holds.
+    // The model's tables, and what the bundle itself holds.
     std::vector<Local> m_Nodes;
     std::vector<Local> m_Placements;
     std::vector<Local> m_MeshInstances;
@@ -1297,7 +1297,7 @@ private:
     std::vector<int32_t> m_RootNodes;
     std::vector<int32_t> m_BundlePlacements;
     std::vector<int32_t> m_BundleMeshFields;
-    int32_t m_Template = -1;
+    int32_t m_Model = -1;
     int32_t m_World = -1;
 
     Json m_Images = Json::object();

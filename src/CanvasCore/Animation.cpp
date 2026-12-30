@@ -12,6 +12,29 @@
 namespace Canvas
 {
 
+namespace
+{
+
+// Overwrite the first n components of out with the packed value at p.
+void LoadValue(const float* p, uint32_t n, Math::FloatVector4& out)
+{
+    for (uint32_t c = 0; c < n; ++c)
+        out[c] = p[c];
+}
+
+// The value of one property of a transform.
+Math::FloatVector4 PropertyOf(const Transform& transform, TransformProperty property)
+{
+    switch (property)
+    {
+    case TransformProperty::Rotation: return transform.Rotation;
+    case TransformProperty::Scale:    return transform.Scale;
+    default:                          return transform.Translation;
+    }
+}
+
+} // namespace
+
 //================================================================================================
 // CAnimationController - helpers
 //================================================================================================
@@ -41,13 +64,6 @@ Math::FloatQuaternion CAnimationController::Slerp(
     const float s1        = sinf(t * theta0) / sinTheta0;
 
     return Math::FloatQuaternion(a * s0 + b * s1);
-}
-
-// Overwrite the first n components of out with the packed value at p.
-static void LoadValue(const float* p, uint32_t n, Math::FloatVector4& out)
-{
-    for (uint32_t c = 0; c < n; ++c)
-        out[c] = p[c];
 }
 
 // Evaluate a track at time t into the components of out that its value type has.
@@ -134,17 +150,6 @@ void CAnimationController::BoundTransform::Set(const Transform &transform) const
     pObject->SetNodeTransform(Node, transform);
 }
 
-// The value of one property of a transform.
-static Math::FloatVector4 PropertyOf(const Transform& transform, TransformProperty property)
-{
-    switch (property)
-    {
-    case TransformProperty::Rotation: return transform.Rotation;
-    case TransformProperty::Scale:    return transform.Scale;
-    default:                          return transform.Translation;
-    }
-}
-
 Math::FloatVector4 CAnimationController::ReadTarget(size_t i) const
 {
     const BoundTarget& target = m_Targets[i];
@@ -155,7 +160,7 @@ Math::FloatVector4 CAnimationController::ReadTarget(size_t i) const
 
 void CAnimationController::EvaluateClipPose(const CAnimationClip& clip, float t)
 {
-    m_Pose = m_BindValues;
+    m_Pose = m_RestValues;
     for (size_t ti = 0; ti < clip.Tracks.size(); ++ti)
         EvaluateTrack(clip.Tracks[ti], t, m_Pose[clip.TrackTargets[ti]]);
 }
@@ -212,27 +217,27 @@ void CAnimationController::ApplyBlendedPose(float weight)
 }
 
 //================================================================================================
-// BuildFromTemplate
+// BuildFromModel
 //================================================================================================
 
-void CAnimationController::BuildFromTemplate(
-    XWorldObjectTemplate* pTemplate,
+void CAnimationController::BuildFromModel(
+    XModel* pModel,
     const std::vector<AnimTarget>& targets,
     const std::vector<CAnimationClip>& clipDefs,
     CWorldObject* pObject)
 {
-    m_pTemplate = pTemplate;     // keep the shared clip data alive for the controller's lifetime
+    m_pModel = pModel;     // keep the shared clip data alive for the controller's lifetime
     m_pClipDefs = &clipDefs;
     m_Transforms.clear();
     m_Targets.clear();
-    m_BindValues.clear();
+    m_RestValues.clear();
     m_BlendFromPose.clear();
 
-    // One bound transform per node any target writes, keyed by template node.
+    // One bound transform per node any target writes, keyed by model node.
     std::unordered_map<uint32_t, uint32_t> transformSlots;
 
     m_Targets.reserve(targets.size());
-    m_BindValues.reserve(targets.size());
+    m_RestValues.reserve(targets.size());
     for (const AnimTarget& def : targets)
     {
         BoundTarget target;
@@ -241,7 +246,7 @@ void CAnimationController::BuildFromTemplate(
         if (def.Type == AnimationTargetType::Value)
         {
             m_Targets.push_back(target);
-            m_BindValues.push_back(Math::FloatVector4(0.0f, 0.0f, 0.0f, 0.0f));
+            m_RestValues.push_back(Math::FloatVector4(0.0f, 0.0f, 0.0f, 0.0f));
             continue;
         }
 
@@ -257,17 +262,17 @@ void CAnimationController::BuildFromTemplate(
         target.Transform = it->second;
         target.Property  = TargetProperty(def.Type);
         m_Targets.push_back(target);
-        m_BindValues.push_back(PropertyOf(m_Transforms[target.Transform].Get(), target.Property));
+        m_RestValues.push_back(PropertyOf(m_Transforms[target.Transform].Get(), target.Property));
     }
 
     m_TransformScratch.resize(m_Transforms.size());
-    m_Values = m_BindValues;
-    m_Pose   = m_BindValues;
+    m_Values = m_RestValues;
+    m_Pose   = m_RestValues;
 
     m_ActiveClipIndex = 0;
     m_Time            = 0.0f;
     m_IsPlaying       = false;
-    m_InBindPose      = true;
+    m_InRestPose      = true;
 }
 
 //================================================================================================
@@ -313,7 +318,7 @@ GEMMETHODIMP CAnimationController::Play(uint32_t clipIndex, float blendDuration)
     m_ActiveClipIndex = clipIndex;
     m_Time            = 0.0f;
     m_IsPlaying       = true;
-    m_InBindPose      = false;
+    m_InRestPose      = false;
     return Gem::Result::Success;
 }
 
@@ -335,9 +340,9 @@ GEMMETHODIMP_(void) CAnimationController::Stop()
 
 GEMMETHODIMP_(void) CAnimationController::ResetToRestPose()
 {
-    ApplyValues(m_BindValues);
+    ApplyValues(m_RestValues);
     m_IsPlaying     = false;
-    m_InBindPose    = true;
+    m_InRestPose    = true;
     m_BlendFromPose.clear();
     m_BlendDuration = 0.0f;
     m_BlendTime     = 0.0f;

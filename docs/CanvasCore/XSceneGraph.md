@@ -19,14 +19,14 @@ Returns a weak pointer to the world that created the scene graph.
 ### EmplaceWorldObject
 
 ```cpp
-Gem::Result EmplaceWorldObject(XWorldObjectTemplate *pTemplate, const char *name, XWorldObject **ppObject);
+Gem::Result EmplaceWorldObject(XModel *pModel, const char *name, XWorldObject **ppObject);
 ```
 
-Makes a [world object](XWorldObject.md) in this scene graph, which retains it until it deletes it, with a root node, node 0, at the top level, named after the world object. When `pTemplate` is not `nullptr`, the world object is an [instance](../../src/CanvasCore/README.md#instantiation) of the [template](XWorldObjectTemplate.md): its root node is the instance root, its node `i + 1` is template node `i`, with the template's elements on its nodes, and it holds the instance's [animation controller](XAnimationController.md) when the template has animation clips. When `pTemplate` is `nullptr`, it has its root node alone, to which the app [appends nodes](XWorldObject.md#appendnode). The world object is named `name`, or takes `pTemplate`'s name when `name` is `nullptr`. It starts active and [top-level](../../src/CanvasCore/README.md#worlds-and-world-objects), and is in this scene graph until the scene graph deletes it. `ppObject`, which may be `nullptr`, receives a strong reference to it.
+Makes a [world object](XWorldObject.md) in this scene graph, which retains it until it deletes it, with a root node, node 0, at the top level, named after the world object. When `pModel` is not `nullptr`, the world object is an [instance](../../src/CanvasCore/README.md#instantiation) of the [model](XModel.md): its root node is the instance root, its node `i + 1` is model node `i`, with the model's elements on its nodes, and it holds the instance's [animation controller](XAnimationController.md) when the model has animation clips. When `pModel` is `nullptr`, it has its root node alone, to which the app [appends nodes](XWorldObject.md#appendnode). The world object is named `name`, or takes `pModel`'s name when `name` is `nullptr`. It starts active and [top-level](../../src/CanvasCore/README.md#worlds-and-world-objects), and is in this scene graph until the scene graph deletes it. `ppObject`, which may be `nullptr`, receives a strong reference to it.
 
 | Result        | When                                                                                       |
 |---------------|--------------------------------------------------------------------------------------------|
-| `InvalidArg`  | `pTemplate` was created by another engine                                                  |
+| `InvalidArg`  | `pModel` was created by another engine                                                  |
 | `OutOfMemory` | The world object cannot be made                                                            |
 
 On failure, `*ppObject` is `nullptr` when `ppObject` is not `nullptr`.

@@ -2,7 +2,7 @@
 
 A mesh placed in a world: a [scene element](XSceneElement.md) that holds the mesh data the renderer draws at its node. Mesh data, an `XGfxMeshData` the graphics device creates, holds the geometry and materials, and many mesh instances may draw the same mesh data. A skinned mesh instance also has a **skin**, which deforms its geometry with its bones: [nodes](XWorldObject.md#nodes) of its own world object.
 
-Inherits [`XSceneElement`](XSceneElement.md). Made on a node by [`XWorldObject::EmplaceMeshInstance`](XWorldObject.md#emplacecamera-emplacelight-emplacemeshinstance), and by instantiating a [world object template](XWorldObjectTemplate.md) that has meshes, which gives each skinned mesh its skin.
+Inherits [`XSceneElement`](XSceneElement.md). Made on a node by [`XWorldObject::EmplaceMeshInstance`](XWorldObject.md#emplacecamera-emplacelight-emplacemeshinstance), and by instantiating a [model](XModel.md) that has meshes, which gives each skinned mesh its skin.
 
 ## Mesh Data
 

@@ -85,7 +85,7 @@ inline Gem::Result CreateTestWorld(Canvas::XEngine *pEngine, Canvas::XWorld **pp
     return result;
 }
 
-// Shared helper: makes a world object with no template in pWorld, named name, at the top level,
+// Shared helper: makes a world object with no model in pWorld, named name, at the top level,
 // which the world retains, and returns a weak pointer to it.  Tests build scenery and other
 // content of no world object of their own on its nodes.
 inline Canvas::XWorldObject *EmplaceScene(Canvas::XWorld *pWorld, const char *name = "Scene")

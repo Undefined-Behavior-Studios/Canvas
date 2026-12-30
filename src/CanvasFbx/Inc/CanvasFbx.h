@@ -304,17 +304,17 @@ CANVASFBX_API Gem::Result ImportScene(
 );
 
 //================================================================================================
-// BuildWorldObjectTemplate - convert an ImportedScene into a world object template
+// BuildModel - convert an ImportedScene into a model
 //
-// Creates an XWorldObjectTemplate, with the engine's asset library, containing
+// Creates an XModel, with the engine's asset library, containing
 // mesh data, materials, and textures on the engine's graphics device, lights,
 // cameras, and the imported hierarchy.  The caller supplies a texture-loading
 // callback because image decoding is platform-specific (e.g. WIC on Windows,
 // stb_image elsewhere).
 //
-// Every imported node, bones included, becomes one template node, parents first.  A
-// skinned mesh's skin names its bones' template nodes, and an imported node's tracks
-// animate its template node.
+// Every imported node, bones included, becomes one model node, parents first.  A
+// skinned mesh's skin names its bones' model nodes, and an imported node's tracks
+// animate its model node.
 //
 // Behaviour on malformed data:
 //   - Out-of-range material / mesh / light / camera / parent indices are
@@ -324,11 +324,11 @@ CANVASFBX_API Gem::Result ImportScene(
 //     unskinned.  A skinned mesh carried by several nodes is skinned on the
 //     first and draws unskinned on the others.
 //   - A scene with no meshes is valid; cameras, lights, and nodes are still
-//     built into the template.
+//     built into the model.
 //
 // Returns Gem::Result::Success on success, and Gem::Result::InvalidArg for an engine with no
-// graphics device.  On failure *ppTemplate is set to nullptr.  XWorld::EmplaceWorldObject
-// makes an instance of the template in a world.
+// graphics device.  On failure *ppModel is set to nullptr.  XWorld::EmplaceWorldObject
+// makes an instance of the model in a world.
 //================================================================================================
 
 //------------------------------------------------------------------------------------------------
@@ -344,20 +344,20 @@ using TextureLoadFn = std::function<bool(
     Canvas::XGfxSurface **ppSurface)>;
 
 //------------------------------------------------------------------------------------------------
-// Options for BuildWorldObjectTemplate
+// Options for BuildModel
 //------------------------------------------------------------------------------------------------
-struct BuildTemplateOptions
+struct BuildModelOptions
 {
     TextureLoadFn       TextureLoader;              // optional; null -> textures are not loaded
-    const char         *pTemplateName   = nullptr;  // optional; the template's name (nullptr -> "ImportedTemplate")
+    const char         *pModelName   = nullptr;  // optional; the model's name (nullptr -> "ImportedModel")
     Canvas::XLogger    *pLogger         = nullptr;  // optional; receives warnings for skipped data
 };
 
-CANVASFBX_API Gem::Result BuildWorldObjectTemplate(
+CANVASFBX_API Gem::Result BuildModel(
     _In_    Canvas::XEngine                 *pEngine,
     _In_    const ImportedScene             &scene,
-    _In_    const BuildTemplateOptions      &options,
-    _Out_   Canvas::XWorldObjectTemplate   **ppTemplate
+    _In_    const BuildModelOptions      &options,
+    _Out_   Canvas::XModel   **ppModel
 );
 
 } // namespace Fbx

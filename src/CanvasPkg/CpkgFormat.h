@@ -24,7 +24,7 @@ constexpr bool CpkgIsKnownAssetType(AssetType type)
     case AssetType::Skybox:
     case AssetType::WorldSettings:
     case AssetType::Animation:
-    case AssetType::WorldObjectTemplate:
+    case AssetType::Model:
         return true;
     default:
         return false;

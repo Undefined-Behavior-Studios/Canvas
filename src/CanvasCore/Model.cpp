@@ -1,10 +1,10 @@
 //================================================================================================
-// WorldObjectTemplate
+// Model
 //================================================================================================
 
 #include "pch.h"
 
-#include "WorldObjectTemplate.h"
+#include "Model.h"
 #include "Animation.h"
 #include "Mesh.h"
 #include "WorldObject.h"
@@ -35,19 +35,19 @@ bool HasArray(const T *p, uint32_t count)
 // blends its bones' palette matrices, so a skinned mesh's bounds are the union of its mesh
 // bounds under its node's global and under each bone's rest palette matrix, the bone's inverse
 // bind matrix times its node's global.
-Math::AABB ComputeBounds(const TemplateContent &content)
+Math::AABB ComputeBounds(const ModelContent &content)
 {
     std::vector<Math::FloatMatrix4x4> globals(content.Nodes.size());
     for (size_t i = 0; i < content.Nodes.size(); ++i)
     {
-        const TemplateNodeData &node = content.Nodes[i];
+        const ModelNodeData &node = content.Nodes[i];
         const Math::FloatMatrix4x4 local = node.LocalTransform.ToMatrix();
         globals[i] = node.ParentIndex == InvalidIndex ? local : local * globals[node.ParentIndex];
     }
 
     Math::AABB bounds;
     bounds.Reset();
-    for (const TemplateMeshData &mesh : content.Meshes)
+    for (const ModelMeshData &mesh : content.Meshes)
     {
         const Math::AABB local = content.MeshData[mesh.MeshDataIndex]->GetLocalBounds();
         if (local.IsEmpty())
@@ -60,7 +60,7 @@ Math::AABB ComputeBounds(const TemplateContent &content)
 }
 
 //------------------------------------------------------------------------------------------------
-// Copies a WorldObjectTemplateDesc into a TemplateContent, table by table, validating each entry
+// Copies a ModelDesc into a ModelContent, table by table, validating each entry
 // against the tables it refers to.  Each method returns the result for the first entry at fault,
 // which it logs.  Tables are copied in an order where every table an entry refers to is copied
 // before it: resources, nodes, the elements on nodes, animation targets, then clips.
@@ -68,24 +68,24 @@ class CContentBuilder
 {
     XLogger *m_pLogger;
     const char *m_Name;
-    const WorldObjectTemplateDesc &m_Desc;
-    TemplateContent &m_Content;
+    const ModelDesc &m_Desc;
+    ModelContent &m_Content;
 
     Gem::Result Fail(Gem::Result result, const char *table, size_t index, const char *problem) const
     {
-        Canvas::LogError(m_pLogger, "XAssetLibrary::CreateWorldObjectTemplate: template '%s': %s %zu %s",
+        Canvas::LogError(m_pLogger, "XAssetLibrary::CreateModel: model '%s': %s %zu %s",
             m_Name, table, index, problem);
         return result;
     }
 
     Gem::Result FailTable(const char *table) const
     {
-        Canvas::LogError(m_pLogger, "XAssetLibrary::CreateWorldObjectTemplate: template '%s': the %s table is nullptr with a nonzero count",
+        Canvas::LogError(m_pLogger, "XAssetLibrary::CreateModel: model '%s': the %s table is nullptr with a nonzero count",
             m_Name, table);
         return Gem::Result::BadPointer;
     }
 
-    // Copies a table of device resources, which are retained by the template.
+    // Copies a table of device resources, which are retained by the model.
     template<class T>
     Gem::Result CopyResources(T *const *ppResources, uint32_t count, const char *table,
         std::vector<Gem::TGemPtr<T>> *pOut) const
@@ -101,7 +101,7 @@ class CContentBuilder
     }
 
 public:
-    CContentBuilder(XLogger *pLogger, const char *name, const WorldObjectTemplateDesc &desc, TemplateContent &content) :
+    CContentBuilder(XLogger *pLogger, const char *name, const ModelDesc &desc, ModelContent &content) :
         m_pLogger(pLogger),
         m_Name(name ? name : ""),
         m_Desc(desc),
@@ -130,7 +130,7 @@ public:
             return FailTable("animation clip");
         if (m_Desc.NodeCount == 0)
         {
-            Canvas::LogError(m_pLogger, "XAssetLibrary::CreateWorldObjectTemplate: template '%s' has no nodes", m_Name);
+            Canvas::LogError(m_pLogger, "XAssetLibrary::CreateModel: model '%s' has no nodes", m_Name);
             return Gem::Result::InvalidArg;
         }
         return Gem::Result::Success;
@@ -151,11 +151,11 @@ public:
         m_Content.Nodes.reserve(m_Desc.NodeCount);
         for (uint32_t i = 0; i < m_Desc.NodeCount; ++i)
         {
-            const TemplateNodeDesc &src = m_Desc.pNodes[i];
+            const ModelNodeDesc &src = m_Desc.pNodes[i];
             if (src.ParentIndex != InvalidIndex && src.ParentIndex >= i)
                 return Fail(Gem::Result::OutOfRange, "node", i, "has a parent that is not an earlier node");
 
-            TemplateNodeData node;
+            ModelNodeData node;
             node.Name           = StringOrEmpty(src.Name);
             node.ParentIndex    = src.ParentIndex;
             node.LocalTransform = src.LocalTransform;
@@ -169,7 +169,7 @@ public:
         m_Content.Meshes.reserve(m_Desc.MeshCount);
         for (uint32_t i = 0; i < m_Desc.MeshCount; ++i)
         {
-            const TemplateMeshDesc &src = m_Desc.pMeshes[i];
+            const ModelMeshDesc &src = m_Desc.pMeshes[i];
             if (src.NodeIndex >= m_Content.Nodes.size())
                 return Fail(Gem::Result::OutOfRange, "mesh", i, "is on a node that does not exist");
             if (src.MeshDataIndex >= m_Content.MeshData.size())
@@ -180,7 +180,7 @@ public:
                 if (src.pBoneNodeIndices[b] >= m_Content.Nodes.size())
                     return Fail(Gem::Result::OutOfRange, "mesh", i, "has a skin bone on a node that does not exist");
 
-            TemplateMeshData mesh;
+            ModelMeshData mesh;
             mesh.Name          = StringOrEmpty(src.Name);
             mesh.NodeIndex     = src.NodeIndex;
             mesh.MeshDataIndex = src.MeshDataIndex;
@@ -199,10 +199,10 @@ public:
         m_Content.Cameras.reserve(m_Desc.CameraCount);
         for (uint32_t i = 0; i < m_Desc.CameraCount; ++i)
         {
-            const TemplateCameraDesc &src = m_Desc.pCameras[i];
+            const ModelCameraDesc &src = m_Desc.pCameras[i];
             if (src.NodeIndex >= m_Content.Nodes.size())
                 return Fail(Gem::Result::OutOfRange, "camera", i, "is on a node that does not exist");
-            TemplateCameraData camera;
+            ModelCameraData camera;
             camera.Name      = StringOrEmpty(src.Name);
             camera.NodeIndex = src.NodeIndex;
             camera.Camera    = src.Camera;
@@ -212,10 +212,10 @@ public:
         m_Content.Lights.reserve(m_Desc.LightCount);
         for (uint32_t i = 0; i < m_Desc.LightCount; ++i)
         {
-            const TemplateLightDesc &src = m_Desc.pLights[i];
+            const ModelLightDesc &src = m_Desc.pLights[i];
             if (src.NodeIndex >= m_Content.Nodes.size())
                 return Fail(Gem::Result::OutOfRange, "light", i, "is on a node that does not exist");
-            TemplateLightData light;
+            ModelLightData light;
             light.Name      = StringOrEmpty(src.Name);
             light.NodeIndex = src.NodeIndex;
             light.Light     = src.Light;
@@ -332,14 +332,14 @@ public:
 } // anonymous namespace
 
 //------------------------------------------------------------------------------------------------
-Gem::Result CWorldObjectTemplate::Create(XEngine *pEngine, const WorldObjectTemplateDesc &desc, const char *name,
-    XWorldObjectTemplate **ppTemplate)
+Gem::Result CModel::Create(XEngine *pEngine, const ModelDesc &desc, const char *name,
+    XModel **ppModel)
 {
-    *ppTemplate = nullptr;
+    *ppModel = nullptr;
 
     try
     {
-        TemplateContent content;
+        ModelContent content;
         CContentBuilder builder(pEngine->GetLogger(), name, desc, content);
         Gem::Result result = builder.CheckTables();
         if (Gem::Succeeded(result))
@@ -359,15 +359,15 @@ Gem::Result CWorldObjectTemplate::Create(XEngine *pEngine, const WorldObjectTemp
 
         content.Bounds = ComputeBounds(content);
 
-        Gem::TGemPtr<CWorldObjectTemplate> pTemplate = new Gem::TGenericImpl<CWorldObjectTemplate>(pEngine, content);
+        Gem::TGemPtr<CModel> pModel = new Gem::TGenericImpl<CModel>(pEngine, content);
         if (name && name[0])
-            pTemplate->SetName(name);
+            pModel->SetName(name);
 
-        result = pTemplate->RegisterWithEngine();
+        result = pModel->RegisterWithEngine();
         if (Gem::Failed(result))
             return result;
 
-        *ppTemplate = pTemplate.Detach();
+        *ppModel = pModel.Detach();
     }
     catch (const std::bad_alloc &)
     {
@@ -377,21 +377,21 @@ Gem::Result CWorldObjectTemplate::Create(XEngine *pEngine, const WorldObjectTemp
 }
 
 //------------------------------------------------------------------------------------------------
-Gem::Result CWorldObjectTemplate::Instantiate(CWorldObject *pObject)
+Gem::Result CModel::Instantiate(CWorldObject *pObject)
 {
     try
     {
-        // One node per template node, appended in index order after the instance root, so
-        // template node i is node i + 1, parents first as in the template.
-        for (const TemplateNodeData &src : m_Content.Nodes)
+        // One node per model node, appended in index order after the instance root, so
+        // model node i is node i + 1, parents first as in the model.
+        for (const ModelNodeData &src : m_Content.Nodes)
         {
             const uint32_t parent = src.ParentIndex == InvalidIndex ? 0 : src.ParentIndex + 1;
             Gem::ThrowGemError(pObject->AppendNode(parent, src.Name.c_str(), src.LocalTransform, nullptr));
         }
-        auto nodeOf = [](uint32_t templateNode) { return templateNode == InvalidIndex ? 0 : templateNode + 1; };
+        auto nodeOf = [](uint32_t modelNode) { return modelNode == InvalidIndex ? 0 : modelNode + 1; };
 
         std::vector<uint32_t> boneNodes;
-        for (const TemplateMeshData &src : m_Content.Meshes)
+        for (const ModelMeshData &src : m_Content.Meshes)
         {
             Gem::TGemPtr<XMeshInstance> pMesh;
             Gem::ThrowGemError(pObject->EmplaceMeshInstance(m_Content.MeshData[src.MeshDataIndex], nodeOf(src.NodeIndex), src.Name.c_str(), &pMesh));
@@ -407,13 +407,13 @@ Gem::Result CWorldObjectTemplate::Instantiate(CWorldObject *pObject)
             }
         }
 
-        for (const TemplateCameraData &src : m_Content.Cameras)
+        for (const ModelCameraData &src : m_Content.Cameras)
             Gem::ThrowGemError(pObject->EmplaceCamera(src.Camera, nodeOf(src.NodeIndex), src.Name.c_str(), nullptr));
 
-        for (const TemplateLightData &src : m_Content.Lights)
+        for (const ModelLightData &src : m_Content.Lights)
             Gem::ThrowGemError(pObject->EmplaceLight(src.Light, nodeOf(src.NodeIndex), src.Name.c_str(), nullptr));
 
-        // Animation controller when the template has clips
+        // Animation controller when the model has clips
         if (!m_Content.AnimClips.empty())
         {
             CAnimationController* pRaw = nullptr;
@@ -423,14 +423,14 @@ Gem::Result CWorldObjectTemplate::Instantiate(CWorldObject *pObject)
             Gem::TGemPtr<CAnimationController> pCtrl;
             pCtrl.Attach(pRaw);
 
-            pCtrl->BuildFromTemplate(this, m_Content.AnimTargets, m_Content.AnimClips, pObject);
+            pCtrl->BuildFromModel(this, m_Content.AnimTargets, m_Content.AnimClips, pObject);
             pObject->SetAnimationController(pCtrl.Get());
         }
     }
     catch (const Gem::GemError &e)
     {
         Canvas::LogError(m_pEngine->GetLogger(),
-            "XSceneGraph::EmplaceWorldObject: instantiating the template failed: %s", GemResultString(e.Result()));
+            "XSceneGraph::EmplaceWorldObject: instantiating the model failed: %s", GemResultString(e.Result()));
         return e.Result();
     }
     catch (const std::bad_alloc &)
