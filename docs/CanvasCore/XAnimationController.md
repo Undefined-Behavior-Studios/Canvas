@@ -2,7 +2,7 @@
 
 The playback of a [model](XModel.md)'s animation clips in one instance of the model. A controller animates its instance's nodes, its **targets**, and holds its own playback state: the active clip, the time in it, and any cross-fade. The clips' keyframes are shared by every instance of the model, so instances of one model animate independently, each at its own point in its own clip. A controller is not a scene element: it has no bounds and is on no node.
 
-Inherits `XObject`. Created by [`XSceneGraph::EmplaceWorldObject`](XSceneGraph.md#emplaceworldobject) for an instance of a model that has animation clips, and held by the instance's world object, whose [`XWorldObject::GetAnimationController`](XWorldObject.md#getanimationcontroller) returns it. The controller animates the nodes of that instance, wherever the world object is attached.
+Inherits `XObject`. Created by [`XSceneGraph::EmplaceWorldObject`](XSceneGraph.md#emplaceworldobject) for an instance of a model that has animation clips, and held by the instance's world object, whose [`XWorldObject::GetAnimationController`](XWorldObject.md#getanimationcontroller) returns it. The controller animates the nodes of that instance, wherever the world object is attached, and is usable for as long as the world object is: using it after the scene graph [deletes](XSceneGraph.md#removeworldobject) its world object is undefined, whatever retains it.
 
 ## Clips
 
