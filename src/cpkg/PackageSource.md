@@ -334,7 +334,6 @@ A bundle's `world` member builds its `WorldSettings`:
   "regions": [ { "region": "Village", "bounds": { "min": [0, 0, -10], "max": [64, 64, 50] } } ],
   "skyboxes": [ "Day", "Skies/Sky/Night" ],
   "defaultSkybox": "Day",
-  "activeCamera": "OverviewCam",
   "backgroundColor": [0, 0, 0, 1]
 }
 ```
@@ -344,7 +343,6 @@ A bundle's `world` member builds its `WorldSettings`:
 | `regions` | None | `Regions`: each a `region` bundle path and its streaming `bounds` |
 | `skyboxes` | None | `Skyboxes`: asset paths to `Skybox` assets |
 | `defaultSkybox` | None | `DefaultSkybox`: one of the `skyboxes` entries, stored as its position |
-| `activeCamera` | None | `ActiveCameraIndex`: the name of a node of this bundle that has a `camera` |
 | `backgroundColor` | `[0, 0, 0, 1]` | `BackgroundColor`, linear RGBA |
 
 ## Imports
@@ -480,7 +478,7 @@ An **edit** changes an imported node, or adds content to it, without changing th
 | `light` | Sets the listed light fields of the node's light, or attaches a light with them when the node has none; a light it attaches has a `type` |
 | `meshInstances`, `meshFields`, `placements`, `children` | Adds mesh instances, mesh fields, placements, or child nodes to the node, as a [node](#nodes) holds them |
 
-An edit of a bone adds content to the bone's node, as the example's `Hand_R_Grip` socket does. Content refers to imported nodes by name: the bones of a skinned mesh and the nodes of an animation that the bundle binds, a world's `activeCamera`, and the `node` of a placement in a bundle that places this one each accept an imported node.
+An edit of a bone adds content to the bone's node, as the example's `Hand_R_Grip` socket does. Content refers to imported nodes by name: the bones of a skinned mesh, the nodes of an animation that the bundle binds, and the `node` of a placement in a bundle that places this one each accept an imported node.
 
 ## Validation
 
@@ -488,7 +486,7 @@ The schema checks each file's shape. A package source is also valid only when it
 
 - **Files.** Every named file exists and is readable. Each bundle file is included once.
 - **Names.** Bundle names are unique within the package. Asset names and the names of model entries are unique within their bundle (see [Names and References](#names-and-references)).
-- **References by name.** Each refers to an existing node or placement of the same bundle, of the kind the field requires: an `activeCamera` node has a `camera`, and an import's `parent` is a node that import does not build. A placement's `node` is a nested node path: each name but the last names a placement of the bundle reached so far, and the last names a node of the last bundle reached. The build checks the paths that reach only bundles of this package; the others resolve when the content loads.
+- **References by name.** Each refers to an existing node or placement of the same bundle, of the kind the field requires: an import's `parent` is a node that import does not build. A placement's `node` is a nested node path: each name but the last names a placement of the bundle reached so far, and the last names a node of the last bundle reached. The build checks the paths that reach only bundles of this package; the others resolve when the content loads.
 - **Bones and animated nodes.** Each bone of a mesh instance's skinned mesh names a node of the bundle. A track of the animation a clip plays whose node names no node of the bundle is reported as a warning and left out of the clip; a name that names something else of the bundle, such as a placement, is an error. The build checks the names of the meshes and animations in this package; those of another package resolve when the content loads. A mesh's bone names are unique.
 - **Tracks.** `times` is nondecreasing, and `values`, an `interpolation` array, and `tangents` hold the number of entries its keys and `property` call for (see [Animation Tracks](../CanvasPkg/README.md#animation-tracks)). The effective mobility of each node that a clip's animation animates is `"movable"`, with the bundle's instance counting as `"static"`. An animation animates each node property at most once, and its `duration` is at least 0.
 - **Paths.** Each path is well formed for its kind. A path within the same package resolves to an existing asset of the declared type or to an existing bundle; a path into another package is checked when the build has a project. A placement's or region's bundle is not a world bundle.

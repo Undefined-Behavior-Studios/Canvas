@@ -255,16 +255,14 @@ struct CpkgWorldSettingsData
     CpkgSpan<CpkgWorldRegionRef>  Regions;
     CpkgSpan<CpkgSpan<char>>      Skyboxes;                    // asset paths to Skybox assets; each required
     int32_t                       DefaultSkybox         = -1;  // position in Skyboxes (not an asset index); -1 = none
-    int32_t                       ActiveCameraIndex     = -1;  // a camera of this bundle's model; -1 = none
     float                         BackgroundColor[4]    = { 0.0f, 0.0f, 0.0f, 1.0f };  // linear RGBA; the background while no skybox is in effect
+    uint32_t                      Padding               = 0;
 };
 ```
 
 **Regions** lists the world's regions. `StreamingBounds` declares the world-space area the region covers, authored like a streaming grid cell, and it satisfies `Min[i] <= Max[i]` on every axis. The bounds say where a region's content is; when a region is loaded is not part of the package. A region may belong to several worlds, and a package never records which worlds use its bundles.
 
 **Skyboxes** lists every `Skybox` asset the world uses, such as day, dusk, and night skies. Each entry is an asset path, so a skybox may live in the world bundle or in a shared sky bundle that several worlds use. `DefaultSkybox` declares the skybox in effect when the world starts, or none. `BackgroundColor` declares the background while no skybox is in effect.
-
-**ActiveCameraIndex** declares the world's initial camera: it names an entry of the `Cameras` of the world bundle's model. A world with no authored camera, such as one whose game creates a player camera at runtime, leaves it at `-1`.
 
 ### Mobility
 
@@ -544,7 +542,6 @@ struct CpkgModelData
 | `ParentIndex` | Node | `Nodes`, earlier than the node |
 | `NodeIndex` | Placement, mesh instance, mesh field, camera, light | `Nodes` |
 | `PlacementIndex` | Placement | `Placements`, earlier than the placement |
-| `ActiveCameraIndex` | [`WorldSettings`](#worlds) | `Cameras` of the world bundle's model |
 
 A parent therefore precedes its children in `Nodes`, a placement precedes the placements that attach into its nested instance, and each table resolves in one forward pass. `-1` is an index field's "none", where its comment allows it.
 
@@ -1192,6 +1189,7 @@ Directions the current design leaves room for, by area. This section is not part
 - **Root motion**: clips that move a character through the world from its animation, such as a walk cycle whose root bone travels so that each planted foot stays fixed on the ground. A clip would declare the bone of its animation that carries the motion and the parts of it, such as horizontal translation and rotation about +Z, that move the instance's transform, with the rest of the motion staying in the pose.
 - **Layered playback**: several animations playing on one instance at once, such as an attack on a character's upper body over a walk on its legs, each over its own set of nodes or blended by weight.
 - **Tracks into nested instances**: a clip that animates nodes of its bundle's nested instances through [nested node paths](#attaching-to-nested-instances), such as a region's cutscene opening the door of a placed house through `House1/Door/Hinge`.
+- **Camera cuts**: tracks that change the camera a view shows, such as a cutscene's shots, keyed in a clip alongside the camera motion they go with.
 - **Animated attributes**: tracks for properties other than local transforms, such as a light's color and intensity, a camera's field of view, or a material parameter. `CpkgAnimationProperty` and the packed track values leave room for them.
 - **Named value tracks**: tracks whose values the engine user reads by name while a clip plays, such as a footstep weight, a muzzle-flash intensity, or a facial expression weight, keyed alongside the transform tracks they go with. Each would carry a name and a value width, and the engine would expose the value under that name. A value track would live in an `Animation`, so that it is shared with the motion it goes with, such as footstep timing traveling with a walk cycle. Imported source formats such as FBX rarely carry such values; they come mainly from an editor that authors package content directly.
 
