@@ -144,7 +144,7 @@ TEST_F(CpkgSource, LoadsEveryMember)
       "meshFields": [ { "mesh": "Tri", "cullDistance": 60, "transforms": [ {}, { "translation": [3, 1, 0] } ] } ],
       "clips": { "Wave": { "animation": "Walk" } },
       "world": { "regions": [ { "region": "Village", "bounds": { "min": [0, 0, -10], "max": [64, 64, 50] } } ],
-                 "skyboxes": ["Day"], "defaultSkybox": "Day", "activeCamera": "Eyes", "backgroundColor": [0.1, 0.2, 0.3, 1] },
+                 "skyboxes": ["Day"], "defaultSkybox": "Day", "backgroundColor": [0.1, 0.2, 0.3, 1] },
       "imports": [
         { "file": "art/goblin.fbx", "scale": 0.01, "nodes": false, "names": { "meshes": "G_{name}.mesh" },
           "rename": { "meshes": { "$comment": "from the artist", "Cube.001": "Body" } }, "replace": { "materials": { "Skin": "Shared/Skin" } },
@@ -256,7 +256,7 @@ TEST_F(CpkgSource, LoadsEveryMember)
     EXPECT_EQ(props.Clips[0].Value.Animation.Text, "Walk");
     ASSERT_TRUE(props.World);
     EXPECT_EQ(props.World->Regions[0].Bounds.Min[2], -10.0f);
-    EXPECT_EQ(props.World->ActiveCamera->Text, "Eyes");
+    EXPECT_EQ(props.World->DefaultSkybox->Text, "Day");
     EXPECT_EQ(props.World->BackgroundColor[1], 0.2f);
 
     ASSERT_EQ(props.Imports.size(), 1u);

@@ -133,13 +133,13 @@ TEST(CanvasPkg, PayloadBuilderReservesHeaderOnFirstCall)
     EXPECT_TRUE(builder.GetPayload().empty());
 
     CpkgWorldSettingsData world;
-    world.ActiveCameraIndex = 3;
+    world.DefaultSkybox = 3;
     ASSERT_EQ(builder.SetHeader(world), CpkgResult::Success);
     ASSERT_EQ(builder.GetPayload().size(), sizeof(CpkgWorldSettingsData));
 
     const CpkgWorldSettingsData *pWorld = nullptr;
     ASSERT_EQ(CpkgGetPayloadHeader(builder.GetPayload(), &pWorld), CpkgResult::Success);
-    EXPECT_EQ(pWorld->ActiveCameraIndex, 3);
+    EXPECT_EQ(pWorld->DefaultSkybox, 3);
 }
 
 //------------------------------------------------------------------------------------------------

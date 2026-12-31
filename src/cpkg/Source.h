@@ -342,11 +342,10 @@ struct SourceRegion
 
 struct SourceWorld
 {
+    Canvas::Math::FloatVector4 BackgroundColor = { 0.0f, 0.0f, 0.0f, 1.0f };
     std::vector<SourceRegion> Regions;
     std::vector<SourceString> Skyboxes;
     std::optional<SourceString> DefaultSkybox;
-    std::optional<SourceString> ActiveCamera;   // a node name
-    Canvas::Math::FloatVector4 BackgroundColor = { 0.0f, 0.0f, 0.0f, 1.0f };
     SourceLocation Where;
 };
 

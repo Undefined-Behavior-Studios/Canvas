@@ -206,7 +206,7 @@ TEST_F(CpkgUnpack, WritesSourceThatBuildsThePackage)
       "name": "Arena",
       "nodes": [ { "name": "Overview", "translation": [0, -10, 5], "camera": {} } ],
       "world": { "regions": [ { "region": "Camp", "bounds": { "min": [0, 0, -10], "max": [64, 64, 50] } } ],
-                 "skyboxes": ["Looks/Day", "Others/Skies/Night"], "defaultSkybox": "Others/Skies/Night", "activeCamera": "Overview",
+                 "skyboxes": ["Looks/Day", "Others/Skies/Night"], "defaultSkybox": "Others/Skies/Night",
                  "backgroundColor": [0.1, 0.2, 0.3, 1] }
     },
     { "name": "Empty" }

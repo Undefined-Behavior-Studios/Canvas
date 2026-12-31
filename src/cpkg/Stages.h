@@ -120,9 +120,6 @@ public:
     // The entry named name, or null.
     const ModelEntry *FindNamed(std::string_view name) const;
 
-    // The index of the camera attached to the node at index node, or -1.
-    int32_t CameraOf(int32_t node) const;
-
 private:
     struct Owner
     {

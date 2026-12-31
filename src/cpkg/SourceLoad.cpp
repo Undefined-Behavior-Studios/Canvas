@@ -1496,7 +1496,7 @@ private:
     void ReadWorld(const Json &value, const std::string &pointer, SourceWorld *pWorld)
     {
         pWorld->Where = At(value, pointer);
-        if (!ExpectObject(value, pointer, { "regions", "skyboxes", "defaultSkybox", "activeCamera", "backgroundColor" }))
+        if (!ExpectObject(value, pointer, { "regions", "skyboxes", "defaultSkybox", "backgroundColor" }))
             return;
 
         ReadOptionalList(value, "regions", pointer, [&](const Json &entry, const std::string &entryPointer)
@@ -1511,7 +1511,6 @@ private:
         });
         ReadUniqueNames(value, "skyboxes", pointer, "is already listed", &CSourceLoader::ReadAssetPath, &pWorld->Skyboxes);
         ReadOptionalString(value, "defaultSkybox", pointer, &CSourceLoader::ReadAssetPath, &pWorld->DefaultSkybox);
-        ReadOptionalString(value, "activeCamera", pointer, &CSourceLoader::ReadName, &pWorld->ActiveCamera);
         ReadDefaultedVector(value, "backgroundColor", pointer, &pWorld->BackgroundColor);
     }
 

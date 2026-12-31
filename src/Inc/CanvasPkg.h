@@ -223,8 +223,8 @@ struct CpkgWorldSettingsData
     CpkgSpan<CpkgWorldRegionRef>  Regions;
     CpkgSpan<CpkgSpan<char>>      Skyboxes;                    // asset paths to Skybox assets; each required
     int32_t                       DefaultSkybox         = -1;  // position in Skyboxes (not an asset index); -1 = none
-    int32_t                       ActiveCameraIndex     = -1;  // a camera of this bundle's model; -1 = none
     float                         BackgroundColor[4]    = { 0.0f, 0.0f, 0.0f, 1.0f };  // linear RGBA; the background while no skybox is in effect
+    uint32_t                      Padding               = 0;
 };
 
 //------------------------------------------------------------------------------------------------
@@ -520,8 +520,8 @@ CPKG_ASSERT_ON_DISK(CpkgWorldRegionRef,
     &CpkgWorldRegionRef::Region, &CpkgWorldRegionRef::StreamingBounds);
 CPKG_ASSERT_ON_DISK(CpkgWorldSettingsData,
     &CpkgWorldSettingsData::Regions, &CpkgWorldSettingsData::Skyboxes,
-    &CpkgWorldSettingsData::DefaultSkybox, &CpkgWorldSettingsData::ActiveCameraIndex,
-    &CpkgWorldSettingsData::BackgroundColor);
+    &CpkgWorldSettingsData::DefaultSkybox, &CpkgWorldSettingsData::BackgroundColor,
+    &CpkgWorldSettingsData::Padding);
 CPKG_ASSERT_ON_DISK(CpkgModelMeshInstance,
     &CpkgModelMeshInstance::MeshData, &CpkgModelMeshInstance::NodeIndex,
     &CpkgModelMeshInstance::Padding);

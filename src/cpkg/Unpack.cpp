@@ -1178,14 +1178,6 @@ private:
                 json["defaultSkybox"] = view.Text(skyboxes[size_t(world.DefaultSkybox)]);
         }
 
-        if (world.ActiveCameraIndex != -1)
-        {
-            const int32_t camera = world.ActiveCameraIndex;
-            if (camera < 0 || size_t(camera) >= m_Cameras.size() || m_Cameras[size_t(camera)].Owner == -1)
-                Problem("its active camera is not a camera on a node of the bundle");
-            else
-                json["activeCamera"] = NodeName(m_Cameras[size_t(camera)].Owner, "the node of its active camera");
-        }
         if (!SameBits(world.BackgroundColor, defaults.BackgroundColor, 4))
             json["backgroundColor"] = Vector(world.BackgroundColor, 4);
         return json;
