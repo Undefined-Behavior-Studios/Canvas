@@ -422,7 +422,6 @@ namespace
             });
             p.Strings("Skyboxes", h.Skyboxes);
             p.Field("DefaultSkybox", int64_t(h.DefaultSkybox));
-            p.Field("ActiveCameraIndex", int64_t(h.ActiveCameraIndex));
             p.Field("BackgroundColor", h.BackgroundColor);
             break;
         }

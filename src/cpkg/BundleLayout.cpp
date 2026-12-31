@@ -57,16 +57,6 @@ const ModelEntry *CBundleLayout::FindNamed(std::string_view name) const
     return found == m_Names.end() ? nullptr : &GetEntry(found->second.first, found->second.second);
 }
 
-int32_t CBundleLayout::CameraOf(int32_t node) const
-{
-    for (const ModelEntry &camera : GetTable(ModelTable::Cameras))
-    {
-        if (camera.Reference == node)
-            return camera.Index;
-    }
-    return -1;
-}
-
 //------------------------------------------------------------------------------------------------
 ModelEntry &CBundleLayout::Add(ModelTable table, ModelEntry::Source pSource, const SourceString *pName, int32_t reference)
 {

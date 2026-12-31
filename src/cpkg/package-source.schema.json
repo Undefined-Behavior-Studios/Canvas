@@ -462,7 +462,6 @@
         },
         "skyboxes": { "type": "array", "items": { "$ref": "#/$defs/assetPath" }, "uniqueItems": true },
         "defaultSkybox": { "$ref": "#/$defs/assetPath" },
-        "activeCamera": { "$ref": "#/$defs/name" },
         "backgroundColor": { "$ref": "#/$defs/rgba" }
       }
     },

@@ -330,23 +330,6 @@ private:
             CheckRotation(*transform.Rotation);
     }
 
-    // Reports a name that does not name a node of the bundle. Returns the node, or null.
-    const ModelEntry *CheckNodeName(const CBundleLayout &layout, const SourceString &name)
-    {
-        const ModelEntry *pNamed = layout.FindNamed(name.Text);
-        if (!pNamed)
-        {
-            Error(name.Where, "the bundle has no node " + Quoted(name.Text));
-            return nullptr;
-        }
-        if (pNamed->Table != ModelTable::Nodes)
-        {
-            Error(name.Where, Quoted(name.Text) + " is " + EntryNoun(pNamed->Table) + ", not a node");
-            return nullptr;
-        }
-        return pNamed;
-    }
-
     //--------------------------------------------------------------------------------------------
     // Assets
 
@@ -367,7 +350,7 @@ private:
             CheckSkybox(bundle, skybox.Value);
         CheckModel(bundleIndex, layout);
         if (bundle.World)
-            CheckWorld(bundle, layout, *bundle.World);
+            CheckWorld(bundle, *bundle.World);
     }
 
     static std::string Size(uint32_t width, uint32_t height)
@@ -843,7 +826,7 @@ private:
         return false;
     }
 
-    void CheckWorld(const SourceBundle &bundle, const CBundleLayout &layout, const SourceWorld &world)
+    void CheckWorld(const SourceBundle &bundle, const SourceWorld &world)
     {
         for (const SourceRegion &region : world.Regions)
         {
@@ -857,12 +840,6 @@ private:
             const std::string &name = world.DefaultSkybox->Text;
             if (std::none_of(world.Skyboxes.begin(), world.Skyboxes.end(), [&](const SourceString &skybox) { return skybox.Text == name; }))
                 Error(world.DefaultSkybox->Where, Quoted(name) + " is not one of the world's \"skyboxes\"");
-        }
-        if (world.ActiveCamera)
-        {
-            const ModelEntry *pNode = CheckNodeName(layout, *world.ActiveCamera);
-            if (pNode && layout.CameraOf(pNode->Index) == -1)
-                Error(world.ActiveCamera->Where, "the node " + Quoted(world.ActiveCamera->Text) + " has no \"camera\"");
         }
     }
 

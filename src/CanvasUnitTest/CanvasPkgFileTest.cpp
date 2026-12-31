@@ -116,7 +116,7 @@ protected:
 
         ASSERT_EQ(writer.BeginBundle("Goblin"), CpkgResult::Success);
         CpkgWorldSettingsData world;
-        world.ActiveCameraIndex = 1;
+        world.BackgroundColor[0] = 0.25f;
         ASSERT_EQ(writer.AppendAsset(AssetType::Image, "Hand_R", CpkgCodec::None, AsBytes("hand")), CpkgResult::Success);
         ASSERT_EQ(writer.AppendAsset(AssetType::WorldSettings, "", CpkgCodec::None, std::as_bytes(std::span(&world, 1)), &assetIndex), CpkgResult::Success);
         EXPECT_EQ(assetIndex, 1u);
@@ -185,7 +185,7 @@ TEST_F(CanvasPkgFile, RoundTrip)
     CpkgWorldSettingsData world;
     ASSERT_EQ(reader.GetAssetCompression(2, 1).RawSize, sizeof(world));
     ASSERT_EQ(reader.ReadAsset(2, 1, std::as_writable_bytes(std::span(&world, 1))), CpkgResult::Success);
-    EXPECT_EQ(world.ActiveCameraIndex, 1);
+    EXPECT_EQ(world.BackgroundColor[0], 0.25f);
     EXPECT_EQ(world.DefaultSkybox, -1);
 
     EXPECT_EQ(reader.Close(), CpkgResult::Success);

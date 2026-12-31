@@ -159,7 +159,7 @@ private:
         if (Succeeded(result) && layout.HasModel())
             result = WriteModel(layout);
         if (Succeeded(result) && bundle.World)
-            result = WriteWorld(layout, *bundle.World);
+            result = WriteWorld(*bundle.World);
 
         if (Succeeded(result))
             result = m_Writer.EndBundle();
@@ -483,7 +483,7 @@ private:
         header.ShadowNormalOffset = light.ShadowNormalOffset.value_or(header.ShadowNormalOffset);
     }
 
-    Canvas::CpkgResult WriteWorld(const CBundleLayout &layout, const SourceWorld &world)
+    Canvas::CpkgResult WriteWorld(const SourceWorld &world)
     {
         CEncoder<CpkgWorldSettingsData> encoder;
         CpkgWorldSettingsData header;
@@ -507,8 +507,6 @@ private:
         }
         header.Skyboxes = encoder.Append(skyboxes);
 
-        if (world.ActiveCamera)
-            header.ActiveCameraIndex = layout.CameraOf(layout.FindNamed(world.ActiveCamera->Text)->Index);
         std::memcpy(header.BackgroundColor, world.BackgroundColor.V, sizeof(header.BackgroundColor));
         return Append(AssetType::WorldSettings, std::string_view(), encoder, header);
     }

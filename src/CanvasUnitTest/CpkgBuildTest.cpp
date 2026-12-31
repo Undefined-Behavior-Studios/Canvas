@@ -898,7 +898,6 @@ TEST_F(CpkgBuild, WritesClipsAndWorlds)
         ],
         "skyboxes": ["Day", "Others/Skies/Night"],
         "defaultSkybox": "Others/Skies/Night",
-        "activeCamera": "Overview",
         "backgroundColor": [0.1, 0.2, 0.3, 1]
       }
     },
@@ -967,7 +966,6 @@ TEST_F(CpkgBuild, WritesClipsAndWorlds)
         ASSERT_EQ(skyboxes.size(), 2u);
         EXPECT_EQ(payload.Text<CpkgWorldSettingsData>(skyboxes[1]), "Others/Skies/Night");
         EXPECT_EQ(world.DefaultSkybox, 1);
-        EXPECT_EQ(world.ActiveCameraIndex, 0);
         EXPECT_EQ(world.BackgroundColor[2], 0.3f);
     }
     {
@@ -975,7 +973,6 @@ TEST_F(CpkgBuild, WritesClipsAndWorlds)
         const CpkgWorldSettingsData &world = payload.Header<CpkgWorldSettingsData>();
         EXPECT_EQ(world.Regions.Count, 0u);
         EXPECT_EQ(world.DefaultSkybox, -1);
-        EXPECT_EQ(world.ActiveCameraIndex, -1);
         EXPECT_EQ(world.BackgroundColor[3], 1.0f);
     }
 }
@@ -1016,8 +1013,7 @@ TEST_F(CpkgBuild, ReportsClipAndWorldErrors)
       "world": {
         "regions": [ { "region": "Arena", "bounds": { "min": [1, 0, 0], "max": [0, 1, 1] } }, { "region": "Nowhere", "bounds": { "min": [0, 0, 0], "max": [1, 1, 1] } } ],
         "skyboxes": ["Door/Lock"],
-        "defaultSkybox": "Night",
-        "activeCamera": "Plain"
+        "defaultSkybox": "Night"
       }
     }
   ]
@@ -1039,8 +1035,7 @@ TEST_F(CpkgBuild, ReportsClipAndWorldErrors)
         "levels.cpkg.json:32:53: error: expected \"min\" <= \"max\" on every axis [/bundles/2/world/regions/0/bounds]\n"
         "levels.cpkg.json:32:107: error: the package has no bundle \"Nowhere\" [/bundles/2/world/regions/1/region]\n"
         "levels.cpkg.json:33:22: error: \"Door/Lock\" is an animation, not a skybox [/bundles/2/world/skyboxes/0]\n"
-        "levels.cpkg.json:34:26: error: \"Night\" is not one of the world's \"skyboxes\" [/bundles/2/world/defaultSkybox]\n"
-        "levels.cpkg.json:35:25: error: the node \"Plain\" has no \"camera\" [/bundles/2/world/activeCamera]\n");
+        "levels.cpkg.json:34:26: error: \"Night\" is not one of the world's \"skyboxes\" [/bundles/2/world/defaultSkybox]\n");
 }
 
 //------------------------------------------------------------------------------------------------
