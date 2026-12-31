@@ -1717,7 +1717,7 @@ Gem::Result BuildModel(
     // CreateModel copies it.  Deques keep their elements in place as they grow.
     std::deque<std::string> strings;
     const auto Keep = [&](std::string s) { return strings.emplace_back(std::move(s)).c_str(); };
-    std::vector<Canvas::XGfxSurface *>  textureTable;
+    std::vector<Canvas::XGfxTexture *>  textureTable;
     std::vector<Canvas::XGfxMaterial *> materialTable;
     std::vector<Canvas::XGfxMeshData *> meshDataTable;
     std::vector<Canvas::ModelNodeDesc>       nodeTable;
@@ -1735,16 +1735,16 @@ Gem::Result BuildModel(
     // Textures: invoke the caller's loader for each referenced image.
     // Failed loads remain null; downstream material binding checks.
     // -----------------------------------------------------------------
-    std::vector<Gem::TGemPtr<Canvas::XGfxSurface>> textures(scene.Textures.size());
+    std::vector<Gem::TGemPtr<Canvas::XGfxTexture>> textures(scene.Textures.size());
     if (options.TextureLoader)
     {
         for (size_t i = 0; i < scene.Textures.size(); ++i)
         {
-            Canvas::XGfxSurface *pSurface = nullptr;
-            if (options.TextureLoader(pDevice, scene.Textures[i], &pSurface))
+            Canvas::XGfxTexture *pTexture = nullptr;
+            if (options.TextureLoader(pDevice, scene.Textures[i], &pTexture))
             {
-                textures[i].Attach(pSurface);
-                textureTable.push_back(pSurface);
+                textures[i].Attach(pTexture);
+                textureTable.push_back(pTexture);
             }
             else
             {
@@ -1767,10 +1767,10 @@ Gem::Result BuildModel(
             return;
         if (static_cast<size_t>(textureIndex) >= textures.size())
             return;
-        Canvas::XGfxSurface *pSurface = textures[static_cast<size_t>(textureIndex)].Get();
-        if (!pSurface)
+        Canvas::XGfxTexture *pTexture = textures[static_cast<size_t>(textureIndex)].Get();
+        if (!pTexture)
             return;
-        pMaterial->SetTexture(role, pSurface);
+        pMaterial->SetTexture(role, pTexture);
     };
 
     // -----------------------------------------------------------------

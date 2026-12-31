@@ -18,7 +18,7 @@ XGfxMeshData *GetMeshData(uint32_t index);
 uint32_t GetMaterialCount();
 XGfxMaterial *GetMaterial(uint32_t index);
 uint32_t GetTextureCount();
-XGfxSurface *GetTexture(uint32_t index);
+XGfxTexture *GetTexture(uint32_t index);
 ```
 
 Each count returns the number of the model's mesh data, materials, or textures. Each getter returns a weak pointer to the one at `index`, or `nullptr` when `index` is out of range.

@@ -64,9 +64,9 @@ struct TerrainMaterialOptions
 
 struct TerrainMaterialOutputs
 {
-    Gem::TGemPtr<XGfxSurface> pAlbedo;     // R8G8B8A8_UNorm, terrain-tile-sized
-    Gem::TGemPtr<XGfxSurface> pAO;         // R8_UNorm, terrain-tile-sized
-    Gem::TGemPtr<XGfxSurface> pRoughness;  // R8_UNorm, terrain-tile-sized
+    Gem::TGemPtr<XGfxTexture> pAlbedo;     // R8G8B8A8_UNorm, terrain-tile-sized
+    Gem::TGemPtr<XGfxTexture> pAO;         // R8_UNorm, terrain-tile-sized
+    Gem::TGemPtr<XGfxTexture> pRoughness;  // R8_UNorm, terrain-tile-sized
 };
 
 // Bake composite textures and upload them to the device. albedoAtlas / ormAtlas

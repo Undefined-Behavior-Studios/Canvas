@@ -2,7 +2,7 @@
 // SkyCubeLoader
 //
 // Loads a CanvasTerrainViewer skybox cubemap preset from six PNG faces on disk
-// into a single GPU cube surface (DimensionCube, ArraySize=1).  Files follow
+// into a single GPU cube texture (DimensionCube, ArraySize=1).  Files follow
 // the convention
 //
 //     <assetsDir>/sky_<preset>_{posx,negx,posy,negy,posz,negz}.png
@@ -12,7 +12,7 @@
 //
 // Callers are responsible for scheduling the COMMON -> SHADER_RESOURCE
 // transition (via XGfxRenderQueue::FinalizeUploadAsShaderResource) before the
-// surface is sampled by the composite pass.
+// texture is sampled by the composite pass.
 //================================================================================================
 
 #pragma once
@@ -35,7 +35,7 @@ bool LoadSkyCube(
     XGfxDevice*                  pDevice,
     const std::filesystem::path& assetsDir,
     const char*                  presetName,
-    XGfxSurface**                ppOutCube,
+    XGfxTexture**                ppOutCube,
     XLogger*                     pLogger = nullptr);
 
 } // namespace TerrainViewer

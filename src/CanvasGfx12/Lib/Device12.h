@@ -55,7 +55,7 @@ public:
     GEMMETHOD_(Canvas::XGfxRenderQueue *, GetRenderQueue)() final;
     GEMMETHOD(CreateSwapChain)(const Canvas::NativeWindow &window, bool Windowed, Canvas::XGfxSwapChain **ppSwapChain, Canvas::GfxFormat Format, uint32_t NumBuffers) final;
     GEMMETHOD(CreateMaterial)(Canvas::XGfxMaterial **ppMaterial) final;
-    GEMMETHOD(CreateSurface)(const Canvas::GfxSurfaceDesc &desc, Canvas::XGfxSurface **ppSurface) final;
+    GEMMETHOD(CreateTexture)(const Canvas::GfxTextureDesc &desc, Canvas::XGfxTexture **ppTexture) final;
     GEMMETHOD(CreateBuffer)(uint64_t sizeInBytes, Canvas::GfxMemoryUsage memoryUsage, Canvas::XGfxBuffer **ppBuffer) final;
     GEMMETHOD(CreateMeshData)(const Canvas::MeshDataDesc &desc, Canvas::XGfxMeshData **ppMesh) final;
     GEMMETHOD(CreateDebugMeshData)(
@@ -119,7 +119,7 @@ public:
 
     // Texture upload (XGfxDevice interface - copy queue staging)
     GEMMETHOD(UploadTextureRegion)(
-        Canvas::XGfxSurface *pDstSurface,
+        Canvas::XGfxTexture *pDstTexture,
         uint32_t subresourceIndex,
         uint32_t dstX, uint32_t dstY,
         uint32_t width, uint32_t height,
@@ -184,7 +184,7 @@ public:
     // null SRV of the matching kind so the table slot stays well-defined.  Used by meshes and
     // materials to populate their persistent per-resource descriptor blocks.
     void WriteStructuredBufferSRV(UINT slot, class CBuffer12* pBuffer, UINT stride);
-    void WriteTexture2DSRV(UINT slot, class CSurface12* pSurface);
+    void WriteTexture2DSRV(UINT slot, class CTexture12* pTexture);
 
     // Sizes of a per-mesh-group vertex-stream descriptor block and a per-material texture
     // descriptor block.  The slot-to-stream / slot-to-role mappings are defined where the blocks

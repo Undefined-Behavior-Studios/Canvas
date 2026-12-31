@@ -92,7 +92,7 @@ bool HasRotation(const Canvas::Math::FloatMatrix4x4 &matrix, const Canvas::Math:
 
 // Renders pGraph alone into a view of the whole of pTarget with f's renderer.  The frame's
 // draw list is LastDrawList(f).
-Gem::Result RenderUIGraphFrame(RendererFixture &f, Canvas::XUIGraph *pGraph, Canvas::XGfxSurface *pTarget)
+Gem::Result RenderUIGraphFrame(RendererFixture &f, Canvas::XUIGraph *pGraph, Canvas::XGfxTexture *pTarget)
 {
     Canvas::XRenderer *r = f.pRenderer;
     Gem::Result result = r->BeginFrame();
@@ -1585,10 +1585,10 @@ class ModelTables
 
     std::vector<Gem::TGemPtr<Canvas::XGfxMeshData>> m_MeshDataRefs;
     std::vector<Gem::TGemPtr<Canvas::XGfxMaterial>> m_MaterialRefs;
-    std::vector<Gem::TGemPtr<Canvas::XGfxSurface>>  m_TextureRefs;
+    std::vector<Gem::TGemPtr<Canvas::XGfxTexture>>  m_TextureRefs;
     std::vector<Canvas::XGfxMeshData *>             m_MeshData;
     std::vector<Canvas::XGfxMaterial *>             m_Materials;
-    std::vector<Canvas::XGfxSurface *>              m_Textures;
+    std::vector<Canvas::XGfxTexture *>              m_Textures;
     std::vector<Canvas::ModelNodeDesc>           m_Nodes;
     std::vector<Canvas::ModelMeshDesc>           m_Meshes;
     std::vector<Canvas::ModelCameraDesc>         m_Cameras;
@@ -1629,7 +1629,7 @@ public:
         return Push(m_Materials, pMaterial);
     }
 
-    uint32_t AddTexture(Canvas::XGfxSurface *pTexture)
+    uint32_t AddTexture(Canvas::XGfxTexture *pTexture)
     {
         m_TextureRefs.push_back(pTexture);
         return Push(m_Textures, pTexture);
@@ -3419,23 +3419,23 @@ TEST(CanvasInterfacesTest, ExecuteFrameChecksUIDrawLists)
     Canvas::XGfxRenderQueue *pQueue = pDevice->GetRenderQueue();
     ASSERT_NE(nullptr, pQueue);
 
-    Gem::TGemPtr<Canvas::XGfxSurface> pSurface;
-    const Canvas::GfxSurfaceDesc desc = Canvas::GfxSurfaceDesc::SurfaceDesc2D(
-        Canvas::GfxFormat::R8G8B8A8_UNorm, 64, 32, Canvas::GfxSurfaceFlags::ShaderResource, 1);
-    ASSERT_TRUE(Succeeded(pDevice->CreateSurface(desc, &pSurface)));
-    const Canvas::GfxSurfaceDesc surfaceDesc = pSurface->GetDesc();
-    EXPECT_EQ(Canvas::GfxFormat::R8G8B8A8_UNorm, surfaceDesc.Format);
-    EXPECT_EQ(Canvas::GfxSurfaceDimension::Dimension2D, surfaceDesc.Dimension);
-    EXPECT_EQ(Canvas::GfxSurfaceFlags::ShaderResource, surfaceDesc.Flags);
-    EXPECT_EQ(64u, surfaceDesc.Width);
-    EXPECT_EQ(32u, surfaceDesc.Height);
-    EXPECT_EQ(1u, surfaceDesc.MipLevels);
+    Gem::TGemPtr<Canvas::XGfxTexture> pTexture;
+    const Canvas::GfxTextureDesc desc = Canvas::GfxTextureDesc::TextureDesc2D(
+        Canvas::GfxFormat::R8G8B8A8_UNorm, 64, 32, Canvas::GfxTextureFlags::ShaderResource, 1);
+    ASSERT_TRUE(Succeeded(pDevice->CreateTexture(desc, &pTexture)));
+    const Canvas::GfxTextureDesc textureDesc = pTexture->GetDesc();
+    EXPECT_EQ(Canvas::GfxFormat::R8G8B8A8_UNorm, textureDesc.Format);
+    EXPECT_EQ(Canvas::GfxTextureDimension::Dimension2D, textureDesc.Dimension);
+    EXPECT_EQ(Canvas::GfxTextureFlags::ShaderResource, textureDesc.Flags);
+    EXPECT_EQ(64u, textureDesc.Width);
+    EXPECT_EQ(32u, textureDesc.Height);
+    EXPECT_EQ(1u, textureDesc.MipLevels);
 
     // A frame of one view of a render target, drawing one UI draw list
-    Gem::TGemPtr<Canvas::XGfxSurface> pTarget;
-    ASSERT_TRUE(Succeeded(pDevice->CreateSurface(Canvas::GfxSurfaceDesc::SurfaceDesc2D(
+    Gem::TGemPtr<Canvas::XGfxTexture> pTarget;
+    ASSERT_TRUE(Succeeded(pDevice->CreateTexture(Canvas::GfxTextureDesc::TextureDesc2D(
         Canvas::GfxFormat::R8G8B8A8_UNorm, 64, 32,
-        Canvas::GfxSurfaceFlags::RenderTarget | Canvas::GfxSurfaceFlags::ShaderResource, 1), &pTarget)));
+        Canvas::GfxTextureFlags::RenderTarget | Canvas::GfxTextureFlags::ShaderResource, 1), &pTarget)));
     const Canvas::GfxViewContent content = { Canvas::GfxViewContentType::UIDrawList, 0 };
     Canvas::GfxFrameView view;
     view.View = { pTarget, {} };
@@ -3451,7 +3451,7 @@ TEST(CanvasInterfacesTest, ExecuteFrameChecksUIDrawLists)
         return pQueue->ExecuteFrame(frame);
     };
 
-    // Primitives drawn into no surface, or into a surface that is not the view's target
+    // Primitives drawn into no texture, or into a texture that is not the view's target
     Canvas::GfxUIBox box = {};
     box.Rect = { 0.0f, 0.0f, 8.0f, 8.0f };
     const Canvas::GfxUIPrimitive primitive = { Canvas::GfxUIPrimitiveType::Box, 0,
@@ -3462,7 +3462,7 @@ TEST(CanvasInterfacesTest, ExecuteFrameChecksUIDrawLists)
     boxList.pBoxes = &box;
     boxList.BoxCount = 1;
     EXPECT_EQ(Gem::Result::InvalidArg, Execute(boxList));
-    boxList.pTarget = pSurface;
+    boxList.pTarget = pTexture;
     EXPECT_EQ(Gem::Result::InvalidArg, Execute(boxList));
     boxList.pTarget = pTarget;
     EXPECT_EQ(Gem::Result::Success, Execute(boxList));
@@ -3470,10 +3470,10 @@ TEST(CanvasInterfacesTest, ExecuteFrameChecksUIDrawLists)
     std::vector<uint8_t> pixels(64 * 32 * 4);
     auto Submit = [&](uint32_t x, uint32_t y, uint32_t width, uint32_t height, uint32_t rowPitch)
     {
-        Canvas::GfxUISurfaceWrite write = { pSurface, x, y, width, height, rowPitch, pixels.data() };
+        Canvas::GfxUITextureWrite write = { pTexture, x, y, width, height, rowPitch, pixels.data() };
         Canvas::GfxUIDrawList drawList;
-        drawList.pSurfaceWrites = &write;
-        drawList.SurfaceWriteCount = 1;
+        drawList.pTextureWrites = &write;
+        drawList.TextureWriteCount = 1;
         return Execute(drawList);
     };
 
@@ -3482,7 +3482,7 @@ TEST(CanvasInterfacesTest, ExecuteFrameChecksUIDrawLists)
     EXPECT_EQ(Gem::Result::InvalidArg, Submit(0, 30, 8, 4, 8 * 4));
     // A row pitch shorter than a row of four-byte texels
     EXPECT_EQ(Gem::Result::InvalidArg, Submit(0, 0, 8, 4, 8 * 4 - 1));
-    // The whole surface, with a tight row pitch
+    // The whole texture, with a tight row pitch
     EXPECT_EQ(Gem::Result::Success, Submit(0, 0, 64, 32, 64 * 4));
     // A pitch that overflows 32-bit alignment math; one row, so pData is read for one row only
     EXPECT_EQ(Gem::Result::Success, Submit(0, 0, 8, 1, UINT32_MAX));
@@ -3499,13 +3499,13 @@ TEST(CanvasInterfacesTest, ExecuteFrameViews)
     Canvas::XGfxRenderQueue *pQueue = pDevice->GetRenderQueue();
     ASSERT_NE(nullptr, pQueue);
 
-    Gem::TGemPtr<Canvas::XGfxSurface> pTarget;
-    ASSERT_TRUE(Succeeded(pDevice->CreateSurface(Canvas::GfxSurfaceDesc::SurfaceDesc2D(
+    Gem::TGemPtr<Canvas::XGfxTexture> pTarget;
+    ASSERT_TRUE(Succeeded(pDevice->CreateTexture(Canvas::GfxTextureDesc::TextureDesc2D(
         Canvas::GfxFormat::R8G8B8A8_UNorm, 128, 64,
-        Canvas::GfxSurfaceFlags::RenderTarget | Canvas::GfxSurfaceFlags::ShaderResource, 1), &pTarget)));
-    Gem::TGemPtr<Canvas::XGfxSurface> pTexture;
-    ASSERT_TRUE(Succeeded(pDevice->CreateSurface(Canvas::GfxSurfaceDesc::SurfaceDesc2D(
-        Canvas::GfxFormat::R8G8B8A8_UNorm, 128, 64, Canvas::GfxSurfaceFlags::ShaderResource, 1), &pTexture)));
+        Canvas::GfxTextureFlags::RenderTarget | Canvas::GfxTextureFlags::ShaderResource, 1), &pTarget)));
+    Gem::TGemPtr<Canvas::XGfxTexture> pTexture;
+    ASSERT_TRUE(Succeeded(pDevice->CreateTexture(Canvas::GfxTextureDesc::TextureDesc2D(
+        Canvas::GfxFormat::R8G8B8A8_UNorm, 128, 64, Canvas::GfxTextureFlags::ShaderResource, 1), &pTexture)));
 
     const Canvas::Math::FloatVector4 positions[] = {
         Canvas::Math::FloatVector4(0.0f, 0.0f, 0.0f, 1.0f),
@@ -3611,14 +3611,14 @@ TEST(CanvasInterfacesTest, ExecuteFrameViews)
     Expect(Gem::Result::BadPointer, "views missing");
     frame.pViews = views;
 
-    // A target, mesh data, background surface, or UI surface of another device
+    // A target, mesh data, background texture, or UI texture of another device
     {
         Gem::TGemPtr<Canvas::XGfxDevice> pOtherDevice;
         CreateTestDevice(pEngine, "OtherDevice", pOtherDevice);
         ASSERT_NE(nullptr, pOtherDevice.Get());
-        Gem::TGemPtr<Canvas::XGfxSurface> pOtherTarget;
-        ASSERT_TRUE(Succeeded(pOtherDevice->CreateSurface(Canvas::GfxSurfaceDesc::SurfaceDesc2D(
-            Canvas::GfxFormat::R8G8B8A8_UNorm, 128, 64, Canvas::GfxSurfaceFlags::RenderTarget, 1), &pOtherTarget)));
+        Gem::TGemPtr<Canvas::XGfxTexture> pOtherTarget;
+        ASSERT_TRUE(Succeeded(pOtherDevice->CreateTexture(Canvas::GfxTextureDesc::TextureDesc2D(
+            Canvas::GfxFormat::R8G8B8A8_UNorm, 128, 64, Canvas::GfxTextureFlags::RenderTarget, 1), &pOtherTarget)));
         views[1].View.pTarget = pOtherTarget;
         Expect(Gem::Result::InvalidArg, "target of another device");
         views[1].View.pTarget = pTarget;
@@ -3630,16 +3630,16 @@ TEST(CanvasInterfacesTest, ExecuteFrameViews)
         mesh.pMeshData = pMeshData;
 
         world.Background.pMoonTexture = pOtherTarget;
-        Expect(Gem::Result::InvalidArg, "background surface of another device");
+        Expect(Gem::Result::InvalidArg, "background texture of another device");
         world.Background.pMoonTexture = nullptr;
 
         std::vector<uint8_t> pixels(4 * 4 * 4);
-        const Canvas::GfxUISurfaceWrite write = { pOtherTarget, 0, 0, 4, 4, 4 * 4, pixels.data() };
-        ui.pSurfaceWrites = &write;
-        ui.SurfaceWriteCount = 1;
-        Expect(Gem::Result::InvalidArg, "surface write to a surface of another device");
-        ui.pSurfaceWrites = nullptr;
-        ui.SurfaceWriteCount = 0;
+        const Canvas::GfxUITextureWrite write = { pOtherTarget, 0, 0, 4, 4, 4 * 4, pixels.data() };
+        ui.pTextureWrites = &write;
+        ui.TextureWriteCount = 1;
+        Expect(Gem::Result::InvalidArg, "texture write to a texture of another device");
+        ui.pTextureWrites = nullptr;
+        ui.TextureWriteCount = 0;
     }
 
     // Projections other than reverse-Z perspective with finite clip distances
@@ -3668,9 +3668,9 @@ TEST(CanvasInterfacesTest, ExecuteFrameViews)
     Expect(Gem::Result::InvalidArg, "rectangle with no pixels");
     views[1].View.Rect = { 64, 0, 128, 64 };
 
-    Gem::TGemPtr<Canvas::XGfxSurface> pIntegerTarget;
-    ASSERT_TRUE(Succeeded(pDevice->CreateSurface(Canvas::GfxSurfaceDesc::SurfaceDesc2D(
-        Canvas::GfxFormat::R32_UInt, 128, 64, Canvas::GfxSurfaceFlags::RenderTarget, 1), &pIntegerTarget)));
+    Gem::TGemPtr<Canvas::XGfxTexture> pIntegerTarget;
+    ASSERT_TRUE(Succeeded(pDevice->CreateTexture(Canvas::GfxTextureDesc::TextureDesc2D(
+        Canvas::GfxFormat::R32_UInt, 128, 64, Canvas::GfxTextureFlags::RenderTarget, 1), &pIntegerTarget)));
     views[1].View.pTarget = pIntegerTarget;
     views[1].ContentCount = 1;
     Expect(Gem::Result::InvalidArg, "target format that does not blend");
@@ -3817,7 +3817,7 @@ TEST(CanvasInterfacesTest, UIGraphDrawOrder)
     EXPECT_EQ(52.0f, a2a.Top);
     EXPECT_EQ(111.0f, a2a.Right);
     EXPECT_EQ(72.0f, a2a.Bottom);
-    EXPECT_TRUE(drawList.SurfaceWrites.empty());
+    EXPECT_TRUE(drawList.TextureWrites.empty());
 }
 
 TEST(CanvasInterfacesTest, UIGraphNodeBoxes)
@@ -4176,10 +4176,10 @@ TEST(CanvasInterfacesTest, UIGraphTextDrawList)
         EXPECT_LT(glyph.Rect.Top, glyph.Rect.Bottom);
     }
     EXPECT_LT(first.Glyphs[run.FirstGlyph].Rect.Left, first.Glyphs[run.FirstGlyph + 1].Rect.Left);
-    ASSERT_EQ(2u, first.SurfaceWrites.size());
-    for (const Canvas::GfxUISurfaceWrite &write : first.SurfaceWrites)
+    ASSERT_EQ(2u, first.TextureWrites.size());
+    for (const Canvas::GfxUITextureWrite &write : first.TextureWrites)
     {
-        EXPECT_EQ(run.pAtlasPage, write.pSurface);
+        EXPECT_EQ(run.pAtlasPage, write.pTexture);
         EXPECT_NE(nullptr, write.pData);
         EXPECT_GT(write.Width, 0u);
         EXPECT_GE(write.RowPitch, write.Width);
@@ -4188,14 +4188,14 @@ TEST(CanvasInterfacesTest, UIGraphTextDrawList)
     // A later frame writes only glyphs added since; "iH" adds none
     ASSERT_TRUE(Succeeded(RenderUIGraphFrame(f, pGraph, pTarget)));
     ASSERT_EQ(2u, frames.size());
-    EXPECT_TRUE(frames[1].DrawLists[0].SurfaceWrites.empty());
+    EXPECT_TRUE(frames[1].DrawLists[0].TextureWrites.empty());
     EXPECT_EQ(1u, frames[1].DrawLists[0].GlyphRuns.size());
 
     pText->SetText("iH");
     ASSERT_TRUE(Succeeded(pGraph->Update()));
     ASSERT_TRUE(Succeeded(RenderUIGraphFrame(f, pGraph, pTarget)));
     ASSERT_EQ(3u, frames.size());
-    EXPECT_TRUE(frames[2].DrawLists[0].SurfaceWrites.empty());
+    EXPECT_TRUE(frames[2].DrawLists[0].TextureWrites.empty());
     EXPECT_EQ(2u, frames[2].DrawLists[0].Glyphs.size());
 
     // An element's local offset moves its glyphs by the offset

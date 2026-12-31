@@ -9,7 +9,7 @@
 // Buffers have no D3D12 layout, so no barriers are required inside the copy CL: cross-queue
 // fence synchronization on a COPY-queue signal is sufficient to make the writes visible to
 // the consuming queue's first access.  Texture uploads are also supported; the destination
-// texture must be in COMMON layout (which CSurface12 default-heap surfaces are at creation).
+// texture must be in COMMON layout (which CTexture12 default-heap textures are at creation).
 //================================================================================================
 
 #pragma once

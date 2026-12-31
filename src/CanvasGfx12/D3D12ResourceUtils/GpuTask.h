@@ -57,7 +57,7 @@ namespace Canvas
 // doesn't determine one; without one, the graph chooses the layout.
 struct GpuTextureUsage
 {
-    CTextureResource* pSurface = nullptr;
+    CTextureResource* pTexture = nullptr;
     UINT Subresources = 0xFFFFFFFF;  // All subresources by default
     D3D12_BARRIER_SYNC Sync = D3D12_BARRIER_SYNC_NONE;
     D3D12_BARRIER_ACCESS Access = D3D12_BARRIER_ACCESS_NO_ACCESS;
@@ -195,7 +195,7 @@ private:
 //      InsertTask, in order.  InsertTask checks the task and appends it; nothing is recorded.
 //   3. Compile (optional) - builds the edges and resolves barriers, fixups, and final layouts.
 //   4. Dispatch - compiles if needed, records the fixups and every task into the work command
-//      list, submits it in one ECL call, and commits each surface's final layouts.
+//      list, submits it in one ECL call, and commits each texture's final layouts.
 //   5. Reset(fenceValue, completedFenceValue) for the next graph.
 // Discard ends a graph that fails before it is submitted, in place of steps 3 to 5.
 class CGpuTaskGraph
@@ -226,7 +226,7 @@ public:
     // Declares a texture usage whose layout the graph chooses.
     void DeclareTextureUsage(
         CGpuTask& task,
-        CTextureResource* pSurface,
+        CTextureResource* pTexture,
         D3D12_BARRIER_SYNC sync,
         D3D12_BARRIER_ACCESS access,
         UINT subresources = 0xFFFFFFFF);
@@ -292,7 +292,7 @@ public:
     //---------------------------------------------------------------------------------------------
 
     // Builds the graph's edges and resolves each task's barriers, the fixup barriers, and each
-    // surface's final layouts.  Records nothing and needs no command list.  The results below are
+    // texture's final layouts.  Records nothing and needs no command list.  The results below are
     // valid until the next InsertTask, Reset, Discard, or ReleaseMemory.
     void Compile();
 
@@ -307,9 +307,9 @@ public:
     // whose committed layout differs from its first epoch's layout.
     std::span<const D3D12_TEXTURE_BARRIER> GetFixupBarriers() const;
 
-    // The layouts the surface's subresources are in after the graph, or nullptr for a surface the
+    // The layouts the texture's subresources are in after the graph, or nullptr for a texture the
     // graph doesn't use.
-    const SubresourceLayout* GetFinalLayout(CTextureResource* pSurface) const;
+    const SubresourceLayout* GetFinalLayout(CTextureResource* pTexture) const;
 
     //---------------------------------------------------------------------------------------------
     // Dispatch
@@ -317,7 +317,7 @@ public:
 
     // Compiles the graph unless Compile already has, records the fixup barriers, then each task's
     // barriers and commands, in insertion order, into the work command list, submits it in one
-    // ECL call, and commits each surface's final layouts.  A graph with no tasks submits nothing.
+    // ECL call, and commits each texture's final layouts.  A graph with no tasks submits nothing.
     // A Dispatch that throws, from a recording function or a failed command allocator or command
     // list call, submits nothing and commits no layouts; the caller then discards the graph.
     void Dispatch();
@@ -388,14 +388,14 @@ private:
     // subresource.  kNone marks a subresource the graph hasn't used.
     struct TextureState
     {
-        CTextureResource* pSurface = nullptr;
+        CTextureResource* pTexture = nullptr;
         std::vector<uint32_t> Slots;
         SubresourceLayout Final;
     };
 
     struct Fixup
     {
-        CTextureResource* pSurface;
+        CTextureResource* pTexture;
         UINT Subresources;
         uint32_t Epoch;
     };
@@ -405,7 +405,7 @@ private:
     void ClearCompiled();
 
     // Compile steps
-    TextureState& GetTextureState(CTextureResource* pSurface);
+    TextureState& GetTextureState(CTextureResource* pTexture);
     void ApplyTextureUsage(const CGpuTask& task, const GpuTextureUsage& usage);
     void ApplyTextureSlot(const CGpuTask& task, const GpuTextureUsage& usage, TextureState& state,
         size_t slot, UINT subresources);

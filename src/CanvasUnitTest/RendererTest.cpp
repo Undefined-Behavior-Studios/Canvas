@@ -114,7 +114,7 @@ TEST(RendererTest, FrameSequenceErrors)
 
     // Targets and rectangles BeginView rejects, leaving the frame unchanged
     EXPECT_EQ(Gem::Result::BadPointer, r->BeginView({ nullptr, {} }));
-    auto pTexture = f.MakeTarget(64, 32, GfxSurfaceFlags::ShaderResource);
+    auto pTexture = f.MakeTarget(64, 32, GfxTextureFlags::ShaderResource);
     EXPECT_EQ(Gem::Result::InvalidArg, r->BeginView({ pTexture, {} })) << "not a render target";
     EXPECT_EQ(Gem::Result::InvalidArg, r->BeginView({ pTarget, { 10, 0, 10, 32 } })) << "no pixels";
     EXPECT_EQ(Gem::Result::InvalidArg, r->BeginView({ pTarget, { 0, 0, 65, 32 } })) << "past the target";
@@ -346,9 +346,9 @@ TEST(RendererTest, DrawsThroughTheDeviceQueue)
     RendererFixture f;
     f.Create(false);
     Gem::TGemPtr<XRenderer> pRenderer = f.pRenderer;
-    Gem::TGemPtr<XGfxSurface> pTarget;
-    ASSERT_TRUE(Succeeded(f.pGfxDevice->CreateSurface(GfxSurfaceDesc::SurfaceDesc2D(
-        GfxFormat::R8G8B8A8_UNorm, 128, 64, GfxSurfaceFlags::RenderTarget | GfxSurfaceFlags::ShaderResource), &pTarget)));
+    Gem::TGemPtr<XGfxTexture> pTarget;
+    ASSERT_TRUE(Succeeded(f.pGfxDevice->CreateTexture(GfxTextureDesc::TextureDesc2D(
+        GfxFormat::R8G8B8A8_UNorm, 128, 64, GfxTextureFlags::RenderTarget | GfxTextureFlags::ShaderResource), &pTarget)));
 
     Gem::TGemPtr<XWorld> pWorld;
     ASSERT_TRUE(Succeeded(CreateTestWorld(f.pEngine, &pWorld, "World")));
@@ -388,14 +388,14 @@ TEST(RendererTest, DrawsThroughTheDeviceQueue)
 //------------------------------------------------------------------------------------------------
 TEST(RendererTest, FinalizeUploadTwiceBeforeAFrame)
 {
-    // A second finalize of a surface the pending GPU work already finalizes adds nothing, so the
+    // A second finalize of a texture the pending GPU work already finalizes adds nothing, so the
     // flush before the next frame submits one layout-only transition
     Gem::TGemPtr<XEngine> pEngine;
     Gem::TGemPtr<XGfxDevice> pGfxDevice;
     CreateTestEngineAndDevice(pEngine, pGfxDevice);
-    Gem::TGemPtr<XGfxSurface> pTexture;
-    ASSERT_TRUE(Succeeded(pGfxDevice->CreateSurface(GfxSurfaceDesc::SurfaceDesc2D(
-        GfxFormat::R8G8B8A8_UNorm, 4, 4, GfxSurfaceFlags::ShaderResource), &pTexture)));
+    Gem::TGemPtr<XGfxTexture> pTexture;
+    ASSERT_TRUE(Succeeded(pGfxDevice->CreateTexture(GfxTextureDesc::TextureDesc2D(
+        GfxFormat::R8G8B8A8_UNorm, 4, 4, GfxTextureFlags::ShaderResource), &pTexture)));
     XGfxRenderQueue *pQueue = pGfxDevice->GetRenderQueue();
     EXPECT_EQ(Gem::Result::Success, pQueue->FinalizeUploadAsShaderResource(pTexture));
     EXPECT_EQ(Gem::Result::Success, pQueue->FinalizeUploadAsShaderResource(pTexture));
@@ -435,7 +435,7 @@ TEST(RendererTest, GlyphWritesSurviveAFailedFrame)
     RenderFrame();
     EXPECT_EQ(Gem::Result::OutOfMemory, r->EndFrame());
     ASSERT_EQ(1u, f.Recorder().Frames.size());
-    const size_t writeCount = f.Recorder().Frames[0].DrawLists[0].SurfaceWrites.size();
+    const size_t writeCount = f.Recorder().Frames[0].DrawLists[0].TextureWrites.size();
     ASSERT_GT(writeCount, 0u);
     EXPECT_FALSE(f.Recorder().Frames[0].DrawLists[0].GlyphRuns.empty());
 
@@ -443,12 +443,12 @@ TEST(RendererTest, GlyphWritesSurviveAFailedFrame)
     f.Recorder().FrameResult = Gem::Result::Success;
     RenderFrame();
     ASSERT_TRUE(Succeeded(r->EndFrame()));
-    EXPECT_EQ(writeCount, f.Recorder().Frames[1].DrawLists[0].SurfaceWrites.size());
+    EXPECT_EQ(writeCount, f.Recorder().Frames[1].DrawLists[0].TextureWrites.size());
 
     // Once a frame writes them, they are written no more
     RenderFrame();
     ASSERT_TRUE(Succeeded(r->EndFrame()));
-    EXPECT_TRUE(f.Recorder().Frames[2].DrawLists[0].SurfaceWrites.empty());
+    EXPECT_TRUE(f.Recorder().Frames[2].DrawLists[0].TextureWrites.empty());
 }
 
 }

@@ -145,9 +145,9 @@ Gem::Result CUIGlyphAtlas::EnsurePage(XGfxDevice *pDevice)
         return Gem::Result::Success;
 
     const uint32_t atlasSize = Cache.GetAtlasSize();
-    GfxSurfaceDesc desc = GfxSurfaceDesc::SurfaceDesc2D(
-        GfxFormat::R8_UNorm, atlasSize, atlasSize, GfxSurfaceFlags::ShaderResource, 1);
-    return pDevice->CreateSurface(desc, &pPage);
+    GfxTextureDesc desc = GfxTextureDesc::TextureDesc2D(
+        GfxFormat::R8_UNorm, atlasSize, atlasSize, GfxTextureFlags::ShaderResource, 1);
+    return pDevice->CreateTexture(desc, &pPage);
 }
 
 //------------------------------------------------------------------------------------------------
@@ -486,8 +486,8 @@ Gem::Result CUIGraph::CopyDrawList(CUIDrawListCopy &copy)
         copy.Writes.reserve(uploads.size());
         for (const PendingGlyphUpload &upload : uploads)
         {
-            CUISurfaceWrite write;
-            write.pSurface = m_GlyphAtlas.pPage;
+            CUITextureWrite write;
+            write.pTexture = m_GlyphAtlas.pPage;
             write.X = upload.AtlasX;
             write.Y = upload.AtlasY;
             write.Width = upload.Width;

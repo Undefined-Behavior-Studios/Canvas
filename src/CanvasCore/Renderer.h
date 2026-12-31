@@ -52,12 +52,12 @@ private:
     };
 
     // A draw list of the frame: its copy, the target of the view it was rendered into, and the
-    // surface writes ExecuteFrame receives
+    // texture writes ExecuteFrame receives
     struct UIData
     {
         CUIDrawListCopy Copy;
-        XGfxSurface *pTarget = nullptr;
-        std::vector<GfxUISurfaceWrite> Writes;
+        XGfxTexture *pTarget = nullptr;
+        std::vector<GfxUITextureWrite> Writes;
     };
 
     // A view of the frame: its contents are m_Contents[FirstContent, FirstContent + ContentCount)
@@ -79,7 +79,7 @@ private:
 
     // Writes of a frame that failed, kept with their pixels for the next frame to write, since
     // the UI graphs no longer hold them as pending
-    void RetainWrites(const std::vector<CUISurfaceWrite> &writes, const std::vector<uint8_t> &pixels);
+    void RetainWrites(const std::vector<CUITextureWrite> &writes, const std::vector<uint8_t> &pixels);
 
     Gem::TGemPtr<XGfxDevice> m_pDevice;
     XGfxRenderQueue *m_pRenderQueue = nullptr; // Weak pointer: the device holds it
@@ -97,11 +97,11 @@ private:
     std::vector<UIData> m_DrawLists;
     uint32_t m_DrawListCount = 0;
 
-    // The device resources and surfaces the frame refers to, held until it ends
+    // The device resources and textures the frame refers to, held until it ends
     std::vector<Gem::TGemPtr<Gem::XGeneric>> m_Held;
 
     // Writes that no frame has written yet, with their pixels
-    std::vector<CUISurfaceWrite> m_RetainedWrites;
+    std::vector<CUITextureWrite> m_RetainedWrites;
     std::vector<uint8_t> m_RetainedPixels;
 
     // Reused across calls to avoid allocation

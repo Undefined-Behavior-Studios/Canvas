@@ -16,7 +16,7 @@ struct ModelDesc
     uint32_t                        MaterialCount        = 0;
     XGfxMaterial* const*            ppMaterials          = nullptr;
     uint32_t                        TextureCount         = 0;
-    XGfxSurface* const*             ppTextures           = nullptr;
+    XGfxTexture* const*             ppTextures           = nullptr;
 
     uint32_t                        NodeCount            = 0;
     const ModelNodeDesc*         pNodes               = nullptr;

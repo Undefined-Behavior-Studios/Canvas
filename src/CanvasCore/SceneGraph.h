@@ -31,14 +31,14 @@ private:
     SceneStructureListener *m_pStructureListener = nullptr; // Weak pointer
 
     // Background storage.  Every scene graph has a background; default-constructed
-    // GfxBackgroundDesc is opaque black with no cubemap.  The weak surface
+    // GfxBackgroundDesc is opaque black with no cubemap.  The weak texture
     // pointers in m_Background are kept alive by the strong pointers below,
     // which the setter sets with them.
     GfxBackgroundDesc                 m_Background;
-    Gem::TGemPtr<XGfxSurface>         m_pSkyboxCubemapA;
-    Gem::TGemPtr<XGfxSurface>         m_pSkyboxCubemapB;
-    Gem::TGemPtr<XGfxSurface>         m_pStarsCubemap;
-    Gem::TGemPtr<XGfxSurface>         m_pMoonTexture;
+    Gem::TGemPtr<XGfxTexture>         m_pSkyboxCubemapA;
+    Gem::TGemPtr<XGfxTexture>         m_pSkyboxCubemapB;
+    Gem::TGemPtr<XGfxTexture>         m_pStarsCubemap;
+    Gem::TGemPtr<XGfxTexture>         m_pMoonTexture;
 
     // The scene graph's world objects, active ones first: [0, m_ActiveObjectCount) are active and
     // the rest inactive.  Each object stores its index here, so activating or deactivating one is

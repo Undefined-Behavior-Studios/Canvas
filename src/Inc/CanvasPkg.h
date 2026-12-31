@@ -328,7 +328,7 @@ enum class CpkgImageEncoding : uint32_t
     Tiff    = 3,
 };
 
-enum class CpkgImageDimension : uint32_t   // values match GfxSurfaceDimension
+enum class CpkgImageDimension : uint32_t   // values match GfxTextureDimension
 {
     Texture1D = 0,
     Texture2D = 1,

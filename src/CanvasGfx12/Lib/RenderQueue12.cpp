@@ -11,7 +11,7 @@
 
 #include "RenderQueue12.h"
 #include "Buffer12.h"
-#include "Surface12.h"
+#include "Texture12.h"
 #include "SwapChain12.h"
 #include "MeshData12.h"
 #include "Material12.h"
@@ -324,7 +324,7 @@ CRenderQueue12::CRenderQueue12(Canvas::XEngine* pEngine, CDevice12 *pDevice, con
 }
 
 //------------------------------------------------------------------------------------------------
-D3D12_CPU_DESCRIPTOR_HANDLE CRenderQueue12::CreateRenderTargetView(class CSurface12 *pSurface, UINT ArraySlice, UINT MipSlice, UINT PlaneSlice)
+D3D12_CPU_DESCRIPTOR_HANDLE CRenderQueue12::CreateRenderTargetView(class CTexture12 *pTexture, UINT ArraySlice, UINT MipSlice, UINT PlaneSlice)
 {
     UINT slot = AllocateRTVSlots(1);
     CD3DX12_CPU_DESCRIPTOR_HANDLE cpuHandle(m_pRTVDescriptorHeap->GetCPUDescriptorHandleForHeapStart(), slot, m_RtvIncrement);
@@ -334,7 +334,7 @@ D3D12_CPU_DESCRIPTOR_HANDLE CRenderQueue12::CreateRenderTargetView(class CSurfac
     rtvDesc.Texture2DArray.FirstArraySlice = ArraySlice;
     rtvDesc.Texture2DArray.MipSlice = MipSlice;
     rtvDesc.Texture2DArray.PlaneSlice = PlaneSlice;
-    ID3D12Resource *pD3DResource = pSurface->GetD3DResource();
+    ID3D12Resource *pD3DResource = pTexture->GetD3DResource();
     m_pDevice->GetD3DDevice()->CreateRenderTargetView(pD3DResource, &rtvDesc, cpuHandle);
     return cpuHandle;
 }
@@ -365,8 +365,8 @@ void CRenderQueue12::Flush()
     m_pCommandQueue->Signal(m_pFence, ++m_FenceValue);
 
     // The upload fixups the submission holds retire with it
-    for (const Gem::TGemPtr<CSurface12>& pSurface : m_PendingUploadFixups)
-        pSurface->m_UploadFixupToken = FenceToken{ m_TimelineId, m_FenceValue };
+    for (const Gem::TGemPtr<CTexture12>& pTexture : m_PendingUploadFixups)
+        pTexture->m_UploadFixupToken = FenceToken{ m_TimelineId, m_FenceValue };
     m_PendingUploadFixups.clear();
 
     // Record ring buffer usage for this frame
@@ -478,14 +478,14 @@ void CRenderQueue12::PresentSwapChain(Canvas::XGfxSwapChain* pSwapChain)
 }
 
 //------------------------------------------------------------------------------------------------
-CRenderQueue12::ResourceStateSnapshot CRenderQueue12::GetResourceState(CSurface12* pSurface) const
+CRenderQueue12::ResourceStateSnapshot CRenderQueue12::GetResourceState(CTexture12* pTexture) const
 {
     ResourceStateSnapshot snapshot;
     
-    if (pSurface)
+    if (pTexture)
     {
-        // Read committed layout directly from the surface wrapper
-        snapshot.UniformLayout = pSurface->GetCurSubresourceLayout(0);
+        // Read committed layout directly from the texture wrapper
+        snapshot.UniformLayout = pTexture->GetCurSubresourceLayout(0);
     }
     
     return snapshot;
@@ -535,12 +535,12 @@ Canvas::CGpuTask& CRenderQueue12::CreateGpuTask(const char* name)
 //------------------------------------------------------------------------------------------------
 void CRenderQueue12::DeclareGpuTextureUsage(
     Canvas::CGpuTask& task,
-    CSurface12* pSurface,
+    CTexture12* pTexture,
     D3D12_BARRIER_SYNC sync,
     D3D12_BARRIER_ACCESS access,
     UINT subresources)
 {
-    m_GpuTaskGraph.DeclareTextureUsage(task, pSurface, sync, access, subresources);
+    m_GpuTaskGraph.DeclareTextureUsage(task, pTexture, sync, access, subresources);
 }
 
 //------------------------------------------------------------------------------------------------
@@ -600,17 +600,17 @@ void CRenderQueue12::EnsureShadowAtlas()
     // pass and as an SRV during the composite.  The SRV format will be
     // R32_Float (the typed depth format itself is not a valid SRV
     // format) and is created on demand at composite time.
-    auto flags = Canvas::GfxSurfaceFlags::DepthStencil | Canvas::GfxSurfaceFlags::ShaderResource;
-    Canvas::GfxSurfaceDesc desc = Canvas::GfxSurfaceDesc::SurfaceDesc2D(
+    auto flags = Canvas::GfxTextureFlags::DepthStencil | Canvas::GfxTextureFlags::ShaderResource;
+    Canvas::GfxTextureDesc desc = Canvas::GfxTextureDesc::TextureDesc2D(
         Canvas::GfxFormat::D32_Float, atlasSize, atlasSize, flags);
 
-    Gem::TGemPtr<Canvas::XGfxSurface> pSurface;
-    Gem::ThrowGemError(m_pDevice->CreateSurface(desc, &pSurface));
+    Gem::TGemPtr<Canvas::XGfxTexture> pTexture;
+    Gem::ThrowGemError(m_pDevice->CreateTexture(desc, &pTexture));
 
-    Gem::TGemPtr<CSurface12> pShadowSurface;
-    pSurface->QueryInterface(&pShadowSurface);
+    Gem::TGemPtr<CTexture12> pShadowTexture;
+    pTexture->QueryInterface(&pShadowTexture);
 
-    m_pShadowAtlas             = pShadowSurface;
+    m_pShadowAtlas             = pShadowTexture;
     m_ShadowAtlasSize          = atlasSize;
     m_ShadowAtlasTilesPerSide  = kShadowAtlasTilesPerSide;
 
@@ -663,19 +663,19 @@ void CRenderQueue12::EnsureDepthBuffer(UINT width, UINT height)
         return;
     
     // The composite reads the depth buffer, as R32_Float, for each pixel's view depth
-    Canvas::GfxSurfaceDesc desc = Canvas::GfxSurfaceDesc::SurfaceDesc2D(
+    Canvas::GfxTextureDesc desc = Canvas::GfxTextureDesc::TextureDesc2D(
         Canvas::GfxFormat::D32_Float, width, height,
-        Canvas::GfxSurfaceFlags::DepthStencil | Canvas::GfxSurfaceFlags::ShaderResource);
+        Canvas::GfxTextureFlags::DepthStencil | Canvas::GfxTextureFlags::ShaderResource);
     
-    Gem::TGemPtr<Canvas::XGfxSurface> pSurface;
-    Gem::ThrowGemError(m_pDevice->CreateSurface(desc, &pSurface));
+    Gem::TGemPtr<Canvas::XGfxTexture> pTexture;
+    Gem::ThrowGemError(m_pDevice->CreateTexture(desc, &pTexture));
     
-    Gem::TGemPtr<CSurface12> pDepthSurface;
-    pSurface->QueryInterface(&pDepthSurface);
+    Gem::TGemPtr<CTexture12> pDepthTexture;
+    pTexture->QueryInterface(&pDepthTexture);
     
     // Work recorded before may still use the old depth buffer
     DeferRelease(m_pDepthBuffer.Get());
-    m_pDepthBuffer = pDepthSurface;
+    m_pDepthBuffer = pDepthTexture;
     m_DepthBufferWidth = width;
     m_DepthBufferHeight = height;
     m_GBufferDescriptorsDirty = true;
@@ -697,57 +697,57 @@ void CRenderQueue12::EnsureGBuffers(UINT width, UINT height)
     DeferRelease(m_pGBufferPBR.Get());
     DeferRelease(m_pGBufferEmissive.Get());
     
-    auto flags = Canvas::GfxSurfaceFlags::RenderTarget | Canvas::GfxSurfaceFlags::ShaderResource;
+    auto flags = Canvas::GfxTextureFlags::RenderTarget | Canvas::GfxTextureFlags::ShaderResource;
     
     // Normals G-buffer
     {
-        Canvas::GfxSurfaceDesc desc = Canvas::GfxSurfaceDesc::SurfaceDesc2D(
+        Canvas::GfxTextureDesc desc = Canvas::GfxTextureDesc::TextureDesc2D(
             m_GBufferNormalsFormat, width, height, flags);
         
-        Gem::TGemPtr<Canvas::XGfxSurface> pSurface;
-        Gem::ThrowGemError(m_pDevice->CreateSurface(desc, &pSurface));
+        Gem::TGemPtr<Canvas::XGfxTexture> pTexture;
+        Gem::ThrowGemError(m_pDevice->CreateTexture(desc, &pTexture));
         
-        Gem::TGemPtr<CSurface12> pGBuffer;
-        pSurface->QueryInterface(&pGBuffer);
+        Gem::TGemPtr<CTexture12> pGBuffer;
+        pTexture->QueryInterface(&pGBuffer);
         m_pGBufferNormals = pGBuffer;
     }
     
     // Diffuse color G-buffer
     {
-        Canvas::GfxSurfaceDesc desc = Canvas::GfxSurfaceDesc::SurfaceDesc2D(
+        Canvas::GfxTextureDesc desc = Canvas::GfxTextureDesc::TextureDesc2D(
             m_GBufferDiffuseFormat, width, height, flags);
         
-        Gem::TGemPtr<Canvas::XGfxSurface> pSurface;
-        Gem::ThrowGemError(m_pDevice->CreateSurface(desc, &pSurface));
+        Gem::TGemPtr<Canvas::XGfxTexture> pTexture;
+        Gem::ThrowGemError(m_pDevice->CreateTexture(desc, &pTexture));
         
-        Gem::TGemPtr<CSurface12> pGBuffer;
-        pSurface->QueryInterface(&pGBuffer);
+        Gem::TGemPtr<CTexture12> pGBuffer;
+        pTexture->QueryInterface(&pGBuffer);
         m_pGBufferDiffuseColor = pGBuffer;
     }
 
     // PBR G-buffer (R=Roughness, G=Metallic, B=AO, A=spare)
     {
-        Canvas::GfxSurfaceDesc desc = Canvas::GfxSurfaceDesc::SurfaceDesc2D(
+        Canvas::GfxTextureDesc desc = Canvas::GfxTextureDesc::TextureDesc2D(
             m_GBufferPBRFormat, width, height, flags);
 
-        Gem::TGemPtr<Canvas::XGfxSurface> pSurface;
-        Gem::ThrowGemError(m_pDevice->CreateSurface(desc, &pSurface));
+        Gem::TGemPtr<Canvas::XGfxTexture> pTexture;
+        Gem::ThrowGemError(m_pDevice->CreateTexture(desc, &pTexture));
 
-        Gem::TGemPtr<CSurface12> pGBuffer;
-        pSurface->QueryInterface(&pGBuffer);
+        Gem::TGemPtr<CTexture12> pGBuffer;
+        pTexture->QueryInterface(&pGBuffer);
         m_pGBufferPBR = pGBuffer;
     }
 
     // Emissive G-buffer (RGB linear, R11G11B10_FLOAT)
     {
-        Canvas::GfxSurfaceDesc desc = Canvas::GfxSurfaceDesc::SurfaceDesc2D(
+        Canvas::GfxTextureDesc desc = Canvas::GfxTextureDesc::TextureDesc2D(
             m_GBufferEmissiveFormat, width, height, flags);
 
-        Gem::TGemPtr<Canvas::XGfxSurface> pSurface;
-        Gem::ThrowGemError(m_pDevice->CreateSurface(desc, &pSurface));
+        Gem::TGemPtr<Canvas::XGfxTexture> pTexture;
+        Gem::ThrowGemError(m_pDevice->CreateTexture(desc, &pTexture));
 
-        Gem::TGemPtr<CSurface12> pGBuffer;
-        pSurface->QueryInterface(&pGBuffer);
+        Gem::TGemPtr<CTexture12> pGBuffer;
+        pTexture->QueryInterface(&pGBuffer);
         m_pGBufferEmissive = pGBuffer;
     }
     
@@ -757,7 +757,7 @@ void CRenderQueue12::EnsureGBuffers(UINT width, UINT height)
 }
 
 //------------------------------------------------------------------------------------------------
-D3D12_CPU_DESCRIPTOR_HANDLE CRenderQueue12::CreateDepthStencilView(CSurface12 *pSurface)
+D3D12_CPU_DESCRIPTOR_HANDLE CRenderQueue12::CreateDepthStencilView(CTexture12 *pTexture)
 {
     ID3D12Device *pD3DDevice = m_pDevice->GetD3DDevice();
     UINT slot = AllocateDSVSlots(1);
@@ -769,7 +769,7 @@ D3D12_CPU_DESCRIPTOR_HANDLE CRenderQueue12::CreateDepthStencilView(CSurface12 *p
     dsvDesc.ViewDimension = D3D12_DSV_DIMENSION_TEXTURE2D;
     dsvDesc.Texture2D.MipSlice = 0;
     
-    pD3DDevice->CreateDepthStencilView(pSurface->GetD3DResource(), &dsvDesc, cpuHandle);
+    pD3DDevice->CreateDepthStencilView(pTexture->GetD3DResource(), &dsvDesc, cpuHandle);
     return cpuHandle;
 }
 
@@ -1579,18 +1579,18 @@ void CRenderQueue12::EnsureCompositePSO(DXGI_FORMAT rtvFormat)
 
 //------------------------------------------------------------------------------------------------
 Gem::Result CRenderQueue12::UploadTextureRegion(
-    Canvas::XGfxSurface *pDstSurface,
+    Canvas::XGfxTexture *pDstTexture,
     uint32_t dstX, uint32_t dstY,
     uint32_t width, uint32_t height,
     const void *pData,
     uint32_t srcRowPitch)
 {
-    if (!pDstSurface || !pData || width == 0 || height == 0)
+    if (!pDstTexture || !pData || width == 0 || height == 0)
         return Gem::Result::BadPointer;
 
     try
     {
-        auto pDst = static_cast<CSurface12*>(pDstSurface);
+        auto pDst = static_cast<CTexture12*>(pDstTexture);
         ID3D12Resource* pDstResource = pDst->GetD3DResource();
 
         // Sizes are 64-bit so that no pitch wraps.  A row is a row of the format's blocks.  The
@@ -1653,16 +1653,16 @@ Gem::Result CRenderQueue12::UploadTextureRegion(
 }
 
 //------------------------------------------------------------------------------------------------
-GEMMETHODIMP CRenderQueue12::FinalizeUploadAsShaderResource(Canvas::XGfxSurface *pSurface)
+GEMMETHODIMP CRenderQueue12::FinalizeUploadAsShaderResource(Canvas::XGfxTexture *pTexture)
 {
-    if (!pSurface)
+    if (!pTexture)
         return Gem::Result::BadPointer;
 
     try
     {
-        auto* pDst = static_cast<CSurface12*>(pSurface);
+        auto* pDst = static_cast<CTexture12*>(pTexture);
 
-        // No-op if the surface isn't in LAYOUT_COMMON: either it was already
+        // No-op if the texture isn't in LAYOUT_COMMON: either it was already
         // finalized once (now SHADER_RESOURCE) or it lives in some other
         // layout that this helper isn't designed to handle.
         if (!pDst->m_CurrentLayout.m_AllSame ||
@@ -1672,7 +1672,7 @@ GEMMETHODIMP CRenderQueue12::FinalizeUploadAsShaderResource(Canvas::XGfxSurface 
         }
 
         // A finalize the frame graph already holds covers this one
-        for (const Gem::TGemPtr<CSurface12>& pPending : m_PendingUploadFixups)
+        for (const Gem::TGemPtr<CTexture12>& pPending : m_PendingUploadFixups)
         {
             if (pPending.Get() == pDst)
                 return Gem::Result::Success;
@@ -1685,13 +1685,13 @@ GEMMETHODIMP CRenderQueue12::FinalizeUploadAsShaderResource(Canvas::XGfxSurface 
         auto& taskGraph = m_GpuTaskGraph;
         auto& fixupTask = taskGraph.CreateTask("FinalizeUploadAsShaderResource");
         Canvas::GpuTextureUsage usage;
-        usage.pSurface = pDst;
+        usage.pTexture = pDst;
         usage.Layout = D3D12_BARRIER_LAYOUT_DIRECT_QUEUE_SHADER_RESOURCE;
         taskGraph.DeclareTextureUsage(fixupTask, usage);
         m_PendingUploadFixups.reserve(m_PendingUploadFixups.size() + 1);
         taskGraph.InsertTask(fixupTask);
 
-        // Flush stamps the surface's m_UploadFixupToken once it submits the task.  DATA_STATIC
+        // Flush stamps the texture's m_UploadFixupToken once it submits the task.  DATA_STATIC
         // SRV consumers (e.g. the displaced draw) wait for the token before binding the
         // descriptor: D3D12 forbids state changes on a DATA_STATIC-bound resource while the
         // binding CL is in flight, and the COMMON -> SHADER_RESOURCE transition is such a change.
@@ -1777,12 +1777,12 @@ void CRenderQueue12::AddMeshDraw(const Canvas::GfxMeshItem &item, uint32_t itemI
         CBuffer12* pBoneWBuf = (pBoneWEntry && pBoneWEntry->pBuffer) ? static_cast<CBuffer12*>(pBoneWEntry->pBuffer.Get()) : nullptr;
         CBuffer12* pBoneIBuf = (pBoneIEntry && pBoneIEntry->pBuffer) ? static_cast<CBuffer12*>(pBoneIEntry->pBuffer.Get()) : nullptr;
 
-        // Resolve material (may be null) and gather texture surfaces by role.
+        // Resolve material (may be null) and gather textures by role.
         Canvas::XGfxMaterial *pMaterial = pMesh->GetMaterial(materialGroupIndex);
         Canvas::Math::FloatVector4 baseColorFactor    = { 0.8f, 0.8f, 0.8f, 1.0f };
         Canvas::Math::FloatVector4 emissiveFactor     = { 0.0f, 0.0f, 0.0f, 0.0f };
         Canvas::Math::FloatVector4 roughMetalAOFactor = { 1.0f, 0.0f, 1.0f, 0.0f };
-        CSurface12 *pTextures[6] = {}; // [Albedo, Normal, Emissive, Roughness, Metallic, AO]
+        CTexture12 *pTextures[6] = {}; // [Albedo, Normal, Emissive, Roughness, Metallic, AO]
         if (pMaterial)
         {
             baseColorFactor    = pMaterial->GetBaseColorFactor();
@@ -1798,11 +1798,11 @@ void CRenderQueue12::AddMeshDraw(const Canvas::GfxMeshItem &item, uint32_t itemI
             };
             for (UINT i = 0; i < 6; ++i)
             {
-                Canvas::XGfxSurface *pSurface = pMaterial->GetTexture(roles[i]);
-                if (pSurface)
+                Canvas::XGfxTexture *pTexture = pMaterial->GetTexture(roles[i]);
+                if (pTexture)
                 {
-                    Gem::TGemPtr<CSurface12> pSurf12;
-                    pSurface->QueryInterface(&pSurf12);
+                    Gem::TGemPtr<CTexture12> pSurf12;
+                    pTexture->QueryInterface(&pSurf12);
                     pTextures[i] = pSurf12.Get();
                 }
             }
@@ -1911,7 +1911,7 @@ void CRenderQueue12::DeferRelease(Gem::XGeneric* pResource)
 //------------------------------------------------------------------------------------------------
 void CRenderQueue12::DrawUI(const ViewTarget &view)
 {
-    // Surface writes may still have been submitted, so their surfaces are released either way
+    // Texture writes may still have been submitted, so their textures are released either way
     if (m_UIDrawOps.empty())
     {
         ReleaseUIDrawLists();
@@ -1921,7 +1921,7 @@ void CRenderQueue12::DrawUI(const ViewTarget &view)
     // The draw list is in the view's pixels: the viewport is the view's rectangle, and the
     // shaders map the rectangle's size onto it
     const DXGI_FORMAT rtvFormat = view.Format;
-    CSurface12* pTarget = view.pTarget;
+    CTexture12* pTarget = view.pTarget;
     const float screenWidth = static_cast<float>(view.Width);
     const float screenHeight = static_cast<float>(view.Height);
     const D3D12_CPU_DESCRIPTOR_HANDLE targetRTV = view.RTV;
@@ -1964,21 +1964,21 @@ void CRenderQueue12::DrawUI(const ViewTarget &view)
     }
 
     // Each atlas page gets one SRV and one usage declaration, however many glyph runs use it
-    std::vector<std::pair<CSurface12*, D3D12_GPU_DESCRIPTOR_HANDLE>> atlasPageSRVs;
-    auto GetAtlasPageSRV = [&](Canvas::XGfxSurface* pPage)
+    std::vector<std::pair<CTexture12*, D3D12_GPU_DESCRIPTOR_HANDLE>> atlasPageSRVs;
+    auto GetAtlasPageSRV = [&](Canvas::XGfxTexture* pPage)
     {
-        auto* pSurface = static_cast<CSurface12*>(pPage);
+        auto* pTexture = static_cast<CTexture12*>(pPage);
         for (const auto& entry : atlasPageSRVs)
         {
-            if (entry.first == pSurface)
+            if (entry.first == pTexture)
                 return entry.second;
         }
 
         const UINT srvSlot = AllocateSRVSlots(1);
         CD3DX12_CPU_DESCRIPTOR_HANDLE cpuHandle(m_pShaderResourceDescriptorHeap->GetCPUDescriptorHandleForHeapStart(), srvSlot, m_CbvSrvUavIncrement);
         CD3DX12_GPU_DESCRIPTOR_HANDLE gpuHandle(m_pShaderResourceDescriptorHeap->GetGPUDescriptorHandleForHeapStart(), srvSlot, m_CbvSrvUavIncrement);
-        m_pDevice->GetD3DDevice()->CreateShaderResourceView(pSurface->GetD3DResource(), nullptr, cpuHandle);
-        atlasPageSRVs.emplace_back(pSurface, gpuHandle);
+        m_pDevice->GetD3DDevice()->CreateShaderResourceView(pTexture->GetD3DResource(), nullptr, cpuHandle);
+        atlasPageSRVs.emplace_back(pTexture, gpuHandle);
         return static_cast<D3D12_GPU_DESCRIPTOR_HANDLE>(gpuHandle);
     };
 
@@ -2093,22 +2093,22 @@ void CRenderQueue12::ReleaseUIDrawLists()
     m_UIDrawOps.clear();
     m_UIGlyphs.clear();
 
-    // The surfaces stay held until every one is deferred.  When a DeferRelease throws, they stay
-    // held for the next call, which defers them past a later fence; a surface deferred twice is
+    // The textures stay held until every one is deferred.  When a DeferRelease throws, they stay
+    // held for the next call, which defers them past a later fence; a texture deferred twice is
     // only held longer.
-    for (auto& pSurface : m_UIHeldSurfaces)
-        DeferRelease(pSurface.Get());
-    m_UIHeldSurfaces.clear();
+    for (auto& pTexture : m_UIHeldTextures)
+        DeferRelease(pTexture.Get());
+    m_UIHeldTextures.clear();
 }
 
 //------------------------------------------------------------------------------------------------
-Gem::Result CRenderQueue12::ValidateUIDrawList(const Canvas::GfxUIDrawList &drawList, uint32_t d, Canvas::XGfxSurface *pViewTarget) const
+Gem::Result CRenderQueue12::ValidateUIDrawList(const Canvas::GfxUIDrawList &drawList, uint32_t d, Canvas::XGfxTexture *pViewTarget) const
 {
     if ((drawList.PrimitiveCount && !drawList.pPrimitives) ||
         (drawList.BoxCount && !drawList.pBoxes) ||
         (drawList.GlyphRunCount && !drawList.pGlyphRuns) ||
         (drawList.GlyphCount && !drawList.pGlyphs) ||
-        (drawList.SurfaceWriteCount && !drawList.pSurfaceWrites))
+        (drawList.TextureWriteCount && !drawList.pTextureWrites))
         return RefuseFrame(Gem::Result::BadPointer, "UI draw list %u: an array with a nonzero count is nullptr", d);
 
     // Checked before anything is written, so a draw list that fails draws nothing.  A draw list
@@ -2130,7 +2130,7 @@ Gem::Result CRenderQueue12::ValidateUIDrawList(const Canvas::GfxUIDrawList &draw
             const Canvas::GfxUIGlyphRun& run = drawList.pGlyphRuns[primitive.Index];
             if (!run.pAtlasPage)
                 return RefuseFrame(Gem::Result::InvalidArg, "UI draw list %u: glyph run %u has no atlas page", d, primitive.Index);
-            if (!IsOwnSurface(run.pAtlasPage))
+            if (!IsOwnTexture(run.pAtlasPage))
                 return RefuseFrame(Gem::Result::InvalidArg, "UI draw list %u: glyph run %u's atlas page is another device's", d, primitive.Index);
             if (run.FirstGlyph > drawList.GlyphCount || run.GlyphCount > drawList.GlyphCount - run.FirstGlyph)
                 return RefuseFrame(Gem::Result::InvalidArg, "UI draw list %u: glyph run %u's glyphs lie outside the draw list's %u", d, primitive.Index, drawList.GlyphCount);
@@ -2140,24 +2140,24 @@ Gem::Result CRenderQueue12::ValidateUIDrawList(const Canvas::GfxUIDrawList &draw
             return RefuseFrame(Gem::Result::InvalidArg, "UI draw list %u: primitive %u has an unknown type", d, i);
         }
     }
-    for (uint32_t i = 0; i < drawList.SurfaceWriteCount; ++i)
+    for (uint32_t i = 0; i < drawList.TextureWriteCount; ++i)
     {
-        const Canvas::GfxUISurfaceWrite& write = drawList.pSurfaceWrites[i];
-        if (!write.pSurface)
-            return RefuseFrame(Gem::Result::InvalidArg, "UI draw list %u: surface write %u has no surface", d, i);
-        if (!IsOwnSurface(write.pSurface))
-            return RefuseFrame(Gem::Result::InvalidArg, "UI draw list %u: surface write %u's surface is another device's", d, i);
+        const Canvas::GfxUITextureWrite& write = drawList.pTextureWrites[i];
+        if (!write.pTexture)
+            return RefuseFrame(Gem::Result::InvalidArg, "UI draw list %u: texture write %u has no texture", d, i);
+        if (!IsOwnTexture(write.pTexture))
+            return RefuseFrame(Gem::Result::InvalidArg, "UI draw list %u: texture write %u's texture is another device's", d, i);
         if (!write.pData || write.Width == 0 || write.Height == 0)
-            return RefuseFrame(Gem::Result::InvalidArg, "UI draw list %u: surface write %u has no pixels or no area", d, i);
+            return RefuseFrame(Gem::Result::InvalidArg, "UI draw list %u: texture write %u has no pixels or no area", d, i);
 
-        // The region lies within the surface, and each row of pData holds a row of the region
-        auto* pSurface = static_cast<CSurface12*>(write.pSurface);
-        if (uint64_t(write.X) + write.Width > pSurface->m_Desc.Width ||
-            uint64_t(write.Y) + write.Height > pSurface->m_Desc.Height)
-            return RefuseFrame(Gem::Result::InvalidArg, "UI draw list %u: surface write %u lies partly outside its surface", d, i);
+        // The region lies within the texture, and each row of pData holds a row of the region
+        auto* pTexture = static_cast<CTexture12*>(write.pTexture);
+        if (uint64_t(write.X) + write.Width > pTexture->m_Desc.Width ||
+            uint64_t(write.Y) + write.Height > pTexture->m_Desc.Height)
+            return RefuseFrame(Gem::Result::InvalidArg, "UI draw list %u: texture write %u lies partly outside its texture", d, i);
         UINT rowSize = 0;
-        if (FAILED(pSurface->GetCopyRowSize(write.Width, rowSize)) || write.RowPitch < rowSize)
-            return RefuseFrame(Gem::Result::InvalidArg, "UI draw list %u: surface write %u's RowPitch %u is less than a row", d, i, write.RowPitch);
+        if (FAILED(pTexture->GetCopyRowSize(write.Width, rowSize)) || write.RowPitch < rowSize)
+            return RefuseFrame(Gem::Result::InvalidArg, "UI draw list %u: texture write %u's RowPitch %u is less than a row", d, i, write.RowPitch);
     }
     return Gem::Result::Success;
 }
@@ -2167,17 +2167,17 @@ Gem::Result CRenderQueue12::AddUIDrawList(const Canvas::GfxUIDrawList &drawList)
 {
     const size_t drawOpCount = m_UIDrawOps.size();
     const size_t glyphCount = m_UIGlyphs.size();
-    size_t heldSurfaceCount = m_UIHeldSurfaces.size();
+    size_t heldTextureCount = m_UIHeldTextures.size();
     try
     {
-        // A written surface stays held even when a later step fails, because the write is
+        // A written texture stays held even when a later step fails, because the write is
         // already recorded
-        for (uint32_t i = 0; i < drawList.SurfaceWriteCount; ++i)
+        for (uint32_t i = 0; i < drawList.TextureWriteCount; ++i)
         {
-            const Canvas::GfxUISurfaceWrite& write = drawList.pSurfaceWrites[i];
-            m_UIHeldSurfaces.emplace_back(write.pSurface);
-            heldSurfaceCount = m_UIHeldSurfaces.size();
-            Gem::ThrowGemError(UploadTextureRegion(write.pSurface, write.X, write.Y,
+            const Canvas::GfxUITextureWrite& write = drawList.pTextureWrites[i];
+            m_UIHeldTextures.emplace_back(write.pTexture);
+            heldTextureCount = m_UIHeldTextures.size();
+            Gem::ThrowGemError(UploadTextureRegion(write.pTexture, write.X, write.Y,
                 write.Width, write.Height, write.pData, write.RowPitch));
         }
 
@@ -2198,7 +2198,7 @@ Gem::Result CRenderQueue12::AddUIDrawList(const Canvas::GfxUIDrawList &drawList)
             else
             {
                 const Canvas::GfxUIGlyphRun& run = drawList.pGlyphRuns[primitive.Index];
-                m_UIHeldSurfaces.emplace_back(run.pAtlasPage);
+                m_UIHeldTextures.emplace_back(run.pAtlasPage);
                 op.pAtlasPage = run.pAtlasPage;
                 op.FirstGlyph = static_cast<uint32_t>(m_UIGlyphs.size());
                 op.GlyphCount = run.GlyphCount;
@@ -2220,7 +2220,7 @@ Gem::Result CRenderQueue12::AddUIDrawList(const Canvas::GfxUIDrawList &drawList)
     {
         m_UIDrawOps.resize(drawOpCount);
         m_UIGlyphs.resize(glyphCount);
-        m_UIHeldSurfaces.resize(heldSurfaceCount);
+        m_UIHeldTextures.resize(heldTextureCount);
         return ResultFromCurrentException();
     }
     return Gem::Result::Success;
@@ -2577,7 +2577,7 @@ void CRenderQueue12::RecordWorld(const Canvas::GfxWorldDesc &world, const ViewTa
 
         // Scene background -> per-frame constants.  The cube SRVs themselves
         // are bound below as part of the composite descriptor table, and the
-        // surfaces are held until the GPU finishes the frame.
+        // textures are held until the GPU finishes the frame.
         const Canvas::GfxBackgroundDesc &bg = world.Background;
         DeferRelease(bg.pSkyboxCubemapA);
         DeferRelease(bg.pSkyboxCubemapB);
@@ -2690,9 +2690,9 @@ void CRenderQueue12::RecordWorld(const Canvas::GfxWorldDesc &world, const ViewTa
         // flight.  So a displaced draw binds a texture only once its upload's COMMON ->
         // SHADER_RESOURCE fixup has retired on the GPU; until then the draw is skipped, and the
         // scene graph submits it again next frame.
-        auto isReady = [this](Canvas::XGfxSurface* pSurface) -> bool
+        auto isReady = [this](Canvas::XGfxTexture* pTexture) -> bool
         {
-            auto* pSurf = static_cast<CSurface12*>(pSurface);
+            auto* pSurf = static_cast<CTexture12*>(pTexture);
             if (!pSurf || !pSurf->m_UploadFixupToken.IsValid())
                 return true;
             ID3D12Fence* pFence = m_pDevice->GetResourceManager().GetTimelineFence(
@@ -2709,9 +2709,9 @@ void CRenderQueue12::RecordWorld(const Canvas::GfxWorldDesc &world, const ViewTa
         {
             return CD3DX12_GPU_DESCRIPTOR_HANDLE(srvHeapGpuStart, slot, incSize);
         };
-        auto createTexture2DSRV = [&](Canvas::XGfxSurface* pSurface, UINT slot)
+        auto createTexture2DSRV = [&](Canvas::XGfxTexture* pTexture, UINT slot)
         {
-            ID3D12Resource* pRes = static_cast<CSurface12*>(pSurface)->GetD3DResource();
+            ID3D12Resource* pRes = static_cast<CTexture12*>(pTexture)->GetD3DResource();
             D3D12_RESOURCE_DESC desc = pRes->GetDesc();
             D3D12_SHADER_RESOURCE_VIEW_DESC srv = {};
             srv.Format                        = desc.Format;
@@ -2758,7 +2758,7 @@ void CRenderQueue12::RecordWorld(const Canvas::GfxWorldDesc &world, const ViewTa
         // distance + curvature LOD, and the DS reads it for the displacement lift.
         auto declareDisplacedGeometry = [this](Canvas::CGpuTask& task, const DisplacedDrawDesc& sub)
         {
-            DeclareGpuTextureUsage(task, static_cast<CSurface12*>(sub.pDisplacementMap),
+            DeclareGpuTextureUsage(task, static_cast<CTexture12*>(sub.pDisplacementMap),
                 D3D12_BARRIER_SYNC_VERTEX_SHADING,
                 D3D12_BARRIER_ACCESS_SHADER_RESOURCE);
             for (CBuffer12* pBuffer : { sub.pPositions, sub.pUV0s, sub.pNormals })
@@ -2829,8 +2829,8 @@ void CRenderQueue12::RecordWorld(const Canvas::GfxWorldDesc &world, const ViewTa
             const D3D12_CPU_DESCRIPTOR_HANDLE depthDSV = m_CurrentDSV;
 
             auto& task = CreateGpuTask("GeometryPass");
-            CSurface12* gbuffers[] = { m_pGBufferNormals, m_pGBufferDiffuseColor, m_pGBufferPBR, m_pGBufferEmissive };
-            for (CSurface12* pGBuffer : gbuffers)
+            CTexture12* gbuffers[] = { m_pGBufferNormals, m_pGBufferDiffuseColor, m_pGBufferPBR, m_pGBufferEmissive };
+            for (CTexture12* pGBuffer : gbuffers)
             {
                 DeclareGpuTextureUsage(task, pGBuffer,
                     D3D12_BARRIER_SYNC_RENDER_TARGET,
@@ -2848,7 +2848,7 @@ void CRenderQueue12::RecordWorld(const Canvas::GfxWorldDesc &world, const ViewTa
                             D3D12_BARRIER_SYNC_VERTEX_SHADING,
                             D3D12_BARRIER_ACCESS_SHADER_RESOURCE);
                 }
-                for (CSurface12* pTexture : draw.pTextures)
+                for (CTexture12* pTexture : draw.pTextures)
                 {
                     if (pTexture)
                         DeclareGpuTextureUsage(task, pTexture,
@@ -2859,9 +2859,9 @@ void CRenderQueue12::RecordWorld(const Canvas::GfxWorldDesc &world, const ViewTa
             for (const DisplacedGeometryDraw& draw : displacedDraws)
             {
                 declareDisplacedGeometry(task, *draw.pDesc);
-                for (Canvas::XGfxSurface* pAtlas : { draw.pDesc->pAlbedo, draw.pDesc->pAOMap, draw.pDesc->pRoughnessMap })
+                for (Canvas::XGfxTexture* pAtlas : { draw.pDesc->pAlbedo, draw.pDesc->pAOMap, draw.pDesc->pRoughnessMap })
                 {
-                    DeclareGpuTextureUsage(task, static_cast<CSurface12*>(pAtlas),
+                    DeclareGpuTextureUsage(task, static_cast<CTexture12*>(pAtlas),
                         D3D12_BARRIER_SYNC_PIXEL_SHADING,
                         D3D12_BARRIER_ACCESS_SHADER_RESOURCE);
                 }
@@ -3061,7 +3061,7 @@ void CRenderQueue12::RecordWorld(const Canvas::GfxWorldDesc &world, const ViewTa
         //==========================================================================================
         {
             EnsureCompositePSO(view.Format);
-            CSurface12* pTarget = view.pTarget;
+            CTexture12* pTarget = view.pTarget;
             const D3D12_CPU_DESCRIPTOR_HANDLE targetRTV = view.RTV;
             const D3D12_VIEWPORT viewViewport = {
                 static_cast<float>(view.Left), static_cast<float>(view.Top),
@@ -3105,7 +3105,7 @@ void CRenderQueue12::RecordWorld(const Canvas::GfxWorldDesc &world, const ViewTa
             // with an explicit SRV desc; sampling such a descriptor returns zero,
             // which is harmless because the shader's SkyHasCubemap flag bypasses
             // the sample entirely when no cube is bound.
-            auto createCubeSRV = [&](Canvas::XGfxSurface* pSurf, UINT slotOffset)
+            auto createCubeSRV = [&](Canvas::XGfxTexture* pSurf, UINT slotOffset)
             {
                 D3D12_SHADER_RESOURCE_VIEW_DESC srv = {};
                 srv.ViewDimension           = D3D12_SRV_DIMENSION_TEXTURECUBE;
@@ -3113,7 +3113,7 @@ void CRenderQueue12::RecordWorld(const Canvas::GfxWorldDesc &world, const ViewTa
                 ID3D12Resource* pRes = nullptr;
                 if (pSurf)
                 {
-                    auto* pCube = static_cast<CSurface12*>(pSurf);
+                    auto* pCube = static_cast<CTexture12*>(pSurf);
                     pRes = pCube->GetD3DResource();
                     D3D12_RESOURCE_DESC rd = pRes->GetDesc();
                     srv.Format                          = rd.Format;
@@ -3145,7 +3145,7 @@ void CRenderQueue12::RecordWorld(const Canvas::GfxWorldDesc &world, const ViewTa
                 ID3D12Resource* pRes = nullptr;
                 if (pMoonTexture)
                 {
-                    auto* pTex = static_cast<CSurface12*>(pMoonTexture);
+                    auto* pTex = static_cast<CTexture12*>(pMoonTexture);
                     pRes = pTex->GetD3DResource();
                     D3D12_RESOURCE_DESC rd = pRes->GetDesc();
                     srv.Format                          = rd.Format;
@@ -3167,7 +3167,7 @@ void CRenderQueue12::RecordWorld(const Canvas::GfxWorldDesc &world, const ViewTa
             }
 
             // Shadow atlas SRV at t7.  Created as R32_Float so the
-            // depth surface can be sampled via SamplerComparisonState
+            // depth texture can be sampled via SamplerComparisonState
             // (D32_Float is not a valid SRV format).  When no atlas
             // exists this frame (no shadow casters), a null SRV with
             // the same format keeps the descriptor table well defined;
@@ -3202,25 +3202,25 @@ void CRenderQueue12::RecordWorld(const Canvas::GfxWorldDesc &world, const ViewTa
                 D3D12_BARRIER_ACCESS_SHADER_RESOURCE);
             if (pSkyCubeA)
             {
-                DeclareGpuTextureUsage(compositeTask, static_cast<CSurface12*>(pSkyCubeA),
+                DeclareGpuTextureUsage(compositeTask, static_cast<CTexture12*>(pSkyCubeA),
                         D3D12_BARRIER_SYNC_PIXEL_SHADING,
                     D3D12_BARRIER_ACCESS_SHADER_RESOURCE);
             }
             if (pSkyCubeB)
             {
-                DeclareGpuTextureUsage(compositeTask, static_cast<CSurface12*>(pSkyCubeB),
+                DeclareGpuTextureUsage(compositeTask, static_cast<CTexture12*>(pSkyCubeB),
                         D3D12_BARRIER_SYNC_PIXEL_SHADING,
                     D3D12_BARRIER_ACCESS_SHADER_RESOURCE);
             }
             if (pStarsCube)
             {
-                DeclareGpuTextureUsage(compositeTask, static_cast<CSurface12*>(pStarsCube),
+                DeclareGpuTextureUsage(compositeTask, static_cast<CTexture12*>(pStarsCube),
                         D3D12_BARRIER_SYNC_PIXEL_SHADING,
                     D3D12_BARRIER_ACCESS_SHADER_RESOURCE);
             }
             if (pMoonTexture)
             {
-                DeclareGpuTextureUsage(compositeTask, static_cast<CSurface12*>(pMoonTexture),
+                DeclareGpuTextureUsage(compositeTask, static_cast<CTexture12*>(pMoonTexture),
                         D3D12_BARRIER_SYNC_PIXEL_SHADING,
                     D3D12_BARRIER_ACCESS_SHADER_RESOURCE);
             }
@@ -3345,9 +3345,9 @@ Gem::Result CRenderQueue12::ValidateFrame(const Canvas::GfxFrameDesc &frame) con
             (world.LightItemCount && !world.pLightItems) ||
             (world.ShadowCasterCount && !world.pShadowCasters))
             return RefuseFrame(Gem::Result::BadPointer, "world %u: an array with a nonzero count is nullptr", w);
-        if (!IsOwnSurface(world.Background.pSkyboxCubemapA) || !IsOwnSurface(world.Background.pSkyboxCubemapB) ||
-            !IsOwnSurface(world.Background.pStarsCubemap) || !IsOwnSurface(world.Background.pMoonTexture))
-            return RefuseFrame(Gem::Result::InvalidArg, "world %u: a background surface is another device's", w);
+        if (!IsOwnTexture(world.Background.pSkyboxCubemapA) || !IsOwnTexture(world.Background.pSkyboxCubemapB) ||
+            !IsOwnTexture(world.Background.pStarsCubemap) || !IsOwnTexture(world.Background.pMoonTexture))
+            return RefuseFrame(Gem::Result::InvalidArg, "world %u: a background texture is another device's", w);
 
         // Light binning and the composite's view depth take the clip distances from a reverse-Z
         // perspective projection: depth d = A + B / z, with B > 0 at the near clip and A < 0
@@ -3387,9 +3387,9 @@ Gem::Result CRenderQueue12::ValidateFrame(const Canvas::GfxFrameDesc &frame) con
         // within it
         if (!frameView.View.pTarget)
             return RefuseFrame(Gem::Result::InvalidArg, "view %u: it has no target", v);
-        if (!IsOwnSurface(frameView.View.pTarget))
+        if (!IsOwnTexture(frameView.View.pTarget))
             return RefuseFrame(Gem::Result::InvalidArg, "view %u: its target is another device's", v);
-        auto *pTarget = static_cast<CSurface12*>(frameView.View.pTarget);
+        auto *pTarget = static_cast<CTexture12*>(frameView.View.pTarget);
         ID3D12Resource *pResource = pTarget->GetD3DResource();
         if (!pResource)
             return RefuseFrame(Gem::Result::InvalidArg, "view %u: its target has no resource", v);
@@ -3439,7 +3439,7 @@ Gem::Result CRenderQueue12::ValidateFrame(const Canvas::GfxFrameDesc &frame) con
 ViewTarget CRenderQueue12::BeginView(const Canvas::GfxViewDesc &view)
 {
     ViewTarget target;
-    target.pTarget = static_cast<CSurface12*>(view.pTarget);
+    target.pTarget = static_cast<CTexture12*>(view.pTarget);
     const D3D12_RESOURCE_DESC desc = target.pTarget->GetD3DResource()->GetDesc();
     target.Format = desc.Format;
     ResolveViewRect(view.Rect, desc.Width, desc.Height, target.Left, target.Top, target.Width, target.Height);
@@ -3515,7 +3515,7 @@ GEMMETHODIMP CRenderQueue12::ExecuteFrame(const Canvas::GfxFrameDesc &frame)
                 drawsWorld = drawsWorld || frameView.pContents[c].Type == Canvas::GfxViewContentType::World;
             if (!drawsWorld)
                 continue;
-            const D3D12_RESOURCE_DESC desc = static_cast<CSurface12*>(frameView.View.pTarget)->GetD3DResource()->GetDesc();
+            const D3D12_RESOURCE_DESC desc = static_cast<CTexture12*>(frameView.View.pTarget)->GetD3DResource()->GetDesc();
             UINT left, top, width, height;
             ResolveViewRect(frameView.View.Rect, desc.Width, desc.Height, left, top, width, height);
             worldWidth = (std::max)(worldWidth, width);
@@ -3557,7 +3557,7 @@ GEMMETHODIMP CRenderQueue12::ExecuteFrame(const Canvas::GfxFrameDesc &frame)
     }
     catch (...)
     {
-        // The frame records nothing: its work, its draw lists' surface writes included, is
+        // The frame records nothing: its work, its draw lists' texture writes included, is
         // discarded unsubmitted, and the ring space it took is taken back.  The work recorded
         // before the frame was submitted first, so the rings hold only the frame's since then.
         const Gem::Result failure = ResultFromCurrentException();
@@ -3569,7 +3569,7 @@ GEMMETHODIMP CRenderQueue12::ExecuteFrame(const Canvas::GfxFrameDesc &frame)
         }
         catch (...)
         {
-            // ReleaseUIDrawLists cleared the primitives and kept the surfaces held
+            // ReleaseUIDrawLists cleared the primitives and kept the textures held
         }
         return failure;
     }
@@ -3580,7 +3580,7 @@ GEMMETHODIMP CRenderQueue12::ExecuteFrame(const Canvas::GfxFrameDesc &frame)
 void CRenderQueue12::PresentBackBuffer(CSwapChain12 *pSwapChain)
 {
     // Back buffer -> COMMON for Present, dispatched after the frame graph
-    CSurface12* pBackBuffer = pSwapChain->m_pSurface;
+    CTexture12* pBackBuffer = pSwapChain->m_pTexture;
     auto& presentTask = m_PresentGpuTaskGraph.CreateTask("PresentTransition");
     m_PresentGpuTaskGraph.DeclareTextureUsage(presentTask, Canvas::TextureUsagePresent(pBackBuffer));
     m_PresentGpuTaskGraph.InsertTask(presentTask);

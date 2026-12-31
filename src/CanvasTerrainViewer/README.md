@@ -319,7 +319,7 @@ Shipped (v1):
   with `SetShadowResolution(2048)`,
   `SetDirectionalShadowExtent(256 m, 1024 m)`, and the default bias
   triple (`SetShadowDepthBias(1e-4, 2.0, 0.5 texels)`).
-- The backend's shadow atlas is a single `D32_Float` surface (DSV +
+- The backend's shadow atlas is a single `D32_Float` texture (DSV +
   SRV) divided into a fixed 2x2 grid of 2048^2 tiles -- room for up
   to four directional shadow casters per frame.  See
   `src/CanvasGfx12/README.md` "Light Submission" + "Composition" for

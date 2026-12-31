@@ -803,7 +803,7 @@ enum class CpkgImageEncoding : uint32_t
     // container formats such as DDS/KTX) are added here.
 };
 
-enum class CpkgImageDimension : uint32_t   // values match GfxSurfaceDimension
+enum class CpkgImageDimension : uint32_t   // values match GfxTextureDimension
 {
     Texture1D = 0,
     Texture2D = 1,
@@ -825,7 +825,7 @@ struct CpkgImageData
 };
 ```
 
-The shape fields mirror `GfxSurfaceDesc`. `ArraySize` counts 2D slices, as `GfxSurfaceDesc::ArraySize` does: a single cubemap has `ArraySize == 6`, and a cube array of `N` cubes has `ArraySize == 6 * N`. Mip `m` measures `max(1, Width >> m)` by `max(1, Height >> m)` by `max(1, Depth >> m)`. `MipLevels` may be less than the full chain.
+The shape fields mirror `GfxTextureDesc`. `ArraySize` counts 2D slices, as `GfxTextureDesc::ArraySize` does: a single cubemap has `ArraySize == 6`, and a cube array of `N` cubes has `ArraySize == 6 * N`. Mip `m` measures `max(1, Width >> m)` by `max(1, Height >> m)` by `max(1, Depth >> m)`. `MipLevels` may be less than the full chain.
 
 Each `Images` entry is one encoded 2D image, ordered as follows:
 

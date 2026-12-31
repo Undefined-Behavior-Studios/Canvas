@@ -698,8 +698,8 @@ private:
     {
         try
         {
-            Gem::TGemPtr<Canvas::XGfxSurface> pBackBuffer;
-            Gem::ThrowGemError(m_pSwapChain->GetSurface(&pBackBuffer));
+            Gem::TGemPtr<Canvas::XGfxTexture> pBackBuffer;
+            Gem::ThrowGemError(m_pSwapChain->GetBackBuffer(&pBackBuffer));
 
             Gem::ThrowGemError(m_pRenderer->BeginFrame());
             Gem::ThrowGemError(m_pRenderer->BeginView({ pBackBuffer, {} }));

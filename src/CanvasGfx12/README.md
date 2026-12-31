@@ -80,7 +80,7 @@ A complete bootstrap sequence showing device creation, scene setup, and the rend
 
 ## Device
 
-`CDevice12` is the root object for the backend. It wraps an `ID3D12Device16` and owns the two major infrastructure pieces: the resource manager and the copy queue. It creates its one render queue when it is created, holds it, and serves as the factory for swap chains, buffers, surfaces, materials, mesh data, and UI elements. Like every object the device creates, the render queue and swap chains point back at the device weakly, so the app releases the device last.
+`CDevice12` is the root object for the backend. It wraps an `ID3D12Device16` and owns the two major infrastructure pieces: the resource manager and the copy queue. It creates its one render queue when it is created, holds it, and serves as the factory for swap chains, buffers, textures, materials, mesh data, and UI elements. Like every object the device creates, the render queue and swap chains point back at the device weakly, so the app releases the device last.
 
 On initialization, CDevice12 creates the D3D12 device, queries adapter information, and, when the device runs with validation, registers a validation-layer message callback that routes diagnostics through the Canvas logger.
 
@@ -101,7 +101,7 @@ Key factory methods:
 | Method | Creates |
 |---|---|
 | `CreateSwapChain` | `CSwapChain12`, presented through the device's render queue |
-| `CreateSurface` | `CSurface12` |
+| `CreateTexture` | `CTexture12` |
 | `CreateBuffer` | `CBuffer12` |
 | `CreateMeshData` | `CMeshData12` |
 | `CreateMaterial` | `CMaterial12` |
@@ -118,7 +118,7 @@ Memory usage types map directly to D3D12 heap types:
 
 All resources are created with `D3D12_RESOURCE_DESC1` and `D3D12_BARRIER_LAYOUT` for Enhanced Barriers compatibility. Debug builds tag every resource with a human-readable name for PIX and the validation layer.
 
-### Initial Surface Layouts
+### Initial Texture Layouts
 
 The initial barrier layout assigned at creation depends on the heap type:
 
@@ -128,7 +128,7 @@ The initial barrier layout assigned at creation depends on the heap type:
 | `UPLOAD` | `UNDEFINED` |
 | `READBACK` | `UNDEFINED` |
 
-Surfaces on the default heap start in COMMON, which is the layout required by copy-queue destinations. The task graph's first-use semantics handle the transition from COMMON to whatever layout the first task requires.
+Textures on the default heap start in COMMON, which is the layout required by copy-queue destinations. The task graph's first-use semantics handle the transition from COMMON to whatever layout the first task requires.
 
 ### Error Handling
 
@@ -217,9 +217,9 @@ All public methods acquire a mutex. To avoid deadlock when `CBuffer12` destructo
 
 `CBuffer12` wraps an `ID3D12Resource` buffer and tracks allocation metadata so the correct cleanup path runs at destruction. When the buffer was sub-allocated from a buddy pool, the destructor decodes the allocation key and returns the block to the resource allocator. Committed allocations release the COM pointer and nothing more.
 
-## Surfaces
+## Textures
 
-`CSurface12` represents a GPU texture resource: a render target, shader resource, depth buffer, or swap chain back buffer. It inherits from `CTextureResource`, which provides per-subresource layout tracking for Enhanced Barriers.
+`CTexture12` represents a GPU texture resource: a render target, shader resource, depth buffer, or swap chain back buffer. It inherits from `CTextureResource`, which provides per-subresource layout tracking for Enhanced Barriers.
 
 ### Layout Tracking
 
@@ -229,13 +229,13 @@ All public methods acquire a mutex. To avoid deadlock when `CBuffer12` destructo
 - **Per-subresource mode** expands to a vector when different subresources diverge.
 - `TryCollapse` checks whether all entries match and folds back to uniform mode.
 
-The **committed layout** on `CSurface12::m_CurrentLayout` represents the layout the GPU will find the resource in at the start of the next `ExecuteCommandLists` scope. The task graph reads this state when it compiles, to choose each subresource's first layout and its fixup barrier, and writes it back after dispatch to reflect the layout of each subresource's final epoch. Within a task graph, barrier resolution uses the graph's own state for each subresource rather than the committed layout; the two are reconciled only at the ECL boundary.
+The **committed layout** on `CTexture12::m_CurrentLayout` represents the layout the GPU will find the resource in at the start of the next `ExecuteCommandLists` scope. The task graph reads this state when it compiles, to choose each subresource's first layout and its fixup barrier, and writes it back after dispatch to reflect the layout of each subresource's final epoch. Within a task graph, barrier resolution uses the graph's own state for each subresource rather than the committed layout; the two are reconciled only at the ECL boundary.
 
-Swap chain back buffers are special-cased: the surface holds a weak pointer to its owning `CSwapChain12` so it can be re-associated when DXGI rotates the back buffer index.
+Swap chain back buffers are special-cased: the texture holds a weak pointer to its owning `CSwapChain12` so it can be re-associated when DXGI rotates the back buffer index.
 
 ## GPU Task Graph
 
-`CGpuTaskGraph` derives the Enhanced Barriers for the GPU work of one `ExecuteCommandLists` scope. Each task declares the textures and buffers it uses and records its commands; the graph places a barrier wherever two tasks access a subresource in a conflicting way, so work with no conflict runs concurrently. Every read that depends on one write shares a single barrier. Usages declare sync and access, and the graph chooses each layout. Fixup barriers bring each surface from its committed layout to the layout of its first epoch, and the graph commits each surface's final layout after dispatch. The graph compiles with every task in view, and records each task's commands only when it is dispatched.
+`CGpuTaskGraph` derives the Enhanced Barriers for the GPU work of one `ExecuteCommandLists` scope. Each task declares the textures and buffers it uses and records its commands; the graph places a barrier wherever two tasks access a subresource in a conflicting way, so work with no conflict runs concurrently. Every read that depends on one write shares a single barrier. Usages declare sync and access, and the graph chooses each layout. Fixup barriers bring each texture from its committed layout to the layout of its first epoch, and the graph commits each texture's final layout after dispatch. The graph compiles with every task in view, and records each task's commands only when it is dispatched.
 
 The graph lives in `D3D12ResourceUtils` and is specified in [GpuTaskGraph.md](D3D12ResourceUtils/GpuTaskGraph.md): the execution model, fork and join, usage declarations, layout-only usages, the barrier rules and Enhanced Barrier bit rules, fixups, `DATA_STATIC` resources, errors, and the lifecycle.
 
@@ -250,7 +250,7 @@ ExecuteFrame      Check the frame description; record and dispatch its views
 Present           Dispatch remaining work, present the swap chain, reclaim resources
 ```
 
-`ExecuteFrame` checks the whole frame description before recording anything, so a frame that fails changes nothing, and logs why it refuses a frame as an error (`RefuseFrame`), naming the view, world, item, or draw list at fault. The checks include each world's projection, which must be a reverse-Z perspective projection with finite clip distances for light binning and the composite's view depth, each target's format, which must be a blendable render-target format, and its sample count, which must be one, so creating a view's pipeline states succeeds. Work recorded before the frame, such as texture uploads, is dispatched first, so the frame graph then holds only the frame's work; a failure while recording, such as running out of memory, discards the open graph unsubmitted (`CGpuTaskGraph::Discard`), its draw lists' surface writes included, along with the frame's world state and UI draw lists, and takes back the upload and descriptor ring space the frame allocated (`DiscardUnsubmitted`). Each view resolves its target's render-target view and rectangle once (`BeginView`), and its contents record in order into that rectangle. Every world of the frame draws into the same G-buffers and depth buffer, in their top-left corner at the size of its view.
+`ExecuteFrame` checks the whole frame description before recording anything, so a frame that fails changes nothing, and logs why it refuses a frame as an error (`RefuseFrame`), naming the view, world, item, or draw list at fault. The checks include each world's projection, which must be a reverse-Z perspective projection with finite clip distances for light binning and the composite's view depth, each target's format, which must be a blendable render-target format, and its sample count, which must be one, so creating a view's pipeline states succeeds. Work recorded before the frame, such as texture uploads, is dispatched first, so the frame graph then holds only the frame's work; a failure while recording, such as running out of memory, discards the open graph unsubmitted (`CGpuTaskGraph::Discard`), its draw lists' texture writes included, along with the frame's world state and UI draw lists, and takes back the upload and descriptor ring space the frame allocated (`DiscardUnsubmitted`). Each view resolves its target's render-target view and rectangle once (`BeginView`), and its contents record in order into that rectangle. Every world of the frame draws into the same G-buffers and depth buffer, in their top-left corner at the size of its view.
 
 After dispatching, `ExecuteFrame` waits for the GPU to finish the frame three before it and reclaims completed resources, so a caller that renders without presenting stays as far ahead of the GPU, and holds as much, as one that presents. The single-threaded design means there is no locking on these paths; calling them from multiple threads causes undefined behavior.
 
@@ -265,7 +265,7 @@ The render queue owns two `CGpuTaskGraph` instances:
 
 Each graph has its own work command list and pulls allocators from a shared `CCommandAllocatorPool`. Each graph maps to one `ExecuteCommandLists` call, and ECL submissions on the same queue execute in order.
 
-Each task is a pass: a world's geometry pass with all of its draws, its shadow pass, its composition, a UI draw list, or a copy. The graph records each task's commands when `Flush` dispatches it, in insertion order, into the frame graph's one command list. Each task sets all the command list state it draws with (pipeline state, root signature and arguments, descriptor heaps, render targets, viewport, and scissor), and takes the per-view values among them, such as its viewport and pipeline state, when it is created. A pass's draw list is copied into the graph's arena (`CopyToArena`), where its recording function reads it at dispatch. The graph places the barriers between tasks from their declared usage, so work drawn into a surface is complete before a later task samples it. The present graph exists only to emit the back-buffer transition to COMMON, after the frame's work.
+Each task is a pass: a world's geometry pass with all of its draws, its shadow pass, its composition, a UI draw list, or a copy. The graph records each task's commands when `Flush` dispatches it, in insertion order, into the frame graph's one command list. Each task sets all the command list state it draws with (pipeline state, root signature and arguments, descriptor heaps, render targets, viewport, and scissor), and takes the per-view values among them, such as its viewport and pipeline state, when it is created. A pass's draw list is copied into the graph's arena (`CopyToArena`), where its recording function reads it at dispatch. The graph places the barriers between tasks from their declared usage, so work drawn into a texture is complete before a later task samples it. The present graph exists only to emit the back-buffer transition to COMMON, after the frame's work.
 
 ### Descriptor Heap Management
 
@@ -375,7 +375,7 @@ The displaced PSO root signature:
 - Slot 4: descriptor table with SRV[3]: per-CP position + UV0 + normal StructuredBuffer SRVs (t4..t6). Visibility VERTEX.
 - Static sampler s0: linear/clamp for displacement-map and atlas sampling.
 
-`HlslDisplacedConstants` is uploaded to the upload ring once per displaced draw. The displacement-map surface must be in `LAYOUT_SHADER_RESOURCE` before the draw (use `XGfxRenderQueue::FinalizeUploadAsShaderResource` after the initial texture upload).
+`HlslDisplacedConstants` is uploaded to the upload ring once per displaced draw. The displacement-map texture must be in `LAYOUT_SHADER_RESOURCE` before the draw (use `XGfxRenderQueue::FinalizeUploadAsShaderResource` after the initial texture upload).
 
 The per-draw world tile rect for shadow / cull aggregation is derived by the engine from the mesh's `XGfxMeshData::GetLocalBounds` plus the owning node's world translation - `GfxDisplacementDesc` carries no world or geometry fields. The CP positions in the mesh's vertex buffer are interpreted in mesh-local space; the per-tile CB's `World` matrix transforms positions (and rotates normals) to world space in the VS. CP UVs are pre-baked in D3D texture-UV space pointing into whatever sub-rect of the bound displacement map the mesh samples (meshes sharing a single displacement map carry per-mesh UV sub-rects this way). CP normals are the world-space directions along which the displacement offsets each CP; supply `(0, 0, 1, 0)` for a classic flat XY-plane heightfield.
 
@@ -389,7 +389,7 @@ The displaced shadow PSO shares the VS and HS bytecode (ensuring shadow tessella
 
 For a directional light item with `LightFlags::CastsShadows`, `AddLight` queues a `PendingShadowCaster` record, and `ResolveShadowCasters` then:
 
-1. Lazily allocates the shadow atlas (one `D32_Float` surface with both `DepthStencil` and `ShaderResource` usage, 4096 px per side, divided into a fixed 2x2 grid of 2048^2 tiles - up to four shadow casters per world).
+1. Lazily allocates the shadow atlas (one `D32_Float` texture with both `DepthStencil` and `ShaderResource` usage, 4096 px per side, divided into a fixed 2x2 grid of 2048^2 tiles - up to four shadow casters per world).
 2. Picks the next free atlas tile.
 3. Builds a texel-snapped, reverse-Z orthographic `world -> shadow-clip` matrix via `BuildDirectionalShadowMatrix`, fitted to the world's `ShadowBounds`. Snapping the focus point to the atlas texel grid removes shimmer when the camera moves.
 4. Writes `ShadowAtlasRectUV`, `ShadowViewProj`, `ShadowFlags`, `ShadowDepthBias`, and `ShadowNormalOffsetTexels` into the light's `HlslLight` entry so the composite can sample without additional CPU plumbing.
@@ -424,7 +424,7 @@ After a world's geometry and shadow passes are inserted, the render queue insert
 
 Two of the four G-buffer targets and the depth buffer are bound as SRVs for the lighting path:
 
-| SRV Slot | Surface |
+| SRV Slot | Texture |
 |---|---|
 | t0 | Normals |
 | t1 | Diffuse color |
@@ -438,7 +438,7 @@ The composition task binds the composition PSO for the view's format, sets the v
 
 ### Background and Skybox
 
-For pixels with no geometry, the composition shader falls back to the world's background, the `Background` of its `GfxWorldDesc`. The background's surfaces are held until the GPU finishes the frame. The background is described by `GfxBackgroundDesc`:
+For pixels with no geometry, the composition shader falls back to the world's background, the `Background` of its `GfxWorldDesc`. The background's textures are held until the GPU finishes the frame. The background is described by `GfxBackgroundDesc`:
 
 - **Solid color fallback**: when no skybox is bound, the scene fills empty pixels with `SolidColor`. This is the default for newly created scenes (opaque black).
 - **Skybox cubemap**: when `pSkyboxCubemapA` is set, empty pixels are filled by sampling the cubemap in the world-space view direction, rotated by the inverse of `Orientation`. `Intensity` is a linear multiplier on the sample.
@@ -460,9 +460,9 @@ The shadow atlas itself is bound at `t7`. When a world has no shadow casters, a 
 
 ### UI Drawing
 
-The render queue draws UI from the draw lists a frame description's views list as content (see [CanvasUI](../../docs/CanvasUI.md#rendering)). A draw list holds its target surface, boxes and glyph runs in draw order, each with a clip rectangle and an opacity, and the surface writes that add new glyphs to its atlas pages. The render queue needs no knowledge of nodes, layout, or text.
+The render queue draws UI from the draw lists a frame description's views list as content (see [CanvasUI](../../docs/CanvasUI.md#rendering)). A draw list holds its target texture, boxes and glyph runs in draw order, each with a clip rectangle and an opacity, and the texture writes that add new glyphs to its atlas pages. The render queue needs no knowledge of nodes, layout, or text.
 
-`ValidateUIDrawList` checks the draw list's indices and surface writes, and that a draw list with primitives targets its view's target. `AddUIDrawList` records its surface writes as copy tasks on the frame graph, and copies its primitives into `m_UIDrawOps`, premultiplying each color by its alpha and its primitive's opacity. Glyphs go into `m_UIGlyphs` as `HlslGlyphInstance`s, and each glyph run's atlas page is held until the frame draws it.
+`ValidateUIDrawList` checks the draw list's indices and texture writes, and that a draw list with primitives targets its view's target. `AddUIDrawList` records its texture writes as copy tasks on the frame graph, and copies its primitives into `m_UIDrawOps`, premultiplying each color by its alpha and its primitive's opacity. Glyphs go into `m_UIGlyphs` as `HlslGlyphInstance`s, and each glyph run's atlas page is held until the frame draws it.
 
 `DrawUI` then writes the glyphs to the upload ring once and inserts a single `DrawUI` task that draws every primitive in order: a box with the rect PSO, from per-draw constants, and a glyph run with the text PSO, from its atlas page. The draw list is in the view's pixels: the viewport is the view's rectangle, and each primitive's clip rectangle, clamped to the view, becomes its scissor rectangle. `VSRect` passes each pixel's position in the view to `PSRect`, which measures the box's coverage from it. The copy tasks come before the `DrawUI` task in the frame graph, and the task declares each atlas page as a pixel-shader read, so the task graph places the barrier that waits for the copies and moves the page to a shader-resource layout.
 
@@ -508,7 +508,7 @@ Source resources are held via `CComPtr` to keep the staging memory alive if the 
 
 `FlushIfPending` returns a `FenceToken`. The render queue obtains this token from `CDevice12::EnsureUploadsRetired` and issues `ID3D12CommandQueue::Wait` against the copy fence before consuming the uploaded data. No barriers are needed inside the copy command list because buffers have no layout and texture destinations must already be in COMMON.
 
-For textures, the COMMON layout requirement is satisfied by the initial layout assigned at surface creation: default-heap surfaces start in COMMON. If a texture has been used in a render pass and transitioned away from COMMON, the caller must transition it back before enqueueing a copy. In practice, glyph atlas uploads are the primary texture copy path, and the atlas surface is created on the default heap and kept in COMMON until its first use in a render pass.
+For textures, the COMMON layout requirement is satisfied by the initial layout assigned at texture creation: default-heap textures start in COMMON. If a texture has been used in a render pass and transitioned away from COMMON, the caller must transition it back before enqueueing a copy. In practice, glyph atlas uploads are the primary texture copy path, and the atlas texture is created on the default heap and kept in COMMON until its first use in a render pass.
 
 ### Staging Retention
 
@@ -548,7 +548,7 @@ Each upload ring is private to exactly one queue, so its fence-value markers are
 
 `CSwapChain12` wraps an `IDXGISwapChain4` created with the `FLIP_DISCARD` swap effect. At construction it queries tearing support via `IDXGIFactory5::CheckFeatureSupport` and, when available, sets `DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING` for variable refresh rate displays. Each present passes `DXGI_PRESENT_ALLOW_TEARING` only while the window's client area covers its monitor (borderless fullscreen). A windowed swap chain presents without tearing, since DWM can promote it to independent flip, where a tearing present flips mid-scanout.
 
-Frame pacing uses a DXGI frame-latency waitable object. `WaitForFrameLatency` blocks until the compositor is ready for the next present. The back buffer surface is re-associated on each present to track DXGI's buffer rotation.
+Frame pacing uses a DXGI frame-latency waitable object. `WaitForFrameLatency` blocks until the compositor is ready for the next present. The back buffer texture is re-associated on each present to track DXGI's buffer rotation.
 
 The swap chain supports HDR back-buffer formats such as `R16G16B16A16_Float`.
 
@@ -626,7 +626,7 @@ Shaders are compiled offline from HLSL source to CSO files using DXC. CMake cust
 
 **VSFullscreen** generates a fullscreen triangle from `SV_VertexID` with no vertex buffer. Three vertices at `(0,0)`, `(2,0)`, `(0,2)` in UV space map to a triangle that covers the entire screen.
 
-**PSComposite** reads the G-buffer surfaces and performs deferred lighting. It decodes normals from [0,1] back to [-1,1], loops over the global lights and the lights its tile mask and z-bin select, and accumulates contributions based on light type. Point and spot lights use attenuation and cull-distance values pre-computed on the CPU. The result is scaled by the exposure multiplier.
+**PSComposite** reads the G-buffer textures and performs deferred lighting. It decodes normals from [0,1] back to [-1,1], loops over the global lights and the lights its tile mask and z-bin select, and accumulates contributions based on light type. Point and spot lights use attenuation and cull-distance values pre-computed on the CPU. The result is scaled by the exposure multiplier.
 
 ### Text Shaders
 
@@ -644,9 +644,9 @@ Text rendering spans CanvasText, CanvasCore, and CanvasGfx12.
 
 **CanvasText** parses TrueType font files, rasterizes signed-distance-field glyphs via `SDFGenerator`, and manages the glyph atlas via `CGlyphCache`. The glyph cache uses `RectanglePacker` to bin-pack SDF glyphs into a texture atlas. When a text element references glyphs not yet in the atlas, they are rasterized, packed, and held as pending uploads.
 
-**CanvasCore** lays out text elements against each UI graph's glyph cache, creates the graph's atlas page on its graphics device, and puts the pending uploads in the draw list it submits as surface writes (see [CanvasUI](../../docs/CanvasUI.md#rendering)).
+**CanvasCore** lays out text elements against each UI graph's glyph cache, creates the graph's atlas page on its graphics device, and puts the pending uploads in the draw list it submits as texture writes (see [CanvasUI](../../docs/CanvasUI.md#rendering)).
 
-**CanvasGfx12** writes the surface writes to the atlas page and draws glyph runs from it, with no knowledge of fonts or layout.
+**CanvasGfx12** writes the texture writes to the atlas page and draws glyph runs from it, with no knowledge of fonts or layout.
 
 ## Scene and UI Integration
 
@@ -670,7 +670,7 @@ During `Update`, the scene graph marks dirty transforms and propagates them down
 | `Lib/ResourceAllocator.*` | Tiered placed/committed allocator with buddy sub-allocators |
 | `Lib/ResourceManager.*` | Fence timelines, buffer pool, deferred release |
 | `Lib/Buffer12.*` | Buffer resource wrapper |
-| `Lib/Surface12.*` | Texture resource wrapper with layout tracking |
+| `Lib/Texture12.*` | Texture resource wrapper with layout tracking |
 | `Lib/RenderQueue12.*` | Frame descriptions, deferred rendering, descriptor heaps |
 | `Lib/CopyQueue.*` | Asynchronous upload pipeline |
 | `Lib/UploadRing.*` | Per-queue linear ring buffer |
@@ -687,7 +687,7 @@ This static library provides the base classes used throughout the backend:
 
 - **`CResource`** -- wraps an `ID3D12Resource` COM pointer, caches its `D3D12_RESOURCE_DESC`, and computes the subresource count.
 - **`CTextureResource`** -- extends `CResource` with a `SubresourceLayout` that tracks the committed barrier layout per subresource for Enhanced Barriers.
-- **`SubresourceLayout`** -- the uniform/per-subresource layout tracker described in the Surfaces section above.
+- **`SubresourceLayout`** -- the uniform/per-subresource layout tracker described in the Textures section above.
 - **`CGpuTaskGraph`** (`GpuTask.*`) -- the GPU task graph and its barrier resolution, specified in [GpuTaskGraph.md](D3D12ResourceUtils/GpuTaskGraph.md). It tracks `CTextureResource` and `CResource` objects, so it builds and is tested without the rest of the backend.
 - **`CCommandAllocatorPool`** (`CommandAllocatorPool.*`) -- fence-driven command allocator recycling.
 - **`SetD3D12DebugName`** -- helper for tagging resources with debug names.

@@ -364,12 +364,12 @@ class CTerrainApp
     Gem::TGemPtr<Canvas::XGfxSwapChain>     m_pGfxSwapChain;
     Gem::TGemPtr<Canvas::XGfxRenderQueue>   m_pGfxRenderQueue;
     Gem::TGemPtr<Canvas::XRenderer>         m_pRenderer;
-    Gem::TGemPtr<Canvas::XGfxSurface>       m_pHeightmapSurface;
-    Gem::TGemPtr<Canvas::XGfxSurface>       m_pSkyCubeDay;
-    Gem::TGemPtr<Canvas::XGfxSurface>       m_pSkyCubeDusk;
-    Gem::TGemPtr<Canvas::XGfxSurface>       m_pSkyCubeNight;
-    Gem::TGemPtr<Canvas::XGfxSurface>       m_pSkyCubeStars;
-    Gem::TGemPtr<Canvas::XGfxSurface>       m_pMoonTexture;
+    Gem::TGemPtr<Canvas::XGfxTexture>       m_pHeightmapTexture;
+    Gem::TGemPtr<Canvas::XGfxTexture>       m_pSkyCubeDay;
+    Gem::TGemPtr<Canvas::XGfxTexture>       m_pSkyCubeDusk;
+    Gem::TGemPtr<Canvas::XGfxTexture>       m_pSkyCubeNight;
+    Gem::TGemPtr<Canvas::XGfxTexture>       m_pSkyCubeStars;
+    Gem::TGemPtr<Canvas::XGfxTexture>       m_pMoonTexture;
     Gem::TGemPtr<Canvas::XGfxMaterial>      m_pTerrainMaterial;
     Gem::TGemPtr<Canvas::XWorldObject> m_pTerrain;
     std::vector<Gem::TGemPtr<Canvas::XGfxMeshData>>    m_SubtileMeshes;
@@ -485,26 +485,26 @@ class CTerrainApp
         Gem::ThrowGemError(m_pGfxRenderQueue->FinalizeUploadAsShaderResource(matOutputs.pAO));
         Gem::ThrowGemError(m_pGfxRenderQueue->FinalizeUploadAsShaderResource(matOutputs.pRoughness));
 
-        // Upload the heightmap into an R16_UNorm 2D surface; the GPU
+        // Upload the heightmap into an R16_UNorm 2D texture; the GPU
         // tessellation pipeline's DS samples it to lift patch vertices into Z.
         {
-            Canvas::GfxSurfaceDesc hd = Canvas::GfxSurfaceDesc::SurfaceDesc2D(
+            Canvas::GfxTextureDesc hd = Canvas::GfxTextureDesc::TextureDesc2D(
                 Canvas::GfxFormat::R16_UNorm,
                 field.Desc.Width, field.Desc.Height,
-                Canvas::GfxSurfaceFlags::ShaderResource);
-            Gem::ThrowGemError(m_pGfxDevice->CreateSurface(hd, &m_pHeightmapSurface));
+                Canvas::GfxTextureFlags::ShaderResource);
+            Gem::ThrowGemError(m_pGfxDevice->CreateTexture(hd, &m_pHeightmapTexture));
             const uint32_t rowPitchBytes = field.Desc.Width * sizeof(uint16_t);
             Gem::ThrowGemError(m_pGfxDevice->UploadTextureRegion(
-                m_pHeightmapSurface, 0, 0, 0,
+                m_pHeightmapTexture, 0, 0, 0,
                 field.Desc.Width, field.Desc.Height,
                 field.Samples.data(), rowPitchBytes));
             // Schedule the COMMON -> SHADER_RESOURCE transition on the
             // render queue so the heightmap is sampleable by the terrain
-            // tessellation pipeline. The render queue stamps the surface
+            // tessellation pipeline. The render queue stamps the texture
             // with a fence token; the terrain drain waits for retirement
             // before binding (terrain root sig uses DATA_STATIC SRVs).
             Gem::ThrowGemError(m_pGfxRenderQueue->FinalizeUploadAsShaderResource(
-                m_pHeightmapSurface));
+                m_pHeightmapTexture));
         }
 
         // Build the terrain material: standard albedo / AO / roughness
@@ -518,7 +518,7 @@ class CTerrainApp
         m_pTerrainMaterial->SetTexture(Canvas::MaterialLayerRole::Roughness,        matOutputs.pRoughness);
 
         Canvas::GfxDisplacementDesc disp = {};
-        disp.pDisplacementMap  = m_pHeightmapSurface;
+        disp.pDisplacementMap  = m_pHeightmapTexture;
         disp.MapScale          = field.Desc.HeightScale;
         disp.MapBias           = field.Desc.HeightBias;
         disp.MinTessFactor     = 2.0f;
@@ -531,7 +531,7 @@ class CTerrainApp
         // nodes, each a smaller PatchList4CP mesh covering one slice of
         // the shared displacement map.  Each subtile gets its own
         // LocalBounds and so becomes an independent target for engine
-        // frustum culling.  All subtiles share the heightmap surface
+        // frustum culling.  All subtiles share the heightmap texture
         // and material -- only the per-CP positions / UVs and the node
         // translation differ.
         static constexpr uint32_t kSubtileCellsPerSide = 128;
@@ -741,9 +741,9 @@ class CTerrainApp
             std::filesystem::path(exePath).parent_path()
             / "assets" / "CanvasTerrainViewer" / "sky";
 
-        auto loadOne = [&](const char* name, Gem::TGemPtr<Canvas::XGfxSurface>& out) -> bool
+        auto loadOne = [&](const char* name, Gem::TGemPtr<Canvas::XGfxTexture>& out) -> bool
         {
-            Canvas::XGfxSurface* pRaw = nullptr;
+            Canvas::XGfxTexture* pRaw = nullptr;
             if (!Canvas::TerrainViewer::LoadSkyCube(
                     m_pGfxDevice, skyDir, name, &pRaw, m_pLogger.Get()))
             {
@@ -775,11 +775,11 @@ class CTerrainApp
             return false;
         }
         {
-            Canvas::GfxSurfaceDesc desc = Canvas::GfxSurfaceDesc::SurfaceDesc2D(
+            Canvas::GfxTextureDesc desc = Canvas::GfxTextureDesc::TextureDesc2D(
                 Canvas::GfxFormat::R8G8B8A8_UNorm,
                 moonImg->GetWidth(), moonImg->GetHeight(),
-                Canvas::GfxSurfaceFlags::ShaderResource);
-            Gem::ThrowGemError(m_pGfxDevice->CreateSurface(desc, &m_pMoonTexture));
+                Canvas::GfxTextureFlags::ShaderResource);
+            Gem::ThrowGemError(m_pGfxDevice->CreateTexture(desc, &m_pMoonTexture));
             Gem::ThrowGemError(m_pGfxDevice->UploadTextureRegion(
                 m_pMoonTexture, 0, 0, 0,
                 moonImg->GetWidth(), moonImg->GetHeight(),
@@ -802,8 +802,8 @@ class CTerrainApp
         const int   segIdx  = static_cast<int>(segment);
         const float t       = segment - static_cast<float>(segIdx);
 
-        Canvas::XGfxSurface* pA = nullptr;
-        Canvas::XGfxSurface* pB = nullptr;
+        Canvas::XGfxTexture* pA = nullptr;
+        Canvas::XGfxTexture* pB = nullptr;
         switch (segIdx)
         {
             case 0: pA = m_pSkyCubeNight; pB = m_pSkyCubeDusk;  break;  // [00:00, 06:00) night -> dusk
@@ -884,8 +884,8 @@ public:
     {
         try
         {
-            Gem::TGemPtr<Canvas::XGfxSurface> pBackBuffer;
-            Gem::ThrowGemError(m_pGfxSwapChain->GetSurface(&pBackBuffer));
+            Gem::TGemPtr<Canvas::XGfxTexture> pBackBuffer;
+            Gem::ThrowGemError(m_pGfxSwapChain->GetBackBuffer(&pBackBuffer));
 
             Gem::ThrowGemError(m_pRenderer->BeginFrame());
             Gem::ThrowGemError(m_pRenderer->BeginView({ pBackBuffer, {} }));
