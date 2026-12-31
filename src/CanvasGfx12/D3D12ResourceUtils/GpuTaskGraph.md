@@ -72,7 +72,7 @@ Helpers such as `TextureUsagePixelShaderResource` and `BufferUsageVertexBuffer` 
 
 ### Layout-Only Usages
 
-A usage with `SYNC_NONE` and `ACCESS_NO_ACCESS` requires a layout without accessing the subresource, so it always declares its layout; one with no layout throws `std::invalid_argument`. `TextureUsagePresent` declares `COMMON`, which no access implies. A layout-only usage hands the subresource to a consumer outside the graph: DXGI for the present transition, or the `DATA_STATIC` bindings a finalized upload is waiting for. A layout-only usage is valid as its subresource's first usage in the graph, where the fixup barrier applies it. A layout-only usage of a subresource used earlier in the graph throws `std::invalid_argument` before the graph resolves any barriers.
+A usage with `SYNC_NONE` and `ACCESS_NO_ACCESS` requires a layout without accessing the subresource, so it always declares its layout; one with no layout throws `std::invalid_argument`. `TextureUsagePresent` declares `COMMON`, which no access implies. A layout-only usage hands the subresource to a consumer outside the graph, such as DXGI for the present transition. A layout-only usage is valid as its subresource's first usage in the graph, where the fixup barrier applies it. A layout-only usage of a subresource used earlier in the graph throws `std::invalid_argument` before the graph resolves any barriers.
 
 ### Recording Functions
 
@@ -166,9 +166,9 @@ After submission, each texture's committed layout is the layout of each subresou
 
 ## `DATA_STATIC` Resources
 
-A descriptor range flagged `DATA_STATIC` promises that the resources it refers to are unchanged from when the descriptor table is set at record time until the command list finishes executing. A barrier in an earlier command list of the same ECL scope executes after the binding command list was recorded, so it breaks that promise; the debug layer reports it as error 1002.
+A descriptor range flagged `DATA_STATIC` promises that the data of the subresources it refers to is final on the CPU timeline before the command list records the `Set*` call that binds them, and stays unchanged until the command list finishes executing. Drivers rely on it to optimize shaders on the data, such as folding constants. A barrier in an earlier command list of the same ECL scope executes after the binding command list was recorded, so it breaks that promise; the debug layer reports it as error 1002.
 
-So a resource bound through a `DATA_STATIC` range is in its permanent layout before any graph that binds it, with the transition already retired on the CPU timeline. `XGfxRenderQueue::FinalizeUploadAsShaderResource` does that for uploaded textures: a layout-only first use in a barrier-only ECL scope, and a fence token, stamped when the scope is submitted, that the binding passes wait on. A second finalize of a texture the pending graph already finalizes adds nothing. In the graph that binds it, the resource's usages need no layout change.
+Work submitted in an earlier ECL scope that has yet to retire breaks it too, even though the GPU finishes that scope before later work runs. So a resource reaches its permanent layout in a graph whose submission has retired, as a fence's completed value shows, before any graph that binds it through a `DATA_STATIC` range is recorded. In that graph, the resource's usages need no layout change.
 
 ## Errors
 

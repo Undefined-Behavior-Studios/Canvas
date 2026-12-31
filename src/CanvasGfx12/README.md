@@ -233,6 +233,12 @@ The **committed layout** on `CTexture12::m_CurrentLayout` represents the layout 
 
 Swap chain back buffers are special-cased: the texture holds a weak pointer to its owning `CSwapChain12` so it can be re-associated when DXGI rotates the back buffer index.
 
+### Sealed Textures
+
+A sealed texture's contents are final (see [Rendering](../../docs/Rendering.md#textures)). Every texture, sealed or unsealed, is bound through descriptor ranges flagged `DATA_STATIC_WHILE_SET_AT_EXECUTE`, and the task graph's first use of a texture after its uploads transitions it to the layout the use requires.
+
+`Seal` returns `InvalidArg` for a swap chain's back buffer. `UploadTextureRegion` returns `InvalidArg` for a sealed texture, and `ExecuteFrame` refuses a frame with a view that targets a sealed texture or a texture write into one.
+
 ## GPU Task Graph
 
 `CGpuTaskGraph` derives the Enhanced Barriers for the GPU work of one `ExecuteCommandLists` scope. Each task declares the textures and buffers it uses and records its commands; the graph places a barrier wherever two tasks access a subresource in a conflicting way, so work with no conflict runs concurrently. Every read that depends on one write shares a single barrier. Usages declare sync and access, and the graph chooses each layout. Fixup barriers bring each texture from its committed layout to the layout of its first epoch, and the graph commits each texture's final layout after dispatch. The graph compiles with every task in view, and records each task's commands only when it is dispatched.
@@ -375,7 +381,7 @@ The displaced PSO root signature:
 - Slot 4: descriptor table with SRV[3]: per-CP position + UV0 + normal StructuredBuffer SRVs (t4..t6). Visibility VERTEX.
 - Static sampler s0: linear/clamp for displacement-map and atlas sampling.
 
-`HlslDisplacedConstants` is uploaded to the upload ring once per displaced draw. The displacement-map texture must be in `LAYOUT_SHADER_RESOURCE` before the draw (use `XGfxRenderQueue::FinalizeUploadAsShaderResource` after the initial texture upload).
+`HlslDisplacedConstants` is uploaded to the upload ring once per displaced draw. Its descriptor tables' ranges, the control-point buffers' included, are flagged `DATA_STATIC_WHILE_SET_AT_EXECUTE`, as every texture's are (see [Sealed Textures](#sealed-textures)).
 
 The per-draw world tile rect for shadow / cull aggregation is derived by the engine from the mesh's `XGfxMeshData::GetLocalBounds` plus the owning node's world translation - `GfxDisplacementDesc` carries no world or geometry fields. The CP positions in the mesh's vertex buffer are interpreted in mesh-local space; the per-tile CB's `World` matrix transforms positions (and rotates normals) to world space in the VS. CP UVs are pre-baked in D3D texture-UV space pointing into whatever sub-rect of the bound displacement map the mesh samples (meshes sharing a single displacement map carry per-mesh UV sub-rects this way). CP normals are the world-space directions along which the displacement offsets each CP; supply `(0, 0, 1, 0)` for a classic flat XY-plane heightfield.
 
@@ -508,7 +514,7 @@ Source resources are held via `CComPtr` to keep the staging memory alive if the 
 
 `FlushIfPending` returns a `FenceToken`. The render queue obtains this token from `CDevice12::EnsureUploadsRetired` and issues `ID3D12CommandQueue::Wait` against the copy fence before consuming the uploaded data. No barriers are needed inside the copy command list because buffers have no layout and texture destinations must already be in COMMON.
 
-For textures, the COMMON layout requirement is satisfied by the initial layout assigned at texture creation: default-heap textures start in COMMON. If a texture has been used in a render pass and transitioned away from COMMON, the caller must transition it back before enqueueing a copy. In practice, glyph atlas uploads are the primary texture copy path, and the atlas texture is created on the default heap and kept in COMMON until its first use in a render pass.
+For textures, the COMMON layout requirement is satisfied by the initial layout assigned at texture creation: default-heap textures start in COMMON and stay there until a frame uses them. `UploadTextureRegion` writes only a texture that no frame has used, and returns `InvalidArg` for one a frame has used. A write into a texture that frames use, such as a glyph atlas page, is a UI texture write, which the render queue records as a copy task in the frame's graph.
 
 ### Staging Retention
 
@@ -739,6 +745,7 @@ CanvasGfx12 is under active development. The architecture is intended to support
 - Multi-threaded command recording across the task graph.
 - Additional rendering techniques beyond the current deferred pipeline.
 - Alternative graphics backends leveraging the same CanvasCore interfaces.
+- `DATA_STATIC` bindings of sealed textures, which let the GPU preload their contents and the driver fold them into shaders. `DATA_STATIC` requires a texture's data and layout to be final on the CPU timeline, its writes and transition retired as a fence's completed value shows, before a command list records a `Set*` call that refers to it. A descriptor range's flags are fixed by its root signature, so the design chooses which draws bind through `DATA_STATIC` ranges without a root signature for each combination of sealed and unsealed textures, and without requiring sealed textures where streaming writes them.
 
 None of these are committed plans. They represent directions the current design leaves room for.
 

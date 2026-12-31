@@ -18,6 +18,7 @@ Rendering is split by responsibility:
 |---|---|---|
 | **View** | `GfxViewDesc` | A target texture and a rectangle of it, which the graphs rendered after it draw into |
 | **Target** | `XGfxTexture` | The texture a view draws into: a swap chain's back buffer or a texture created as a render target |
+| **Sealed texture** | `XGfxTexture` | A texture whose contents are final, made so with `XGfxTexture::Seal` |
 | **Frame** | `XRenderer` | The work from `BeginFrame` to `EndFrame`: its views, drawn in order |
 | **Frame description** | `GfxFrameDesc` | Plain data describing a frame: its views, in order, and what each draws |
 | **Render item** | `GfxMeshItem`, `GfxLightItem` | Plain data describing one draw of a mesh, or one light, in a view |
@@ -48,6 +49,23 @@ Examples of frame sequences:
 - **A material preview.** A view of a panel's rectangle with a camera in a small world of its own, holding a material ball and studio lights.
 - **A minimap.** A view of a texture with an overhead camera, before the view that shows the texture.
 - **A console.** A view of the whole back buffer with the console's UI graph, after the frame's other views, so it draws over every world.
+
+## Textures
+
+Three things write a texture's contents:
+
+- `XGfxDevice::UploadTextureRegion`, which copies CPU data into a region of one subresource of a texture that no frame has used.
+- A view that targets it.
+- A UI draw list's texture writes.
+
+`XGfxTexture::Seal` makes a texture's contents final for the rest of its life. The texture keeps the contents that the writes before the call gave it, and it refuses later writes. Sealing a sealed texture changes nothing. `XGfxTexture::IsSealed` reports whether a texture is sealed.
+
+Sealed and unsealed textures are sampled the same way. A backend may treat a sealed texture's contents as constant, for example by binding it in a way that lets the GPU preload it, so a texture whose contents are final is sealed.
+
+A texture's contents can arrive in pieces before it is sealed:
+
+- **Loaded content.** A cube map uploaded one face at a time, then sealed.
+- **GPU-generated content.** A texture created as a render target, drawn into by a view, such as an impostor or a baked map, then sealed.
 
 ## Coordinates
 
@@ -146,7 +164,7 @@ Drawing a view is the same for every view, whatever is drawn into it: the target
 |---|---|---|
 | `XRenderer::BeginFrame` | `Unavailable` | A frame has begun and has yet to end |
 | `XRenderer::BeginView` | `BadPointer` | The target is `nullptr` |
-| `XRenderer::BeginView` | `InvalidArg` | The target was created without `GfxTextureFlags::RenderTarget`, or the rectangle holds no pixels or extends past the target; the frame is unchanged |
+| `XRenderer::BeginView` | `InvalidArg` | The target was created without `GfxTextureFlags::RenderTarget` or is sealed, or the rectangle holds no pixels or extends past the target; the frame is unchanged |
 | `XRenderer::BeginView` | `Unavailable` | Called outside a frame, or a view has begun and has yet to end |
 | `XRenderer::EndView`, `RenderSceneGraph`, `RenderUIGraph` | `Unavailable` | Called between views |
 | `XRenderer::RenderSceneGraph`, `RenderUIGraph` | `BadPointer` | The camera or UI graph is `nullptr` |
@@ -165,7 +183,7 @@ Rendering follows CanvasCore's [thread rules](../src/CanvasCore/README.md#thread
 |---|---|
 | Worlds, world objects, cameras, and the scene graph | [CanvasCore](../src/CanvasCore/README.md) |
 | UI graphs, their layout, and their draw lists | [CanvasUI](CanvasUI.md) |
-| Views, frame sequences, the renderer, the culler, and the frame description | This spec |
+| Views, textures, frame sequences, the renderer, the culler, and the frame description | This spec |
 | How the D3D12 backend draws a frame | [CanvasGfx12](../src/CanvasGfx12/README.md) |
 
 ## Future Directions
