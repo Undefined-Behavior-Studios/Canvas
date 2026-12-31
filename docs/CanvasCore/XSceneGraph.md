@@ -105,4 +105,4 @@ void SetBackground(const GfxBackgroundDesc *pDesc);
 const GfxBackgroundDesc *GetBackground() const;
 ```
 
-`SetBackground` copies `*pDesc` as the scene graph's background, which fills the pixels that no geometry covers, and holds the surfaces it refers to: the skybox, stars, and moon textures. `nullptr` sets the default background, opaque black with no skybox. `GetBackground` returns the scene graph's background, never `nullptr`.
+`SetBackground` copies `*pDesc` as the scene graph's background, which fills the pixels that no geometry covers, and holds the textures it refers to: the skybox, stars, and moon textures. `nullptr` sets the default background, opaque black with no skybox. `GetBackground` returns the scene graph's background, never `nullptr`.

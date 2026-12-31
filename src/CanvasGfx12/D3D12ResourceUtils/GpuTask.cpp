@@ -296,21 +296,21 @@ CGpuTask& CGpuTaskGraph::CreateTask(const char* name)
 
 void CGpuTaskGraph::DeclareTextureUsage(
     CGpuTask& task,
-    CTextureResource* pSurface,
+    CTextureResource* pTexture,
     D3D12_BARRIER_SYNC sync,
     D3D12_BARRIER_ACCESS access,
     UINT subresources)
 {
-    DeclareTextureUsage(task, GpuTextureUsage{ pSurface, subresources, sync, access, std::nullopt });
+    DeclareTextureUsage(task, GpuTextureUsage{ pTexture, subresources, sync, access, std::nullopt });
 }
 
 void CGpuTaskGraph::DeclareTextureUsage(CGpuTask& task, const GpuTextureUsage& usage)
 {
-    assert(usage.pSurface != nullptr);
+    assert(usage.pTexture != nullptr);
     if (task.m_Inserted)
         throw std::invalid_argument("DeclareTextureUsage: task '" + task.Name + "' is already in the graph");
     CheckSyncAndAccess(task, usage.Sync, usage.Access, "DeclareTextureUsage");
-    if (usage.Subresources != kAllSubresources && usage.Subresources >= usage.pSurface->m_NumSubresources)
+    if (usage.Subresources != kAllSubresources && usage.Subresources >= usage.pTexture->m_NumSubresources)
     {
         throw std::invalid_argument("DeclareTextureUsage: task '" + task.Name +
             "' declares a subresource past the texture's last");
@@ -322,7 +322,7 @@ void CGpuTaskGraph::DeclareTextureUsage(CGpuTask& task, const GpuTextureUsage& u
     }
 
     IndexTask(task);
-    ID3D12Resource* pResource = usage.pSurface->GetD3DResource();
+    ID3D12Resource* pResource = usage.pTexture->GetD3DResource();
     const UsageKey key = { pResource, usage.Subresources };
     if (auto it = m_UsageIndex.find(key); it != m_UsageIndex.end())
     {
@@ -399,7 +399,7 @@ void CGpuTaskGraph::IndexTask(const CGpuTask& task)
     for (size_t i = 0; i < task.TextureUsages.size(); ++i)
     {
         const GpuTextureUsage& usage = task.TextureUsages[i];
-        ID3D12Resource* pResource = usage.pSurface->GetD3DResource();
+        ID3D12Resource* pResource = usage.pTexture->GetD3DResource();
         m_UsageIndex.emplace(UsageKey{ pResource, usage.Subresources }, i);
         m_IndexedTextureWhole.try_emplace(pResource, usage.Subresources == kAllSubresources);
     }
@@ -430,7 +430,7 @@ void CGpuTaskGraph::InsertTask(CGpuTask& task)
         // the fixup barrier applies it
         if (usage.Access != D3D12_BARRIER_ACCESS_NO_ACCESS)
             continue;
-        auto it = m_Used.find(usage.pSurface->GetD3DResource());
+        auto it = m_Used.find(usage.pTexture->GetD3DResource());
         if (it == m_Used.end())
             continue;
         const UsedSubresources& used = it->second;
@@ -447,14 +447,14 @@ void CGpuTaskGraph::InsertTask(CGpuTask& task)
 
     for (const GpuTextureUsage& usage : task.TextureUsages)
     {
-        UsedSubresources& used = m_Used[usage.pSurface->GetD3DResource()];
+        UsedSubresources& used = m_Used[usage.pTexture->GetD3DResource()];
         if (usage.Subresources == kAllSubresources)
         {
             used.All = true;
         }
         else
         {
-            used.Subresources.resize(usage.pSurface->m_NumSubresources, false);
+            used.Subresources.resize(usage.pTexture->m_NumSubresources, false);
             used.Subresources[usage.Subresources] = true;
         }
     }
@@ -527,7 +527,7 @@ void CGpuTaskGraph::Compile()
         const Epoch& epoch = m_Epochs[fixup.Epoch];
         if (epoch.Committed == epoch.Layout)
             continue;
-        D3D12_TEXTURE_BARRIER barrier = MakeTextureBarrier(fixup.pSurface->GetD3DResource(), fixup.Subresources);
+        D3D12_TEXTURE_BARRIER barrier = MakeTextureBarrier(fixup.pTexture->GetD3DResource(), fixup.Subresources);
         barrier.SyncAfter = epoch.Sync;
         barrier.AccessAfter = epoch.Access;
         barrier.LayoutBefore = epoch.Committed;
@@ -539,13 +539,13 @@ void CGpuTaskGraph::Compile()
     for (uint32_t s = 0; s < m_TextureStateCount; ++s)
     {
         TextureState& state = m_TextureStates[s];
-        const UINT numSubresources = state.pSurface->m_NumSubresources;
+        const UINT numSubresources = state.pTexture->m_NumSubresources;
         if (state.Slots.size() == 1)
         {
             state.Final = SubresourceLayout(m_Epochs[state.Slots[0]].Layout, numSubresources);
             continue;
         }
-        state.Final = state.pSurface->m_CurrentLayout;
+        state.Final = state.pTexture->m_CurrentLayout;
         for (UINT sub = 0; sub < numSubresources; ++sub)
         {
             if (state.Slots[sub] != kNone)
@@ -557,28 +557,28 @@ void CGpuTaskGraph::Compile()
     m_Compiled = true;
 }
 
-CGpuTaskGraph::TextureState& CGpuTaskGraph::GetTextureState(CTextureResource* pSurface)
+CGpuTaskGraph::TextureState& CGpuTaskGraph::GetTextureState(CTextureResource* pTexture)
 {
-    const auto [it, isNew] = m_TextureStateIndex.try_emplace(pSurface->GetD3DResource(), m_TextureStateCount);
+    const auto [it, isNew] = m_TextureStateIndex.try_emplace(pTexture->GetD3DResource(), m_TextureStateCount);
     if (!isNew)
         return m_TextureStates[it->second];
 
     if (m_TextureStateCount == m_TextureStates.size())
         m_TextureStates.emplace_back();
     TextureState& state = m_TextureStates[m_TextureStateCount++];
-    state.pSurface = pSurface;
+    state.pTexture = pTexture;
 
     // Subresources committed in different layouts each need their own fixup, so their states
     // start separate
-    const bool uniform = pSurface->m_NumSubresources == 1 || pSurface->m_CurrentLayout.m_AllSame;
-    state.Slots.assign(uniform ? 1 : pSurface->m_NumSubresources, kNone);
+    const bool uniform = pTexture->m_NumSubresources == 1 || pTexture->m_CurrentLayout.m_AllSame;
+    state.Slots.assign(uniform ? 1 : pTexture->m_NumSubresources, kNone);
     return state;
 }
 
 void CGpuTaskGraph::ApplyTextureUsage(const CGpuTask& task, const GpuTextureUsage& usage)
 {
-    TextureState& state = GetTextureState(usage.pSurface);
-    const UINT numSubresources = usage.pSurface->m_NumSubresources;
+    TextureState& state = GetTextureState(usage.pTexture);
+    const UINT numSubresources = usage.pTexture->m_NumSubresources;
 
     if (usage.Subresources == kAllSubresources)
     {
@@ -613,7 +613,7 @@ void CGpuTaskGraph::ApplyTextureUsage(const CGpuTask& task, const GpuTextureUsag
 void CGpuTaskGraph::ApplyTextureSlot(const CGpuTask& task, const GpuTextureUsage& usage, TextureState& state,
     size_t slot, UINT subresources)
 {
-    ID3D12Resource* pResource = usage.pSurface->GetD3DResource();
+    ID3D12Resource* pResource = usage.pTexture->GetD3DResource();
     const bool raster = IsRasterAccess(usage.Access);
     m_DependencyScanStart = m_Dependencies.size();
     const uint32_t current = state.Slots[slot];
@@ -625,9 +625,9 @@ void CGpuTaskGraph::ApplyTextureSlot(const CGpuTask& task, const GpuTextureUsage
         Epoch& epoch = m_Epochs[e];
         epoch.IsTexture = true;
         epoch.First = true;
-        epoch.Committed = usage.pSurface->m_CurrentLayout.GetLayout(subresources == kAllSubresources ? 0 : subresources);
+        epoch.Committed = usage.pTexture->m_CurrentLayout.GetLayout(subresources == kAllSubresources ? 0 : subresources);
         StartEpoch(e, task, &usage, usage.Sync, usage.Access, usage.Layout, raster);
-        m_Fixups.push_back({ usage.pSurface, subresources, e });
+        m_Fixups.push_back({ usage.pTexture, subresources, e });
         AddDependency(task, GpuTaskDependency::ScopeEntry, pResource, subresources);
         state.Slots[slot] = e;
         return;
@@ -866,10 +866,10 @@ std::span<const D3D12_TEXTURE_BARRIER> CGpuTaskGraph::GetFixupBarriers() const
     return m_FixupBarriers;
 }
 
-const SubresourceLayout* CGpuTaskGraph::GetFinalLayout(CTextureResource* pSurface) const
+const SubresourceLayout* CGpuTaskGraph::GetFinalLayout(CTextureResource* pTexture) const
 {
     assert(m_Compiled);
-    auto it = m_TextureStateIndex.find(pSurface->GetD3DResource());
+    auto it = m_TextureStateIndex.find(pTexture->GetD3DResource());
     return it == m_TextureStateIndex.end() ? nullptr : &m_TextureStates[it->second].Final;
 }
 
@@ -939,7 +939,7 @@ void CGpuTaskGraph::Dispatch()
     m_pCommandQueue->ExecuteCommandLists(1, pLists);
 
     for (uint32_t s = 0; s < m_TextureStateCount; ++s)
-        m_TextureStates[s].pSurface->m_CurrentLayout = m_TextureStates[s].Final;
+        m_TextureStates[s].pTexture->m_CurrentLayout = m_TextureStates[s].Final;
 
     m_Dispatched = true;
 }

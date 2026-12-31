@@ -366,7 +366,7 @@ Package content becomes engine objects through [models](#assets). A bundle that 
 | A `Nodes` entry | A node of the world object |
 | A `MeshInstances` entry | `XMeshInstance` on its node, drawing the `MeshData`'s `XGfxMeshData` |
 | A `Cameras` or `Lights` entry | `XCamera` or `XLight` on its node |
-| `Material`, `Image` | `XGfxMaterial`, `XGfxSurface` |
+| `Material`, `Image` | `XGfxMaterial`, `XGfxTexture` |
 | A `MeshFields` entry | `XMeshField` on its node, drawing the `MeshData`'s `XGfxMeshData` at each of its transforms |
 | A `Placements` entry | A world object named after the placement, a nested instance of the placed bundle's model, attached to what the placement attaches to |
 | A skinned `MeshData`'s `Bones` and `BindPoses` | The skin of each `XMeshInstance` that draws it: the nodes its mesh instance binds its bones to, with their inverse bind matrices |

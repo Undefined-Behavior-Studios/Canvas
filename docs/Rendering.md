@@ -1,6 +1,6 @@
 # Rendering
 
-Rendering is how Canvas draws scene graphs and UI graphs into surfaces. Everything is drawn into a **view**, a rectangle of a surface. A frame is a sequence of views, and each view shows the graphs rendered into it, in order: a scene graph as one of its cameras sees it, UI graphs over it, or both. Each view's pixels feed forward, through the views that sample them, until they reach a window's back buffer, which is presented. Apps render through `XRenderer`, in `src/Inc/CanvasCore.h`; the graphics backend's render queue and the data it receives are in `src/Inc/CanvasGfx.h`.
+Rendering is how Canvas draws scene graphs and UI graphs into textures. Everything is drawn into a **view**, a rectangle of a texture. A frame is a sequence of views, and each view shows the graphs rendered into it, in order: a scene graph as one of its cameras sees it, UI graphs over it, or both. Each view's pixels feed forward, through the views that sample them, until they reach a window's back buffer, which is presented. Apps render through `XRenderer`, in `src/Inc/CanvasCore.h`; the graphics backend's render queue and the data it receives are in `src/Inc/CanvasGfx.h`.
 
 Rendering is split by responsibility:
 
@@ -16,8 +16,8 @@ Rendering is split by responsibility:
 
 | Concept | Type | What it is |
 |---|---|---|
-| **View** | `GfxViewDesc` | A target surface and a rectangle of it, which the graphs rendered after it draw into |
-| **Target** | `XGfxSurface` | The surface a view draws into: a swap chain's back buffer or a texture created as a render target |
+| **View** | `GfxViewDesc` | A target texture and a rectangle of it, which the graphs rendered after it draw into |
+| **Target** | `XGfxTexture` | The texture a view draws into: a swap chain's back buffer or a texture created as a render target |
 | **Frame** | `XRenderer` | The work from `BeginFrame` to `EndFrame`: its views, drawn in order |
 | **Frame description** | `GfxFrameDesc` | Plain data describing a frame: its views, in order, and what each draws |
 | **Render item** | `GfxMeshItem`, `GfxLightItem` | Plain data describing one draw of a mesh, or one light, in a view |
@@ -80,7 +80,7 @@ pRenderer->Present(pSwapChain);                       // each swap chain drawn i
 
 Graphs are updated before they are rendered, by `XWorld::Update` for a world's scene graph and UI graphs and by `XUIGraph::Update` for a game session's own UI graph, both inside `XEngine::Update`, and are rendered as they stand.
 
-The frame's views draw in the order they began. A view that samples a surface sees what the views before it in the frame drew into that surface, so a minimap's view comes before the view that shows the minimap, in the same frame. After the frame, each texture it drew into is ready to sample. `Present` presents a swap chain, showing what the frame drew into its back buffer.
+The frame's views draw in the order they began. A view that samples a texture sees what the views before it in the frame drew into that texture, so a minimap's view comes before the view that shows the minimap, in the same frame. After the frame, each texture it drew into is ready to sample. `Present` presents a swap chain, showing what the frame drew into its back buffer.
 
 The same frame sequence describes a frame whether an app makes its calls or a game session makes them from its content (see CanvasCore's [Future Directions](../src/CanvasCore/README.md#future-directions)).
 
@@ -136,9 +136,9 @@ Gem::Result XGfxRenderQueue::ExecuteFrame(const GfxFrameDesc &frame);
 Gem::Result XGfxRenderQueue::Present(XGfxSwapChain *pSwapChain);
 ```
 
-`ExecuteFrame` records the frame and submits it to the GPU. The frame description is valid for the call: the queue copies what it keeps, and holds the device resources it refers to, such as mesh data, materials, and surfaces, until the GPU has finished with them.
+`ExecuteFrame` records the frame and submits it to the GPU. The frame description is valid for the call: the queue copies what it keeps, and holds the device resources it refers to, such as mesh data, materials, and textures, until the GPU has finished with them.
 
-Drawing a view is the same for every view, whatever is drawn into it: the target becomes a render target, and the viewport and scissor are set to the rectangle. Then each of the view's world descriptions and draw lists draws in order: a world's passes write the rectangle, and each draw list blends over it. A world's items belong to its view: their lights light that view, and their shadows fall in it. How a backend draws a world, with which passes and intermediate surfaces, is described by the backend: [CanvasGfx12](../src/CanvasGfx12/README.md#render-queue).
+Drawing a view is the same for every view, whatever is drawn into it: the target becomes a render target, and the viewport and scissor are set to the rectangle. Then each of the view's world descriptions and draw lists draws in order: a world's passes write the rectangle, and each draw list blends over it. A world's items belong to its view: their lights light that view, and their shadows fall in it. How a backend draws a world, with which passes and intermediate textures, is described by the backend: [CanvasGfx12](../src/CanvasGfx12/README.md#render-queue).
 
 ## Errors
 
@@ -146,7 +146,7 @@ Drawing a view is the same for every view, whatever is drawn into it: the target
 |---|---|---|
 | `XRenderer::BeginFrame` | `Unavailable` | A frame has begun and has yet to end |
 | `XRenderer::BeginView` | `BadPointer` | The target is `nullptr` |
-| `XRenderer::BeginView` | `InvalidArg` | The target was created without `GfxSurfaceFlags::RenderTarget`, or the rectangle holds no pixels or extends past the target; the frame is unchanged |
+| `XRenderer::BeginView` | `InvalidArg` | The target was created without `GfxTextureFlags::RenderTarget`, or the rectangle holds no pixels or extends past the target; the frame is unchanged |
 | `XRenderer::BeginView` | `Unavailable` | Called outside a frame, or a view has begun and has yet to end |
 | `XRenderer::EndView`, `RenderSceneGraph`, `RenderUIGraph` | `Unavailable` | Called between views |
 | `XRenderer::RenderSceneGraph`, `RenderUIGraph` | `BadPointer` | The camera or UI graph is `nullptr` |

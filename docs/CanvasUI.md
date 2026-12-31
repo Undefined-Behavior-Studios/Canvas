@@ -27,7 +27,7 @@ A UI graph is made by `XWorld::EmplaceUIGraph`, which makes it one of the world'
 - **World UI graphs** are updated by `XWorld::Update`, after the world's world objects, and drawn over the rendered world, each over the UI graphs added before it. A world's HUD and menus are its UI graphs.
 - **Game session UI graphs** are updated by their game session's update, inside `XEngine::Update`, after the active world, and drawn by the app, such as a console drawn over every world, or the panels of a tool window.
 
-A UI graph is rendered into a view, a rectangle of a target surface (see [Rendering](Rendering.md#views)), with `XRenderer::RenderUIGraph`. Its **bounds**, set with `XUIGraph::SetBounds`, are a rectangle in whole pixels of that view, which the root node fills; what lies outside the view's rectangle is clipped. The target is a window's back buffer or a texture, so a UI drawn into a texture can be shown on an object in a world, such as a screen on a wall. A UI shows a world in a view drawn in a node's box, such as an editor's 3D panel, or through an image element whose image is a surface a world is drawn into, such as a minimap.
+A UI graph is rendered into a view, a rectangle of a target texture (see [Rendering](Rendering.md#views)), with `XRenderer::RenderUIGraph`. Its **bounds**, set with `XUIGraph::SetBounds`, are a rectangle in whole pixels of that view, which the root node fills; what lies outside the view's rectangle is clipped. The target is a window's back buffer or a texture, so a UI drawn into a texture can be shown on an object in a world, such as a screen on a wall. A UI shows a world in a view drawn in a node's box, such as an editor's 3D panel, or through an image element whose image is a texture a world is drawn into, such as a minimap.
 
 ## Coordinates and Units
 
@@ -63,7 +63,7 @@ Using a node after its deletion, or after its UI graph is destroyed, is undefine
 `XUINode::EmplaceUITextElement`, `EmplaceUIImageElement`, and the other element kinds' `Emplace` methods make an element on the node, until `XUINode::RemoveUIElement` takes it off. An element draws in its node's box.
 
 - **Text element** (`XUITextElement`): UTF-8 text, laid out in the node's content box with the node's text properties. An auto-sized node is sized to its text.
-- **Image element** (`XUIImageElement`): a surface, or a rectangle of one, drawn in the node's content box with a tint color. Its fit is one of **stretch**, **contain** (the whole image, keeping its aspect ratio), **cover** (fills the box, keeping its aspect ratio, cropped), or **nine-slice**, which keeps the image's four corners at their size, stretches its edges along one axis, and stretches its center, by the slice insets the element gives. An auto-sized node is sized to its image.
+- **Image element** (`XUIImageElement`): a texture, or a rectangle of one, drawn in the node's content box with a tint color. Its fit is one of **stretch**, **contain** (the whole image, keeping its aspect ratio), **cover** (fills the box, keeping its aspect ratio, cropped), or **nine-slice**, which keeps the image's four corners at their size, stretches its edges along one axis, and stretches its center, by the slice insets the element gives. An auto-sized node is sized to its image.
 
   An image element's **fill** draws only part of its image, without scaling it, such as the bar of a health meter or the sweep of a cooldown. The fill is a fraction from 0 to 1, 1 by default, and a direction: left to right, right to left, top to bottom, bottom to top, or radial, clockwise or counterclockwise from a start angle around the image's center. A fill of 0.73 from left to right draws the left 73% of the image where it would draw the whole image. A nine-slice image fills its whole drawn area the same way.
 
@@ -254,11 +254,11 @@ A draw list holds:
 |---|---|
 | **Box** | A rectangle with a fill color, a border width and color per edge, and a radius per corner, anti-aliased |
 | **Glyph run** | Glyph quads from one glyph atlas page, each with a color, as signed distance field or coverage glyphs |
-| **Image** | A rectangle of a surface, with a tint color, as a quad, or as nine quads for a nine-slice image, drawn within its fill: a rectangle for a linear fill, or a sector around a center for a radial fill |
+| **Image** | A rectangle of a texture, with a tint color, as a quad, or as nine quads for a nine-slice image, drawn within its fill: a rectangle for a linear fill, or a sector around a center for a radial fill |
 
 Each primitive has a **clip rectangle**, the intersection of the padding boxes of its node's clipping ancestors, and of its node's own padding box when the primitive draws one of the node's elements and the node clips its contents, and an opacity, the product of its node's and its ancestors' opacities. A graphics backend draws a draw list in order, blending each primitive over the ones before it in premultiplied alpha, and needs no knowledge of nodes, layout, or text.
 
-Glyph atlas pages are surfaces of the engine's graphics device. A glyph is added to an atlas page the first time it is drawn, and the next frame that draws the graph's draw list carries the glyph's pixels as a write to the page, which the graphics backend makes before it draws the draw list.
+Glyph atlas pages are textures of the engine's graphics device. A glyph is added to an atlas page the first time it is drawn, and the next frame that draws the graph's draw list carries the glyph's pixels as a write to the page, which the graphics backend makes before it draws the draw list.
 
 ## Threads
 

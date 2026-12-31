@@ -4,7 +4,7 @@
 
 #pragma once
 
-#include "Surface12.h"
+#include "Texture12.h"
 #include "CanvasGfx12.h"
 
 //------------------------------------------------------------------------------------------------
@@ -28,7 +28,7 @@ class CSwapChain12 :
 
 public:
 
-    Gem::TGemPtr<CSurface12> m_pSurface;
+    Gem::TGemPtr<CTexture12> m_pTexture;
 
     BEGIN_GEM_INTERFACE_MAP()
         GEM_INTERFACE_ENTRY(Canvas::XGfxSwapChain)
@@ -40,7 +40,7 @@ public:
     void Initialize() {}
     void Uninitialize() {}
 
-    GEMMETHOD(GetSurface)(Canvas::XGfxSurface **ppSurface) final;
+    GEMMETHOD(GetBackBuffer)(Canvas::XGfxTexture **ppTexture) final;
     GEMMETHOD(WaitForLastPresent)() final;
     GEMMETHOD(ResizeBuffers)(uint32_t width, uint32_t height) final;
 

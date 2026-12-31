@@ -10,7 +10,7 @@ add_library(CanvasGfx12 SHARED
     Device12.cpp
     RenderQueue12.cpp
     Buffer12.cpp
-    Surface12.cpp
+    Texture12.cpp
     SwapChain12.cpp
     MeshData12.cpp
     Material12.cpp

@@ -31,11 +31,11 @@ struct CUIDrawList
     }
 };
 
-// Pixels written to a rectangle of a surface, at PixelOffset in the pixels that go with it.  Holds
-// the surface.
-struct CUISurfaceWrite
+// Pixels written to a rectangle of a texture, at PixelOffset in the pixels that go with it.  Holds
+// the texture.
+struct CUITextureWrite
 {
-    Gem::TGemPtr<XGfxSurface> pSurface;
+    Gem::TGemPtr<XGfxTexture> pTexture;
     uint32_t X = 0;
     uint32_t Y = 0;
     uint32_t Width = 0;
@@ -48,12 +48,12 @@ struct CUISurfaceWrite
 // its atlas page the glyphs no earlier copy wrote.  Holds the atlas page its glyph runs read.
 struct CUIDrawListCopy
 {
-    Gem::TGemPtr<XGfxSurface> pAtlasPage;
+    Gem::TGemPtr<XGfxTexture> pAtlasPage;
     std::vector<GfxUIPrimitive> Primitives;
     std::vector<GfxUIBox> Boxes;
     std::vector<GfxUIGlyphRun> GlyphRuns;
     std::vector<GfxUIGlyph> Glyphs;
-    std::vector<CUISurfaceWrite> Writes;
+    std::vector<CUITextureWrite> Writes;
     std::vector<uint8_t> Pixels;
 
     void Clear()
@@ -75,7 +75,7 @@ struct CUIGlyphAtlas
 {
     CGlyphCache Cache;
     uint64_t CacheId = 0;
-    Gem::TGemPtr<XGfxSurface> pPage;
+    Gem::TGemPtr<XGfxTexture> pPage;
 
     // Creates the atlas page on pDevice unless it exists.
     Gem::Result EnsurePage(XGfxDevice *pDevice);

@@ -22,7 +22,7 @@ bool LoadSkyCube(
     XGfxDevice*                  pDevice,
     const std::filesystem::path& assetsDir,
     const char*                  presetName,
-    XGfxSurface**                ppOutCube,
+    XGfxTexture**                ppOutCube,
     XLogger*                     pLogger)
 {
     if (!pDevice || !presetName || !ppOutCube)
@@ -33,7 +33,7 @@ bool LoadSkyCube(
     *ppOutCube = nullptr;
 
     // Load all six faces into RAM first so we can validate dimensions before
-    // committing a GPU surface allocation.
+    // committing a GPU texture allocation.
     Gem::TGemPtr<Canvas::Platform::XImage> faces[6];
     for (uint32_t i = 0; i < 6; ++i)
     {
@@ -70,18 +70,18 @@ bool LoadSkyCube(
 
     const uint32_t faceSize = faces[0]->GetWidth();
 
-    GfxSurfaceDesc desc = GfxSurfaceDesc::SurfaceDescCube(
+    GfxTextureDesc desc = GfxTextureDesc::TextureDescCube(
         GfxFormat::R8G8B8A8_UNorm,
         faceSize,
         /*arraySize*/ 1,
-        GfxSurfaceFlags::ShaderResource);
+        GfxTextureFlags::ShaderResource);
 
-    Gem::TGemPtr<XGfxSurface> pCube;
-    Gem::Result hr = pDevice->CreateSurface(desc, &pCube);
+    Gem::TGemPtr<XGfxTexture> pCube;
+    Gem::Result hr = pDevice->CreateTexture(desc, &pCube);
     if (Gem::Failed(hr))
     {
         LogError(pLogger,
-            "LoadSkyCube: CreateSurface failed for preset '%s' (%s)",
+            "LoadSkyCube: CreateTexture failed for preset '%s' (%s)",
             presetName, GemResultString(hr));
         return false;
     }

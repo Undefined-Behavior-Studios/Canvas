@@ -54,20 +54,20 @@ CSwapChain12::CSwapChain12(Canvas::XEngine* pEngine, HWND hWnd, bool Windowed, c
     CComPtr<IDXGISwapChain4> pSwapChain4;
     ThrowFailedHResult(pSwapChain1->QueryInterface(&pSwapChain4));
 
-    // Get current back buffer and create surface for it
+    // Get current back buffer and create texture for it
     CComPtr<ID3D12Resource> pBackBuffer;
     UINT bbindex = pSwapChain4->GetCurrentBackBufferIndex();
     ThrowFailedHResult(pSwapChain4->GetBuffer(bbindex, IID_PPV_ARGS(&pBackBuffer)));
 
-    // Create and register the surface with the engine
-    Gem::TGemPtr<CSurface12> pSurface;
-    Gem::ThrowGemError(TGfxObject<CSurface12>::CreateAndRegister(&pSurface, m_pEngine, m_pRenderQueue->GetDevice(), pBackBuffer, D3D12_BARRIER_LAYOUT_COMMON,
-        Canvas::GfxSurfaceDesc::SurfaceDesc2D(Format, static_cast<uint32_t>(pBackBuffer->GetDesc().Width),
-            pBackBuffer->GetDesc().Height, Canvas::GfxSurfaceFlags::RenderTarget),
-        "SwapChainSurface"));
+    // Create and register the texture with the engine
+    Gem::TGemPtr<CTexture12> pTexture;
+    Gem::ThrowGemError(TGfxObject<CTexture12>::CreateAndRegister(&pTexture, m_pEngine, m_pRenderQueue->GetDevice(), pBackBuffer, D3D12_BARRIER_LAYOUT_COMMON,
+        Canvas::GfxTextureDesc::TextureDesc2D(Format, static_cast<uint32_t>(pBackBuffer->GetDesc().Width),
+            pBackBuffer->GetDesc().Height, Canvas::GfxTextureFlags::RenderTarget),
+        "SwapChainBackBuffer"));
     
-    // Set the back pointer so the surface knows it belongs to this swap chain
-    pSurface->m_pOwnerSwapChain = this;
+    // Set the back pointer so the texture knows it belongs to this swap chain
+    pTexture->m_pOwnerSwapChain = this;
 
     CComPtr<ID3D12Fence> pFence;
     ThrowFailedHResult(pD3DDevice->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&pFence)));
@@ -79,7 +79,7 @@ CSwapChain12::CSwapChain12(Canvas::XEngine* pEngine, HWND hWnd, bool Windowed, c
     m_pFence.Attach(pFence.Detach());
     m_pDXGIFactory.Attach(pFactory.Detach());
     m_pSwapChain.Attach(pSwapChain4.Detach());
-    m_pSurface.Attach(pSurface.Detach());
+    m_pTexture.Attach(pTexture.Detach());
     m_hWnd = hWnd;
     m_TearingSupported = !!tearingSupported;
 
@@ -106,10 +106,10 @@ Gem::Result CSwapChain12::Present()
         CComPtr<ID3D12Resource> pBackBuffer;
         UINT bbindex = m_pSwapChain->GetCurrentBackBufferIndex();
         ThrowFailedHResult(m_pSwapChain->GetBuffer(bbindex, IID_PPV_ARGS(&pBackBuffer)));
-        m_pSurface->Rename(pBackBuffer);
+        m_pTexture->Rename(pBackBuffer);
 
         // Reset committed layout: new back buffer starts in COMMON layout by spec
-        m_pSurface->m_CurrentLayout = SubresourceLayout(D3D12_BARRIER_LAYOUT_COMMON, m_pSurface->m_NumSubresources);
+        m_pTexture->m_CurrentLayout = SubresourceLayout(D3D12_BARRIER_LAYOUT_COMMON, m_pTexture->m_NumSubresources);
 
         // Increment the swapchain fence value and queue a signal
         m_FenceValue++;
@@ -144,9 +144,9 @@ bool CSwapChain12::WindowCoversMonitor() const
         bottomRight.x >= monitor.right && bottomRight.y >= monitor.bottom;
 }
 
-GEMMETHODIMP CSwapChain12::GetSurface(Canvas::XGfxSurface **ppSurface)
+GEMMETHODIMP CSwapChain12::GetBackBuffer(Canvas::XGfxTexture **ppTexture)
 {
-    return m_pSurface->QueryInterface(ppSurface);
+    return m_pTexture->QueryInterface(ppTexture);
 }
 
 GEMMETHODIMP CSwapChain12::WaitForLastPresent()
@@ -177,18 +177,18 @@ GEMMETHODIMP CSwapChain12::ResizeBuffers(uint32_t width, uint32_t height)
         // The GPU must be finished with the current back buffers, and every CPU
         // reference to them must be released, before ResizeBuffers can succeed.
         m_pRenderQueue->WaitForIdle();
-        m_pSurface->Rename(nullptr);
+        m_pTexture->Rename(nullptr);
 
         ThrowFailedHResult(m_pSwapChain->ResizeBuffers(
             desc.BufferCount, width, height, desc.Format, desc.Flags));
 
-        // Reacquire the (new) current back buffer into the existing surface.
+        // Reacquire the (new) current back buffer into the existing texture.
         CComPtr<ID3D12Resource> pBackBuffer;
         UINT bbindex = m_pSwapChain->GetCurrentBackBufferIndex();
         ThrowFailedHResult(m_pSwapChain->GetBuffer(bbindex, IID_PPV_ARGS(&pBackBuffer)));
-        m_pSurface->Rename(pBackBuffer);
-        m_pSurface->m_CurrentLayout =
-            SubresourceLayout(D3D12_BARRIER_LAYOUT_COMMON, m_pSurface->m_NumSubresources);
+        m_pTexture->Rename(pBackBuffer);
+        m_pTexture->m_CurrentLayout =
+            SubresourceLayout(D3D12_BARRIER_LAYOUT_COMMON, m_pTexture->m_NumSubresources);
     }
     catch (_com_error &e)
     {

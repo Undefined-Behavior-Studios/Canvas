@@ -5,7 +5,7 @@
 #include "pch.h"
 
 #include "RenderQueue12.h"
-#include "Surface12.h"
+#include "Texture12.h"
 #include "Buffer12.h"
 #include "MeshData12.h"
 #include "Material12.h"
@@ -292,18 +292,18 @@ void CDevice12::WriteStructuredBufferSRV(UINT slot, CBuffer12* pBuffer, UINT str
 }
 
 //------------------------------------------------------------------------------------------------
-void CDevice12::WriteTexture2DSRV(UINT slot, CSurface12* pSurface)
+void CDevice12::WriteTexture2DSRV(UINT slot, CTexture12* pTexture)
 {
     D3D12_CPU_DESCRIPTOR_HANDLE h = GetSrvCpuHandle(slot);
-    if (pSurface)
+    if (pTexture)
     {
-        D3D12_RESOURCE_DESC rd = pSurface->GetD3DResource()->GetDesc();
+        D3D12_RESOURCE_DESC rd = pTexture->GetD3DResource()->GetDesc();
         D3D12_SHADER_RESOURCE_VIEW_DESC d = {};
         d.Format                  = rd.Format;
         d.ViewDimension           = D3D12_SRV_DIMENSION_TEXTURE2D;
         d.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
         d.Texture2D.MipLevels     = rd.MipLevels ? rd.MipLevels : 1;
-        m_pD3DDevice->CreateShaderResourceView(pSurface->GetD3DResource(), &d, h);
+        m_pD3DDevice->CreateShaderResourceView(pTexture->GetD3DResource(), &d, h);
     }
     else
     {
@@ -399,41 +399,41 @@ GEMMETHODIMP CDevice12::CreateMaterial(Canvas::XGfxMaterial **ppMaterial)
 }
 
 //------------------------------------------------------------------------------------------------
-GEMMETHODIMP CDevice12::CreateSurface(const Canvas::GfxSurfaceDesc &desc, Canvas::XGfxSurface **ppSurface)
+GEMMETHODIMP CDevice12::CreateTexture(const Canvas::GfxTextureDesc &desc, Canvas::XGfxTexture **ppTexture)
 {
-    Canvas::CFunctionSentinel sentinel("XGfxDevice::CreateSurface", GetLogger());
+    Canvas::CFunctionSentinel sentinel("XGfxDevice::CreateTexture", GetLogger());
     
-    if (!ppSurface)
+    if (!ppTexture)
         return Gem::Result::BadPointer;
     
-    *ppSurface = nullptr;
+    *ppTexture = nullptr;
     
     try
     {
-        // Convert GfxSurfaceDesc to D3D12_RESOURCE_DESC1
+        // Convert GfxTextureDesc to D3D12_RESOURCE_DESC1
         D3D12_RESOURCE_DESC1 resourceDesc = {};
         
         switch (desc.Dimension)
         {
-        case Canvas::GfxSurfaceDimension::Dimension1D:
+        case Canvas::GfxTextureDimension::Dimension1D:
             resourceDesc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE1D;
             resourceDesc.Width = desc.Width;
             resourceDesc.Height = 1;
             resourceDesc.DepthOrArraySize = static_cast<UINT16>(desc.ArraySize);
             break;
-        case Canvas::GfxSurfaceDimension::Dimension2D:
+        case Canvas::GfxTextureDimension::Dimension2D:
             resourceDesc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
             resourceDesc.Width = desc.Width;
             resourceDesc.Height = desc.Height;
             resourceDesc.DepthOrArraySize = static_cast<UINT16>(desc.ArraySize);
             break;
-        case Canvas::GfxSurfaceDimension::Dimension3D:
+        case Canvas::GfxTextureDimension::Dimension3D:
             resourceDesc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE3D;
             resourceDesc.Width = desc.Width;
             resourceDesc.Height = desc.Height;
             resourceDesc.DepthOrArraySize = static_cast<UINT16>(desc.Depth);
             break;
-        case Canvas::GfxSurfaceDimension::DimensionCube:
+        case Canvas::GfxTextureDimension::DimensionCube:
             resourceDesc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
             resourceDesc.Width = desc.Width;
             resourceDesc.Height = desc.Height;
@@ -448,24 +448,24 @@ GEMMETHODIMP CDevice12::CreateSurface(const Canvas::GfxSurfaceDesc &desc, Canvas
         resourceDesc.Layout = D3D12_TEXTURE_LAYOUT_UNKNOWN;
         resourceDesc.Flags = D3D12_RESOURCE_FLAG_NONE;
         
-        // Set resource flags based on GfxSurfaceFlags
-        if (Canvas::HasAnyFlag(desc.Flags, Canvas::GfxSurfaceFlags::RenderTarget))
+        // Set resource flags based on GfxTextureFlags
+        if (Canvas::HasAnyFlag(desc.Flags, Canvas::GfxTextureFlags::RenderTarget))
             resourceDesc.Flags |= D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
-        if (Canvas::HasAnyFlag(desc.Flags, Canvas::GfxSurfaceFlags::DepthStencil))
+        if (Canvas::HasAnyFlag(desc.Flags, Canvas::GfxTextureFlags::DepthStencil))
             resourceDesc.Flags |= D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL;
-        if (Canvas::HasAnyFlag(desc.Flags, Canvas::GfxSurfaceFlags::UnorderedAccess))
+        if (Canvas::HasAnyFlag(desc.Flags, Canvas::GfxTextureFlags::UnorderedAccess))
             resourceDesc.Flags |= D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
         
         // Determine heap properties and initial state
         D3D12_HEAP_PROPERTIES heapProps = {};
         D3D12_BARRIER_LAYOUT initialLayout;
         
-        if (Canvas::HasAnyFlag(desc.Flags, Canvas::GfxSurfaceFlags::CpuUpload))
+        if (Canvas::HasAnyFlag(desc.Flags, Canvas::GfxTextureFlags::CpuUpload))
         {
             heapProps.Type = D3D12_HEAP_TYPE_UPLOAD;
             initialLayout = D3D12_BARRIER_LAYOUT_UNDEFINED;
         }
-        else if (Canvas::HasAnyFlag(desc.Flags, Canvas::GfxSurfaceFlags::CpuReadback))
+        else if (Canvas::HasAnyFlag(desc.Flags, Canvas::GfxTextureFlags::CpuReadback))
         {
             heapProps.Type = D3D12_HEAP_TYPE_READBACK;
             initialLayout = D3D12_BARRIER_LAYOUT_UNDEFINED;
@@ -481,18 +481,18 @@ GEMMETHODIMP CDevice12::CreateSurface(const Canvas::GfxSurfaceDesc &desc, Canvas
         heapProps.CreationNodeMask = 1;
         heapProps.VisibleNodeMask = 1;
         
-        // Provide optimized clear value for render target and depth-stencil surfaces
+        // Provide optimized clear value for render target and depth-stencil textures
         D3D12_CLEAR_VALUE clearValue = {};
         const D3D12_CLEAR_VALUE* pOptimizedClearValue = nullptr;
         
-        if (Canvas::HasAnyFlag(desc.Flags, Canvas::GfxSurfaceFlags::DepthStencil))
+        if (Canvas::HasAnyFlag(desc.Flags, Canvas::GfxTextureFlags::DepthStencil))
         {
             clearValue.Format = resourceDesc.Format;
             clearValue.DepthStencil.Depth = 0.0f;  // Reverse-Z: far plane
             clearValue.DepthStencil.Stencil = 0;
             pOptimizedClearValue = &clearValue;
         }
-        else if (Canvas::HasAnyFlag(desc.Flags, Canvas::GfxSurfaceFlags::RenderTarget))
+        else if (Canvas::HasAnyFlag(desc.Flags, Canvas::GfxTextureFlags::RenderTarget))
         {
             clearValue.Format = resourceDesc.Format;
             clearValue.Color[0] = 0.0f;
@@ -515,15 +515,15 @@ GEMMETHODIMP CDevice12::CreateSurface(const Canvas::GfxSurfaceDesc &desc, Canvas
             nullptr,
             IID_PPV_ARGS(&pResource)));
         
-        // Create and register the CSurface12 wrapper
-        Gem::TGemPtr<CSurface12> pSurface;
-        Gem::ThrowGemError(TGfxObject<CSurface12>::CreateAndRegister<CSurface12>(&pSurface, GetEngine(), this, pResource, initialLayout, desc, "Surface"));
+        // Create and register the CTexture12 wrapper
+        Gem::TGemPtr<CTexture12> pTexture;
+        Gem::ThrowGemError(TGfxObject<CTexture12>::CreateAndRegister<CTexture12>(&pTexture, GetEngine(), this, pResource, initialLayout, desc, "Texture"));
         
-        return pSurface->QueryInterface(ppSurface);
+        return pTexture->QueryInterface(ppTexture);
     }
     catch (const _com_error &e)
     {
-        Canvas::LogError(GetLogger(), "CDevice12::CreateSurface: HRESULT 0x%08x", e.Error());
+        Canvas::LogError(GetLogger(), "CDevice12::CreateTexture: HRESULT 0x%08x", e.Error());
         sentinel.SetResultCode(ResultFromHRESULT(e.Error()));
         return ResultFromHRESULT(e.Error());
     }
@@ -960,19 +960,19 @@ GEMMETHODIMP CDevice12::AllocateStructuredBuffer(uint32_t elementCount, uint32_t
 
 //------------------------------------------------------------------------------------------------
 GEMMETHODIMP CDevice12::UploadTextureRegion(
-    Canvas::XGfxSurface *pDstSurface,
+    Canvas::XGfxTexture *pDstTexture,
     uint32_t subresourceIndex,
     uint32_t dstX, uint32_t dstY,
     uint32_t width, uint32_t height,
     const void *pData,
     uint32_t srcRowPitch)
 {
-    if (!pDstSurface || !pData || width == 0 || height == 0)
+    if (!pDstTexture || !pData || width == 0 || height == 0)
         return Gem::Result::BadPointer;
 
     try
     {
-        auto* pDst = static_cast<CSurface12*>(pDstSurface);
+        auto* pDst = static_cast<CTexture12*>(pDstTexture);
         ID3D12Resource* pDstResource = pDst->GetD3DResource();
 
         constexpr uint32_t kPitchAlign = D3D12_TEXTURE_DATA_PITCH_ALIGNMENT;

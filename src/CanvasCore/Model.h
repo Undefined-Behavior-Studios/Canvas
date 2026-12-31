@@ -63,7 +63,7 @@ struct ModelContent
 {
     std::vector<Gem::TGemPtr<XGfxMeshData>> MeshData;
     std::vector<Gem::TGemPtr<XGfxMaterial>> Materials;
-    std::vector<Gem::TGemPtr<XGfxSurface>>  Textures;
+    std::vector<Gem::TGemPtr<XGfxTexture>>  Textures;
 
     std::vector<ModelNodeData>       Nodes;          // parents first
     std::vector<ModelMeshData>       Meshes;
@@ -127,7 +127,7 @@ public: // XModel methods
         return static_cast<uint32_t>(m_Content.Textures.size());
     }
 
-    GEMMETHOD_(XGfxSurface *, GetTexture)(uint32_t index) final
+    GEMMETHOD_(XGfxTexture *, GetTexture)(uint32_t index) final
     {
         return (index < m_Content.Textures.size()) ? m_Content.Textures[index].Get() : nullptr;
     }

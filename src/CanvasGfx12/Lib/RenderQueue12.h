@@ -21,7 +21,7 @@
 #endif
 
 // Forward declarations
-class CSurface12;
+class CTexture12;
 class CSwapChain12;
 class CBuffer12;
 
@@ -33,10 +33,10 @@ class CBuffer12;
 // time as StructuredBuffer SRVs.  Engine-internal only.
 struct DisplacedDrawDesc
 {
-    Canvas::XGfxSurface         *pDisplacementMap = nullptr;
-    Canvas::XGfxSurface         *pAlbedo          = nullptr;
-    Canvas::XGfxSurface         *pAOMap           = nullptr;
-    Canvas::XGfxSurface         *pRoughnessMap    = nullptr;
+    Canvas::XGfxTexture         *pDisplacementMap = nullptr;
+    Canvas::XGfxTexture         *pAlbedo          = nullptr;
+    Canvas::XGfxTexture         *pAOMap           = nullptr;
+    Canvas::XGfxTexture         *pRoughnessMap    = nullptr;
     CBuffer12                   *pPositions       = nullptr;
     CBuffer12                   *pUV0s            = nullptr;
     CBuffer12                   *pNormals         = nullptr;
@@ -52,7 +52,7 @@ struct DisplacedDrawDesc
 struct MeshDraw
 {
     CBuffer12                   *pBuffers[6]      = {};  // vertex streams; [0] positions, the rest optional
-    CSurface12                  *pTextures[6]     = {};  // material textures, each optional
+    CTexture12                  *pTextures[6]     = {};  // material textures, each optional
     D3D12_GPU_VIRTUAL_ADDRESS    Positions        = 0;
     D3D12_GPU_VIRTUAL_ADDRESS    ObjectConstants  = 0;
     D3D12_GPU_DESCRIPTOR_HANDLE  Streams          = {};
@@ -65,7 +65,7 @@ struct MeshDraw
 // format, and the view's rectangle of the target, in pixels.
 struct ViewTarget
 {
-    CSurface12                  *pTarget = nullptr;
+    CTexture12                  *pTarget = nullptr;
     D3D12_CPU_DESCRIPTOR_HANDLE  RTV     = {};
     DXGI_FORMAT                  Format  = DXGI_FORMAT_UNKNOWN;
     UINT                         Left    = 0;
@@ -151,11 +151,11 @@ public:
     CUploadRing& GetUploadRing() { return m_UploadRing; }
 
     // Depth buffer for rendering
-    Gem::TGemPtr<CSurface12> m_pDepthBuffer;
+    Gem::TGemPtr<CTexture12> m_pDepthBuffer;
     UINT m_DepthBufferWidth = 0;
     UINT m_DepthBufferHeight = 0;
 
-    // Shadow atlas.  One engine-internal R32_TYPELESS surface shared by
+    // Shadow atlas.  One engine-internal R32_TYPELESS texture shared by
     // every shadow-casting directional light this frame.  Sub-allocated
     // into a fixed 2x2 grid of square tiles (so up to 4 directional
     // shadow casters at the same time); each tile is selected via the
@@ -168,7 +168,7 @@ public:
     //   m_ShadowAtlasTilesPerSide - grid resolution (2 -> 2x2 = 4 tiles).
     //   m_NextShadowTileIndex - per-world allocator counter; reset to 0
     //                           by ResetWorldState.
-    Gem::TGemPtr<CSurface12>     m_pShadowAtlas;
+    Gem::TGemPtr<CTexture12>     m_pShadowAtlas;
     UINT                         m_ShadowAtlasSize         = 0;
     UINT                         m_ShadowAtlasTilesPerSide = 0;
     UINT                         m_NextShadowTileIndex     = 0;
@@ -190,10 +190,10 @@ public:
     };
 
     // G-buffer render targets for deferred shading
-    Gem::TGemPtr<CSurface12> m_pGBufferNormals;
-    Gem::TGemPtr<CSurface12> m_pGBufferDiffuseColor;
-    Gem::TGemPtr<CSurface12> m_pGBufferPBR;       // R=Roughness, G=Metallic, B=AO, A=spare
-    Gem::TGemPtr<CSurface12> m_pGBufferEmissive;  // RGB linear emissive
+    Gem::TGemPtr<CTexture12> m_pGBufferNormals;
+    Gem::TGemPtr<CTexture12> m_pGBufferDiffuseColor;
+    Gem::TGemPtr<CTexture12> m_pGBufferPBR;       // R=Roughness, G=Metallic, B=AO, A=spare
+    Gem::TGemPtr<CTexture12> m_pGBufferEmissive;  // RGB linear emissive
     Canvas::GfxFormat m_GBufferNormalsFormat  = Canvas::GfxFormat::R10G10B10A2_UNorm;
     Canvas::GfxFormat m_GBufferDiffuseFormat  = Canvas::GfxFormat::R10G10B10A2_UNorm;
     Canvas::GfxFormat m_GBufferPBRFormat      = Canvas::GfxFormat::R8G8B8A8_UNorm;
@@ -267,17 +267,17 @@ public:
         Canvas::GfxUIPrimitiveType   Type = Canvas::GfxUIPrimitiveType::Box;
         Canvas::GfxUIRect            ClipRect = {};
         HlslTypes::HlslRectConstants BoxConstants = {};
-        Canvas::XGfxSurface         *pAtlasPage = nullptr;  // held in m_UIHeldSurfaces
+        Canvas::XGfxTexture         *pAtlasPage = nullptr;  // held in m_UIHeldTextures
         uint32_t                     FirstGlyph = 0;
         uint32_t                     GlyphCount = 0;
     };
 
-    // The UI draw lists added since DrawUI last ran, in order, and the surfaces their
-    // surface writes write and their glyph runs draw from.  The surfaces are held until the
+    // The UI draw lists added since DrawUI last ran, in order, and the textures their
+    // texture writes write and their glyph runs draw from.  The textures are held until the
     // frame's work that uses them is recorded, then released once the GPU finishes it.
     std::vector<UIDrawOp> m_UIDrawOps;
     std::vector<HlslTypes::HlslGlyphInstance> m_UIGlyphs;
-    std::vector<Gem::TGemPtr<Canvas::XGfxSurface>> m_UIHeldSurfaces;
+    std::vector<Gem::TGemPtr<Canvas::XGfxTexture>> m_UIHeldTextures;
 
     // The shader-visible CBV/SRV/UAV heap is device-owned (CDevice12) and shared across
     // queues; its size and partitioning live there.  RTV/DSV heaps remain per-queue.
@@ -320,7 +320,7 @@ public:
     // XGfxRenderQueue methods
     GEMMETHOD(ExecuteFrame)(const Canvas::GfxFrameDesc &frame) final;
     GEMMETHOD(Present)(Canvas::XGfxSwapChain *pSwapChain) final;
-    GEMMETHOD(FinalizeUploadAsShaderResource)(Canvas::XGfxSurface *pSurface) final;
+    GEMMETHOD(FinalizeUploadAsShaderResource)(Canvas::XGfxTexture *pTexture) final;
 
     // Internal: queue a displaced-mesh draw for mesh item itemIndex, called by AddMeshDraw when it
     // detects a PatchList4CP mesh paired with a displacement-enabled material.
@@ -338,15 +338,15 @@ public:
     // Checks a frame description before anything of it is recorded
     Gem::Result ValidateFrame(const Canvas::GfxFrameDesc &frame) const;
     Gem::Result ValidateMeshItem(const Canvas::GfxMeshItem &item, uint32_t worldIndex, uint32_t itemIndex) const;
-    Gem::Result ValidateUIDrawList(const Canvas::GfxUIDrawList &drawList, uint32_t drawListIndex, Canvas::XGfxSurface *pViewTarget) const;
+    Gem::Result ValidateUIDrawList(const Canvas::GfxUIDrawList &drawList, uint32_t drawListIndex, Canvas::XGfxTexture *pViewTarget) const;
 
     // Logs why ExecuteFrame refuses a frame, as an error, and returns result
     Gem::Result RefuseFrame(Gem::Result result, _Printf_format_string_ const char *format, ...) const;
 
-    // Whether pSurface, which may be nullptr, is nullptr or a surface of this queue's device
-    bool IsOwnSurface(Canvas::XGfxSurface *pSurface) const
+    // Whether pTexture, which may be nullptr, is nullptr or a texture of this queue's device
+    bool IsOwnTexture(Canvas::XGfxTexture *pTexture) const
     {
-        return !pSurface || static_cast<CSurface12 *>(pSurface)->m_pDevice == m_pDevice;
+        return !pTexture || static_cast<CTexture12 *>(pTexture)->m_pDevice == m_pDevice;
     }
 
     // The view a GfxViewDesc names, with a render-target view of its target, which is held until
@@ -385,8 +385,8 @@ public:
         WaitForGpuFence(fenceValue);
     }
 
-    D3D12_CPU_DESCRIPTOR_HANDLE CreateRenderTargetView(class CSurface12 *pSurface, UINT ArraySlice, UINT MipSlice, UINT PlaneSlice);
-    D3D12_CPU_DESCRIPTOR_HANDLE CreateDepthStencilView(class CSurface12 *pSurface);
+    D3D12_CPU_DESCRIPTOR_HANDLE CreateRenderTargetView(class CTexture12 *pTexture, UINT ArraySlice, UINT MipSlice, UINT PlaneSlice);
+    D3D12_CPU_DESCRIPTOR_HANDLE CreateDepthStencilView(class CTexture12 *pTexture);
 
     // Reserve a contiguous run of slots from a descriptor ring, blocking on this queue's
     // fence (and reclaiming completed submissions) when a slot still referenced by in-flight
@@ -401,7 +401,7 @@ public:
     // Create or resize G-buffer render targets to match the given dimensions
     void EnsureGBuffers(UINT width, UINT height);
 
-    // Create the shadow atlas surface + DSV the first time a shadow-casting
+    // Create the shadow atlas texture + DSV the first time a shadow-casting
     // light needs one this frame.  Idempotent; safe to call every frame.
     void EnsureShadowAtlas();
 
@@ -463,16 +463,16 @@ public:
 
     // Add a GPU resource ref for the current frame (released after fence completes)
     void DeferRelease(Gem::XGeneric* pResource);
-    Gem::Result UploadTextureRegion(Canvas::XGfxSurface *pDstSurface, uint32_t dstX, uint32_t dstY, uint32_t width, uint32_t height, const void *pData, uint32_t srcRowPitch);
+    Gem::Result UploadTextureRegion(Canvas::XGfxTexture *pDstTexture, uint32_t dstX, uint32_t dstY, uint32_t width, uint32_t height, const void *pData, uint32_t srcRowPitch);
 
-    // Copies a checked UI draw list into the UI draw ops and records its surface writes.
+    // Copies a checked UI draw list into the UI draw ops and records its texture writes.
     Gem::Result AddUIDrawList(const Canvas::GfxUIDrawList &drawList);
 
     // Draws the added UI draw lists into a view in one UI task, then clears them.
     // throw(Gem::GemError)
     void DrawUI(const ViewTarget &view);
 
-    // Clears the UI draw lists submitted this frame, and releases their surfaces once the GPU
+    // Clears the UI draw lists submitted this frame, and releases their textures once the GPU
     // finishes the frame's work.
     void ReleaseUIDrawLists();
     
@@ -508,7 +508,7 @@ public:
     // Declare a texture usage for a GPU task; the graph chooses the layout
     void DeclareGpuTextureUsage(
         Canvas::CGpuTask& task,
-        CSurface12* pSurface,
+        CTexture12* pTexture,
         D3D12_BARRIER_SYNC sync,
         D3D12_BARRIER_ACCESS access,
         UINT subresources = 0xFFFFFFFF);
@@ -541,7 +541,7 @@ public:
         }
     };
     
-    ResourceStateSnapshot GetResourceState(CSurface12* pSurface) const;
+    ResourceStateSnapshot GetResourceState(CTexture12* pTexture) const;
     
     // Process completed GPU work (release deferred resources)
     void ProcessCompletedWork();
@@ -575,9 +575,9 @@ private:
     Canvas::CGpuTaskGraph m_GpuTaskGraph;         // Frame: uploads, passes, and UI, in order
     Canvas::CGpuTaskGraph m_PresentGpuTaskGraph;  // Present: back buffer -> COMMON
 
-    // Surfaces whose FinalizeUploadAsShaderResource task the frame graph holds.  Flush stamps
+    // Textures whose FinalizeUploadAsShaderResource task the frame graph holds.  Flush stamps
     // each one's m_UploadFixupToken with the fence value that retires the submission.
-    std::vector<Gem::TGemPtr<CSurface12>> m_PendingUploadFixups;
+    std::vector<Gem::TGemPtr<CTexture12>> m_PendingUploadFixups;
 };
 
 #ifdef _MSC_VER

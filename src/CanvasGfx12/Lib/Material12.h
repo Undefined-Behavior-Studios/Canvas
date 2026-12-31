@@ -40,8 +40,8 @@ public:
     D3D12_GPU_DESCRIPTOR_HANDLE GetTextureTableHandle();
 
     // XGfxMaterial
-    GEMMETHOD(SetTexture)(Canvas::MaterialLayerRole role, Canvas::XGfxSurface *pSurface) final;
-    GEMMETHOD_(Canvas::XGfxSurface *, GetTexture)(Canvas::MaterialLayerRole role) final;
+    GEMMETHOD(SetTexture)(Canvas::MaterialLayerRole role, Canvas::XGfxTexture *pTexture) final;
+    GEMMETHOD_(Canvas::XGfxTexture *, GetTexture)(Canvas::MaterialLayerRole role) final;
 
     GEMMETHOD_(void, SetBaseColorFactor)(const Canvas::Math::FloatVector4 &factor) final
     {
@@ -98,18 +98,18 @@ private:
     CDevice12* m_pDevice = nullptr;  // owns the shared descriptor heap
     UINT       m_DescriptorBase = CDescriptorHeapAllocator::kInvalidSlot;  // base of the persistent texture block (kMaterialDescriptorCount SRVs)
 
-    Gem::TGemPtr<Canvas::XGfxSurface> m_Textures[Role_Count];
+    Gem::TGemPtr<Canvas::XGfxTexture> m_Textures[Role_Count];
     Canvas::Math::FloatVector4 m_BaseColorFactor    = { 1.0f, 1.0f, 1.0f, 1.0f };
     Canvas::Math::FloatVector4 m_EmissiveFactor     = { 0.0f, 0.0f, 0.0f, 0.0f };
     Canvas::Math::FloatVector4 m_RoughMetalAOFactor = { 1.0f, 0.0f, 1.0f, 0.0f };
 
     // Displacement extension storage.  m_Displacement.pDisplacementMap is
-    // a raw observer pointer (XGfxSurface*); m_pDisplacementMap is the
-    // matching strong ref that keeps the surface alive.  Both are
+    // a raw observer pointer (XGfxTexture*); m_pDisplacementMap is the
+    // matching strong ref that keeps the texture alive.  Both are
     // populated together by SetDisplacement.
     bool                              m_HasDisplacement = false;
     Canvas::GfxDisplacementDesc       m_Displacement;
-    Gem::TGemPtr<Canvas::XGfxSurface> m_pDisplacementMap;
+    Gem::TGemPtr<Canvas::XGfxTexture> m_pDisplacementMap;
 };
 
 #ifdef _MSC_VER

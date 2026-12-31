@@ -58,6 +58,6 @@ namespace Canvas
 // Local headers
 #include "CanvasGfx12.h"
 #include "Device12.h"
-#include "Surface12.h"
+#include "Texture12.h"
 #include "SwapChain12.h"
 #include "RenderQueue12.h"

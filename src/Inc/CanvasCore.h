@@ -81,7 +81,7 @@ struct XUINode;
 struct XUIElement;
 struct XUITextElement;
 struct GfxResourceAllocation;
-struct XGfxSurface;
+struct XGfxTexture;
 struct XGfxSwapChain;
 struct XRenderer;
 struct GfxBackgroundDesc;
@@ -875,7 +875,7 @@ XSceneGraph : public XObject
 
     // The background (what fills G-buffer pixels with no geometry).
     // Every scene graph has a background; the default for a newly created
-    // world's scene graph is opaque black.  Stored by value; any surface
+    // world's scene graph is opaque black.  Stored by value; any texture
     // referenced by the desc (sky cubemaps) is held strongly for as long as
     // the background references it.  Pass nullptr to reset to the default.
     GEMMETHOD_(void, SetBackground)(const GfxBackgroundDesc *pDesc) = 0;
@@ -1096,7 +1096,7 @@ XModel : public XObject
     GEMMETHOD_(uint32_t, GetMaterialCount)() = 0;
     GEMMETHOD_(XGfxMaterial *, GetMaterial)(uint32_t index) = 0;
     GEMMETHOD_(uint32_t, GetTextureCount)() = 0;
-    GEMMETHOD_(XGfxSurface *, GetTexture)(uint32_t index) = 0;
+    GEMMETHOD_(XGfxTexture *, GetTexture)(uint32_t index) = 0;
 
     // Model nodes.  GetNodeParent returns InvalidIndex for a top-level node, whose node in an
     // instance is a child of the instance's root node.  GetNodeTransform writes the node's local
@@ -1209,7 +1209,7 @@ struct ModelDesc
     uint32_t                        MaterialCount        = 0;
     XGfxMaterial* const*            ppMaterials          = nullptr;
     uint32_t                        TextureCount         = 0;
-    XGfxSurface* const*             ppTextures           = nullptr;
+    XGfxTexture* const*             ppTextures           = nullptr;
 
     uint32_t                        NodeCount            = 0;
     const ModelNodeDesc*         pNodes               = nullptr;
@@ -1297,7 +1297,7 @@ struct TextLayoutConfig
 };
 
 //------------------------------------------------------------------------------------------------
-// A rectangle in whole pixels, with the origin at the top-left corner of the surface or view it
+// A rectangle in whole pixels, with the origin at the top-left corner of the texture or view it
 // lies in and y increasing downward.  Right and Bottom are one past the last column and row.
 struct UIPixelRect
 {
@@ -1490,7 +1490,7 @@ struct XRenderer : public XObject
     // Begins a view of the frame.  Returns Gem::Result::Unavailable outside a frame or when a
     // view has begun and has yet to end, BadPointer when the target is nullptr, or InvalidArg,
     // leaving the frame unchanged, when the target was created without
-    // GfxSurfaceFlags::RenderTarget or the rectangle holds no pixels or extends past the target.
+    // GfxTextureFlags::RenderTarget or the rectangle holds no pixels or extends past the target.
     GEMMETHOD(BeginView)(const GfxViewDesc &view) = 0;
 
     // Renders the scene graph of the camera's world into the view, as the camera sees it, with

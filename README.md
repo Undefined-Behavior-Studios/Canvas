@@ -146,8 +146,8 @@ pWorld->GetSceneGraph()->EmplaceWorldObject(nullptr, "Cube", &pCube);
 pCube->EmplaceMeshInstance(pMeshData, 0, "CubeInstance", nullptr);
 
 // 8. Render loop: one view of the whole back buffer, seen by the camera
-Gem::TGemPtr<Canvas::XGfxSurface> pBackBuffer;
-pSwapChain->GetSurface(&pBackBuffer);
+Gem::TGemPtr<Canvas::XGfxTexture> pBackBuffer;
+pSwapChain->GetBackBuffer(&pBackBuffer);
 while (running)
 {
     pEngine->Update(deltaTime);

@@ -3,7 +3,7 @@
 `CGpuTaskGraph` derives the D3D12 Enhanced Barriers for the GPU work of one `ExecuteCommandLists` (ECL) scope on one queue. The work is a directed acyclic graph of tasks. Each task is a discrete chunk of GPU work: it declares the resources it uses and supplies a function that records its commands. The graph derives its edges from those declarations, and its barriers from its edges. The graph works in three phases:
 
 1. **Build:** tasks are created, declared, and inserted, in order. Nothing is recorded yet.
-2. **Compile:** with every task in view, the graph builds its dependency edges, then resolves each barrier, each fixup, and each surface's final layout from them. It places every barrier the edges call for, and only those.
+2. **Compile:** with every task in view, the graph builds its dependency edges, then resolves each barrier, each fixup, and each texture's final layout from them. It places every barrier the edges call for, and only those.
 3. **Execute:** the graph records the fixup barriers, then each task's barriers and commands, in insertion order, into one work command list, and submits it.
 
 ## Scope
@@ -62,7 +62,7 @@ A task carries:
 
 ### Usage Declarations
 
-A texture usage declares the surface, the subresources (`0xFFFFFFFF` for all of them), the sync scope of the task's access, the access itself, and optionally a layout. A buffer usage declares the buffer, sync, and access. A buffer usage covers the whole buffer, as an Enhanced Barrier on a buffer does. Buffers have no layout.
+A texture usage declares the texture, the subresources (`0xFFFFFFFF` for all of them), the sync scope of the task's access, the access itself, and optionally a layout. A buffer usage declares the buffer, sync, and access. A buffer usage covers the whole buffer, as an Enhanced Barrier on a buffer does. Buffers have no layout.
 
 A task has one usage per subresource or buffer. A pass declares a resource once for each command that uses it, and a declaration of subresources or a buffer the task already declared merges into the existing usage: sync and access are ORed together. A task declares a texture either whole or per subresource. Each of these throws `std::invalid_argument`: a declaration on a task already inserted, whose usages the graph has taken, two declared layouts of one subresource in one task, a texture declared both whole and per subresource in one task, and a subresource index past the texture's last.
 
@@ -162,7 +162,7 @@ A subresource's first usage in the graph starts its first epoch, and the graph r
 
 During compilation, each subresource whose committed layout differs from its expected layout gets a **fixup barrier**: `SyncBefore = SYNC_NONE` and `AccessBefore = NO_ACCESS`, since the previous ECL scope is complete, and `SyncAfter` and `AccessAfter` from the initial-access table. The fixup barriers are the first barrier group of the work command list. A graph whose only usages are layout-only first uses produces fixups with `SyncAfter = SYNC_NONE`: an ECL scope of barriers alone, with no work to synchronize against.
 
-After submission, each surface's committed layout is the layout of each subresource's final epoch.
+After submission, each texture's committed layout is the layout of each subresource's final epoch.
 
 ## `DATA_STATIC` Resources
 
@@ -179,11 +179,11 @@ The graph reports a caller error by throwing a standard exception before it chan
 1. `Init` takes the device, the queue, and the command allocator pool.
 2. **Build:** tasks are created, declared, and inserted, in order. `InsertTask` checks each usage, refusing invalid ones, and appends the task.
 3. `Compile` builds the edges and resolves the barriers, fixups, and final layouts. It records nothing and needs no command list, so the compiled graph can be inspected on its own.
-4. `Dispatch` **compiles** the graph, unless `Compile` already has, **executes** it into the work command list, submits that list in one ECL call, and commits each surface's final layouts.
+4. `Dispatch` **compiles** the graph, unless `Compile` already has, **executes** it into the work command list, submits that list in one ECL call, and commits each texture's final layouts.
 5. `Reset` returns the allocator to the pool, with the fence value that covers the graph's work, and clears the tasks, the edges, and the arena.
 6. `ReleaseMemory` releases the graph's command list and pooled storage.
 
-`Discard` ends a graph that fails before it is submitted, such as a frame that runs out of memory while it is built, in place of steps 3 to 5: it drops the tasks inserted since the last `Reset` and clears the arena. A `Dispatch` that fails while recording leaves the work command list open, and `Discard` closes it; the next `Dispatch` resets its allocator, which no submitted work uses. Each surface's committed layouts are unchanged, since only `Dispatch` commits them, so the next graph builds as if the discarded one had never been.
+`Discard` ends a graph that fails before it is submitted, such as a frame that runs out of memory while it is built, in place of steps 3 to 5: it drops the tasks inserted since the last `Reset` and clears the arena. A `Dispatch` that fails while recording leaves the work command list open, and `Discard` closes it; the next `Dispatch` resets its allocator, which no submitted work uses. Each texture's committed layouts are unchanged, since only `Dispatch` commits them, so the next graph builds as if the discarded one had never been.
 
 Each graph is one ECL scope. Work outside a frame, such as finalizing an uploaded texture's layout, is a graph of its own, dispatched before the frames that use it.
 

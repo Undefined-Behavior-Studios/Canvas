@@ -36,19 +36,19 @@ constexpr const char *kDefaultGfxValidation = "off";
 
 //------------------------------------------------------------------------------------------------
 // Decodes an FBX-imported texture (file path or embedded bytes) into an
-// XGfxSurface and uploads pixels via the device copy queue. Returns false on
+// XGfxTexture and uploads pixels via the device copy queue. Returns false on
 // any decode or upload failure; caller logs a warning and proceeds without
 // the texture.
 //------------------------------------------------------------------------------------------------
 bool LoadFbxTexture(
     Canvas::XGfxDevice*                    pDevice,
     const Canvas::Fbx::ImportedTextureRef& ref,
-    Gem::TGemPtr<Canvas::XGfxSurface>&     outSurface,
+    Gem::TGemPtr<Canvas::XGfxTexture>&     outTexture,
     Canvas::XLogger*                       pLogger)
 {
     using namespace Canvas::Platform;
 
-    outSurface = nullptr;
+    outTexture = nullptr;
 
     Gem::TGemPtr<XImage> img;
     if (ref.Embedded && !ref.EmbeddedBytes.empty())
@@ -71,26 +71,26 @@ bool LoadFbxTexture(
         }
     }
 
-    Canvas::GfxSurfaceDesc desc = Canvas::GfxSurfaceDesc::SurfaceDesc2D(
+    Canvas::GfxTextureDesc desc = Canvas::GfxTextureDesc::TextureDesc2D(
         Canvas::GfxFormat::R8G8B8A8_UNorm, img->GetWidth(), img->GetHeight(),
-        Canvas::GfxSurfaceFlags::ShaderResource);
-    Gem::Result r = pDevice->CreateSurface(desc, &outSurface);
+        Canvas::GfxTextureFlags::ShaderResource);
+    Gem::Result r = pDevice->CreateTexture(desc, &outTexture);
     if (Gem::Failed(r))
     {
-        Canvas::LogWarn(pLogger, "LoadFbxTexture: CreateSurface failed for '%s'",
+        Canvas::LogWarn(pLogger, "LoadFbxTexture: CreateTexture failed for '%s'",
             ref.AbsoluteFilePath.c_str());
-        outSurface = nullptr;
+        outTexture = nullptr;
         return false;
     }
 
     const UINT rowPitch = img->GetWidth() * img->GetBytesPerPixel();
-    r = pDevice->UploadTextureRegion(outSurface.Get(), 0, 0, 0, img->GetWidth(), img->GetHeight(),
+    r = pDevice->UploadTextureRegion(outTexture.Get(), 0, 0, 0, img->GetWidth(), img->GetHeight(),
         img->GetPixels(), rowPitch);
     if (Gem::Failed(r))
     {
         Canvas::LogWarn(pLogger, "LoadFbxTexture: UploadTextureRegion failed for '%s'",
             ref.AbsoluteFilePath.c_str());
-        outSurface = nullptr;
+        outTexture = nullptr;
         return false;
     }
 
@@ -277,8 +277,8 @@ class CApp
     {
         try
         {
-            Gem::TGemPtr<Canvas::XGfxSurface> pBackBuffer;
-            Gem::ThrowGemError(m_pGfxSwapChain->GetSurface(&pBackBuffer));
+            Gem::TGemPtr<Canvas::XGfxTexture> pBackBuffer;
+            Gem::ThrowGemError(m_pGfxSwapChain->GetBackBuffer(&pBackBuffer));
 
             Gem::ThrowGemError(m_pRenderer->BeginFrame());
             Gem::ThrowGemError(m_pRenderer->BeginView({ pBackBuffer, {} }));
@@ -575,12 +575,12 @@ class CApp
         buildOpts.TextureLoader = [pLocalLogger](
             Canvas::XGfxDevice *pDev,
             const Canvas::Fbx::ImportedTextureRef &ref,
-            Canvas::XGfxSurface **ppSurface) -> bool
+            Canvas::XGfxTexture **ppTexture) -> bool
         {
-            Gem::TGemPtr<Canvas::XGfxSurface> surface;
-            if (!LoadFbxTexture(pDev, ref, surface, pLocalLogger))
+            Gem::TGemPtr<Canvas::XGfxTexture> texture;
+            if (!LoadFbxTexture(pDev, ref, texture, pLocalLogger))
                 return false;
-            *ppSurface = surface.Detach();
+            *ppTexture = texture.Detach();
             return true;
         };
 

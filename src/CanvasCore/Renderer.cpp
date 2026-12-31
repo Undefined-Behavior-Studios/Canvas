@@ -85,8 +85,8 @@ GEMMETHODIMP CRenderer::BeginView(const GfxViewDesc &view)
         return Gem::Result::BadPointer;
 
     // The default rectangle is the whole target; any other holds pixels and lies within it
-    const GfxSurfaceDesc desc = view.pTarget->GetDesc();
-    if (!HasAnyFlag(desc.Flags, GfxSurfaceFlags::RenderTarget))
+    const GfxTextureDesc desc = view.pTarget->GetDesc();
+    if (!HasAnyFlag(desc.Flags, GfxTextureFlags::RenderTarget))
         return Gem::Result::InvalidArg;
     const GfxRect &rect = view.Rect;
     const bool wholeTarget = rect.Left == 0 && rect.Top == 0 && rect.Right == 0 && rect.Bottom == 0;
@@ -222,10 +222,10 @@ GEMMETHODIMP CRenderer::RenderSceneGraph(XCamera *pCamera)
         }
 
         const GfxBackgroundDesc &background = *pSceneGraph->GetBackground();
-        for (XGfxSurface *pSurface : { background.pSkyboxCubemapA, background.pSkyboxCubemapB, background.pStarsCubemap, background.pMoonTexture })
+        for (XGfxTexture *pTexture : { background.pSkyboxCubemapA, background.pSkyboxCubemapB, background.pStarsCubemap, background.pMoonTexture })
         {
-            if (pSurface)
-                m_Held.emplace_back(pSurface);
+            if (pTexture)
+                m_Held.emplace_back(pTexture);
         }
 
         GfxWorldDesc &desc = data.Desc;
@@ -308,11 +308,11 @@ GEMMETHODIMP CRenderer::EndView()
 }
 
 //------------------------------------------------------------------------------------------------
-void CRenderer::RetainWrites(const std::vector<CUISurfaceWrite> &writes, const std::vector<uint8_t> &pixels)
+void CRenderer::RetainWrites(const std::vector<CUITextureWrite> &writes, const std::vector<uint8_t> &pixels)
 {
     const size_t pixelBase = m_RetainedPixels.size();
     m_RetainedPixels.insert(m_RetainedPixels.end(), pixels.begin(), pixels.end());
-    for (CUISurfaceWrite write : writes)
+    for (CUITextureWrite write : writes)
     {
         write.PixelOffset += pixelBase;
         m_RetainedWrites.push_back(std::move(write));
@@ -360,11 +360,11 @@ GEMMETHODIMP CRenderer::EndFrame()
         for (uint32_t i = 0; i < m_DrawListCount; ++i)
         {
             UIData &data = m_DrawLists[i];
-            auto AddWrites = [&data](const std::vector<CUISurfaceWrite> &writes, const std::vector<uint8_t> &pixels)
+            auto AddWrites = [&data](const std::vector<CUITextureWrite> &writes, const std::vector<uint8_t> &pixels)
             {
-                for (const CUISurfaceWrite &write : writes)
+                for (const CUITextureWrite &write : writes)
                 {
-                    data.Writes.push_back({ write.pSurface.Get(), write.X, write.Y, write.Width, write.Height,
+                    data.Writes.push_back({ write.pTexture.Get(), write.X, write.Y, write.Width, write.Height,
                         write.RowPitch, pixels.data() + write.PixelOffset });
                 }
             };
@@ -387,8 +387,8 @@ GEMMETHODIMP CRenderer::EndFrame()
             drawList.GlyphRunCount = static_cast<uint32_t>(copy.GlyphRuns.size());
             drawList.pGlyphs = copy.Glyphs.data();
             drawList.GlyphCount = static_cast<uint32_t>(copy.Glyphs.size());
-            drawList.pSurfaceWrites = data.Writes.data();
-            drawList.SurfaceWriteCount = static_cast<uint32_t>(data.Writes.size());
+            drawList.pTextureWrites = data.Writes.data();
+            drawList.TextureWriteCount = static_cast<uint32_t>(data.Writes.size());
             m_FrameDrawLists.push_back(drawList);
         }
 

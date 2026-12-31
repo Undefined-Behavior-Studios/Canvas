@@ -30,12 +30,12 @@ struct RecordedWorld
 
 struct RecordedDrawList
 {
-    Canvas::XGfxSurface *pTarget = nullptr;
+    Canvas::XGfxTexture *pTarget = nullptr;
     std::vector<Canvas::GfxUIPrimitive> Primitives;
     std::vector<Canvas::GfxUIBox> Boxes;
     std::vector<Canvas::GfxUIGlyphRun> GlyphRuns;
     std::vector<Canvas::GfxUIGlyph> Glyphs;
-    std::vector<Canvas::GfxUISurfaceWrite> SurfaceWrites;
+    std::vector<Canvas::GfxUITextureWrite> TextureWrites;
 };
 
 struct RecordedFrame
@@ -94,14 +94,14 @@ public:
             copy.Boxes.assign(drawList.pBoxes, drawList.pBoxes + drawList.BoxCount);
             copy.GlyphRuns.assign(drawList.pGlyphRuns, drawList.pGlyphRuns + drawList.GlyphRunCount);
             copy.Glyphs.assign(drawList.pGlyphs, drawList.pGlyphs + drawList.GlyphCount);
-            copy.SurfaceWrites.assign(drawList.pSurfaceWrites, drawList.pSurfaceWrites + drawList.SurfaceWriteCount);
+            copy.TextureWrites.assign(drawList.pTextureWrites, drawList.pTextureWrites + drawList.TextureWriteCount);
             recorded.DrawLists.push_back(std::move(copy));
         }
         Frames.push_back(std::move(recorded));
         return FrameResult;
     }
     GEMMETHOD(Present)(Canvas::XGfxSwapChain *) final { return Gem::Result::Success; }
-    GEMMETHOD(FinalizeUploadAsShaderResource)(Canvas::XGfxSurface *) final { return Gem::Result::NotImplemented; }
+    GEMMETHOD(FinalizeUploadAsShaderResource)(Canvas::XGfxTexture *) final { return Gem::Result::NotImplemented; }
 };
 
 // A device that forwards to a CanvasGfx12 device, with a frame recorder as its render queue
@@ -132,7 +132,7 @@ public:
     GEMMETHOD_(Canvas::XGfxRenderQueue *, GetRenderQueue)() final { return pRecorder.Get(); }
     GEMMETHOD(CreateSwapChain)(const Canvas::NativeWindow &, bool, Canvas::XGfxSwapChain **, Canvas::GfxFormat, uint32_t) final { return Gem::Result::NotImplemented; }
     GEMMETHOD(CreateMaterial)(Canvas::XGfxMaterial **ppMaterial) final { return pInner->CreateMaterial(ppMaterial); }
-    GEMMETHOD(CreateSurface)(const Canvas::GfxSurfaceDesc &desc, Canvas::XGfxSurface **ppSurface) final { return pInner->CreateSurface(desc, ppSurface); }
+    GEMMETHOD(CreateTexture)(const Canvas::GfxTextureDesc &desc, Canvas::XGfxTexture **ppTexture) final { return pInner->CreateTexture(desc, ppTexture); }
     GEMMETHOD(CreateBuffer)(uint64_t size, Canvas::GfxMemoryUsage usage, Canvas::XGfxBuffer **ppBuffer) final { return pInner->CreateBuffer(size, usage, ppBuffer); }
     GEMMETHOD(CreateMeshData)(const Canvas::MeshDataDesc &desc, Canvas::XGfxMeshData **ppMesh) final { return pInner->CreateMeshData(desc, ppMesh); }
     GEMMETHOD(CreateDebugMeshData)(uint32_t vertexCount, const Canvas::Math::FloatVector4 *positions, const Canvas::Math::FloatVector4 *normals, Canvas::XGfxMeshData **ppMesh, const char *name) final
@@ -144,7 +144,7 @@ public:
         return pInner->AllocateStructuredBuffer(count, stride, pData, pRQ, inOut);
     }
     GEMMETHOD(FlushUploads)() final { return pInner->FlushUploads(); }
-    GEMMETHOD(UploadTextureRegion)(Canvas::XGfxSurface *pDst, uint32_t subresource, uint32_t x, uint32_t y, uint32_t width, uint32_t height, const void *pData, uint32_t rowPitch) final
+    GEMMETHOD(UploadTextureRegion)(Canvas::XGfxTexture *pDst, uint32_t subresource, uint32_t x, uint32_t y, uint32_t width, uint32_t height, const void *pData, uint32_t rowPitch) final
     {
         return pInner->UploadTextureRegion(pDst, subresource, x, y, width, height, pData, rowPitch);
     }
@@ -224,12 +224,12 @@ struct RendererFixture
         }
     }
 
-    Gem::TGemPtr<Canvas::XGfxSurface> MakeTarget(uint32_t width, uint32_t height, Canvas::GfxSurfaceFlags flags = Canvas::GfxSurfaceFlags::RenderTarget)
+    Gem::TGemPtr<Canvas::XGfxTexture> MakeTarget(uint32_t width, uint32_t height, Canvas::GfxTextureFlags flags = Canvas::GfxTextureFlags::RenderTarget)
     {
-        Gem::TGemPtr<Canvas::XGfxSurface> pSurface;
-        EXPECT_TRUE(Succeeded(pGfxDevice->CreateSurface(
-            Canvas::GfxSurfaceDesc::SurfaceDesc2D(Canvas::GfxFormat::R8G8B8A8_UNorm, width, height, flags), &pSurface)));
-        return pSurface;
+        Gem::TGemPtr<Canvas::XGfxTexture> pTexture;
+        EXPECT_TRUE(Succeeded(pGfxDevice->CreateTexture(
+            Canvas::GfxTextureDesc::TextureDesc2D(Canvas::GfxFormat::R8G8B8A8_UNorm, width, height, flags), &pTexture)));
+        return pTexture;
     }
 };
 

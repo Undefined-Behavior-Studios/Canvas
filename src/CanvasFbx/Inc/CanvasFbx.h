@@ -335,13 +335,13 @@ CANVASFBX_API Gem::Result ImportScene(
 // Callback for application-specific texture decoding.
 //
 // Called once per entry in ImportedScene::Textures. Return true and write an
-// AddRef'd surface to *ppSurface on success. Return false (and leave
-// *ppSurface null) to leave the corresponding material slot unbound.
+// AddRef'd texture to *ppTexture on success. Return false (and leave
+// *ppTexture null) to leave the corresponding material slot unbound.
 //------------------------------------------------------------------------------------------------
 using TextureLoadFn = std::function<bool(
     Canvas::XGfxDevice  *pDevice,
     const ImportedTextureRef &ref,
-    Canvas::XGfxSurface **ppSurface)>;
+    Canvas::XGfxTexture **ppTexture)>;
 
 //------------------------------------------------------------------------------------------------
 // Options for BuildModel

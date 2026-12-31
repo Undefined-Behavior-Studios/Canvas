@@ -5,7 +5,7 @@
 #include "pch.h"
 #include "Material12.h"
 #include "Device12.h"
-#include "Surface12.h"
+#include "Texture12.h"
 
 //------------------------------------------------------------------------------------------------
 CMaterial12::CMaterial12(Canvas::XEngine *pEngine, CDevice12 *pDevice, const char * name) :
@@ -41,11 +41,11 @@ void CMaterial12::PopulateDescriptors()
 
     for (UINT i = 0; i < CDevice12::kMaterialDescriptorCount; ++i)
     {
-        CSurface12* pSurf = nullptr;
-        if (Canvas::XGfxSurface* pSurface = m_Textures[blockOrder[i]].Get())
+        CTexture12* pSurf = nullptr;
+        if (Canvas::XGfxTexture* pTexture = m_Textures[blockOrder[i]].Get())
         {
-            Gem::TGemPtr<CSurface12> pSurf12;
-            pSurface->QueryInterface(&pSurf12);
+            Gem::TGemPtr<CTexture12> pSurf12;
+            pTexture->QueryInterface(&pSurf12);
             pSurf = pSurf12.Get();
         }
         m_pDevice->WriteTexture2DSRV(m_DescriptorBase + i, pSurf);
@@ -93,7 +93,7 @@ GEMMETHODIMP_(void) CMaterial12::SetDisplacement(const Canvas::GfxDisplacementDe
     {
         m_HasDisplacement = true;
         m_Displacement    = *pDesc;
-        // Hold a strong ref on the displacement-map surface so the
+        // Hold a strong ref on the displacement-map texture so the
         // material keeps it alive for as long as displacement is
         // configured.
         m_pDisplacementMap = pDesc->pDisplacementMap;
@@ -111,13 +111,13 @@ GEMMETHODIMP_(void) CMaterial12::SetDisplacement(const Canvas::GfxDisplacementDe
 }
 
 //------------------------------------------------------------------------------------------------
-GEMMETHODIMP CMaterial12::SetTexture(Canvas::MaterialLayerRole role, Canvas::XGfxSurface *pSurface)
+GEMMETHODIMP CMaterial12::SetTexture(Canvas::MaterialLayerRole role, Canvas::XGfxTexture *pTexture)
 {
     SupportedRole mapped;
     if (!MapRole(role, mapped))
         return Gem::Result::NotImplemented;
 
-    m_Textures[mapped] = pSurface;
+    m_Textures[mapped] = pTexture;
 
     // Refresh the persistent descriptor block so the new texture is visible to draws.
     // NOTE: this writes the shared, shader-visible descriptor in place; configure materials
@@ -135,7 +135,7 @@ GEMMETHODIMP CMaterial12::SetTexture(Canvas::MaterialLayerRole role, Canvas::XGf
 }
 
 //------------------------------------------------------------------------------------------------
-GEMMETHODIMP_(Canvas::XGfxSurface *) CMaterial12::GetTexture(Canvas::MaterialLayerRole role)
+GEMMETHODIMP_(Canvas::XGfxTexture *) CMaterial12::GetTexture(Canvas::MaterialLayerRole role)
 {
     SupportedRole mapped;
     if (!MapRole(role, mapped))

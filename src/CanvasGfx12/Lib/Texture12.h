@@ -1,5 +1,5 @@
 //================================================================================================
-// Surface12
+// Texture12
 //================================================================================================
 
 #pragma once
@@ -11,17 +11,17 @@
 #include "FenceToken.h"
 
 //------------------------------------------------------------------------------------------------
-class CSurface12 :
-    public TGfxObject<Canvas::XGfxSurface>,
+class CTexture12 :
+    public TGfxObject<Canvas::XGfxTexture>,
     public CTextureResource
 {
 public:
     BEGIN_GEM_INTERFACE_MAP()
-        GEM_INTERFACE_ENTRY(Canvas::XGfxSurface)
+        GEM_INTERFACE_ENTRY(Canvas::XGfxTexture)
         GEM_INTERFACE_ENTRY(Canvas::XObject)
     END_GEM_INTERFACE_MAP()
 
-    CSurface12(Canvas::XEngine* pEngine, class CDevice12 *pDevice, ID3D12Resource *pResource, D3D12_BARRIER_LAYOUT InitLayout, const Canvas::GfxSurfaceDesc &desc, const char * name = nullptr) :
+    CTexture12(Canvas::XEngine* pEngine, class CDevice12 *pDevice, ID3D12Resource *pResource, D3D12_BARRIER_LAYOUT InitLayout, const Canvas::GfxTextureDesc &desc, const char * name = nullptr) :
         TGfxObject(pEngine),
         CTextureResource(pResource, InitLayout),
         m_pDevice(pDevice),
@@ -39,14 +39,14 @@ public:
     void Uninitialize() {}
 
     // Read under m_GfxDescMutex, not from m_Desc: another thread may read the description while
-    // the swap chain's Present or ResizeBuffers renames the surface
-    GEMMETHOD_(Canvas::GfxSurfaceDesc, GetDesc)() final
+    // the swap chain's Present or ResizeBuffers renames the texture
+    GEMMETHOD_(Canvas::GfxTextureDesc, GetDesc)() final
     {
         std::lock_guard<std::mutex> lock(m_GfxDescMutex);
         return m_GfxDesc;
     }
 
-    // Makes the surface pResource, such as a swap chain's next back buffer, taking its
+    // Makes the texture pResource, such as a swap chain's next back buffer, taking its
     // description.  A null pResource keeps the description.
     void Rename(ID3D12Resource *pResource)
     {
@@ -78,14 +78,14 @@ public:
         return static_cast<uint32_t>((uint64_t(height) + blockHeight - 1) / blockHeight);
     }
 
-    // Weak pointer to owner swap chain (if this surface is a swap chain back buffer)
-    class CDevice12* m_pDevice;  // Weak pointer to the device that created this surface
+    // Weak pointer to owner swap chain (if this texture is a swap chain back buffer)
+    class CDevice12* m_pDevice;  // Weak pointer to the device that created this texture
     class CSwapChain12* m_pOwnerSwapChain;
 
     // Fence token set when an upload + SHADER_RESOURCE fixup barrier has been
     // queued via UploadTextureRegion. The render queue must not bind this
-    // surface through a DATA_STATIC SRV range until this token has retired
-    // on the GPU: D3D12 considers the layout transition that put the surface
+    // texture through a DATA_STATIC SRV range until this token has retired
+    // on the GPU: D3D12 considers the layout transition that put the texture
     // in SHADER_RESOURCE to be a "state change", and DATA_STATIC promises no
     // such change happens during any in-flight CL that has the descriptor
     // bound. Waiting for retirement guarantees the change is in the past.
@@ -95,5 +95,5 @@ public:
 private:
     // The description GetDesc returns, which Rename resizes
     std::mutex m_GfxDescMutex;
-    Canvas::GfxSurfaceDesc m_GfxDesc;
+    Canvas::GfxTextureDesc m_GfxDesc;
 };
