@@ -551,12 +551,12 @@ class CTerrainApp
 
         // Subtile CP corners in subtile-local parametric space (quad HS order:
         // 0=(0,0), 1=(1,0), 2=(1,1), 3=(0,1)).
-        static const float kCornerOffsets[4][2] =
+        static const uint32_t kCornerOffsets[4][2] =
         {
-            { 0.0f, 0.0f },
-            { 1.0f, 0.0f },
-            { 1.0f, 1.0f },
-            { 0.0f, 1.0f },
+            { 0, 0 },
+            { 1, 0 },
+            { 1, 1 },
+            { 0, 1 },
         };
 
         // The terrain is a world object, whose root node places it
@@ -570,13 +570,25 @@ class CTerrainApp
         m_SubtileMeshes   .reserve(static_cast<size_t>(N) * N);
         m_SubtileInstances.reserve(static_cast<size_t>(N) * N);
 
-        const size_t cpPerSubtile = static_cast<size_t>(subPatchesPerSide) * subPatchesPerSide * 4u;
+        // Each subtile's CPs are a grid that its patches share, and each patch's four indices
+        // name its corners in the grid
+        const uint32_t cpPerSide = subPatchesPerSide + 1;
         std::vector<Canvas::Math::FloatVector4> cpPositions;
         std::vector<Canvas::Math::FloatVector2> cpUVs;
         std::vector<Canvas::Math::FloatVector4> cpNormals;
-        cpPositions.reserve(cpPerSubtile);
-        cpUVs      .reserve(cpPerSubtile);
-        cpNormals  .reserve(cpPerSubtile);
+        cpPositions.reserve(static_cast<size_t>(cpPerSide) * cpPerSide);
+        cpUVs      .reserve(static_cast<size_t>(cpPerSide) * cpPerSide);
+        cpNormals  .reserve(static_cast<size_t>(cpPerSide) * cpPerSide);
+        std::vector<uint32_t> cpIndices;
+        cpIndices.reserve(static_cast<size_t>(subPatchesPerSide) * subPatchesPerSide * 4u);
+        for (uint32_t py = 0; py < subPatchesPerSide; ++py)
+        {
+            for (uint32_t px = 0; px < subPatchesPerSide; ++px)
+            {
+                for (int c = 0; c < 4; ++c)
+                    cpIndices.push_back((py + kCornerOffsets[c][1]) * cpPerSide + px + kCornerOffsets[c][0]);
+            }
+        }
 
         for (uint32_t ty = 0; ty < N; ++ty)
         {
@@ -586,30 +598,27 @@ class CTerrainApp
                 cpUVs      .clear();
                 cpNormals  .clear();
 
-                for (uint32_t py = 0; py < subPatchesPerSide; ++py)
+                for (uint32_t cy = 0; cy < cpPerSide; ++cy)
                 {
-                    for (uint32_t px = 0; px < subPatchesPerSide; ++px)
+                    for (uint32_t cx = 0; cx < cpPerSide; ++cx)
                     {
-                        for (int c = 0; c < 4; ++c)
-                        {
-                            // Subtile-local parametric coords in [0, 1].
-                            const float lu = (static_cast<float>(px) + kCornerOffsets[c][0]) * invSubPatches;
-                            const float lv = (static_cast<float>(py) + kCornerOffsets[c][1]) * invSubPatches;
+                        // Subtile-local parametric coords in [0, 1].
+                        const float lu = static_cast<float>(cx) * invSubPatches;
+                        const float lv = static_cast<float>(cy) * invSubPatches;
 
-                            // Mesh-local XY (Z=0); node translation places the subtile.
-                            cpPositions.push_back(Canvas::Math::FloatVector4(
-                                lu * subSizeWorld, lv * subSizeWorld, 0.0f, 1.0f));
+                        // Mesh-local XY (Z=0); node translation places the subtile.
+                        cpPositions.push_back(Canvas::Math::FloatVector4(
+                            lu * subSizeWorld, lv * subSizeWorld, 0.0f, 1.0f));
 
-                            // UV into the shared full displacement map.  U grows with
-                            // tx + lu; V uses the standard image-top-to-Canvas-left flip
-                            // (image v=0 maps to high worldY, i.e. high ty + lv).
-                            cpUVs.push_back(Canvas::Math::FloatVector2(
-                                (static_cast<float>(tx) + lu)        * invN,
-                                1.0f - (static_cast<float>(ty) + lv) * invN));
+                        // UV into the shared full displacement map.  U grows with
+                        // tx + lu; V uses the standard image-top-to-Canvas-left flip
+                        // (image v=0 maps to high worldY, i.e. high ty + lv).
+                        cpUVs.push_back(Canvas::Math::FloatVector2(
+                            (static_cast<float>(tx) + lu)        * invN,
+                            1.0f - (static_cast<float>(ty) + lv) * invN));
 
-                            cpNormals.push_back(Canvas::Math::FloatVector4(
-                                0.0f, 0.0f, 1.0f, 0.0f));
-                        }
+                        cpNormals.push_back(Canvas::Math::FloatVector4(
+                            0.0f, 0.0f, 1.0f, 0.0f));
                     }
                 }
 
@@ -622,6 +631,8 @@ class CTerrainApp
                 group.pNormals    = cpNormals.data();
                 group.pUV0        = cpUVs.data();
                 group.pMaterial   = m_pTerrainMaterial;
+                group.pIndices    = cpIndices.data();
+                group.IndexCount  = static_cast<uint32_t>(cpIndices.size());
 
                 Canvas::MeshDataDesc meshDesc = {};
                 meshDesc.pGroups    = &group;

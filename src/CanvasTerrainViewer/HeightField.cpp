@@ -266,9 +266,8 @@ bool BuildMipChain(const HeightField& field, std::vector<HeightMipLevel>* outMip
 //------------------------------------------------------------------------------------------------
 // v1 CPU mesh builder.
 //
-// Produces a regular triangulated grid covering the heightfield. No index
-// buffer (the existing CreateMeshData path is non-indexed): each quad emits
-// 6 vertices. Per-vertex normals come from central differences against the
+// Produces a regular triangulated grid covering the heightfield, one vertex
+// per grid point and six indices per quad. Per-vertex normals come from central differences against the
 // height samples, clamped at the tile boundary (in a tiled scene the
 // boundary samples are shared with the neighbor, so both sides see the
 // same normal).
@@ -357,42 +356,33 @@ Gem::Result BuildTerrainMesh(
         }
     }
 
-    // Emit a non-indexed triangle list: 2 triangles per cell, 6 vertices each.
-    const size_t triVertCount = static_cast<size_t>(cellsX) * cellsY * 6u;
-
-    std::vector<Math::FloatVector4> outPos(triVertCount);
-    std::vector<Math::FloatVector4> outNrm(triVertCount);
-    std::vector<Math::FloatVector2> outUv (triVertCount);
-
-    size_t w = 0;
+    // An indexed triangle list over the grid's vertices: 2 triangles per cell
+    std::vector<uint32_t> indices;
+    indices.reserve(static_cast<size_t>(cellsX) * cellsY * 6u);
     for (uint32_t y = 0; y < cellsY; ++y)
     {
         for (uint32_t x = 0; x < cellsX; ++x)
         {
-            const size_t i00 = static_cast<size_t>(y    ) * vertsX + (x    );
-            const size_t i10 = static_cast<size_t>(y    ) * vertsX + (x + 1);
-            const size_t i01 = static_cast<size_t>(y + 1) * vertsX + (x    );
-            const size_t i11 = static_cast<size_t>(y + 1) * vertsX + (x + 1);
+            const uint32_t i00 = (y    ) * vertsX + (x    );
+            const uint32_t i10 = (y    ) * vertsX + (x + 1);
+            const uint32_t i01 = (y + 1) * vertsX + (x    );
+            const uint32_t i11 = (y + 1) * vertsX + (x + 1);
 
             // Tri 1: (0,0) (1,0) (1,1) - CCW when viewed from +Z.
-            outPos[w] = gridPos[i00]; outNrm[w] = gridNrm[i00]; outUv[w] = gridUv[i00]; ++w;
-            outPos[w] = gridPos[i10]; outNrm[w] = gridNrm[i10]; outUv[w] = gridUv[i10]; ++w;
-            outPos[w] = gridPos[i11]; outNrm[w] = gridNrm[i11]; outUv[w] = gridUv[i11]; ++w;
-
             // Tri 2: (0,0) (1,1) (0,1)
-            outPos[w] = gridPos[i00]; outNrm[w] = gridNrm[i00]; outUv[w] = gridUv[i00]; ++w;
-            outPos[w] = gridPos[i11]; outNrm[w] = gridNrm[i11]; outUv[w] = gridUv[i11]; ++w;
-            outPos[w] = gridPos[i01]; outNrm[w] = gridNrm[i01]; outUv[w] = gridUv[i01]; ++w;
+            indices.insert(indices.end(), { i00, i10, i11, i00, i11, i01 });
         }
     }
 
     MeshDataGroupDesc group{};
-    group.VertexCount = static_cast<uint32_t>(triVertCount);
-    group.pPositions  = outPos.data();
-    group.pNormals    = outNrm.data();
-    group.pUV0        = outUv.data();
+    group.VertexCount = static_cast<uint32_t>(gridPos.size());
+    group.pPositions  = gridPos.data();
+    group.pNormals    = gridNrm.data();
+    group.pUV0        = gridUv.data();
     group.pTangents   = nullptr;
     group.pMaterial   = opts.pMaterial;
+    group.pIndices    = indices.data();
+    group.IndexCount  = static_cast<uint32_t>(indices.size());
 
     MeshDataDesc desc{};
     desc.pGroups    = &group;
