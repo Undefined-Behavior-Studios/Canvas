@@ -409,6 +409,20 @@ GEMMETHODIMP_(XSceneElement *) CWorldObject::GetElement(uint32_t index)
 }
 
 //------------------------------------------------------------------------------------------------
+GEMMETHODIMP_(XSceneElement *) CWorldObject::FindElement(const char *name)
+{
+    if (!name)
+        return nullptr;
+    for (const ElementEntry &entry : m_Elements)
+    {
+        const char *elementName = entry.pElement->GetName();
+        if (elementName && std::strcmp(elementName, name) == 0)
+            return entry.pElement.Get();
+    }
+    return nullptr;
+}
+
+//------------------------------------------------------------------------------------------------
 GEMMETHODIMP CWorldObject::Attach(XWorldObject *pObject, uint32_t node, bool keepWorldTransform)
 {
     if (!pObject)

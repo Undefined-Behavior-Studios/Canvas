@@ -3129,6 +3129,42 @@ TEST(CanvasInterfacesTest, SceneElementEmplaceAndRemove)
     EXPECT_EQ(0u, pOther->GetElementCount());
 }
 
+TEST(CanvasInterfacesTest, WorldObjectFindsElements)
+{
+    Gem::TGemPtr<XEngine> pEngine;
+    Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
+    CreateTestEngineAndDevice(pEngine, pDevice);
+    Gem::TGemPtr<Canvas::XWorld> pWorld;
+    ASSERT_TRUE(Succeeded(CreateTestWorld(pEngine, &pWorld)));
+
+    Gem::TGemPtr<XWorldObject> pObject, pEmpty;
+    EmplaceObject(pWorld, "Scene", nullptr, 0, pObject);
+    EmplaceObject(pWorld, "Empty", nullptr, 0, pEmpty);
+    const uint32_t a = AppendTestNode(pObject, 0, "A");
+    const uint32_t b = AppendTestNode(pObject, 0, "B");
+
+    Gem::TGemPtr<Canvas::XMeshInstance> pWalls, pRoof, pRepeat;
+    Gem::TGemPtr<Canvas::XCamera> pCamera;
+    ASSERT_TRUE(Succeeded(pObject->EmplaceMeshInstance(nullptr, a, "Walls", &pWalls)));
+    ASSERT_TRUE(Succeeded(pObject->EmplaceCamera(Canvas::CameraDesc(), b, "Camera", &pCamera)));
+    ASSERT_TRUE(Succeeded(pObject->EmplaceMeshInstance(nullptr, b, "Roof", &pRoof)));
+    ASSERT_TRUE(Succeeded(pObject->EmplaceMeshInstance(nullptr, a, "Walls", &pRepeat)));
+    ASSERT_TRUE(Succeeded(pObject->EmplaceMeshInstance(nullptr, 0, nullptr, nullptr)));
+
+    // FindElement returns the first element made with the name, searching this world object alone
+    EXPECT_EQ(static_cast<Canvas::XSceneElement *>(pWalls.Get()), pObject->FindElement("Walls"));
+    EXPECT_EQ(static_cast<Canvas::XSceneElement *>(pCamera.Get()), pObject->FindElement("Camera"));
+    EXPECT_EQ(static_cast<Canvas::XSceneElement *>(pRoof.Get()), pObject->FindElement("Roof"));
+    EXPECT_EQ(nullptr, pObject->FindElement("Door"));
+    EXPECT_EQ(nullptr, pObject->FindElement("walls"));
+    EXPECT_EQ(nullptr, pObject->FindElement(nullptr));
+    EXPECT_EQ(nullptr, pEmpty->FindElement("Walls"));
+
+    // A removed element is no longer found, and the next one with its name is
+    ASSERT_TRUE(Succeeded(pObject->RemoveSceneElement(pWalls)));
+    EXPECT_EQ(static_cast<Canvas::XSceneElement *>(pRepeat.Get()), pObject->FindElement("Walls"));
+}
+
 TEST(CanvasInterfacesTest, FontIsRegisteredWithItsEngine)
 {
     std::ifstream file(CANVAS_FONT_INTER, std::ios::binary);
