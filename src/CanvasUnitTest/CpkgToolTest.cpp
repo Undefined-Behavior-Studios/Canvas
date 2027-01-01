@@ -346,6 +346,7 @@ TEST_F(CpkgCli, DumpPayloadArrays)
         "        Tangents: 0\n"
         "        BoneIndices: 0\n"
         "        BoneWeights: 0\n"
+        "        Indices: 0\n"
         "    Bones: 2\n"
         "      [0]: \"Root\"\n"
         "      [1]: \"Arm \\\"left\\\"\"\n"
@@ -432,7 +433,7 @@ TEST_F(CpkgCli, DumpReportsDamagedPayloads)
         "damaged.cpkg: error: bundle \"Things\", asset 1 (Model): MeshInstances[0].MeshData breaks the payload layout rules\n");
 
     // Each asset is still listed, and an asset whose payload is whole still shows its fields.
-    EXPECT_NE(result.Out.find("  0  Image           16 bytes  \"Short\"\n  1  Model          136 bytes\n  2  WorldSettings   56 bytes\n    Regions: 0\n"),
+    EXPECT_NE(result.Out.find("  0  Image           16 bytes  \"Short\"\n  1  Model          152 bytes\n  2  WorldSettings   56 bytes\n    Regions: 0\n"),
         std::string::npos) << result.Out;
 }
 

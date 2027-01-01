@@ -950,6 +950,7 @@ private:
             CountArray(group.Tangents.Count * 4, &numbers, &arrays);
             CountArray(group.BoneIndices.Count * 4, &numbers, &arrays);
             CountArray(group.BoneWeights.Count * 4, &numbers, &arrays);
+            CountArray(group.Indices.Count, &numbers, &arrays);
         }
         const std::span<const CpkgSpan<char>> bones = view.Elements(mesh.Bones);
         const std::span<const CpkgTransform> poses = view.Elements(mesh.BindPoses);
@@ -988,6 +989,8 @@ private:
             stream("tangents", group.Tangents, 4);
             stream("boneIndices", group.BoneIndices, 4);
             stream("boneWeights", group.BoneWeights, 4);
+            if (group.Indices.Count != 0)
+                groupJson["indices"] = Array(pFile, view.Elements(group.Indices), 1);
             groupsJson.push_back(std::move(groupJson));
         }
 
@@ -1069,6 +1072,13 @@ private:
     {
         Json json = Json::object();
         json["mesh"] = view.Text(instance.MeshData);
+        if (instance.Materials.Count != 0)
+        {
+            Json materials = Json::array();
+            for (const CpkgSpan<char> &material : view.Elements(instance.Materials))
+                materials.push_back(material.Count != 0 ? Json(view.Text(material)) : Json(nullptr));
+            json["materials"] = std::move(materials);
+        }
         return json;
     }
 

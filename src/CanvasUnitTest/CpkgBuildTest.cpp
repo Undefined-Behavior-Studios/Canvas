@@ -446,17 +446,17 @@ TEST_F(CpkgBuild, WritesSharedAssets)
       "meshes": {
         "Tri": { "groups": [
           { "material": "Brass", "positions": [0, 0, 0, 1, 0, 0, 1, 1, 0], "normals": [0, 0, 1, 0, 0, 1, 0, 0, 1] },
-          { "positions": [-1, 2, -3], "normals": [0, 0, 1], "uv0": [0.5, 0.5] } ] },
-        "Boxed": { "bounds": { "min": [-1, -1, -1], "max": [1, 1, 1] }, "groups": [ { "positions": [0, 0, 0], "normals": [0, 0, 1] } ] },
-        "Unbounded": { "bounds": "none", "groups": [ { "positions": [0, 0, 0], "normals": [0, 0, 1] } ] }
+          { "positions": [-1, 2, -3], "normals": [0, 0, 1], "uv0": [0.5, 0.5], "indices": [0, 0, 0] } ] },
+        "Boxed": { "bounds": { "min": [-1, -1, -1], "max": [1, 1, 1] }, "groups": [ { "positions": [0, 0, 0], "normals": [0, 0, 1], "indices": [0, 0, 0] } ] },
+        "Unbounded": { "bounds": "none", "groups": [ { "positions": [0, 0, 0], "normals": [0, 0, 1], "indices": [0, 0, 0] } ] }
       }
     },
     {
       "name": "Rig",
       "meshes": {
-        "Goblin": { "groups": [ { "positions": [0, 0, 0], "normals": [0, 0, 1], "boneIndices": [1, 0, 0, 0], "boneWeights": [1, 0, 0, 0] } ],
+        "Goblin": { "groups": [ { "positions": [0, 0, 0], "normals": [0, 0, 1], "boneIndices": [1, 0, 0, 0], "boneWeights": [1, 0, 0, 0], "indices": [0, 0, 0] } ],
                     "bones": ["Spine", "Hips"], "bindPoses": [ { "translation": [0, 0, 1.5] }, { "translation": [0, 0, 1] } ] },
-        "Troll": { "groups": [ { "positions": [0, 0, 0], "normals": [0, 0, 1], "boneIndices": [0, 0, 0, 0], "boneWeights": [1, 0, 0, 0] } ],
+        "Troll": { "groups": [ { "positions": [0, 0, 0], "normals": [0, 0, 1], "boneIndices": [0, 0, 0, 0], "boneWeights": [1, 0, 0, 0], "indices": [0, 0, 0] } ],
                    "bones": ["Root"], "bindPoses": [ { "rotation": [1, 0, 0, 0], "scale": [2, 2, 2] } ] }
       },
       "animations": { "Walk": { "tracks": [
@@ -544,8 +544,12 @@ TEST_F(CpkgBuild, WritesSharedAssets)
         EXPECT_EQ(positions[2].XYZ[1], 1.0f);
         EXPECT_EQ(groups[0].Normals.Count, 3u);
         EXPECT_EQ(groups[0].UV0.Count, 0u);
+        EXPECT_EQ(groups[0].Indices.Count, 0u);
         EXPECT_EQ(groups[1].Material.Count, 0u);
         EXPECT_EQ(payload.Elements<CpkgMeshData>(groups[1].UV0)[0].UV[1], 0.5f);
+        const std::span<const uint32_t> indices = payload.Elements<CpkgMeshData>(groups[1].Indices);
+        ASSERT_EQ(indices.size(), 3u);
+        EXPECT_EQ(indices[2], 0u);
     }
     {
         const CPayload payload(reader, 0, 4);
@@ -695,9 +699,9 @@ TEST_F(CpkgBuild, WritesBundleStructure)
     {
       "name": "Goblin",
       "meshes": {
-        "Body": { "groups": [ { "positions": [0, 0, 0], "normals": [0, 0, 1], "boneIndices": [0, 0, 0, 0], "boneWeights": [1, 0, 0, 0] } ],
+        "Body": { "groups": [ { "positions": [0, 0, 0], "normals": [0, 0, 1], "boneIndices": [0, 0, 0, 0], "boneWeights": [1, 0, 0, 0], "indices": [0, 0, 0] } ],
                   "bones": ["Hips"], "bindPoses": [ {} ] },
-        "Hat": { "groups": [ { "positions": [0, 0, 0], "normals": [0, 0, 1] } ] }
+        "Hat": { "groups": [ { "positions": [0, 0, 0], "normals": [0, 0, 1], "indices": [0, 0, 0] } ] }
       },
       "nodes": [
         {
@@ -706,14 +710,14 @@ TEST_F(CpkgBuild, WritesBundleStructure)
           "children": [
             { "name": "Hips", "translation": [0, 0, 1], "children": [ { "name": "Hand_R", "rotation": [0, 0, 0, 1] } ] },
             { "name": "Eyes", "translation": [0.1, 0, 1.6],
-              "meshInstances": [ { "mesh": "Body" }, { "mesh": "Hat" } ],
+              "meshInstances": [ { "mesh": "Body" }, { "mesh": "Hat", "materials": ["Others/Looks/Felt"] } ],
               "camera": { "fovAngle": 1.2 },
               "light": { "type": "spot", "color": [1, 0.5, 0.25], "castsShadows": true } }
           ]
         }
       ]
     },
-    { "name": "Sword", "meshes": { "Blade": { "groups": [ { "positions": [0, 0, 0], "normals": [0, 0, 1] } ] } } },
+    { "name": "Sword", "meshes": { "Blade": { "groups": [ { "positions": [0, 0, 0], "normals": [0, 0, 1], "indices": [0, 0, 0] } ] } } },
     {
       "name": "Camp",
       "nodes": [
@@ -782,6 +786,10 @@ TEST_F(CpkgBuild, WritesBundleStructure)
             EXPECT_EQ(instances[i].NodeIndex, owners[i]) << i;
             EXPECT_EQ(model.Text(instances[i].MeshData), i < 2 ? "Body" : "Hat") << i;
         }
+        EXPECT_EQ(instances[0].Materials.Count, 0u);
+        const std::span<const CpkgSpan<char>> materials = model.Elements(instances[2].Materials);
+        ASSERT_EQ(materials.size(), 1u);
+        EXPECT_EQ(model.Text(materials[0]), "Others/Looks/Felt");
 
         const std::span<const CpkgModelCamera> cameras = model.Cameras();
         ASSERT_EQ(cameras.size(), 1u);
@@ -1049,17 +1057,17 @@ TEST_F(CpkgBuild, ReportsBundleStructureErrors)
       "name": "Goblin",
       "materials": { "Skin": {} },
       "meshes": {
-        "Body": { "groups": [ { "positions": [0, 0, 0], "normals": [0, 0, 1] } ] },
-        "Rigged": { "groups": [ { "positions": [0, 0, 0], "normals": [0, 0, 1], "boneIndices": [0, 0, 0, 0], "boneWeights": [1, 0, 0, 0] } ],
+        "Body": { "groups": [ { "positions": [0, 0, 0], "normals": [0, 0, 1], "indices": [0, 0, 0] } ] },
+        "Rigged": { "groups": [ { "positions": [0, 0, 0], "normals": [0, 0, 1], "boneIndices": [0, 0, 0, 0], "boneWeights": [1, 0, 0, 0], "indices": [0, 0, 0] } ],
                     "bones": ["Root", "Hips", "Spot"], "bindPoses": [ {}, {}, {} ] },
-        "Tail": { "groups": [ { "positions": [0, 0, 0], "normals": [0, 0, 1], "boneIndices": [0, 0, 0, 0], "boneWeights": [1, 0, 0, 0] } ],
+        "Tail": { "groups": [ { "positions": [0, 0, 0], "normals": [0, 0, 1], "boneIndices": [0, 0, 0, 0], "boneWeights": [1, 0, 0, 0], "indices": [0, 0, 0] } ],
                   "bones": ["Loop"], "bindPoses": [ {} ] }
       },
       "nodes": [
         { "name": "Root" },
         { "name": "Body", "children": [ { "name": "Neck" } ] },
-        { "name": "Rig", "meshInstances": [ { "mesh": "Rigged" } ], "children": [ { "rotation": [0, 0, 0, 0] } ] },
-        { "name": "Plain", "meshInstances": [ { "mesh": "Skin" }, { "mesh": "Tail" } ] }
+        { "name": "Rig", "meshInstances": [ { "mesh": "Rigged", "materials": ["Missing"] } ], "children": [ { "rotation": [0, 0, 0, 0] } ] },
+        { "name": "Plain", "meshInstances": [ { "mesh": "Skin" }, { "mesh": "Tail", "materials": [null, "Skin"] } ] }
       ],
       "placements": [ { "name": "Spot", "bundle": "Goblin" }, { "bundle": "Arena" }, { "bundle": "Nowhere" }, { "bundle": "Levels/Camp" } ],
       "meshFields": [ { "mesh": "Skin", "transforms": [ { "rotation": [0, 0, 0.7071, 0.7071] } ] } ]
@@ -1092,9 +1100,11 @@ TEST_F(CpkgBuild, ReportsBundleStructureErrors)
         "levels.cpkg.json:17:19: error: the bundle already uses the name \"Body\" [/bundles/0/nodes/1/name]\n"
         "levels.cpkg.json:18:55: error: the mesh's bone \"Hips\" names no node of the bundle [/bundles/0/nodes/2/meshInstances/0/mesh]\n"
         "levels.cpkg.json:18:55: error: the mesh's bone \"Spot\" names a placement, not a node [/bundles/0/nodes/2/meshInstances/0/mesh]\n"
-        "levels.cpkg.json:18:97: error: expected a unit quaternion; its squared length is 0 [/bundles/0/nodes/2/children/0/rotation]\n"
+        "levels.cpkg.json:18:79: error: the bundle has no asset \"Missing\" [/bundles/0/nodes/2/meshInstances/0/materials/0]\n"
+        "levels.cpkg.json:18:123: error: expected a unit quaternion; its squared length is 0 [/bundles/0/nodes/2/children/0/rotation]\n"
         "levels.cpkg.json:19:57: error: \"Skin\" is a material, not a mesh [/bundles/0/nodes/3/meshInstances/0/mesh]\n"
         "levels.cpkg.json:19:77: error: the mesh's bone \"Loop\" names no node of the bundle [/bundles/0/nodes/3/meshInstances/1/mesh]\n"
+        "levels.cpkg.json:19:98: error: expected at most 1 material, one per group of the mesh; found 2 [/bundles/0/nodes/3/meshInstances/1/materials]\n"
         "levels.cpkg.json:21:51: error: the bundle places itself [/bundles/0/placements/0/bundle]\n"
         "levels.cpkg.json:21:75: error: \"Arena\" is a world bundle, which a bundle path cannot name [/bundles/0/placements/1/bundle]\n"
         "levels.cpkg.json:21:98: error: the package has no bundle \"Nowhere\" [/bundles/0/placements/2/bundle]\n"
@@ -1116,7 +1126,7 @@ TEST_F(CpkgBuild, ReportsValidationErrorsInDocumentOrder)
     WriteText("a.png", ImageFiles::Png(4, 4));
     WriteText("parts.cbundle.json", R"({
   "formatVersion": 1,
-  "bundle": { "name": "Looks", "materials": { "Steel": { "textures": { "normal": "Sky" } } }, "meshes": { "Steel": { "groups": [ { "positions": [0, 0, 0] } ] } } }
+  "bundle": { "name": "Looks", "materials": { "Steel": { "textures": { "normal": "Sky" } } }, "meshes": { "Steel": { "groups": [ { "positions": [0, 0, 0], "indices": [0, 0, 0] } ] } } }
 })");
     WriteText("levels.cpkg.json", R"({
   "formatVersion": 1,
@@ -1137,11 +1147,11 @@ TEST_F(CpkgBuild, ReportsValidationErrorsInDocumentOrder)
     {
       "name": "Rig",
       "meshes": {
-        "Doubled": { "groups": [ { "positions": [0, 0, 0], "normals": [0, 0, 1], "boneIndices": [0, 0, 2, 3], "boneWeights": [0.5, 0, 0.5, 0] } ],
+        "Doubled": { "groups": [ { "positions": [0, 0, 0], "normals": [0, 0, 1], "boneIndices": [0, 0, 2, 3], "boneWeights": [0.5, 0, 0.5, 0], "indices": [0, 0, 0] } ],
                      "bones": ["Hips", "Hips"], "bindPoses": [ {} ] },
-        "Borrowed": { "groups": [ { "positions": [0, 0, 0], "normals": [0, 0, 1], "boneIndices": [0, 0, 0, 0], "boneWeights": [1, 0, 0, 0] } ],
+        "Borrowed": { "groups": [ { "positions": [0, 0, 0], "normals": [0, 0, 1], "boneIndices": [0, 0, 0, 0], "boneWeights": [1, 0, 0, 0], "indices": [] } ],
                       "bones": ["Root"], "bindPoses": [ { "rotation": [0, 0, 0, 0] } ] },
-        "Loose": { "groups": [ { "positions": [0, 0, 0], "normals": [0, 0, 1], "boneIndices": [0, 0, 0, 0] } ] }
+        "Loose": { "groups": [ { "positions": [0, 0, 0], "normals": [0, 0, 1], "boneIndices": [0, 0, 0, 0], "indices": [0, 1] } ] }
       },
       "animations": { "Walk": { "tracks": [
         { "node": "Hips", "property": "rotation", "times": [1, 0], "values": [0, 0, 0, 1, 0, 0, 0, 0] },
@@ -1166,6 +1176,7 @@ TEST_F(CpkgBuild, ReportsValidationErrorsInDocumentOrder)
         "levels.cpkg.json:12:30: error: a group of a \"patchList4CP\" mesh needs \"uv0\" [/bundles/0/meshes/Tri/groups/0]\n"
         "levels.cpkg.json:12:30: error: a group of a mesh with \"bones\" needs \"boneIndices\" and \"boneWeights\" [/bundles/0/meshes/Tri/groups/0]\n"
         "levels.cpkg.json:12:44: error: the bundle has no asset \"Plastic\" [/bundles/0/meshes/Tri/groups/0/material]\n"
+        "levels.cpkg.json:12:68: error: expected whole patches of 4 vertices, or \"indices\"; found 2 vertices [/bundles/0/meshes/Tri/groups/0/positions]\n"
         "levels.cpkg.json:12:99: error: expected 2 vertices, as \"positions\" holds; found 1 [/bundles/0/meshes/Tri/groups/0/normals]\n"
         "levels.cpkg.json:12:125: error: expected bone weights of at least 0 with a sum of at most 1; vertex 1's weights sum to 1.25 [/bundles/0/meshes/Tri/groups/0/boneWeights]\n"
         "levels.cpkg.json:13:30: error: a group of a \"patchList4CP\" mesh needs \"uv0\" [/bundles/0/meshes/Tri/groups/1]\n"
@@ -1174,8 +1185,11 @@ TEST_F(CpkgBuild, ReportsValidationErrorsInDocumentOrder)
         "levels.cpkg.json:20:97: error: expected the bone index of each weighted influence to be less than the mesh's 2 bones; vertex 0 uses bone 2 [/bundles/1/meshes/Doubled/groups/0/boneIndices]\n"
         "levels.cpkg.json:21:40: error: the mesh already has a bone named \"Hips\" [/bundles/1/meshes/Doubled/bones/1]\n"
         "levels.cpkg.json:21:62: error: expected 2 bind poses, one per bone; found 1 [/bundles/1/meshes/Doubled/bindPoses]\n"
+        "levels.cpkg.json:22:152: error: expected at least one index [/bundles/1/meshes/Borrowed/groups/0/indices]\n"
         "levels.cpkg.json:23:71: error: expected a unit quaternion; its squared length is 0 [/bundles/1/meshes/Borrowed/bindPoses/0/rotation]\n"
         "levels.cpkg.json:24:32: error: a group with \"boneIndices\" or \"boneWeights\" needs its mesh to have \"bones\" [/bundles/1/meshes/Loose/groups/0]\n"
+        "levels.cpkg.json:24:120: error: expected whole triangles of 3 indices; found 2 indices [/bundles/1/meshes/Loose/groups/0/indices]\n"
+        "levels.cpkg.json:24:120: error: index 1 names vertex 1, and the group has 1 vertex [/bundles/1/meshes/Loose/groups/0/indices]\n"
         "levels.cpkg.json:27:60: error: expected nondecreasing times; key 1 is earlier than key 0 [/bundles/1/animations/Walk/tracks/0/times]\n"
         "levels.cpkg.json:27:78: error: expected unit quaternions; key 1 has squared length 0 [/bundles/1/animations/Walk/tracks/0/values]\n"
         "levels.cpkg.json:28:9: error: a track with a \"cubic\" key needs \"tangents\" [/bundles/1/animations/Walk/tracks/1]\n"

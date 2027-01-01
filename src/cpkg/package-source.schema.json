@@ -244,7 +244,8 @@
               "uv0": { "$ref": "#/$defs/numberArray" },
               "tangents": { "$ref": "#/$defs/numberArray" },
               "boneIndices": { "$ref": "#/$defs/uintArray" },
-              "boneWeights": { "$ref": "#/$defs/numberArray" }
+              "boneWeights": { "$ref": "#/$defs/numberArray" },
+              "indices": { "$ref": "#/$defs/uintArray" }
             }
           }
         }
@@ -322,7 +323,11 @@
       "patternProperties": { "^\\$comment$": { "type": "string" }, "^\\$extras$": true },
       "additionalProperties": false,
       "properties": {
-        "mesh": { "$ref": "#/$defs/assetPath" }
+        "mesh": { "$ref": "#/$defs/assetPath" },
+        "materials": {
+          "type": "array",
+          "items": { "oneOf": [ { "$ref": "#/$defs/assetPath" }, { "type": "null" } ] }
+        }
       }
     },
 
