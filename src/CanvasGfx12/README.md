@@ -360,8 +360,8 @@ A D32_Float depth buffer uses reverse-Z with `GREATER_EQUAL` comparison. In reve
 
 The geometry pass draws the mesh items without `GfxMeshItemFlags::ShadowsOnly`; an item with it only casts shadows, for the lights that list it. For each mesh item it draws, the render queue:
 
-1. Looks up the per-material-group vertex streams (position, normal, UV0, tangent).
-2. Resolves the material and gathers its textures by role.
+1. Looks up the per-material-group vertex streams (position, normal, UV0, tangent) and index buffer.
+2. Resolves the material, the item's or else the group's default, and gathers its textures by role.
 3. Builds material flags that enable or disable uber-shader branches.
 4. Uploads per-object constants to the upload ring.
 5. Allocates 13 descriptors and populates them with CBVs for the per-object constants, SRVs for vertex streams and textures, and null UAV placeholders.
@@ -571,7 +571,7 @@ During mesh drawing the render queue reads these properties, builds material-fla
 
 ### Material-to-Mesh Association
 
-Materials are attached to mesh data at import time. `CDevice12::CreateMeshData` accepts a `MeshDataDesc` that includes per-material-group data. For FBX imports, `CanvasFbx` creates a material for each FBX material, calls `SetTexture` and factor setters, then associates the material with the corresponding `CMeshData12::GroupResources` entry. At draw time the render queue calls `pMeshData->GetMaterial(groupIndex)` to retrieve the material for each draw call.
+Each group of mesh data has a default material, which `CDevice12::CreateMeshData` takes from the group's `MeshDataGroupDesc::pMaterial`. For FBX imports, `CanvasFbx` creates a material for each FBX material, calls `SetTexture` and factor setters, then gives it to the groups that use it as their default. At draw time the render queue draws each mesh item with its `GfxMeshItem::pMaterial`, which the renderer sets from the mesh instance, or with `pMeshData->GetMaterial(groupIndex)` when the item has none.
 
 ### Adding a New PBR Parameter
 
@@ -593,9 +593,10 @@ If the parameter adds a new texture role, also update the `SupportedRole` enum i
 - **Normal** vertex buffer.
 - **UV0** vertex buffer (optional).
 - **Tangent** vertex buffer (optional).
-- An associated `XGfxMaterial`.
+- An **index** buffer (optional).
+- A default `XGfxMaterial`.
 
-Vertex data is uploaded through the copy queue's upload ring and stored as device-local buffers. The render queue binds these as structured buffers rather than traditional input-assembled vertex buffers; the vertex shader fetches elements by `SV_VertexID`.
+Vertex and index data are uploaded through the copy queue's upload ring and stored as device-local buffers. The render queue binds the vertex streams as structured buffers rather than traditional input-assembled vertex buffers; the vertex shader fetches elements by `SV_VertexID`. An indexed group binds its index buffer with `IASetIndexBuffer` and draws with `DrawIndexedInstanced`, so `SV_VertexID` is the index the input assembler read and the vertex shader fetches the same way either way. A group with fewer than 65,536 vertices stores its indices as 16-bit values, which halves its index buffer; other groups store them as 32-bit values.
 
 ## Shader Pipeline
 

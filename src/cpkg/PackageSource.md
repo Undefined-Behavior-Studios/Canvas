@@ -150,7 +150,8 @@ The build stores each file's bytes unchanged and reads each file's header for it
       "material": "Wood",
       "positions": [ 0,0,0,  1,0,0,  1,1,0 ],
       "normals":   [ 0,0,1,  0,0,1,  0,0,1 ],
-      "uv0":       [ 0,0,    1,0,    1,1 ]
+      "uv0":       [ 0,0,    1,0,    1,1 ],
+      "indices":   [ 0, 1, 2 ]
     }
   ]
 }
@@ -164,7 +165,7 @@ The build stores each file's bytes unchanged and reads each file's header for it
 | `bones` | None: the mesh is not skinned | `Bones`: one bone name per bone, in the mesh's order |
 | `bindPoses` | Required with `bones`; one per bone | `BindPoses`: per bone, a transform, as a node's is written |
 
-Each group has an optional `material` (asset path) and the vertex streams `positions`, `normals`, `uv0`, `tangents`, `boneIndices`, and `boneWeights`, each a large numeric array. The streams each topology requires, and the rules for skinned meshes, are CanvasPkg's (see [CpkgMeshData](../CanvasPkg/README.md#cpkgmeshdata-assettypemeshdata)).
+Each group has an optional `material` (asset path), its default material, the vertex streams `positions`, `normals`, `uv0`, `tangents`, `boneIndices`, and `boneWeights`, and optional `indices`, each a large numeric array. A group without `indices` forms its primitives from its vertices in order. The build stores a group's vertices and indices in the order written. The streams each topology requires, and the rules for skinned meshes, are CanvasPkg's (see [CpkgMeshData](../CanvasPkg/README.md#cpkgmeshdata-assettypemeshdata)).
 
 A skinned mesh adds to these members its bones by name, each with its bind pose:
 
@@ -253,7 +254,11 @@ A track in an animation builds one CanvasPkg [animation track](../CanvasPkg/READ
 
 A node holds at most one `camera` and one `light`; more of one kind attach to child nodes.
 
-**Mesh instances.** Each entry has `mesh`, an asset path (required). An entry whose mesh is skinned binds each of the mesh's bones to the node of this bundle with the bone's name.
+**Mesh instances.** Each entry has `mesh`, an asset path (required), and optional `materials`, the materials it draws the mesh's groups with in place of their own: one entry per group, in the mesh's order, each an asset path or `null` for the group's own material. Groups past the end of `materials` draw with their own. An entry whose mesh is skinned binds each of the mesh's bones to the node of this bundle with the bone's name.
+
+```json
+"meshInstances": [ { "mesh": "HouseWalls", "materials": [ "RedBrick", null, "LitGlass" ] } ]
+```
 
 **Cameras** have the optional fields `nearClip`, `farClip`, `fovAngle` (vertical), and `exposureStops`.
 
@@ -487,10 +492,10 @@ The schema checks each file's shape. A package source is also valid only when it
 - **Files.** Every named file exists and is readable. Each bundle file is included once.
 - **Names.** Bundle names are unique within the package. Asset names and the names of model entries are unique within their bundle (see [Names and References](#names-and-references)).
 - **References by name.** Each refers to an existing node or placement of the same bundle, of the kind the field requires: an import's `parent` is a node that import does not build. A placement's `node` is a nested node path: each name but the last names a placement of the bundle reached so far, and the last names a node of the last bundle reached. The build checks the paths that reach only bundles of this package; the others resolve when the content loads.
-- **Bones and animated nodes.** Each bone of a mesh instance's skinned mesh names a node of the bundle. A track of the animation a clip plays whose node names no node of the bundle is reported as a warning and left out of the clip; a name that names something else of the bundle, such as a placement, is an error. The build checks the names of the meshes and animations in this package; those of another package resolve when the content loads. A mesh's bone names are unique.
+- **Bones and animated nodes.** Each bone of a mesh instance's skinned mesh names a node of the bundle, and a mesh instance's `materials` has at most one entry per group of its mesh. A track of the animation a clip plays whose node names no node of the bundle is reported as a warning and left out of the clip; a name that names something else of the bundle, such as a placement, is an error. The build checks the names of the meshes and animations in this package; those of another package resolve when the content loads. A mesh's bone names are unique.
 - **Tracks.** `times` is nondecreasing, and `values`, an `interpolation` array, and `tangents` hold the number of entries its keys and `property` call for (see [Animation Tracks](../CanvasPkg/README.md#animation-tracks)). The effective mobility of each node that a clip's animation animates is `"movable"`, with the bundle's instance counting as `"static"`. An animation animates each node property at most once, and its `duration` is at least 0.
 - **Paths.** Each path is well formed for its kind. A path within the same package resolves to an existing asset of the declared type or to an existing bundle; a path into another package is checked when the build has a project. A placement's or region's bundle is not a world bundle.
-- **Arrays.** Each inline array's length is a multiple of its element size, and each binary array's range lies within its file. Parallel streams have equal counts, and a skinned mesh has one bind pose per bone. Each vertex's bone weights are each at least 0, and sum to at most 1, within `8 * FLT_EPSILON`.
+- **Arrays.** Each inline array's length is a multiple of its element size, and each binary array's range lies within its file. Parallel streams have equal counts, and a skinned mesh has one bind pose per bone. A group's `indices` holds at least one index, each naming a vertex of the group, and a group's index count, or its vertex count when it has no indices, is a multiple of its topology's vertices per primitive. Each vertex's bone weights are each at least 0, and sum to at most 1, within `8 * FLT_EPSILON`.
 - **Images.** Each image file is a PNG, JPEG, or TIFF file, recognized by its content, and the files of one image share one encoding. An image has the number of files its shape calls for, a cube image's `arraySize` is a multiple of 6, and a `"texture3D"` image's is 1. Each file measures its mip's size, `max(1, width >> m)` by `max(1, height >> m)` for mip `m`; a `"texture1D"` image's files are 1 pixel high, and a cube image's are square. `mipLevels` is at most the length of the image's full mip chain.
 - **Values.** Each quaternion is a unit quaternion: its squared length is within `8 * FLT_EPSILON`, about `9.5e-7`, of 1, which takes about 7 significant digits in each component. The build stores it as written. Bounds have `min <= max` on every axis. A world's `defaultSkybox` is one of its `skyboxes`.
 - **Imports.** Each `file` is an FBX file the build can read. Each name in `clips` names a clip in the file. Each clip of the file that the import builds animates at least one named node, and within it, at most one animation stack animates each property of a node. Each key of `rename` and `replace` names content of its kind in the file, and each key of `edits` names a node the import builds, so a misspelled key is reported. An import with `nodes` false has no `parent`, `edits`, or `rename` of `nodes`. Each built name follows the rules of [Names and References](#names-and-references) and is unique within the bundle. Each image the import builds has an encoding CanvasPkg stores. A skinned mesh's bones are nodes of the file.

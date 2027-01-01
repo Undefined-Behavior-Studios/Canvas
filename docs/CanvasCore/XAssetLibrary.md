@@ -50,7 +50,7 @@ Each table below gives the further results of its entries.
 
 ### Device Resources
 
-`ppMeshData`, `ppMaterials`, and `ppTextures` list device resources of the engine's [graphics device](XEngine.md#getgfxdevice-getrenderer), which the model retains, and which every instance shares. A mesh names its mesh data by index. The model retains its materials and textures so they live as long as it does.
+`ppMeshData`, `ppMaterials`, and `ppTextures` list device resources of the engine's [graphics device](XEngine.md#getgfxdevice-getrenderer), which the model retains, and which every instance shares. A mesh names its mesh data, and the materials it draws its groups with, by index. The model retains every material and texture, including the default materials of its mesh data's groups and the textures its materials sample, so they live as long as it does.
 
 | Result       | When                          |
 |--------------|-------------------------------|
@@ -86,15 +86,17 @@ struct ModelMeshDesc
     uint32_t                        BoneCount        = 0;
     const uint32_t*                 pBoneNodeIndices = nullptr;
     const Math::FloatMatrix4x4*     pInvBindPoses    = nullptr;
+    uint32_t                        MaterialCount    = 0;
+    const uint32_t*                 pMaterialIndices = nullptr;
 };
 ```
 
-A `pMeshes` entry is a mesh that draws the mesh data `MeshDataIndex` on the node `NodeIndex`. A skinned mesh has `BoneCount` skin bones: skin bone `i` is the model node `pBoneNodeIndices[i]`, with the inverse bind matrix `pInvBindPoses[i]`, and each instance's mesh instance has the [skin](XMeshInstance.md#skin-binding) of those model nodes' nodes in the instance. An unskinned mesh has `BoneCount` 0.
+A `pMeshes` entry is a mesh that draws the mesh data `MeshDataIndex` on the node `NodeIndex`. Each instance's mesh instance draws group `g` of the mesh data with the [material](XMeshInstance.md#materials) `ppMaterials[pMaterialIndices[g]]`, for each of the first `MaterialCount` groups. A group past `MaterialCount`, or whose entry is `InvalidIndex`, draws with its default material. A skinned mesh has `BoneCount` skin bones: skin bone `i` is the model node `pBoneNodeIndices[i]`, with the inverse bind matrix `pInvBindPoses[i]`, and each instance's mesh instance has the [skin](XMeshInstance.md#skin-binding) of those model nodes' nodes in the instance. An unskinned mesh has `BoneCount` 0.
 
 | Result       | When                                                                              |
 |--------------|-----------------------------------------------------------------------------------|
-| `OutOfRange` | `NodeIndex` or `MeshDataIndex` names no entry, or a skin bone names no node       |
-| `BadPointer` | `BoneCount` is not 0 and `pBoneNodeIndices` or `pInvBindPoses` is `nullptr`       |
+| `OutOfRange` | `NodeIndex` or `MeshDataIndex` names no entry, a skin bone names no node, `MaterialCount` is more than the mesh data's group count, or an entry of `pMaterialIndices` other than `InvalidIndex` names no material |
+| `BadPointer` | `BoneCount` is not 0 and `pBoneNodeIndices` or `pInvBindPoses` is `nullptr`, or `MaterialCount` is not 0 and `pMaterialIndices` is `nullptr` |
 
 ### Cameras
 

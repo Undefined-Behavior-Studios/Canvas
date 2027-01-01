@@ -67,6 +67,36 @@ A texture's contents can arrive in pieces before it is sealed:
 - **Loaded content.** A cube map uploaded one face at a time, then sealed.
 - **GPU-generated content.** A texture created as a render target, drawn into by a view, such as an impostor or a baked map, then sealed.
 
+## Mesh Data
+
+`XGfxDevice::CreateMeshData` creates mesh data from a `MeshDataDesc`, whose groups each hold vertex streams, optional indices, and a default material:
+
+```cpp
+struct MeshDataGroupDesc
+{
+    uint32_t                        VertexCount  = 0;
+    const Math::FloatVector4       *pPositions   = nullptr;
+    const Math::FloatVector4       *pNormals     = nullptr;
+    const Math::FloatVector2       *pUV0         = nullptr;
+    const Math::FloatVector4       *pTangents    = nullptr;
+    XGfxMaterial                   *pMaterial    = nullptr;
+    const Math::UIntVector4        *pBoneIndices = nullptr;
+    const Math::FloatVector4       *pBoneWeights = nullptr;
+    const uint32_t                 *pIndices     = nullptr;
+    uint32_t                        IndexCount   = 0;
+};
+```
+
+A group's primitives are formed from its indices, or from its vertices in order when `IndexCount` is 0. Each index names a vertex of the group, and the mesh's `Topology` forms a primitive from each run of indices or vertices: three for a `TriangleList` triangle, four for a `PatchList4CP` patch. Primitives that share an index share its vertex, which the GPU can fetch and shade once for all of them. Indexed groups whose indices keep triangles that share vertices close together, and whose vertices are in the order the indices first use them, draw fastest.
+
+| Result        | When                                                                                  |
+|---------------|---------------------------------------------------------------------------------------|
+| `BadPointer`  | `IndexCount` is not 0 and `pIndices` is `nullptr`                                     |
+| `InvalidArg`  | A group's index count, or its vertex count when it has no indices, is not a multiple of the topology's vertices per primitive |
+| `OutOfRange`  | An index is `VertexCount` or more                                                     |
+
+A group's `pMaterial` is its **default material**. A [mesh instance](CanvasCore/XMeshInstance.md#materials) draws each group with a material of its own, or else the group's default, and a `GfxMeshItem`'s `pMaterial` is the material the render queue draws its group with, or `nullptr` for the group's default.
+
 ## Coordinates
 
 A view's rectangle is in pixels of its target, with the origin at the target's top-left corner and y increasing downward. Graphs draw in the view's own pixels, with the origin at the rectangle's top-left corner:
@@ -143,7 +173,7 @@ Each graphics device has one render queue, which it creates with itself and hold
 | `GfxViewDesc` | A view: its target and rectangle |
 | `GfxRect` | A rectangle of a target, in pixels; an empty rectangle is the whole target |
 | `GfxWorldDesc` | A scene graph drawn into a view: the camera's view and projection matrices (a reverse-Z perspective projection with finite clip distances) and lens, the world's background, options such as wireframe geometry, its mesh and light items, the shadow casters of each light, and the view's shadow bounds |
-| `GfxMeshItem` | One draw of a mesh: its mesh data, material group, world matrix, bounds, per-instance data such as a skinning palette, and whether it draws in the view or only casts shadows |
+| `GfxMeshItem` | One draw of a mesh: its mesh data, material group, the material it draws the group with, world matrix, bounds, per-instance data such as a skinning palette, and whether it draws in the view or only casts shadows |
 | `GfxLightItem` | One light: its kind, color, intensity, position or direction, range, and shadow settings |
 | `GfxUIDrawList` | A UI graph's primitives, in the view's pixels |
 

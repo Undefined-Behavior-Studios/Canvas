@@ -364,7 +364,7 @@ Package content becomes engine objects through [models](#assets). A bundle that 
 | Package content | Engine object |
 |---|---|
 | A `Nodes` entry | A node of the world object |
-| A `MeshInstances` entry | `XMeshInstance` on its node, drawing the `MeshData`'s `XGfxMeshData` |
+| A `MeshInstances` entry | `XMeshInstance` on its node, drawing the `MeshData`'s `XGfxMeshData`, with the entry's `Materials` as its [materials](../../docs/CanvasCore/XMeshInstance.md#materials) |
 | A `Cameras` or `Lights` entry | `XCamera` or `XLight` on its node |
 | `Material`, `Image` | `XGfxMaterial`, `XGfxTexture` |
 | A `MeshFields` entry | `XMeshField` on its node, drawing the `MeshData`'s `XGfxMeshData` at each of its transforms |
