@@ -1655,6 +1655,7 @@ public:
         desc.Name                 = Keep(desc.Name);
         desc.pBoneNodeIndices = KeepArray(m_Indices, desc.pBoneNodeIndices, desc.BoneCount);
         desc.pInvBindPoses    = KeepArray(m_Matrices, desc.pInvBindPoses, desc.BoneCount);
+        desc.pMaterialIndices = KeepArray(m_Indices, desc.pMaterialIndices, desc.MaterialCount);
         return Push(m_Meshes, desc);
     }
 
@@ -1946,6 +1947,127 @@ TEST(CanvasInterfacesTest, ModelValidatesIndices)
     mesh.pBoneNodeIndices = &skinBone;
 
     EXPECT_TRUE(Succeeded(TryCreateModel(pEngine, desc)));
+}
+
+// Mesh data of two groups, the first with pDefault as its default material and the second with
+// none
+Gem::TGemPtr<Canvas::XGfxMeshData> CreateTwoGroupMesh(Canvas::XGfxDevice *pDevice, Canvas::XGfxMaterial *pDefault)
+{
+    using namespace Canvas::Math;
+    const FloatVector4 positions[] = { {0, 0, 0, 1}, {1, 0, 0, 1}, {0, 1, 0, 1} };
+    const FloatVector4 normals[]   = { {0, 0, 1, 0}, {0, 0, 1, 0}, {0, 0, 1, 0} };
+    Canvas::MeshDataGroupDesc groups[2];
+    for (Canvas::MeshDataGroupDesc &group : groups)
+    {
+        group.VertexCount = 3;
+        group.pPositions  = positions;
+        group.pNormals    = normals;
+    }
+    groups[0].pMaterial = pDefault;
+    Canvas::MeshDataDesc desc;
+    desc.pGroups    = groups;
+    desc.GroupCount = 2;
+    desc.pName      = "TwoGroups";
+    Gem::TGemPtr<Canvas::XGfxMeshData> pMesh;
+    EXPECT_TRUE(Succeeded(pDevice->CreateMeshData(desc, &pMesh)));
+    return pMesh;
+}
+
+// A mesh instance draws each group with its own material or else the group's default
+TEST(CanvasInterfacesTest, MeshInstanceMaterials)
+{
+    Gem::TGemPtr<XEngine> pEngine;
+    Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
+    CreateTestEngineAndDevice(pEngine, pDevice);
+
+    Gem::TGemPtr<Canvas::XGfxMaterial> pDefault;
+    Gem::TGemPtr<Canvas::XGfxMaterial> pOwn;
+    ASSERT_TRUE(Succeeded(pDevice->CreateMaterial(&pDefault)));
+    ASSERT_TRUE(Succeeded(pDevice->CreateMaterial(&pOwn)));
+    auto pMeshData = CreateTwoGroupMesh(pDevice, pDefault);
+
+    Gem::TGemPtr<Canvas::XWorld> pWorld;
+    ASSERT_TRUE(Succeeded(CreateTestWorld(pEngine, &pWorld, "World")));
+    Canvas::XWorldObject *pScene = EmplaceScene(pWorld);
+    Gem::TGemPtr<Canvas::XMeshInstance> pMesh;
+    ASSERT_TRUE(Succeeded(pScene->EmplaceMeshInstance(pMeshData, 0, "Mesh", &pMesh)));
+
+    // The groups' defaults
+    EXPECT_EQ(pDefault.Get(), pMesh->GetMaterial(0));
+    EXPECT_EQ(nullptr, pMesh->GetMaterial(1));
+    EXPECT_EQ(nullptr, pMesh->GetMaterial(2));
+    EXPECT_EQ(Gem::Result::OutOfRange, pMesh->SetMaterial(2, pOwn));
+
+    // The instance's own, and nullptr returning a group to its default
+    EXPECT_EQ(Gem::Result::Success, pMesh->SetMaterial(1, pOwn));
+    EXPECT_EQ(pOwn.Get(), pMesh->GetMaterial(1));
+    EXPECT_EQ(Gem::Result::Success, pMesh->SetMaterial(0, pOwn));
+    EXPECT_EQ(pOwn.Get(), pMesh->GetMaterial(0));
+    EXPECT_EQ(Gem::Result::Success, pMesh->SetMaterial(0, nullptr));
+    EXPECT_EQ(pDefault.Get(), pMesh->GetMaterial(0));
+    EXPECT_EQ(pOwn.Get(), pMesh->GetMaterial(1));
+
+    // Setting the mesh data releases the instance's materials
+    pMesh->SetMeshData(pMeshData);
+    EXPECT_EQ(nullptr, pMesh->GetMaterial(1));
+    pMesh->SetMeshData(nullptr);
+    EXPECT_EQ(Gem::Result::OutOfRange, pMesh->SetMaterial(0, pOwn));
+    EXPECT_EQ(nullptr, pMesh->GetMaterial(0));
+}
+
+// A model's mesh gives its instances' mesh instances materials of the model
+TEST(CanvasInterfacesTest, ModelMeshMaterials)
+{
+    Gem::TGemPtr<XEngine> pEngine;
+    Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
+    CreateTestEngineAndDevice(pEngine, pDevice);
+
+    Gem::TGemPtr<Canvas::XGfxMaterial> pDefault;
+    Gem::TGemPtr<Canvas::XGfxMaterial> pOwn;
+    ASSERT_TRUE(Succeeded(pDevice->CreateMaterial(&pDefault)));
+    ASSERT_TRUE(Succeeded(pDevice->CreateMaterial(&pOwn)));
+
+    ModelTables tables(pEngine, "Materials");
+    const uint32_t meshData = tables.AddMeshData(CreateTwoGroupMesh(pDevice, pDefault));
+    tables.AddMaterial(pDefault);
+    const uint32_t own = tables.AddMaterial(pOwn);
+    const uint32_t node = tables.AddNode("Node", Canvas::InvalidIndex, Canvas::Transform{});
+
+    uint32_t materials[3] = { Canvas::InvalidIndex, own, own };
+    Canvas::ModelMeshDesc mesh{};
+    mesh.Name             = "Mesh";
+    mesh.NodeIndex        = node;
+    mesh.MeshDataIndex    = meshData;
+    mesh.MaterialCount    = 2;
+    mesh.pMaterialIndices = materials;
+
+    // The material table names materials of the model, one at most per group
+    {
+        Canvas::ModelDesc desc = tables.Desc();
+        desc.MeshCount = 1;
+        desc.pMeshes   = &mesh;
+        mesh.MaterialCount = 3;
+        EXPECT_EQ(Gem::Result::OutOfRange, TryCreateModel(pEngine, desc));
+        mesh.MaterialCount = 2;
+        materials[1] = 2;
+        EXPECT_EQ(Gem::Result::OutOfRange, TryCreateModel(pEngine, desc));
+        materials[1] = own;
+        mesh.pMaterialIndices = nullptr;
+        EXPECT_EQ(Gem::Result::BadPointer, TryCreateModel(pEngine, desc));
+        mesh.pMaterialIndices = materials;
+    }
+    tables.AddMesh(mesh);
+    auto pModel = tables.Create();
+    ASSERT_NE(nullptr, pModel.Get());
+
+    Gem::TGemPtr<Canvas::XWorld> pWorld;
+    ASSERT_TRUE(Succeeded(CreateTestWorld(pEngine, &pWorld, "World")));
+    Gem::TGemPtr<Canvas::XWorldObject> pInstance;
+    ASSERT_TRUE(Succeeded(InstantiateModel(pWorld, pModel, nullptr, 0, &pInstance)));
+    Canvas::XMeshInstance *pMesh = FindElement<Canvas::XMeshInstance>(pInstance, node + 1);
+    ASSERT_NE(nullptr, pMesh);
+    EXPECT_EQ(pDefault.Get(), pMesh->GetMaterial(0));
+    EXPECT_EQ(pOwn.Get(), pMesh->GetMaterial(1));
 }
 
 TEST(CanvasInterfacesTest, ModelAuthoringAndInstantiation)
@@ -3709,7 +3831,7 @@ TEST(CanvasInterfacesTest, ExecuteFrameViews)
     Expect(Gem::Result::BadPointer, "views missing");
     frame.pViews = views;
 
-    // A target, mesh data, background texture, or UI texture of another device
+    // A target, mesh data, material, background texture, or UI texture of another device
     {
         Gem::TGemPtr<Canvas::XGfxDevice> pOtherDevice;
         CreateTestDevice(pEngine, "OtherDevice", pOtherDevice);
@@ -3726,6 +3848,12 @@ TEST(CanvasInterfacesTest, ExecuteFrameViews)
         mesh.pMeshData = pOtherMeshData;
         Expect(Gem::Result::InvalidArg, "mesh data of another device");
         mesh.pMeshData = pMeshData;
+
+        Gem::TGemPtr<Canvas::XGfxMaterial> pOtherMaterial;
+        ASSERT_TRUE(Succeeded(pOtherDevice->CreateMaterial(&pOtherMaterial)));
+        mesh.pMaterial = pOtherMaterial;
+        Expect(Gem::Result::InvalidArg, "material of another device");
+        mesh.pMaterial = nullptr;
 
         world.Background.pMoonTexture = pOtherTarget;
         Expect(Gem::Result::InvalidArg, "background texture of another device");
@@ -3862,7 +3990,8 @@ TEST(CanvasInterfacesTest, ExecuteFrameViews)
 }
 
 // Mesh data groups with indices: the indices CreateMeshData refuses, and frames drawing a quad of
-// four vertices and six indices, with 16-bit and with 32-bit indices
+// four vertices and six indices, with 16-bit and with 32-bit indices, the second with a material
+// of its item's
 TEST(CanvasInterfacesTest, IndexedMeshData)
 {
     Gem::TGemPtr<XEngine> pEngine;
@@ -3917,9 +4046,13 @@ TEST(CanvasInterfacesTest, IndexedMeshData)
         Canvas::GfxFormat::R8G8B8A8_UNorm, 64, 64,
         Canvas::GfxTextureFlags::RenderTarget | Canvas::GfxTextureFlags::ShaderResource), &pTarget)));
 
+    Gem::TGemPtr<Canvas::XGfxMaterial> pMaterial;
+    ASSERT_TRUE(Succeeded(pDevice->CreateMaterial(&pMaterial)));
+    pMaterial->SetBaseColorFactor(Canvas::Math::FloatVector4(1.0f, 0.0f, 0.0f, 1.0f));
     Canvas::GfxMeshItem meshes[2];
     meshes[0].pMeshData = pMesh16;
     meshes[1].pMeshData = pMesh32;
+    meshes[1].pMaterial = pMaterial;
     for (Canvas::GfxMeshItem &mesh : meshes)
     {
         mesh.World = Canvas::Math::FloatMatrix4x4::Identity();

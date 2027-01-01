@@ -1054,10 +1054,19 @@ struct SkinBindingDesc
 struct
 XMeshInstance : public XSceneElement
 {
-    GEM_INTERFACE_DECLARE(XMeshInstance, 0x727732B23F343908);
+    GEM_INTERFACE_DECLARE(XMeshInstance, 0xA64118ADCD3E9E7E);
 
+    // Setting the mesh data releases the instance's materials
     GEMMETHOD_(XGfxMeshData *, GetMeshData)() = 0;
     GEMMETHOD_(void, SetMeshData)(XGfxMeshData *pMesh) = 0;
+
+    // The material the instance draws group group of its mesh data with, in place of the group's
+    // default material, or nullptr for the default.  Returns Gem::Result::OutOfRange when the
+    // instance has no mesh data or group names no group of it, and Gem::Result::OutOfMemory
+    // when the materials cannot be stored.  GetMaterial returns the
+    // instance's material for the group, or else the group's default, or nullptr.
+    GEMMETHOD(SetMaterial)(uint32_t group, XGfxMaterial *pMaterial) = 0;
+    GEMMETHOD_(XGfxMaterial *, GetMaterial)(uint32_t group) = 0;
 
     // Sets the skin; pass nullptr or BoneCount 0 to clear it.  Returns Gem::Result::BadPointer
     // when BoneCount is nonzero and a table is nullptr, and Gem::Result::OutOfRange when a bone
@@ -1144,6 +1153,8 @@ struct ModelMeshDesc
     uint32_t                        BoneCount        = 0;
     const uint32_t*                 pBoneNodeIndices = nullptr;
     const Math::FloatMatrix4x4*     pInvBindPoses    = nullptr;
+    uint32_t                        MaterialCount    = 0;        // the first groups that pMaterialIndices gives materials
+    const uint32_t*                 pMaterialIndices = nullptr;  // per group, an index into ModelDesc::ppMaterials; InvalidIndex = the group's default
 };
 
 // What XWorldObject::EmplaceCamera makes a camera from: the properties XCamera gets and sets.

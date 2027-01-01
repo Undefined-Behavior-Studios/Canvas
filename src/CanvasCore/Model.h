@@ -43,6 +43,7 @@ struct ModelMeshData
     uint32_t                            MeshDataIndex = InvalidIndex;
     std::vector<uint32_t>               BoneNodeIndices;    // model nodes; empty when unskinned
     std::vector<Math::FloatMatrix4x4>   InvBindPoses;       // parallel to BoneNodeIndices
+    std::vector<uint32_t>               MaterialIndices;    // per group, a model material or InvalidIndex for the group's default
 };
 
 struct ModelCameraData

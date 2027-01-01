@@ -36,6 +36,8 @@ public:
     void Initialize() {}
     void Uninitialize() {}
 
+    CDevice12 *GetDevice() const { return m_pDevice; }
+
     // GPU handle of the material's persistent texture table, bound by mesh draws.
     D3D12_GPU_DESCRIPTOR_HANDLE GetTextureTableHandle();
 

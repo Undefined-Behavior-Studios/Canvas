@@ -142,6 +142,9 @@ std::pair<uint32_t, uint32_t> CRenderer::AddMeshItems(WorldData &data, XMeshInst
     for (uint32_t g = 0; g < groupCount; ++g)
     {
         item.MaterialGroup = g;
+        item.pMaterial = pMesh->GetMaterial(g);
+        if (item.pMaterial)
+            m_Held.emplace_back(item.pMaterial);
         data.MeshItems.push_back(item);
         data.PaletteOffsets.push_back(paletteOffset);
     }
