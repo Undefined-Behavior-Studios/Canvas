@@ -7,6 +7,7 @@
 //   Right mouse button: hold to control the camera (hides the cursor)
 //   WASD / Space-Ctrl : move, while the right mouse button is held
 //   Mouse             : look, while the right mouse button is held
+//   C                 : switch the village's view among the free camera and the models' cameras
 //   Tab               : switch between the village and the night world
 //   Alt+Enter         : toggle borderless fullscreen
 //   Esc               : exit
@@ -352,10 +353,11 @@ constexpr uint32_t kWallsWindowsGroup = 2;
 
 // The house model, in meters, its origin on the ground at the center of its footprint, its front
 // door facing +X: brick walls 6 deep, 8 wide, and 3 high, with a door and windows; a tiled gable
-// roof whose ridge runs along Y at 5 m; a chimney on the roof; a light over the door; and a spot
-// on the ground, beside the path to the door, for a lamp post.
+// roof whose ridge runs along Y at 5 m; a chimney on the roof; a light over the door; a spot on
+// the ground, beside the path to the door, for a lamp post; and a camera on the path, looking
+// back at the door.
 //
-// Nodes: House (root), Walls, Roof, Chimney (on Roof), DoorLight, LampSpot
+// Nodes: House (root), Walls, Roof, Chimney (on Roof), DoorLight, LampSpot, PorchCamera
 Gem::TGemPtr<Canvas::XModel> CreateHouseModel(Canvas::XEngine *pEngine, Canvas::XGfxDevice *pDevice, const VillageMaterials &m)
 {
     using Canvas::Math::FloatVector2;
@@ -420,7 +422,7 @@ Gem::TGemPtr<Canvas::XModel> CreateHouseModel(Canvas::XEngine *pEngine, Canvas::
     };
 
     // The model's tables
-    Canvas::ModelNodeDesc nodes[6];
+    Canvas::ModelNodeDesc nodes[7];
     nodes[0].Name = "House";
     nodes[1].Name = "Walls";
     nodes[1].ParentIndex = 0;
@@ -435,6 +437,10 @@ Gem::TGemPtr<Canvas::XModel> CreateHouseModel(Canvas::XEngine *pEngine, Canvas::
     nodes[5].Name = "LampSpot";
     nodes[5].ParentIndex = 0;
     nodes[5].LocalTransform.Translation = P(5.5f, 1.5f, 0.0f);
+    nodes[6].Name = "PorchCamera";
+    nodes[6].ParentIndex = 0;
+    nodes[6].LocalTransform.Translation = P(10.0f, -4.0f, 1.7f);
+    nodes[6].LocalTransform.Rotation = QuaternionLookingAlong(D(-7.0f, 4.0f, -0.4f), D(0.0f, 0.0f, 1.0f));
 
     Canvas::ModelMeshDesc meshes[3];
     const char *meshNames[] = { "Walls", "Roof", "Chimney" };
@@ -454,6 +460,11 @@ Gem::TGemPtr<Canvas::XModel> CreateHouseModel(Canvas::XEngine *pEngine, Canvas::
     light.Light.Range = 8.0f;
     light.Light.AttenuationQuadratic = 1.0f / (0.25f * 8.0f * 8.0f);
 
+    Canvas::ModelCameraDesc camera;
+    camera.Name = "PorchCamera";
+    camera.NodeIndex = 6;
+    camera.Camera.FarClip = 500.0f;
+
     Canvas::XGfxMeshData *ppMeshData[] = { meshData[0], meshData[1], meshData[2] };
     Canvas::XGfxMaterial *ppMaterials[] = { m.pBrick, m.pRoof, m.pWood, m.pGlass };
     Canvas::XGfxTexture *ppTextures[] = { m.pBrickTexture, m.pRoofTexture, m.pWoodTexture };
@@ -464,10 +475,12 @@ Gem::TGemPtr<Canvas::XModel> CreateHouseModel(Canvas::XEngine *pEngine, Canvas::
     desc.ppMaterials = ppMaterials;
     desc.TextureCount = 3;
     desc.ppTextures = ppTextures;
-    desc.NodeCount = 6;
+    desc.NodeCount = 7;
     desc.pNodes = nodes;
     desc.MeshCount = 3;
     desc.pMeshes = meshes;
+    desc.CameraCount = 1;
+    desc.pCameras = &camera;
     desc.LightCount = 1;
     desc.pLights = &light;
 
@@ -541,9 +554,10 @@ Gem::TGemPtr<Canvas::XModel> CreateLampPostModel(Canvas::XEngine *pEngine, Canva
 
 // The windmill model, in meters, its origin on the ground at the center of its tower, its sails
 // facing +X: a plaster tower 10 m high under a wooden cap, and a rotor at the front of the cap
-// with four wooden sails, which the looping clip "Turn" turns about +X once every 8 seconds.
+// with four wooden sails, which the looping clip "Turn" turns about +X once every 8 seconds; and
+// a camera on top of the cap, looking over the sails.
 //
-// Nodes: Windmill (root), Tower, Rotor
+// Nodes: Windmill (root), Tower, Rotor, GalleryCamera
 Gem::TGemPtr<Canvas::XModel> CreateWindmillModel(Canvas::XEngine *pEngine, Canvas::XGfxDevice *pDevice, const VillageMaterials &m)
 {
     auto P = [](float x, float y, float z) { return FloatVector4(x, y, z, 1.0f); };
@@ -577,13 +591,22 @@ Gem::TGemPtr<Canvas::XModel> CreateWindmillModel(Canvas::XEngine *pEngine, Canva
         CreateMesh(sailGroups, 1, "WindmillSails"),
     };
 
-    Canvas::ModelNodeDesc nodes[3];
+    Canvas::ModelNodeDesc nodes[4];
     nodes[0].Name = "Windmill";
     nodes[1].Name = "Tower";
     nodes[1].ParentIndex = 0;
     nodes[2].Name = "Rotor";
     nodes[2].ParentIndex = 0;
     nodes[2].LocalTransform.Translation = P(1.8f, 0.0f, 9.0f);
+    nodes[3].Name = "GalleryCamera";
+    nodes[3].ParentIndex = 0;
+    nodes[3].LocalTransform.Translation = P(0.0f, 0.0f, 11.8f);
+    nodes[3].LocalTransform.Rotation = QuaternionLookingAlong(FloatVector4(1.0f, 0.0f, -0.25f, 0.0f), FloatVector4(0.0f, 0.0f, 1.0f, 0.0f));
+
+    Canvas::ModelCameraDesc camera;
+    camera.Name = "GalleryCamera";
+    camera.NodeIndex = 3;
+    camera.Camera.FarClip = 500.0f;
 
     Canvas::ModelMeshDesc meshes[2];
     meshes[0].Name = "Tower";
@@ -634,10 +657,12 @@ Gem::TGemPtr<Canvas::XModel> CreateWindmillModel(Canvas::XEngine *pEngine, Canva
     desc.ppMaterials = ppMaterials;
     desc.TextureCount = 1;
     desc.ppTextures = ppTextures;
-    desc.NodeCount = 3;
+    desc.NodeCount = 4;
     desc.pNodes = nodes;
     desc.MeshCount = 2;
     desc.pMeshes = meshes;
+    desc.CameraCount = 1;
+    desc.pCameras = &camera;
     desc.AnimationTargetCount = 1;
     desc.pAnimationTargets = &target;
     desc.AnimationClipCount = 1;
@@ -835,16 +860,17 @@ struct Region
     bool Failed = false;
 };
 
-// A weak pointer to the mesh instance of pObject named name; throws Gem::Result::NotFound when
-// it has none
-Canvas::XMeshInstance *FindMeshInstance(Canvas::XWorldObject *pObject, const char *name)
+// A weak pointer to the scene element of pObject named name that is a TElement, such as a mesh
+// instance or a camera; throws Gem::Result::NotFound when it has none
+template<class TElement>
+TElement *FindElement(Canvas::XWorldObject *pObject, const char *name)
 {
     for (uint32_t i = 0; i < pObject->GetElementCount(); ++i)
     {
         Canvas::XSceneElement *pElement = pObject->GetElement(i);
-        Gem::TGemPtr<Canvas::XMeshInstance> pMeshInstance;
-        if (std::strcmp(pElement->GetName(), name) == 0 && Succeeded(pElement->QueryInterface(&pMeshInstance)))
-            return pMeshInstance.Get();
+        Gem::TGemPtr<TElement> pFound;
+        if (std::strcmp(pElement->GetName(), name) == 0 && Succeeded(pElement->QueryInterface(&pFound)))
+            return pFound.Get();
     }
     throw Gem::GemError(Gem::Result::NotFound);
 }
@@ -887,6 +913,22 @@ class CApp
     // The night world, a second world of the session, with a fixed camera of its own
     Gem::TGemPtr<Canvas::XWorld> m_pNightWorld;
     Gem::TGemPtr<Canvas::XCamera> m_pNightCamera;
+
+    // The village's views: the free camera and the cameras of the models' instances, which C
+    // switches among
+    struct View
+    {
+        const char *Label;
+        Gem::TGemPtr<Canvas::XCamera> pCamera;
+    };
+    std::vector<View> m_VillageViews;
+    size_t m_VillageView = 0;
+
+    // The HUD, a UI graph of the session's own, so that it shows in every world
+    Gem::TGemPtr<Canvas::XFont> m_pFont;
+    Gem::TGemPtr<Canvas::XUIGraph> m_pHudGraph;
+    Gem::TGemPtr<Canvas::XUITextElement> m_pHudText;
+    std::string m_HudShown;
 
     // The free camera is a world object of its own, which the controls move by its root node
     Gem::TGemPtr<Canvas::XWorldObject> m_pFreeCameraObject;
@@ -954,6 +996,9 @@ public:
 
             step = "create_night_world";
             CreateNightWorld();
+
+            step = "create_hud";
+            CreateHud();
             return true;
         }
         catch (const Gem::GemError &e)
@@ -983,46 +1028,66 @@ public:
         size_t fpsFrames = 0;
         int frameCount = 0;
 
+        // A failure here means the sample is wrong: the loop logs it and ends the run.  Failures
+        // the sample expects, such as a region that fails to emplace, are handled where they
+        // happen.
+        int result = 0;
         for (bool running = true; running;)
         {
-            const Clock::time_point currTime = Clock::now();
-            const float dtime = prevTime != Clock::time_point{}
-                ? std::chrono::duration<float>(currTime - prevTime).count() : 0.0f;
-            prevTime = currTime;
-
-            ++fpsFrames;
-            const float fpsSeconds = std::chrono::duration<float>(currTime - fpsTime).count();
-            if (m_Options.LogFps && fpsSeconds > 0.5f)
+            try
             {
-                Canvas::LogInfo(m_pLogger.Get(), "FPS: %.1f", float(fpsFrames) / fpsSeconds);
-                fpsTime = currTime;
-                fpsFrames = 0;
+                const Clock::time_point currTime = Clock::now();
+                const float dtime = prevTime != Clock::time_point{}
+                    ? std::chrono::duration<float>(currTime - prevTime).count() : 0.0f;
+                prevTime = currTime;
+
+                ++fpsFrames;
+                const float fpsSeconds = std::chrono::duration<float>(currTime - fpsTime).count();
+                if (m_Options.LogFps && fpsSeconds > 0.5f)
+                {
+                    Canvas::LogInfo(m_pLogger.Get(), "FPS: %.1f", float(fpsFrames) / fpsSeconds);
+                    fpsTime = currTime;
+                    fpsFrames = 0;
+                }
+
+                HandleResize();
+                HandleInputAndCamera(dtime);
+                UpdateRegions();
+                UpdateHud();
+                if (m_pInput->IsKeyDown(Key::Escape))
+                    running = false;
+
+                m_pEngine->Update(dtime);
+                if (!RenderFrame())
+                    running = false;
+
+                if (m_Options.ExitFrameCount > 0 && ++frameCount >= m_Options.ExitFrameCount)
+                {
+                    Canvas::LogInfo(m_pLogger.Get(), "Auto-exit after %d frames", frameCount);
+                    running = false;
+                }
+                if (!m_pWindow->PumpMessages())
+                    running = false;
             }
-
-            HandleResize();
-            HandleInputAndCamera(dtime);
-            UpdateRegions();
-            if (m_pInput->IsKeyDown(Key::Escape))
-                running = false;
-
-            m_pEngine->Update(dtime);
-            if (!RenderFrame())
-                running = false;
-
-            if (m_Options.ExitFrameCount > 0 && ++frameCount >= m_Options.ExitFrameCount)
+            catch (const Gem::GemError &e)
             {
-                Canvas::LogInfo(m_pLogger.Get(), "Auto-exit after %d frames", frameCount);
+                Canvas::LogError(m_pLogger.Get(), "Frame failed: %s", GemResultString(e.Result()));
                 running = false;
+                result = 1;
             }
-            if (!m_pWindow->PumpMessages())
+            catch (const std::exception &e)
+            {
+                Canvas::LogError(m_pLogger.Get(), "Frame failed: %s", e.what());
                 running = false;
+                result = 1;
+            }
         }
-        return 0;
+        return result;
     }
 
 private:
-    // Draws one view of the whole back buffer: the active world's camera's view of it.  Returns
-    // false, having logged why, when the frame fails.
+    // Draws one view of the whole back buffer: the active world's camera's view of it, under the
+    // HUD.  Returns false, having logged why, when the frame fails.
     bool RenderFrame()
     {
         try
@@ -1033,7 +1098,8 @@ private:
             Gem::ThrowGemError(m_pRenderer->BeginFrame());
             Gem::ThrowGemError(m_pRenderer->BeginView({ pBackBuffer, {} }));
             const bool night = m_pSession->GetActiveWorld() == m_pNightWorld.Get();
-            Gem::ThrowGemError(m_pRenderer->RenderSceneGraph(night ? m_pNightCamera.Get() : m_pFreeCamera.Get()));
+            Gem::ThrowGemError(m_pRenderer->RenderSceneGraph(night ? m_pNightCamera.Get() : m_VillageViews[m_VillageView].pCamera.Get()));
+            Gem::ThrowGemError(m_pRenderer->RenderUIGraph(m_pHudGraph));
             Gem::ThrowGemError(m_pRenderer->EndView());
             Gem::ThrowGemError(m_pRenderer->EndFrame());
             Gem::ThrowGemError(m_pRenderer->Present(m_pSwapChain));
@@ -1120,8 +1186,10 @@ private:
             placement.Translation = FloatVector4(house.X, house.Y, 0.0f, 1.0f);
             placement.Rotation = QuaternionLookingAlong(house.Facing, FloatVector4(0.0f, 0.0f, 1.0f, 0.0f));
             pHouse->SetNodeTransform(0, placement);
-            Gem::ThrowGemError(FindMeshInstance(pHouse, "Walls")->SetMaterial(kWallsDoorGroup, house.pDoorPaint));
+            Gem::ThrowGemError(FindElement<Canvas::XMeshInstance>(pHouse, "Walls")->SetMaterial(kWallsDoorGroup, house.pDoorPaint));
             m_VillageObjects.push_back(pHouse);
+            if (&house == &houses[0])
+                m_VillageViews.push_back({ "House1's porch", FindElement<Canvas::XCamera>(pHouse, "PorchCamera") });
 
             const std::string lampName = std::string(house.Name) + "Lamp";
             Gem::TGemPtr<Canvas::XWorldObject> pLamp;
@@ -1142,6 +1210,7 @@ private:
         pWindmill->SetNodeTransform(0, windmillPlacement);
         Gem::ThrowGemError(pWindmill->GetAnimationController()->PlayByName("Turn", 0.0f));
         m_VillageObjects.push_back(pWindmill);
+        m_VillageViews.push_back({ "The windmill's gallery", FindElement<Canvas::XCamera>(pWindmill, "GalleryCamera") });
 
         // A banner beside the road, its cloth facing the village's end and swaying
         Gem::TGemPtr<Canvas::XWorldObject> pBanner;
@@ -1247,6 +1316,59 @@ private:
         }
     }
 
+    // The HUD: a panel at the top left, with a line for the active world, the village's view, and
+    // the emplaced regions, and the keys that change them
+    void CreateHud()
+    {
+        wchar_t exePath[MAX_PATH] = {};
+        GetModuleFileNameW(nullptr, exePath, MAX_PATH);
+        const std::filesystem::path fontPath = std::filesystem::path(exePath).parent_path() / "fonts" / "Inter-Regular.ttf";
+        std::ifstream file(fontPath, std::ios::binary);
+        if (!file)
+        {
+            Canvas::LogError(m_pLogger.Get(), "Cannot open font: %s", fontPath.string().c_str());
+            throw Gem::GemError(Gem::Result::NotFound);
+        }
+        const std::vector<uint8_t> fontData((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+        Gem::ThrowGemError(m_pEngine->CreateFont(fontData.data(), fontData.size(), "Inter", &m_pFont));
+
+        Gem::ThrowGemError(m_pSession->EmplaceUIGraph(&m_pHudGraph));
+        Gem::TGemPtr<Canvas::XUINode> pPanel;
+        Gem::ThrowGemError(m_pHudGraph->GetRootNode()->EmplaceChildNode("HudPanel", &pPanel));
+        pPanel->SetLocalPosition(Canvas::Math::FloatVector2(8.0f, 8.0f));
+        pPanel->SetSize(Canvas::Math::FloatVector2(420.0f, 92.0f));
+        pPanel->SetBackgroundColor(Canvas::UIColor{ 0.1f, 0.1f, 0.1f, 0.7f });
+        pPanel->SetCornerRadii({ 8.0f, 8.0f, 8.0f, 8.0f });
+
+        Gem::ThrowGemError(pPanel->EmplaceUITextElement("HudText", &m_pHudText));
+        m_pHudText->SetLocalOffset(Canvas::Math::FloatVector2(10.0f, 6.0f));
+        m_pHudText->SetFont(m_pFont);
+        Canvas::TextLayoutConfig text;
+        text.FontSize = 16.0f;
+        text.Color = Canvas::UIColor{ 0.92f, 0.92f, 0.92f, 1.0f };
+        m_pHudText->SetLayoutConfig(text);
+    }
+
+    // Shows the world, view, and regions in the HUD, rewriting its text only when they change
+    void UpdateHud()
+    {
+        const bool night = m_pSession->GetActiveWorld() == m_pNightWorld.Get();
+        std::string regions;
+        for (const Region &region : m_Regions)
+        {
+            if (region.pObject)
+                regions += (regions.empty() ? "" : ", ") + std::string(region.Name);
+        }
+        std::string text = std::string("World: ") + (night ? "Night" : "Village") + "  (Tab)\n";
+        text += std::string("View: ") + (night ? "Night camera" : m_VillageViews[m_VillageView].Label) + (night ? "\n" : "  (C)\n");
+        text += "Regions: " + (regions.empty() ? std::string("none") : regions);
+        if (text != m_HudShown)
+        {
+            m_pHudText->SetText(text.c_str());
+            m_HudShown = std::move(text);
+        }
+    }
+
     // The night world: the village's ground under a dark sky, lit by the moonlight's ambient
     // light and three lamp posts, seen from a fixed camera.  It shares the village's models and
     // mesh data.
@@ -1297,6 +1419,7 @@ private:
         desc.FovAngle = float(Canvas::Math::Pi / 4.0);
         Gem::ThrowGemError(m_pWorld->GetSceneGraph()->EmplaceWorldObject(nullptr, "FreeCamera", &m_pFreeCameraObject));
         Gem::ThrowGemError(m_pFreeCameraObject->EmplaceCamera(desc, 0, "FreeCamera", &m_pFreeCamera));
+        m_VillageViews.insert(m_VillageViews.begin(), { "Free camera", m_pFreeCamera });
 
         // Stand at eye height, looking a little above the horizon
         m_CameraYaw = 0.0f;
@@ -1321,6 +1444,7 @@ private:
         if (width > 0 && height > 0 && (width != m_LastClientWidth || height != m_LastClientHeight))
         {
             m_pSwapChain->ResizeBuffers(uint32_t(width), uint32_t(height));
+            Gem::ThrowGemError(m_pHudGraph->SetBounds({ 0, 0, width, height }));
             m_LastClientWidth = width;
             m_LastClientHeight = height;
         }
@@ -1337,10 +1461,14 @@ private:
         if (hasFocus && m_pInput->IsKeyPressed(Key::Tab))
             Gem::ThrowGemError(m_pSession->ActivateWorld(village ? m_pNightWorld.Get() : m_pWorld.Get()));
 
-        // Holding the right mouse button controls the village's camera: it captures the mouse,
-        // which hides the cursor, and mouse look and WASD move the camera.  Otherwise the pointer
-        // is free.
-        const bool cameraControl = hasFocus && village && m_pInput->IsMouseButtonDown(MouseButton::Right);
+        // C switches the village's view
+        if (hasFocus && village && m_pInput->IsKeyPressed(Key::C))
+            m_VillageView = (m_VillageView + 1) % m_VillageViews.size();
+
+        // Holding the right mouse button controls the village's free camera, while it is the
+        // view: it captures the mouse, which hides the cursor, and mouse look and WASD move the
+        // camera.  Otherwise the pointer is free.
+        const bool cameraControl = hasFocus && village && m_VillageView == 0 && m_pInput->IsMouseButtonDown(MouseButton::Right);
         if (cameraControl != m_pWindow->IsMouseCaptured())
             m_pWindow->SetMouseCaptured(cameraControl);
         if (!cameraControl)
