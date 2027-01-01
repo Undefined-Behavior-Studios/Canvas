@@ -637,11 +637,22 @@ GEMMETHODIMP CDevice12::CreateMeshData(
     // the displacement extends the CP).
     uint32_t totalVertexCount = 0;
     Canvas::Math::AABB meshBounds;
+    const uint32_t verticesPerPrimitive =
+        desc.Topology == Canvas::GfxPrimitiveTopology::PatchList4CP ? 4u : 3u;
     for (uint32_t gi = 0; gi < desc.GroupCount; ++gi)
     {
         const Canvas::MeshDataGroupDesc &g = desc.pGroups[gi];
         if (g.VertexCount == 0)
             return Gem::Result::InvalidArg;
+        if (g.IndexCount != 0 && g.pIndices == nullptr)
+            return Gem::Result::BadPointer;
+        if ((g.IndexCount != 0 ? g.IndexCount : g.VertexCount) % verticesPerPrimitive != 0)
+            return Gem::Result::InvalidArg;
+        for (uint32_t ii = 0; ii < g.IndexCount; ++ii)
+        {
+            if (g.pIndices[ii] >= g.VertexCount)
+                return Gem::Result::OutOfRange;
+        }
         if (g.pPositions == nullptr)
             return Gem::Result::InvalidArg;
         if (desc.Topology == Canvas::GfxPrimitiveTopology::TriangleList &&
@@ -671,12 +682,14 @@ GEMMETHODIMP CDevice12::CreateMeshData(
             const void                             *pSrc;
             uint64_t                                Size;
             uint64_t                                StagingOffset;
+            uint32_t                                IndexStride = 0;  // 2 or 4 for the group's indices, 0 for a vertex stream
         };
 
         // Each group contributes up to 6 vertex streams: Position (required) plus
-        // optional Normal, UV0, Tangent, BoneWeights, BoneIndices (see push_back
-        // calls below). Reserve the worst case to avoid reallocation during fill.
-        constexpr uint32_t kMaxStreamsPerGroup = 6;
+        // optional Normal, UV0, Tangent, BoneWeights, BoneIndices, and its optional
+        // indices (see push_back calls below). Reserve the worst case to avoid
+        // reallocation during fill.
+        constexpr uint32_t kMaxStreamsPerGroup = 7;
         std::vector<StreamLayout> streams;
         streams.reserve(desc.GroupCount * kMaxStreamsPerGroup);
 
@@ -726,6 +739,17 @@ GEMMETHODIMP CDevice12::CreateMeshData(
                 }
                 groups[gi].SkinBoneCount = static_cast<uint32_t>((std::min)(boneCount, static_cast<uint64_t>(UINT32_MAX)));
             }
+
+            // A group whose vertices all fit 16-bit indices stores them as 16-bit values
+            groups[gi].DrawVertexCount = g.IndexCount != 0 ? g.IndexCount : g.VertexCount;
+            if (g.IndexCount != 0)
+            {
+                const uint32_t stride = g.VertexCount <= 0xFFFFu ? 2u : 4u;
+                const uint64_t indexSize = static_cast<uint64_t>(g.IndexCount) * stride;
+                streams.push_back({ gi, Canvas::GfxVertexBufferType::Position, g.pIndices, indexSize, stagingTotal, stride });
+                stagingTotal += (indexSize + 15) & ~uint64_t(15);
+                groups[gi].IndexFormat = stride == 2 ? DXGI_FORMAT_R16_UINT : DXGI_FORMAT_R32_UINT;
+            }
         }
 
         HostWriteAllocation staging;
@@ -733,7 +757,17 @@ GEMMETHODIMP CDevice12::CreateMeshData(
         {
             uint8_t *dst = static_cast<uint8_t *>(staging.pMapped);
             for (const StreamLayout &s : streams)
-                memcpy(dst + s.StagingOffset, s.pSrc, static_cast<size_t>(s.Size));
+            {
+                if (s.IndexStride == 2)
+                {
+                    const uint32_t *pSrc = static_cast<const uint32_t *>(s.pSrc);
+                    uint16_t *pDst = reinterpret_cast<uint16_t *>(dst + s.StagingOffset);
+                    for (uint64_t ii = 0; ii < s.Size / 2; ++ii)
+                        pDst[ii] = static_cast<uint16_t>(pSrc[ii]);
+                }
+                else
+                    memcpy(dst + s.StagingOffset, s.pSrc, static_cast<size_t>(s.Size));
+            }
         }
 
         D3D12_RESOURCE_DESC bufDesc = {};
@@ -761,7 +795,7 @@ GEMMETHODIMP CDevice12::CreateMeshData(
         for (const StreamLayout &s : streams)
         {
             std::string streamName = baseName ? std::string(baseName) : std::string("Mesh");
-            streamName += streamSuffix(s.Type);
+            streamName += s.IndexStride ? "_Indices" : streamSuffix(s.Type);
             if (desc.GroupCount > 1)
             {
                 streamName += "_g";
@@ -791,6 +825,11 @@ GEMMETHODIMP CDevice12::CreateMeshData(
             vb.Size    = s.Size;
 
             CMeshData12::GroupResources &group = groups[s.Group];
+            if (s.IndexStride)
+            {
+                group.IndexBuffer = vb;
+                continue;
+            }
             switch (s.Type)
             {
             case Canvas::GfxVertexBufferType::Position:    group.PositionVB    = vb; break;
