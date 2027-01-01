@@ -36,6 +36,8 @@ add_library(CpkgTool STATIC
     Stages.h
     Expand.cpp
     Unpack.cpp
+    VertexOrder.cpp
+    VertexOrder.h
     pch.h
 )
 
