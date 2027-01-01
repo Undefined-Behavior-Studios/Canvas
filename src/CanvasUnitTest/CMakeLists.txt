@@ -33,6 +33,7 @@ add_executable(CanvasUnitTest
     CpkgImageTest.cpp
     CpkgProjectTest.cpp
     CpkgUnpackTest.cpp
+    CpkgVertexOrderTest.cpp
     D3D12ResourceUtilsTest.cpp
     FrameRecorder.h
     GpuTaskGraphTest.cpp

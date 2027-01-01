@@ -1217,7 +1217,8 @@ TEST_F(CpkgBuild, ImportsMeshesInCanvasSpace)
     };
 
     // The file's -Y, the direction its model faces, is Canvas's +X, and its +X, the model's left,
-    // is Canvas's +Y. Its polygon is triangulated, and its normals generated.
+    // is Canvas's +Y. Its polygon is triangulated, and its normals generated, and the two
+    // triangles share the vertices of their shared corners.
     RunResult result = build("");
     ASSERT_EQ(result.Err, "");
     {
@@ -1235,8 +1236,12 @@ TEST_F(CpkgBuild, ImportsMeshesInCanvasSpace)
         const std::span<const CpkgMeshDataGroup> groups = payload.Elements<CpkgMeshData>(mesh.Groups);
         ASSERT_EQ(groups.size(), 1u);
         EXPECT_EQ(groups[0].Material.Count, 0u);
-        EXPECT_EQ(groups[0].Positions.Count, 6u);
+        EXPECT_EQ(groups[0].Positions.Count, 4u);
         EXPECT_EQ(groups[0].UV0.Count, 0u);
+        const std::span<const uint32_t> indices = payload.Elements<CpkgMeshData>(groups[0].Indices);
+        ASSERT_EQ(indices.size(), 6u);
+        for (const uint32_t index : indices)
+            EXPECT_LT(index, 4u);
         for (const CpkgVertexNormal &normal : payload.Elements<CpkgMeshData>(groups[0].Normals))
         {
             EXPECT_NEAR(normal.XYZ[0], 1.0f, 1e-6f);

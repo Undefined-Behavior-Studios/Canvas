@@ -7,6 +7,7 @@
 //================================================================================================
 
 #include "Import.h"
+#include "VertexOrder.h"
 
 #include <ufbx.h>
 
@@ -34,6 +35,66 @@ Math::FloatVector3 ToVector(ufbx_vec3 v)
 Math::FloatQuaternion ToQuaternion(ufbx_quat q)
 {
     return { float(q.x), float(q.y), float(q.z), float(q.w) };
+}
+
+// Indexes group, whose streams hold one vertex per triangle corner: the corners with equal values
+// in every stream become one vertex, and the group's indices name each corner's vertex. The
+// triangles are then ordered for the GPU's reuse of shaded vertices, and the vertices in the
+// order the triangles first use them.
+void IndexCorners(SourceMeshGroup &group)
+{
+    // Each stream that holds floats, with its components per corner
+    std::vector<std::pair<SourceArray<float> *, size_t>> floatStreams = { { &group.Positions, 3 } };
+    for (auto [pStream, components] : { std::pair{ &group.Normals, size_t(3) }, std::pair{ &group.UV0, size_t(2) },
+                                        std::pair{ &group.Tangents, size_t(4) }, std::pair{ &group.BoneWeights, size_t(4) } })
+    {
+        if (*pStream)
+            floatStreams.emplace_back(&**pStream, components);
+    }
+    SourceArray<uint32_t> *pBoneIndices = group.BoneIndices ? &*group.BoneIndices : nullptr;
+
+    // A corner's key is the bits of its values in every stream
+    const size_t cornerCount = group.Positions.Values.size() / 3;
+    std::unordered_map<std::string, uint32_t> vertexOf;
+    vertexOf.reserve(cornerCount);
+    std::vector<uint32_t> indices(cornerCount);
+    std::vector<size_t> firstCorners;
+    std::string key;
+    for (size_t corner = 0; corner < cornerCount; ++corner)
+    {
+        key.clear();
+        for (auto [pStream, components] : floatStreams)
+            key.append(reinterpret_cast<const char *>(&pStream->Values[corner * components]), components * sizeof(float));
+        if (pBoneIndices)
+            key.append(reinterpret_cast<const char *>(&pBoneIndices->Values[corner * 4]), 4 * sizeof(uint32_t));
+        const auto [found, added] = vertexOf.try_emplace(key, uint32_t(firstCorners.size()));
+        if (added)
+            firstCorners.push_back(corner);
+        indices[corner] = found->second;
+    }
+
+    OrderTrianglesForVertexReuse(indices, firstCorners.size());
+    const std::vector<uint32_t> renumbered = OrderVerticesByFirstUse(indices, firstCorners.size());
+    std::vector<size_t> orderedCorners(firstCorners.size());
+    for (size_t v = 0; v < firstCorners.size(); ++v)
+        orderedCorners[renumbered[v]] = firstCorners[v];
+
+    // Keep each vertex's first corner
+    auto keep = [&](auto &values, size_t components)
+    {
+        std::remove_reference_t<decltype(values)> kept;
+        kept.reserve(orderedCorners.size() * components);
+        for (size_t corner : orderedCorners)
+            kept.insert(kept.end(), values.begin() + corner * components, values.begin() + (corner + 1) * components);
+        values = std::move(kept);
+    };
+    for (auto [pStream, components] : floatStreams)
+        keep(pStream->Values, components);
+    if (pBoneIndices)
+        keep(pBoneIndices->Values, 4);
+    SourceArray<uint32_t> &built = group.Indices.emplace();
+    built.Values = std::move(indices);
+    built.Where = group.Where;
 }
 
 struct SceneDeleter
@@ -681,6 +742,8 @@ private:
                     group.BoneWeights.reset();
                 }
             }
+            for (SourceMeshGroup &group : built.Groups)
+                IndexCorners(group);
             SourceNamed<SourceMesh> &asset = m_Builder.GetBundle().Meshes.emplace_back();
             asset.Name = builtName;
             asset.Value = std::move(built);
