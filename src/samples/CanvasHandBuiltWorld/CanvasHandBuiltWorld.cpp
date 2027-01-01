@@ -298,7 +298,7 @@ std::vector<uint8_t> MakeGrassImage(uint32_t size)
 struct VillageMaterials
 {
     Gem::TGemPtr<Canvas::XGfxTexture> pBrickTexture, pRoofTexture, pWoodTexture, pGrassTexture;
-    Gem::TGemPtr<Canvas::XGfxMaterial> pBrick, pRoof, pWood, pGlass, pGrass;
+    Gem::TGemPtr<Canvas::XGfxMaterial> pBrick, pRoof, pWood, pGlass, pGrass, pIron;
     Gem::TGemPtr<Canvas::XGfxMaterial> pDoorPaints[3];
 };
 
@@ -328,6 +328,7 @@ VillageMaterials CreateVillageMaterials(Canvas::XGfxDevice *pDevice)
     m.pWood = CreateMaterial(pDevice, m.pWoodTexture, white, 0.8f);
     m.pGlass = CreateMaterial(pDevice, nullptr, FloatVector4(0.95f, 0.80f, 0.45f, 1.0f), 0.1f);
     m.pGrass = CreateMaterial(pDevice, m.pGrassTexture, white, 1.0f);
+    m.pIron = CreateMaterial(pDevice, nullptr, FloatVector4(0.08f, 0.08f, 0.09f, 1.0f), 0.4f);
     m.pDoorPaints[0] = CreateMaterial(pDevice, m.pWoodTexture, FloatVector4(0.75f, 0.15f, 0.12f, 1.0f), 0.5f);
     m.pDoorPaints[1] = CreateMaterial(pDevice, m.pWoodTexture, FloatVector4(0.15f, 0.45f, 0.25f, 1.0f), 0.5f);
     m.pDoorPaints[2] = CreateMaterial(pDevice, m.pWoodTexture, FloatVector4(0.20f, 0.30f, 0.70f, 1.0f), 0.5f);
@@ -342,9 +343,10 @@ constexpr uint32_t kWallsWindowsGroup = 2;
 
 // The house model, in meters, its origin on the ground at the center of its footprint, its front
 // door facing +X: brick walls 6 deep, 8 wide, and 3 high, with a door and windows; a tiled gable
-// roof whose ridge runs along Y at 5 m; a chimney on the roof; and a light over the door.
+// roof whose ridge runs along Y at 5 m; a chimney on the roof; a light over the door; and a spot
+// on the ground, beside the path to the door, for a lamp post.
 //
-// Nodes: House (root), Walls, Roof, Chimney (on Roof), DoorLight
+// Nodes: House (root), Walls, Roof, Chimney (on Roof), DoorLight, LampSpot
 Gem::TGemPtr<Canvas::XModel> CreateHouseModel(Canvas::XEngine *pEngine, Canvas::XGfxDevice *pDevice, const VillageMaterials &m)
 {
     using Canvas::Math::FloatVector2;
@@ -409,7 +411,7 @@ Gem::TGemPtr<Canvas::XModel> CreateHouseModel(Canvas::XEngine *pEngine, Canvas::
     };
 
     // The model's tables
-    Canvas::ModelNodeDesc nodes[5];
+    Canvas::ModelNodeDesc nodes[6];
     nodes[0].Name = "House";
     nodes[1].Name = "Walls";
     nodes[1].ParentIndex = 0;
@@ -421,6 +423,9 @@ Gem::TGemPtr<Canvas::XModel> CreateHouseModel(Canvas::XEngine *pEngine, Canvas::
     nodes[4].Name = "DoorLight";
     nodes[4].ParentIndex = 0;
     nodes[4].LocalTransform.Translation = P(3.4f, 0.0f, 2.5f);
+    nodes[5].Name = "LampSpot";
+    nodes[5].ParentIndex = 0;
+    nodes[5].LocalTransform.Translation = P(5.5f, 1.5f, 0.0f);
 
     Canvas::ModelMeshDesc meshes[3];
     const char *meshNames[] = { "Walls", "Roof", "Chimney" };
@@ -450,7 +455,7 @@ Gem::TGemPtr<Canvas::XModel> CreateHouseModel(Canvas::XEngine *pEngine, Canvas::
     desc.ppMaterials = ppMaterials;
     desc.TextureCount = 3;
     desc.ppTextures = ppTextures;
-    desc.NodeCount = 5;
+    desc.NodeCount = 6;
     desc.pNodes = nodes;
     desc.MeshCount = 3;
     desc.pMeshes = meshes;
@@ -459,6 +464,69 @@ Gem::TGemPtr<Canvas::XModel> CreateHouseModel(Canvas::XEngine *pEngine, Canvas::
 
     Gem::TGemPtr<Canvas::XModel> pModel;
     Gem::ThrowGemError(pEngine->GetAssetLibrary()->CreateModel(desc, "House", &pModel));
+    return pModel;
+}
+
+// The lamp post model, in meters, its origin at the foot of the post: an iron post 3 m high on a
+// base, with a glass lantern under an iron cap at its top, and the lantern's light.
+//
+// Nodes: LampPost (root), Post, Lantern
+Gem::TGemPtr<Canvas::XModel> CreateLampPostModel(Canvas::XEngine *pEngine, Canvas::XGfxDevice *pDevice, const VillageMaterials &m)
+{
+    auto P = [](float x, float y, float z) { return FloatVector4(x, y, z, 1.0f); };
+
+    Samples::MeshBuilder iron, glass;
+    iron.AddBox(P(-0.15f, -0.15f, 0.0f), P(0.15f, 0.15f, 0.3f), 1.0f);
+    iron.AddBox(P(-0.05f, -0.05f, 0.3f), P(0.05f, 0.05f, 3.0f), 1.0f);
+    iron.AddBox(P(-0.25f, -0.25f, 3.45f), P(0.25f, 0.25f, 3.53f), 1.0f);
+    glass.AddBox(P(-0.18f, -0.18f, 3.0f), P(0.18f, 0.18f, 3.45f), 1.0f);
+
+    const Canvas::MeshDataGroupDesc groups[] = { iron.Group(m.pIron), glass.Group(m.pGlass) };
+    Canvas::MeshDataDesc meshDesc;
+    meshDesc.pGroups = groups;
+    meshDesc.GroupCount = 2;
+    meshDesc.pName = "LampPost";
+    Gem::TGemPtr<Canvas::XGfxMeshData> pMeshData;
+    Gem::ThrowGemError(pDevice->CreateMeshData(meshDesc, &pMeshData));
+
+    Canvas::ModelNodeDesc nodes[3];
+    nodes[0].Name = "LampPost";
+    nodes[1].Name = "Post";
+    nodes[1].ParentIndex = 0;
+    nodes[2].Name = "Lantern";
+    nodes[2].ParentIndex = 0;
+    nodes[2].LocalTransform.Translation = P(0.0f, 0.0f, 3.2f);
+
+    Canvas::ModelMeshDesc mesh;
+    mesh.Name = "Post";
+    mesh.NodeIndex = 1;
+    mesh.MeshDataIndex = 0;
+
+    Canvas::ModelLightDesc light;
+    light.Name = "Lantern";
+    light.NodeIndex = 2;
+    light.Light.Type = Canvas::LightType::Point;
+    light.Light.Color = FloatVector4(1.0f, 0.8f, 0.5f, 1.0f);
+    light.Light.Intensity = 3.0f;
+    light.Light.Range = 10.0f;
+    light.Light.AttenuationQuadratic = 1.0f / (0.25f * 10.0f * 10.0f);
+
+    Canvas::XGfxMeshData *ppMeshData[] = { pMeshData };
+    Canvas::XGfxMaterial *ppMaterials[] = { m.pIron, m.pGlass };
+    Canvas::ModelDesc desc;
+    desc.MeshDataCount = 1;
+    desc.ppMeshData = ppMeshData;
+    desc.MaterialCount = 2;
+    desc.ppMaterials = ppMaterials;
+    desc.NodeCount = 3;
+    desc.pNodes = nodes;
+    desc.MeshCount = 1;
+    desc.pMeshes = &mesh;
+    desc.LightCount = 1;
+    desc.pLights = &light;
+
+    Gem::TGemPtr<Canvas::XModel> pModel;
+    Gem::ThrowGemError(pEngine->GetAssetLibrary()->CreateModel(desc, "LampPost", &pModel));
     return pModel;
 }
 
@@ -503,6 +571,7 @@ class CApp
     Gem::TGemPtr<Canvas::XGfxTexture> m_pSkyCube;
     VillageMaterials m_Materials;
     Gem::TGemPtr<Canvas::XModel> m_pHouseModel;
+    Gem::TGemPtr<Canvas::XModel> m_pLampPostModel;
     std::vector<Gem::TGemPtr<Canvas::XWorldObject>> m_VillageObjects;
 
     // The free camera is a world object of its own, which the controls move by its root node
@@ -677,6 +746,7 @@ private:
         Canvas::XSceneGraph *pSceneGraph = m_pWorld->GetSceneGraph();
         m_Materials = CreateVillageMaterials(m_pDevice);
         m_pHouseModel = CreateHouseModel(m_pEngine, m_pDevice, m_Materials);
+        m_pLampPostModel = CreateLampPostModel(m_pEngine, m_pDevice, m_Materials);
 
         // The ground: one 200 m square of grass, its texture repeating every 4 m
         Samples::MeshBuilder ground;
@@ -714,7 +784,8 @@ private:
         Gem::ThrowGemError(pSky->EmplaceLight(ambient, 0, "SkyAmbient", nullptr));
         m_VillageObjects.push_back(pSky);
 
-        // Three houses, each front door facing the road and painted a color of its own
+        // Three houses, each front door facing the road and painted a color of its own, and a
+        // lamp post attached to each house's lamp spot, which carries it wherever the house goes
         struct Placement { const char *Name; float X, Y; FloatVector4 Facing; Canvas::XGfxMaterial *pDoorPaint; };
         const Placement houses[] = {
             { "House1",  0.0f, -12.0f, FloatVector4(0.0f,  1.0f, 0.0f, 0.0f), m_Materials.pDoorPaints[0] },
@@ -731,6 +802,15 @@ private:
             pHouse->SetNodeTransform(0, placement);
             Gem::ThrowGemError(FindMeshInstance(pHouse, "Walls")->SetMaterial(kWallsDoorGroup, house.pDoorPaint));
             m_VillageObjects.push_back(pHouse);
+
+            const std::string lampName = std::string(house.Name) + "Lamp";
+            Gem::TGemPtr<Canvas::XWorldObject> pLamp;
+            Gem::ThrowGemError(pSceneGraph->EmplaceWorldObject(m_pLampPostModel, lampName.c_str(), &pLamp));
+            const uint32_t lampSpot = pHouse->FindNode("LampSpot");
+            if (lampSpot == Canvas::InvalidIndex)
+                throw Gem::GemError(Gem::Result::NotFound);
+            Gem::ThrowGemError(pLamp->Attach(pHouse, lampSpot, false));
+            m_VillageObjects.push_back(pLamp);
         }
     }
 
