@@ -1,6 +1,9 @@
 # CanvasHandBuiltWorld - a world built entirely from public API calls
 cmake_minimum_required(VERSION 3.24)
 
+# The HUD draws its text in Inter
+include(${Canvas_SOURCE_DIR}/cmake/FetchFonts.cmake)
+
 add_executable(CanvasHandBuiltWorld WIN32
     CanvasHandBuiltWorld.cpp
     pch.h
@@ -61,3 +64,12 @@ install(TARGETS CanvasHandBuiltWorld
     RUNTIME DESTINATION ${CANVAS_INSTALL_DEST}/bin
 )
 install(FILES $<TARGET_PDB_FILE:CanvasHandBuiltWorld> DESTINATION ${CANVAS_INSTALL_DEST}/bin OPTIONAL)
+
+install(FILES "${CANVAS_FONT_INTER}" DESTINATION ${CANVAS_INSTALL_DEST}/bin/fonts)
+
+add_custom_command(TARGET CanvasHandBuiltWorld POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E make_directory "${CANVAS_RUNTIME_DIR}/fonts"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CANVAS_FONT_INTER}" "${CANVAS_RUNTIME_DIR}/fonts/"
+    COMMENT "Staging fonts to runtime directory (CanvasHandBuiltWorld)"
+    VERBATIM
+)
