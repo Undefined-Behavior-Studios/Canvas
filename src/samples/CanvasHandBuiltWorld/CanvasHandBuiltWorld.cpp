@@ -294,11 +294,12 @@ std::vector<uint8_t> MakeGrassImage(uint32_t size)
 }
 
 //------------------------------------------------------------------------------------------------
-// The village's materials and the textures they sample
+// The village's materials and the textures they sample.  Each door paint tints the wood.
 struct VillageMaterials
 {
     Gem::TGemPtr<Canvas::XGfxTexture> pBrickTexture, pRoofTexture, pWoodTexture, pGrassTexture;
     Gem::TGemPtr<Canvas::XGfxMaterial> pBrick, pRoof, pWood, pGlass, pGrass;
+    Gem::TGemPtr<Canvas::XGfxMaterial> pDoorPaints[3];
 };
 
 Gem::TGemPtr<Canvas::XGfxMaterial> CreateMaterial(
@@ -327,10 +328,18 @@ VillageMaterials CreateVillageMaterials(Canvas::XGfxDevice *pDevice)
     m.pWood = CreateMaterial(pDevice, m.pWoodTexture, white, 0.8f);
     m.pGlass = CreateMaterial(pDevice, nullptr, FloatVector4(0.95f, 0.80f, 0.45f, 1.0f), 0.1f);
     m.pGrass = CreateMaterial(pDevice, m.pGrassTexture, white, 1.0f);
+    m.pDoorPaints[0] = CreateMaterial(pDevice, m.pWoodTexture, FloatVector4(0.75f, 0.15f, 0.12f, 1.0f), 0.5f);
+    m.pDoorPaints[1] = CreateMaterial(pDevice, m.pWoodTexture, FloatVector4(0.15f, 0.45f, 0.25f, 1.0f), 0.5f);
+    m.pDoorPaints[2] = CreateMaterial(pDevice, m.pWoodTexture, FloatVector4(0.20f, 0.30f, 0.70f, 1.0f), 0.5f);
     return m;
 }
 
 //------------------------------------------------------------------------------------------------
+// The groups of the house's Walls mesh
+constexpr uint32_t kWallsBrickGroup = 0;
+constexpr uint32_t kWallsDoorGroup = 1;
+constexpr uint32_t kWallsWindowsGroup = 2;
+
 // The house model, in meters, its origin on the ground at the center of its footprint, its front
 // door facing +X: brick walls 6 deep, 8 wide, and 3 high, with a door and windows; a tiled gable
 // roof whose ridge runs along Y at 5 m; a chimney on the roof; and a light over the door.
@@ -377,7 +386,10 @@ Gem::TGemPtr<Canvas::XModel> CreateHouseModel(Canvas::XEngine *pEngine, Canvas::
     Samples::MeshBuilder chimney;
     chimney.AddBox(P(-0.4f, -0.4f, 0.0f), P(0.4f, 0.4f, 2.2f), 0.5f);
 
-    const Canvas::MeshDataGroupDesc wallGroups[] = { brick.Group(m.pBrick), door.Group(m.pWood), windows.Group(m.pGlass) };
+    Canvas::MeshDataGroupDesc wallGroups[3];
+    wallGroups[kWallsBrickGroup] = brick.Group(m.pBrick);
+    wallGroups[kWallsDoorGroup] = door.Group(m.pWood);
+    wallGroups[kWallsWindowsGroup] = windows.Group(m.pGlass);
     const Canvas::MeshDataGroupDesc roofGroups[] = { tiles.Group(m.pRoof), boards.Group(m.pWood) };
     const Canvas::MeshDataGroupDesc chimneyGroups[] = { chimney.Group(m.pBrick) };
     auto CreateMesh = [pDevice](const Canvas::MeshDataGroupDesc *pGroups, uint32_t count, const char *name)
@@ -448,6 +460,20 @@ Gem::TGemPtr<Canvas::XModel> CreateHouseModel(Canvas::XEngine *pEngine, Canvas::
     Gem::TGemPtr<Canvas::XModel> pModel;
     Gem::ThrowGemError(pEngine->GetAssetLibrary()->CreateModel(desc, "House", &pModel));
     return pModel;
+}
+
+// A weak pointer to the mesh instance of pObject named name; throws Gem::Result::NotFound when
+// it has none
+Canvas::XMeshInstance *FindMeshInstance(Canvas::XWorldObject *pObject, const char *name)
+{
+    for (uint32_t i = 0; i < pObject->GetElementCount(); ++i)
+    {
+        Canvas::XSceneElement *pElement = pObject->GetElement(i);
+        Gem::TGemPtr<Canvas::XMeshInstance> pMeshInstance;
+        if (std::strcmp(pElement->GetName(), name) == 0 && Succeeded(pElement->QueryInterface(&pMeshInstance)))
+            return pMeshInstance.Get();
+    }
+    throw Gem::GemError(Gem::Result::NotFound);
 }
 
 //------------------------------------------------------------------------------------------------
@@ -688,12 +714,12 @@ private:
         Gem::ThrowGemError(pSky->EmplaceLight(ambient, 0, "SkyAmbient", nullptr));
         m_VillageObjects.push_back(pSky);
 
-        // Three houses, each front door facing the road
-        struct Placement { const char *Name; float X, Y; FloatVector4 Facing; };
+        // Three houses, each front door facing the road and painted a color of its own
+        struct Placement { const char *Name; float X, Y; FloatVector4 Facing; Canvas::XGfxMaterial *pDoorPaint; };
         const Placement houses[] = {
-            { "House1",  0.0f, -12.0f, FloatVector4(0.0f,  1.0f, 0.0f, 0.0f) },
-            { "House2", 14.0f, -12.0f, FloatVector4(0.0f,  1.0f, 0.0f, 0.0f) },
-            { "House3",  7.0f,  12.0f, FloatVector4(0.0f, -1.0f, 0.0f, 0.0f) },
+            { "House1",  0.0f, -12.0f, FloatVector4(0.0f,  1.0f, 0.0f, 0.0f), m_Materials.pDoorPaints[0] },
+            { "House2", 14.0f, -12.0f, FloatVector4(0.0f,  1.0f, 0.0f, 0.0f), m_Materials.pDoorPaints[1] },
+            { "House3",  7.0f,  12.0f, FloatVector4(0.0f, -1.0f, 0.0f, 0.0f), m_Materials.pDoorPaints[2] },
         };
         for (const Placement &house : houses)
         {
@@ -703,6 +729,7 @@ private:
             placement.Translation = FloatVector4(house.X, house.Y, 0.0f, 1.0f);
             placement.Rotation = QuaternionLookingAlong(house.Facing, FloatVector4(0.0f, 0.0f, 1.0f, 0.0f));
             pHouse->SetNodeTransform(0, placement);
+            Gem::ThrowGemError(FindMeshInstance(pHouse, "Walls")->SetMaterial(kWallsDoorGroup, house.pDoorPaint));
             m_VillageObjects.push_back(pHouse);
         }
     }
