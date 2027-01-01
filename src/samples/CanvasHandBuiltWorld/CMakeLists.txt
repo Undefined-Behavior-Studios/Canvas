@@ -5,7 +5,9 @@ add_executable(CanvasHandBuiltWorld WIN32
     CanvasHandBuiltWorld.cpp
     pch.h
     targetver.h
+    ../Common/MeshBuilder.h
     ../Common/QLogAdapter.h
+    ../Common/TextureBuilder.h
 )
 
 set_target_properties(CanvasHandBuiltWorld PROPERTIES
