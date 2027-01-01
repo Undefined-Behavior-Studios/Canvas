@@ -384,17 +384,12 @@ TEST(CanvasInterfacesTest, WorldObjectNodes)
     ASSERT_TRUE(Succeeded(pScene->EmplaceWorldObject(nullptr, nullptr, &pArrow)));  // unnamed
     uint32_t tip = InvalidIndex;
     ASSERT_TRUE(Succeeded(pArrow->AppendNode(0, "Tip", up, &tip)));
-    Canvas::XWorldObject *pParent = pWindmill;
-    uint32_t parentNode = InvalidIndex;
-    pArrow->GetParent(&pParent, &parentNode);
-    EXPECT_EQ(nullptr, pParent);
-    EXPECT_EQ(0u, parentNode);
+    EXPECT_EQ(nullptr, pArrow->GetParent());
+    EXPECT_EQ(InvalidIndex, pArrow->GetParentNode());
     ASSERT_TRUE(Succeeded(pArrow->Attach(pWindmill, blade2, false)));
     EXPECT_TRUE(AlmostEqual(FloatVector4(10.0f, 0.0f, 6.0f, 1.0f), pArrow->GetNodeGlobalMatrix(tip)[3]));
-    pArrow->GetParent(&pParent, &parentNode);
-    EXPECT_EQ(pWindmill.Get(), pParent);
-    EXPECT_EQ(blade2, parentNode);
-    pArrow->GetParent(nullptr, nullptr);
+    EXPECT_EQ(pWindmill.Get(), pArrow->GetParent());
+    EXPECT_EQ(blade2, pArrow->GetParentNode());
 
     // Walking up from the arrow's tip: its nodes to node 0, then the world object it is attached
     // to, until the top level
@@ -409,7 +404,10 @@ TEST(CanvasInterfacesTest, WorldObjectNodes)
         if (parent != InvalidIndex)
             at = parent;
         else
-            pAt->GetParent(&pAt, &at);
+        {
+            at = pAt->GetParentNode();
+            pAt = pAt->GetParent();
+        }
     }
     EXPECT_EQ(std::vector<std::string>({ "Tip", "", "Blade2", "Shaft", "Windmill" }), path);
 
@@ -479,10 +477,8 @@ TEST(CanvasInterfacesTest, WorldObjectTopLevelAndAttached)
     EXPECT_EQ(1u, pRules->GetNodeCount());
     EXPECT_STREQ("Rules", pRules->GetNodeName(0));
     EXPECT_EQ(0u, pRules->GetElementCount());
-    Canvas::XWorldObject *pParent = pRules;
-    uint32_t parentNode = InvalidIndex;
-    pRules->GetParent(&pParent, &parentNode);
-    EXPECT_EQ(nullptr, pParent);
+    EXPECT_EQ(nullptr, pRules->GetParent());
+    EXPECT_EQ(InvalidIndex, pRules->GetParentNode());
     EXPECT_EQ(pWorld->GetSceneGraph(), pRules->GetSceneGraph());
 
     // The app builds on the nodes of a world object at the top level, and attaches it to a node
@@ -497,9 +493,8 @@ TEST(CanvasInterfacesTest, WorldObjectTopLevelAndAttached)
     Gem::TGemPtr<Canvas::XWorldObject> pLauncher;
     EmplaceObject(pWorld, "Launcher", nullptr, 0, pLauncher);
     ASSERT_TRUE(Succeeded(pProjectile->Attach(pLauncher, 0, false)));
-    pProjectile->GetParent(&pParent, &parentNode);
-    EXPECT_EQ(pLauncher.Get(), pParent);
-    EXPECT_EQ(0u, parentNode);
+    EXPECT_EQ(pLauncher.Get(), pProjectile->GetParent());
+    EXPECT_EQ(0u, pProjectile->GetParentNode());
     EXPECT_EQ(2u, pProjectile->GetNodeCount());
     EXPECT_TRUE(Succeeded(pWorld->Update(0.016f)));
 }
@@ -521,12 +516,10 @@ TEST(CanvasInterfacesTest, WorldObjectEmplaceErrors)
     Gem::TGemPtr<Canvas::XWorldObject> pObject;
     ASSERT_TRUE(Succeeded(pWorld->GetSceneGraph()->EmplaceWorldObject(nullptr, "Object", &pObject)));
     EXPECT_EQ(pWorld->GetSceneGraph(), pObject->GetSceneGraph());
-    Canvas::XWorldObject *pParent = pObject;
-    uint32_t parentNode = InvalidIndex;
-    auto parentOf = [&]() { pObject->GetParent(&pParent, &parentNode); return pParent; };
-    EXPECT_EQ(nullptr, parentOf());
+    EXPECT_EQ(nullptr, pObject->GetParent());
     pObject->Detach(false);
-    EXPECT_EQ(nullptr, parentOf());
+    EXPECT_EQ(nullptr, pObject->GetParent());
+    EXPECT_EQ(InvalidIndex, pObject->GetParentNode());
 
     // Another world takes nothing of a world object it did not make
     EXPECT_EQ(Gem::Result::NotFound, pOtherWorld->GetSceneGraph()->RemoveWorldObject(pObject));
@@ -546,16 +539,16 @@ TEST(CanvasInterfacesTest, WorldObjectEmplaceErrors)
     // A world object is attached to a node of another world object of its own world
     EmplaceObject(pOtherWorld, "Other", nullptr, 0, pOther);
     EXPECT_EQ(Gem::Result::InvalidArg, pObject->Attach(pOther, 0, false));
-    EXPECT_EQ(nullptr, parentOf());
+    EXPECT_EQ(nullptr, pObject->GetParent());
     EXPECT_EQ(Gem::Result::BadPointer, pObject->Attach(nullptr, 0, false));
     EXPECT_EQ(Gem::Result::InvalidArg, pObject->Attach(pObject, 0, false));
     EmplaceObject(pWorld, "Holder", nullptr, 0, pHolder);
     EXPECT_EQ(Gem::Result::InvalidArg, pObject->Attach(pHolder, 1, false));
-    EXPECT_EQ(nullptr, parentOf());
+    EXPECT_EQ(nullptr, pObject->GetParent());
     EXPECT_TRUE(Succeeded(pObject->Attach(pHolder, 0, false)));
-    EXPECT_EQ(pHolder.Get(), parentOf());
+    EXPECT_EQ(pHolder.Get(), pObject->GetParent());
     pObject->Detach(false);
-    EXPECT_EQ(nullptr, parentOf());
+    EXPECT_EQ(nullptr, pObject->GetParent());
 }
 
 // Destroying a world deletes its world objects, queued or not, and their nodes, and raises no
@@ -624,9 +617,7 @@ TEST(CanvasInterfacesTest, WorldObjectRemoval)
     EXPECT_EQ(pLevel->GetSceneGraph(), pHero->GetSceneGraph());
     EXPECT_STREQ("Hero", pHero->GetUniqueName());
     EXPECT_EQ(pHero, pLevel->GetSceneGraph()->FindObject("Hero"));
-    Canvas::XWorldObject *pParent = pHero;
-    pHero->GetParent(&pParent, nullptr);
-    EXPECT_EQ(nullptr, pParent);
+    EXPECT_EQ(nullptr, pHero->GetParent());
     EXPECT_EQ(pHero, pLight->GetWorldObject());
     EXPECT_TRUE(Succeeded(pLevel->GetSceneGraph()->RemoveWorldObject(pHero)));
     EXPECT_EQ(Gem::Result::NotFound, pNextLevel->GetSceneGraph()->SetUniqueName(pHero, "Hero"));
@@ -2126,9 +2117,7 @@ TEST(CanvasInterfacesTest, ModelAuthoringAndInstantiation)
     EXPECT_EQ(pInstance->GetAnimationController(), nullptr); // no clips in the model
 
     // The instance root is at the top level
-    Canvas::XWorldObject *pParent = pInstance;
-    pInstance->GetParent(&pParent, nullptr);
-    EXPECT_EQ(nullptr, pParent);
+    EXPECT_EQ(nullptr, pInstance->GetParent());
 
     // Node 0 is the instance root, and model node i is node i + 1: NodeA and NodeB under the
     // instance root, NodeC under NodeB
@@ -2327,9 +2316,7 @@ TEST(CanvasInterfacesTest, ModelInstantiateTopLevel)
     ASSERT_TRUE(Succeeded(pWorld->GetSceneGraph()->EmplaceWorldObject(pModel, "Named", &pNamed)));
     EXPECT_STREQ("TestModel", pInstance->GetName());
     EXPECT_STREQ("Named", pNamed->GetName());
-    Canvas::XWorldObject *pParent = pInstance;
-    pInstance->GetParent(&pParent, nullptr);
-    EXPECT_EQ(nullptr, pParent);
+    EXPECT_EQ(nullptr, pInstance->GetParent());
     EXPECT_STREQ("TestModel", pInstance->GetNodeName(0));
     EXPECT_STREQ("Named", pNamed->GetNodeName(0));
     EXPECT_EQ(2u, pInstance->GetNodeCount());
@@ -2340,10 +2327,8 @@ TEST(CanvasInterfacesTest, ModelInstantiateTopLevel)
     Gem::TGemPtr<XWorldObject> pStage;
     EmplaceObject(pWorld, "Stage", nullptr, 0, pStage);
     EXPECT_TRUE(Succeeded(pInstance->Attach(pStage, 0, false)));
-    uint32_t parentNode = InvalidIndex;
-    pInstance->GetParent(&pParent, &parentNode);
-    EXPECT_EQ(pStage.Get(), pParent);
-    EXPECT_EQ(0u, parentNode);
+    EXPECT_EQ(pStage.Get(), pInstance->GetParent());
+    EXPECT_EQ(0u, pInstance->GetParentNode());
 }
 
 // A skeleton's bones are nodes of the instance, and a socket is a node under a bone, so posing a
@@ -2746,10 +2731,7 @@ void MakeObject(Canvas::XWorld *pWorld, Canvas::XWorldObject *pParent, uint32_t 
 // Whether pObject is attached to node of pParent, or at the top level when pParent is nullptr.
 bool IsAttachedTo(Canvas::XWorldObject *pObject, Canvas::XWorldObject *pParent, uint32_t node)
 {
-    Canvas::XWorldObject *pAt = nullptr;
-    uint32_t at = InvalidIndex;
-    pObject->GetParent(&pAt, &at);
-    return pAt == pParent && at == (pParent ? node : 0);
+    return pObject->GetParent() == pParent && pObject->GetParentNode() == (pParent ? node : InvalidIndex);
 }
 
 // The elevator example from the spec: an elevator carries a car on its platform node, and the car

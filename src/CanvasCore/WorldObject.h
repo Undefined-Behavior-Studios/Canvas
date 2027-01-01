@@ -53,7 +53,7 @@ class CWorldObject :
     // that changed that node when this one last composed; and the world objects attached to this
     // one's nodes, in the order they were attached.  All weak: the scene graph retains them.
     CWorldObject *m_pParentObject = nullptr;
-    uint32_t m_ParentNode = 0;
+    uint32_t m_ParentNode = InvalidIndex;
     uint64_t m_ParentComposedAt = UINT64_MAX;
     std::vector<CWorldObject *> m_AttachedObjects;
 
@@ -137,10 +137,9 @@ public:
     // order they were made.  Called by the scene graph for each of its active world objects.
     Gem::Result Update(float dtime);
 
-    // The world object this one is attached to and the node it is attached to: nullptr and 0 at
-    // the top level.  The world objects attached to this one's nodes.
+    // The world object this one is attached to: nullptr at the top level.  The world objects
+    // attached to this one's nodes.
     CWorldObject *GetParentObject() const { return m_pParentObject; }
-    uint32_t GetParentNode() const { return m_ParentNode; }
     const std::vector<CWorldObject *> &GetAttachedObjects() const { return m_AttachedObjects; }
 
     // Attaches the object to node node of pParent, or to the top level when pParent is nullptr,
@@ -203,7 +202,8 @@ public: // XWorldObject methods
     GEMMETHOD_(XAnimationController *, GetAnimationController)() final { return m_pAnimationController.Get(); }
     GEMMETHOD(Attach)(_In_ XWorldObject *pObject, uint32_t node, bool keepWorldTransform) final;
     GEMMETHOD_(void, Detach)(bool keepWorldTransform) final;
-    GEMMETHOD_(void, GetParent)(_Out_opt_ XWorldObject **ppObject, _Out_opt_ uint32_t *pNode) final;
+    GEMMETHOD_(XWorldObject *, GetParent)() final { return m_pParentObject; }
+    GEMMETHOD_(uint32_t, GetParentNode)() final { return m_ParentNode; }
     GEMMETHOD_(const char *, GetUniqueName)() final { return m_pUniqueName ? m_pUniqueName->c_str() : nullptr; }
 };
 

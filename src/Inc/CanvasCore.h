@@ -967,7 +967,7 @@ XGameSession : public XObject
 struct
 XWorldObject : public XObject
 {
-    GEM_INTERFACE_DECLARE(XWorldObject, 0x2A5A5008241F9A7C);
+    GEM_INTERFACE_DECLARE(XWorldObject, 0x722246BAEBBF0F8D);
 
     // Returns a weak pointer to the scene graph the world object is in.
     GEMMETHOD_(XSceneGraph *, GetSceneGraph)() = 0;
@@ -1030,10 +1030,10 @@ XWorldObject : public XObject
     // its nodes move with it.
     GEMMETHOD_(void, Detach)(bool keepWorldTransform) = 0;
 
-    // Sets *ppObject to a weak pointer to the world object this one is attached to, and *pNode
-    // to the index of the node it is attached to, its root node's parent; nullptr and 0 at the
-    // top level.  Either pointer may be nullptr.
-    GEMMETHOD_(void, GetParent)(_Out_opt_ XWorldObject **ppObject, _Out_opt_ uint32_t *pNode) = 0;
+    // Returns a weak pointer to the world object this one is attached to, and the index of the
+    // node it is attached to, its root node's parent; nullptr and InvalidIndex at the top level.
+    GEMMETHOD_(XWorldObject *, GetParent)() = 0;
+    GEMMETHOD_(uint32_t, GetParentNode)() = 0;
 
     GEMMETHOD_(const char *, GetUniqueName)() = 0;
 };

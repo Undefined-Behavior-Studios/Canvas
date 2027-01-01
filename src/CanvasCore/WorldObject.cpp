@@ -59,7 +59,7 @@ void CWorldObject::Delete()
     for (CWorldObject *pAttached : m_AttachedObjects)
     {
         pAttached->m_pParentObject = nullptr;
-        pAttached->m_ParentNode = 0;
+        pAttached->m_ParentNode = InvalidIndex;
         pAttached->m_ParentComposedAt = UINT64_MAX;
         pAttached->MarkDirty(0);
     }
@@ -120,7 +120,7 @@ void CWorldObject::AttachTo(CWorldObject *pParent, uint32_t node)
     }
 
     m_pParentObject = pParent;
-    m_ParentNode = pParent ? node : 0;
+    m_ParentNode = pParent ? node : InvalidIndex;
     m_ParentComposedAt = UINT64_MAX;
     if (!m_NodeDirty.empty())
         MarkDirty(0);
@@ -428,15 +428,6 @@ GEMMETHODIMP CWorldObject::Attach(XWorldObject *pObject, uint32_t node, bool kee
 GEMMETHODIMP_(void) CWorldObject::Detach(bool keepWorldTransform)
 {
     m_pSceneGraph->DetachObject(this, keepWorldTransform);
-}
-
-//------------------------------------------------------------------------------------------------
-GEMMETHODIMP_(void) CWorldObject::GetParent(XWorldObject **ppObject, uint32_t *pNode)
-{
-    if (ppObject)
-        *ppObject = m_pParentObject;
-    if (pNode)
-        *pNode = m_ParentNode;
 }
 
 //------------------------------------------------------------------------------------------------
