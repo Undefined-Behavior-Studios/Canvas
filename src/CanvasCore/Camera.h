@@ -28,6 +28,7 @@ class CCamera :
 public:
     BEGIN_GEM_INTERFACE_MAP()
         GEM_INTERFACE_ENTRY(XObject)
+        GEM_INTERFACE_ENTRY(XSceneElement)
         GEM_INTERFACE_ENTRY(XCamera)
     END_GEM_INTERFACE_MAP()
 
