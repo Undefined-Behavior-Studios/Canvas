@@ -125,6 +125,14 @@ XSceneElement *GetElement(uint32_t index);
 
 The scene elements on the world object's nodes, in the order they were made. `GetElement` returns a weak pointer to element `index`, or `nullptr` when `index` is not less than `GetElementCount`.
 
+### FindElement
+
+```cpp
+XSceneElement *FindElement(const char *name);
+```
+
+Returns a weak pointer to the first of the world object's scene elements, in the order they were made, whose name is `name`, compared exactly, or `nullptr` when there is none or `name` is `nullptr`. It searches this world object's elements alone, not those of the world objects attached to it. The caller queries the element for its interface, such as `XCamera`.
+
 ## Animation
 
 ### GetAnimationController

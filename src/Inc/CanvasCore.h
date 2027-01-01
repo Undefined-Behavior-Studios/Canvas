@@ -967,7 +967,7 @@ XGameSession : public XObject
 struct
 XWorldObject : public XObject
 {
-    GEM_INTERFACE_DECLARE(XWorldObject, 0x722246BAEBBF0F8D);
+    GEM_INTERFACE_DECLARE(XWorldObject, 0xF05E6FD259C24E24);
 
     // Returns a weak pointer to the scene graph the world object is in.
     GEMMETHOD_(XSceneGraph *, GetSceneGraph)() = 0;
@@ -1007,9 +1007,12 @@ XWorldObject : public XObject
     // when pElement is not on one of the world object's nodes.
     GEMMETHOD(RemoveSceneElement)(_In_ XSceneElement *pElement) = 0;
 
-    // The scene elements on the world object's nodes, in the order they were made.
+    // The scene elements on the world object's nodes, in the order they were made.  FindElement
+    // returns a weak pointer to the first of them named name, or nullptr when there is none or
+    // name is nullptr.
     GEMMETHOD_(uint32_t, GetElementCount)() = 0;
     GEMMETHOD_(XSceneElement *, GetElement)(uint32_t index) = 0;
+    GEMMETHOD_(XSceneElement *, FindElement)(_In_opt_z_ const char *name) = 0;
 
     // Returns a weak pointer to the world object's animation controller, which instantiation
     // makes when its model has animation clips, or nullptr.  Using the controller after the

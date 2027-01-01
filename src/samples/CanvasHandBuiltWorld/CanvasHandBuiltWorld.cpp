@@ -860,19 +860,18 @@ struct Region
     bool Failed = false;
 };
 
-// A weak pointer to the scene element of pObject named name that is a TElement, such as a mesh
-// instance or a camera; throws Gem::Result::NotFound when it has none
+// A weak pointer to the scene element of pObject named name, as a TElement, such as a mesh
+// instance or a camera; throws Gem::Result::NotFound when it has none, and NoInterface when it
+// is not a TElement
 template<class TElement>
 TElement *FindElement(Canvas::XWorldObject *pObject, const char *name)
 {
-    for (uint32_t i = 0; i < pObject->GetElementCount(); ++i)
-    {
-        Canvas::XSceneElement *pElement = pObject->GetElement(i);
-        Gem::TGemPtr<TElement> pFound;
-        if (std::strcmp(pElement->GetName(), name) == 0 && Succeeded(pElement->QueryInterface(&pFound)))
-            return pFound.Get();
-    }
-    throw Gem::GemError(Gem::Result::NotFound);
+    Canvas::XSceneElement *pElement = pObject->FindElement(name);
+    if (!pElement)
+        throw Gem::GemError(Gem::Result::NotFound);
+    Gem::TGemPtr<TElement> pFound;
+    Gem::ThrowGemError(pElement->QueryInterface(&pFound));
+    return pFound.Get();
 }
 
 //------------------------------------------------------------------------------------------------

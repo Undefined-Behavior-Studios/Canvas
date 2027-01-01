@@ -199,6 +199,7 @@ public: // XWorldObject methods
     GEMMETHOD(RemoveSceneElement)(_In_ XSceneElement *pElement) final;
     GEMMETHOD_(uint32_t, GetElementCount)() final { return static_cast<uint32_t>(m_Elements.size()); }
     GEMMETHOD_(XSceneElement *, GetElement)(uint32_t index) final;
+    GEMMETHOD_(XSceneElement *, FindElement)(_In_opt_z_ const char *name) final;
     GEMMETHOD_(XAnimationController *, GetAnimationController)() final { return m_pAnimationController.Get(); }
     GEMMETHOD(Attach)(_In_ XWorldObject *pObject, uint32_t node, bool keepWorldTransform) final;
     GEMMETHOD_(void, Detach)(bool keepWorldTransform) final;
