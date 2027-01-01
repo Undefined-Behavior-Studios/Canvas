@@ -349,6 +349,7 @@ namespace
                 p.Count("Tangents", group.Tangents);
                 p.Count("BoneIndices", group.BoneIndices);
                 p.Count("BoneWeights", group.BoneWeights);
+                p.Count("Indices", group.Indices);
             });
             p.Strings("Bones", h.Bones);
             p.Elements("BindPoses", h.BindPoses, [&p](const CpkgTransform &pose)
@@ -465,6 +466,7 @@ namespace
             p.Elements("MeshInstances", h.MeshInstances, [&p](const CpkgModelMeshInstance &instance)
             {
                 p.String("MeshData", instance.MeshData);
+                p.Strings("Materials", instance.Materials);
                 p.Field("NodeIndex", int64_t(instance.NodeIndex));
             });
             p.Elements("MeshFields", h.MeshFields, [&p](const CpkgMeshField &field)

@@ -501,11 +501,46 @@ private:
                 CheckBoneWeights(*group.BoneWeights);
             if (skinned && group.BoneIndices && group.BoneWeights)
                 CheckBoneIndices(*group.BoneIndices, *group.BoneWeights, mesh.Bones.size());
+            CheckIndices(mesh, group, vertexCount);
         }
         CheckBones(mesh);
 
         if (mesh.BoundsForm == SourceBoundsForm::Declared)
             CheckBounds(mesh.Bounds);
+    }
+
+    // A group's primitives are whole runs of its indices, or of its vertices without indices, and
+    // each of its indices, of which it has at least one, names a vertex of the group.
+    void CheckIndices(const SourceMesh &mesh, const SourceMeshGroup &group, size_t vertexCount)
+    {
+        const bool patches = mesh.Topology == Canvas::CpkgPrimitiveTopology::PatchList4CP;
+        const size_t run = patches ? 4 : 3;
+        const std::string primitives = patches ? "patches" : "triangles";
+        if (group.Indices)
+        {
+            const std::vector<uint32_t> &indices = group.Indices->Values;
+            if (indices.empty())
+                Error(group.Indices->Where, "expected at least one index");
+            else if (indices.size() % run != 0)
+            {
+                Error(group.Indices->Where, "expected whole " + primitives + " of " + std::to_string(run)
+                    + " indices; found " + Plural(indices.size(), "index", "indices"));
+            }
+            for (size_t i = 0; i < indices.size(); ++i)
+            {
+                if (indices[i] >= vertexCount)
+                {
+                    Error(group.Indices->Where, "index " + std::to_string(i) + " names vertex " + std::to_string(indices[i])
+                        + ", and the group has " + Plural(vertexCount, "vertex", "vertices"));
+                    break;
+                }
+            }
+        }
+        else if (vertexCount % run != 0)
+        {
+            Error(group.Positions.Where, "expected whole " + primitives + " of " + std::to_string(run)
+                + " vertices, or \"indices\"; found " + Plural(vertexCount, "vertex", "vertices"));
+        }
     }
 
     // Reports the first vertex whose bone weights are not each at least 0, with a sum of at most 1
@@ -770,10 +805,24 @@ private:
         // The bones of a mesh in this package each name a node of the bundle; the loader checks
         // those of a mesh in another package.
         const AssetTarget mesh = CheckAssetPath(bundle, instance.Mesh, AssetType::MeshData);
+        for (const std::optional<SourceString> &material : instance.Materials)
+        {
+            if (material)
+                CheckAssetPath(bundle, *material, AssetType::Material);
+        }
         if (mesh.State != AssetTarget::Kind::Asset)
             return;
-        for (const SourceString &bone : mesh.pBundle->Meshes[mesh.Index].Value.Bones)
+        const SourceMesh &source = mesh.pBundle->Meshes[mesh.Index].Value;
+        for (const SourceString &bone : source.Bones)
             CheckBoundNode(layout, bone, instance.Mesh.Where, true);
+
+        // At most one material per group of a mesh in this package; the loader checks those of
+        // a mesh in another package
+        if (instance.Materials.size() > source.Groups.size())
+        {
+            Error(instance.MaterialsWhere, "expected at most " + Plural(source.Groups.size(), "material", "materials")
+                + ", one per group of the mesh; found " + std::to_string(instance.Materials.size()));
+        }
     }
 
     // The node of the bundle named by name, a bone of a mesh, or else the node of an

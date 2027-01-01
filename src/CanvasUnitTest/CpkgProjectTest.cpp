@@ -164,7 +164,7 @@ TEST_F(CpkgProject, ChecksPathsIntoOtherPackages)
     "E": { "textures": { "albedo": "Vendor/Wood/Oak" } },
     "F": { "textures": { "albedo": "Vendor/Wood/Pine" } } },
     "skyboxes": { "Sky": { "image": "Textures/Metals/Brass" } },
-    "meshes": { "M": { "groups": [ { "material": "Vendor/Wood/Oak", "positions": [0, 0, 0], "normals": [0, 0, 1] } ] } } },
+    "meshes": { "M": { "groups": [ { "material": "Vendor/Wood/Oak", "positions": [0, 0, 0], "normals": [0, 0, 1], "indices": [0, 0, 0] } ] } } },
   { "name": "Town", "world": { "regions": [ { "region": "Vendor/Yard", "bounds": { "min": [0, 0, 0], "max": [1, 1, 1] } } ] },
     "placements": [ { "bundle": "Vendor/Props" }, { "bundle": "Vendor/Shed" } ] }
 ] }

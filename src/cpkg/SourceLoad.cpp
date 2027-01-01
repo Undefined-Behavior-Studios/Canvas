@@ -1217,7 +1217,7 @@ private:
         {
             SourceMeshGroup &group = pMesh->Groups.emplace_back();
             group.Where = At(entry, entryPointer);
-            if (!ExpectObject(entry, entryPointer, { "material", "positions", "normals", "uv0", "tangents", "boneIndices", "boneWeights" }, { "positions" }))
+            if (!ExpectObject(entry, entryPointer, { "material", "positions", "normals", "uv0", "tangents", "boneIndices", "boneWeights", "indices" }, { "positions" }))
                 return;
             ReadOptionalString(entry, "material", entryPointer, &CSourceLoader::ReadAssetPath, &group.Material);
             ReadRequiredArray(entry, "positions", entryPointer, 3, &group.Positions);
@@ -1226,6 +1226,7 @@ private:
             ReadOptionalArray(entry, "tangents", entryPointer, 4, &group.Tangents);
             ReadOptionalArray(entry, "boneIndices", entryPointer, 4, &group.BoneIndices);
             ReadOptionalArray(entry, "boneWeights", entryPointer, 4, &group.BoneWeights);
+            ReadOptionalArray(entry, "indices", entryPointer, 1, &group.Indices);
         });
 
         ReadRequiredList(value, "bones", pointer, "bone", [&](const Json &entry, const std::string &entryPointer)
@@ -1332,9 +1333,19 @@ private:
         {
             SourceMeshInstance &instance = pAttachments->MeshInstances.emplace_back();
             instance.Where = At(entry, entryPointer);
-            if (!ExpectObject(entry, entryPointer, { "mesh" }, { "mesh" }))
+            if (!ExpectObject(entry, entryPointer, { "mesh", "materials" }, { "mesh" }))
                 return;
             ReadRequiredString(entry, "mesh", entryPointer, &CSourceLoader::ReadAssetPath, &instance.Mesh);
+
+            // Each group's material, or null for the group's own
+            if (const Json *pMaterials = Member(entry, "materials"))
+                instance.MaterialsWhere = At(*pMaterials, Child(entryPointer, "materials"));
+            ReadOptionalList(entry, "materials", entryPointer, [&](const Json &material, const std::string &materialPointer)
+            {
+                std::optional<SourceString> &path = instance.Materials.emplace_back();
+                if (!material.is_null() && !ReadAssetPath(material, materialPointer, &path.emplace()))
+                    path.reset();
+            });
         });
 
         ReadOptionalList(object, "meshFields", pointer, [&](const Json &entry, const std::string &entryPointer)

@@ -194,6 +194,7 @@ struct SourceMeshGroup
     std::optional<SourceArray<float>> Tangents;         // 4 per vertex
     std::optional<SourceArray<uint32_t>> BoneIndices;   // 4 per vertex
     std::optional<SourceArray<float>> BoneWeights;      // 4 per vertex
+    std::optional<SourceArray<uint32_t>> Indices;       // each names a vertex of the group
     SourceLocation Where;
 };
 
@@ -250,6 +251,8 @@ struct SourceSkybox
 struct SourceMeshInstance
 {
     SourceString Mesh;
+    std::vector<std::optional<SourceString>> Materials; // per group; empty = the group's own
+    SourceLocation MaterialsWhere;                      // when written
     SourceLocation Where;
 };
 

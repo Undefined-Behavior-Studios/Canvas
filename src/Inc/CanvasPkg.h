@@ -232,9 +232,10 @@ struct CpkgWorldSettingsData
 
 struct CpkgModelMeshInstance
 {
-    CpkgSpan<char>  MeshData;        // asset path to a MeshData; required; a skinned mesh's bones bind to this bundle's nodes by name
-    int32_t         NodeIndex = -1;  // the node this mesh instance attaches to; required
-    uint32_t        Padding   = 0;
+    CpkgSpan<char>            MeshData;        // asset path to a MeshData; required; a skinned mesh's bones bind to this bundle's nodes by name
+    CpkgSpan<CpkgSpan<char>>  Materials;       // per group, an asset path to a Material; empty = the group's own
+    int32_t                   NodeIndex = -1;  // the node this mesh instance attaches to; required
+    uint32_t                  Padding   = 0;
 };
 
 struct CpkgMeshField
@@ -266,13 +267,14 @@ struct CpkgVertexBoneWeights { float    Weight[4]; };
 // One material partition of a mesh. The vertex count is Positions.Count.
 struct CpkgMeshDataGroup
 {
-    CpkgSpan<char>                  Material;            // asset path to a Material; empty = none
+    CpkgSpan<char>                  Material;            // asset path to a Material; the group's default; empty = none
     CpkgSpan<CpkgVertexPosition>    Positions;           // required by every topology
     CpkgSpan<CpkgVertexNormal>      Normals;             // required by every topology
     CpkgSpan<CpkgVertexUV>          UV0;                 // required by PatchList4CP, optional otherwise
     CpkgSpan<CpkgVertexTangent>     Tangents;            // optional
     CpkgSpan<CpkgVertexBoneIndices> BoneIndices;         // optional; indices into the mesh's Bones
     CpkgSpan<CpkgVertexBoneWeights> BoneWeights;         // optional
+    CpkgSpan<uint32_t>              Indices;             // optional; empty = the vertices in order
 };
 
 struct CpkgMeshData
@@ -523,7 +525,7 @@ CPKG_ASSERT_ON_DISK(CpkgWorldSettingsData,
     &CpkgWorldSettingsData::DefaultSkybox, &CpkgWorldSettingsData::BackgroundColor,
     &CpkgWorldSettingsData::Padding);
 CPKG_ASSERT_ON_DISK(CpkgModelMeshInstance,
-    &CpkgModelMeshInstance::MeshData, &CpkgModelMeshInstance::NodeIndex,
+    &CpkgModelMeshInstance::MeshData, &CpkgModelMeshInstance::Materials, &CpkgModelMeshInstance::NodeIndex,
     &CpkgModelMeshInstance::Padding);
 CPKG_ASSERT_ON_DISK(CpkgMeshField,
     &CpkgMeshField::Name, &CpkgMeshField::MeshData, &CpkgMeshField::Transforms,
@@ -537,7 +539,7 @@ CPKG_ASSERT_ON_DISK(CpkgVertexBoneWeights, &CpkgVertexBoneWeights::Weight);
 CPKG_ASSERT_ON_DISK(CpkgMeshDataGroup,
     &CpkgMeshDataGroup::Material, &CpkgMeshDataGroup::Positions, &CpkgMeshDataGroup::Normals,
     &CpkgMeshDataGroup::UV0, &CpkgMeshDataGroup::Tangents, &CpkgMeshDataGroup::BoneIndices,
-    &CpkgMeshDataGroup::BoneWeights);
+    &CpkgMeshDataGroup::BoneWeights, &CpkgMeshDataGroup::Indices);
 CPKG_ASSERT_ON_DISK(CpkgMeshData,
     &CpkgMeshData::Groups, &CpkgMeshData::Bones, &CpkgMeshData::BindPoses, &CpkgMeshData::LocalBounds,
     &CpkgMeshData::Topology, &CpkgMeshData::Padding);

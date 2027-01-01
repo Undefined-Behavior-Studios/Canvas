@@ -144,9 +144,11 @@ private:
 //------------------------------------------------------------------------------------------------
 TEST_F(CpkgUnpack, WritesSourceThatBuildsThePackage)
 {
-    // 100 vertices and 100 keys: more than 256 numbers, so they go to binary array files.
+    // 100 vertices, 300 indices, and 100 keys: more than 256 numbers, so they go to binary array
+    // files.
     const std::string positions = NumberList(300, [](size_t i) { return std::to_string(i % 3 == 0 ? i / 3 : 0); });
     const std::string normals = NumberList(300, [](size_t i) { return std::string(i % 3 == 2 ? "1" : "0"); });
+    const std::string indices = NumberList(300, [](size_t i) { return std::to_string(i % 100); });
     const std::string times = NumberList(100, [](size_t i) { return std::to_string(i) + ".5"; });
     const std::string values = NumberList(300, [](size_t i) { return std::to_string(i) + ".25"; });
 
@@ -163,15 +165,15 @@ TEST_F(CpkgUnpack, WritesSourceThatBuildsThePackage)
       },
       "meshes": {
         "Big": { "bounds": { "min": [-1, -1, -1], "max": [1, 1, 1] }, "groups": [ { "material": "Brass", "positions": [)" + positions
-        + R"(], "normals": [)" + normals + R"(] } ] },
-        "Small": { "topology": "patchList4CP", "bounds": "none", "groups": [ { "positions": [-0.0, 1e-8, 3e38], "normals": [0, 0, 1], "uv0": [0.1, 0.2] } ] }
+        + R"(], "normals": [)" + normals + R"(], "indices": [)" + indices + R"(] } ] },
+        "Small": { "topology": "patchList4CP", "bounds": "none", "groups": [ { "positions": [-0.0, 1e-8, 3e38], "normals": [0, 0, 1], "uv0": [0.1, 0.2], "indices": [0, 0, 0, 0] } ] }
       },
       "skyboxes": { "Day": { "image": "Others/Skies/Day", "orientation": { "degrees": [0, 0, 30] }, "intensity": 1.5 } },
       "nodes": [ { "name": "Lamp", "light": { "type": "point", "color": [1, 0.5, 0.25], "enabled": false, "range": 20, "shadowResolution": 512 } } ]
     },
     {
       "name": "Rig",
-      "meshes": { "Body": { "groups": [ { "positions": [0, 0, 0], "normals": [0, 0, 1], "boneIndices": [0, 0, 0, 0], "boneWeights": [1, 0, 0, 0] } ],
+      "meshes": { "Body": { "groups": [ { "positions": [0, 0, 0], "normals": [0, 0, 1], "boneIndices": [0, 0, 0, 0], "boneWeights": [1, 0, 0, 0], "indices": [0, 0, 0] } ],
                             "bones": ["Hips"], "bindPoses": [ { "translation": [0, 0, 1] } ] } },
       "animations": {
         "Stride": { "tracks": [ { "node": "Hips", "property": "translation", "times": [)" + times
@@ -184,7 +186,7 @@ TEST_F(CpkgUnpack, WritesSourceThatBuildsThePackage)
           "children": [
             { "name": "Hips", "children": [ { "name": "Hand", "rotation": [0, 0, 0.70710678, 0.70710678], "children": [
               { "name": "Grip", "children": [ { "name": "Blade", "meshInstances": [ { "mesh": "Body" } ] } ] } ] } ] },
-            { "name": "Twin", "meshInstances": [ { "mesh": "Body" } ], "camera": { "fovAngle": 1.2 } }
+            { "name": "Twin", "meshInstances": [ { "mesh": "Body", "materials": ["Looks/Brass"] } ], "camera": { "fovAngle": 1.2 } }
           ] }
       ],
       "clips": {
@@ -225,7 +227,7 @@ TEST_F(CpkgUnpack, WritesSourceThatBuildsThePackage)
         "Looks/Looks.cbundle.json", "Rig/Rig.cbundle.json", "Rig/Stride.anim.bin", "levels.cpkg.json",
     };
     EXPECT_EQ(FilesUnder("out"), files);
-    EXPECT_EQ(ReadBytes("out/Looks/Big.mesh.bin").size(), 600 * sizeof(float));
+    EXPECT_EQ(ReadBytes("out/Looks/Big.mesh.bin").size(), 600 * sizeof(float) + 300 * sizeof(uint32_t));
     EXPECT_EQ(ReadBytes("out/Rig/Stride.anim.bin").size(), 400 * sizeof(float));
 
     EXPECT_EQ(ReadBytes("out/levels.cpkg.json"), R"({
@@ -263,14 +265,22 @@ TEST_F(CpkgUnpack, WritesSourceThatBuildsThePackage)
           {
             "material": "Brass",
             "positions": { "file": "Big.mesh.bin", "count": 100 },
-            "normals": { "file": "Big.mesh.bin", "offset": 1200 }
+            "normals": { "file": "Big.mesh.bin", "offset": 1200, "count": 100 },
+            "indices": { "file": "Big.mesh.bin", "offset": 2400 }
           }
         ]
       },
       "Small": {
         "topology": "patchList4CP",
         "bounds": "none",
-        "groups": [{ "positions": [-0.0, 1e-08, 3e+38], "normals": [0, 0, 1], "uv0": [0.1, 0.2] }]
+        "groups": [
+          {
+            "positions": [-0.0, 1e-08, 3e+38],
+            "normals": [0, 0, 1],
+            "uv0": [0.1, 0.2],
+            "indices": [0, 0, 0, 0]
+          }
+        ]
       }
     },
     "skyboxes": {
@@ -298,6 +308,7 @@ TEST_F(CpkgUnpack, WritesSourceThatBuildsThePackage)
 
     const std::string rig = ReadBytes("out/Rig/Rig.cbundle.json");
     EXPECT_NE(rig.find(R"("meshInstances": [{ "mesh": "Body" }])"), std::string::npos) << rig;
+    EXPECT_NE(rig.find(R"("meshInstances": [{ "mesh": "Body", "materials": ["Looks/Brass"] }])"), std::string::npos) << rig;
     EXPECT_NE(rig.find(R"("bones": ["Hips"])"), std::string::npos) << rig;
     EXPECT_NE(rig.find(R"("times": { "file": "Stride.anim.bin", "count": 100 })"), std::string::npos) << rig;
     EXPECT_NE(rig.find(R"("Walk": { "animation": "Stride" })"), std::string::npos) << rig;
@@ -313,7 +324,7 @@ TEST_F(CpkgUnpack, WritesSourceThatBuildsThePackage)
 
 TEST_F(CpkgUnpack, NamesFilesForAnyName)
 {
-    const std::string positions = NumberList(300, [](size_t i) { return std::to_string(i); });
+    const std::string positions = NumberList(297, [](size_t i) { return std::to_string(i); });
     WriteText("levels.cpkg.json", R"({
   "formatVersion": 1,
   "packageName": "Levels",
@@ -440,11 +451,11 @@ TEST_F(CpkgUnpack, ReportsWhatNoSourceExpresses)
         ASSERT_EQ(writer.BeginBundle("Looks"), CpkgResult::Success);
         AppendAsset<CpkgMeshData>(writer, AssetType::MeshData, "Tri", [](auto &builder, CpkgMeshData &mesh)
         {
-            const CpkgVertexPosition position = { { 0, 0, 0 } };
-            const CpkgVertexNormal normal = { { 0, 0, 1 } };
+            const CpkgVertexPosition positions[3] = {};
+            const CpkgVertexNormal normals[3] = { { { 0, 0, 1 } }, { { 0, 0, 1 } }, { { 0, 0, 1 } } };
             CpkgMeshDataGroup group;
-            EXPECT_EQ(builder.Append(std::span(&position, 1), &group.Positions), CpkgResult::Success);
-            EXPECT_EQ(builder.Append(std::span(&normal, 1), &group.Normals), CpkgResult::Success);
+            EXPECT_EQ(builder.Append(std::span(positions), &group.Positions), CpkgResult::Success);
+            EXPECT_EQ(builder.Append(std::span(normals), &group.Normals), CpkgResult::Success);
             EXPECT_EQ(builder.Append(std::span(&group, 1), &mesh.Groups), CpkgResult::Success);
             mesh.LocalBounds = { { 0, 0, 0 }, { 0, 0, 0 } };
         });

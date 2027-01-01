@@ -280,6 +280,8 @@ private:
                 group.BoneIndices = encoder.Append(Elements<CpkgVertexBoneIndices>(source.BoneIndices->Values));
             if (source.BoneWeights)
                 group.BoneWeights = encoder.Append(Elements<CpkgVertexBoneWeights>(source.BoneWeights->Values));
+            if (source.Indices)
+                group.Indices = encoder.Append(source.Indices->Values);
 
             if (mesh.BoundsForm == SourceBoundsForm::Computed)
             {
@@ -418,6 +420,13 @@ private:
         {
             const SourceMeshInstance &instance = SourceOf<SourceMeshInstance>(entry);
             pInstance->MeshData = encoder.AppendText(instance.Mesh.Text);
+            if (!instance.Materials.empty())
+            {
+                std::vector<CpkgSpan<char>> materials;
+                for (const std::optional<SourceString> &material : instance.Materials)
+                    materials.push_back(material ? encoder.AppendText(material->Text) : CpkgSpan<char>{});
+                pInstance->Materials = encoder.Append(materials);
+            }
             pInstance->NodeIndex = entry.Reference;
         });
 
