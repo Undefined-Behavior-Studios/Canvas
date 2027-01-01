@@ -179,6 +179,13 @@ public:
             for (uint32_t b = 0; b < src.BoneCount; ++b)
                 if (src.pBoneNodeIndices[b] >= m_Content.Nodes.size())
                     return Fail(Gem::Result::OutOfRange, "mesh", i, "has a skin bone on a node that does not exist");
+            if (!HasArray(src.pMaterialIndices, src.MaterialCount))
+                return Fail(Gem::Result::BadPointer, "mesh", i, "has a nullptr material table");
+            if (src.MaterialCount > m_Content.MeshData[src.MeshDataIndex]->GetNumMaterialGroups())
+                return Fail(Gem::Result::OutOfRange, "mesh", i, "has more materials than its mesh data has groups");
+            for (uint32_t g = 0; g < src.MaterialCount; ++g)
+                if (src.pMaterialIndices[g] != InvalidIndex && src.pMaterialIndices[g] >= m_Content.Materials.size())
+                    return Fail(Gem::Result::OutOfRange, "mesh", i, "names a material that does not exist");
 
             ModelMeshData mesh;
             mesh.Name          = StringOrEmpty(src.Name);
@@ -189,6 +196,8 @@ public:
                 mesh.BoneNodeIndices.assign(src.pBoneNodeIndices, src.pBoneNodeIndices + src.BoneCount);
                 mesh.InvBindPoses.assign(src.pInvBindPoses, src.pInvBindPoses + src.BoneCount);
             }
+            if (src.MaterialCount > 0)
+                mesh.MaterialIndices.assign(src.pMaterialIndices, src.pMaterialIndices + src.MaterialCount);
             m_Content.Meshes.push_back(std::move(mesh));
         }
         return Gem::Result::Success;
@@ -404,6 +413,11 @@ Gem::Result CModel::Instantiate(CWorldObject *pObject)
                 desc.pBoneNodes    = boneNodes.data();
                 desc.pInvBindPoses = src.InvBindPoses.data();
                 Gem::ThrowGemError(pMesh->SetSkinBinding(&desc));
+            }
+            for (uint32_t g = 0; g < src.MaterialIndices.size(); ++g)
+            {
+                if (src.MaterialIndices[g] != InvalidIndex)
+                    Gem::ThrowGemError(pMesh->SetMaterial(g, m_Content.Materials[src.MaterialIndices[g]]));
             }
         }
 

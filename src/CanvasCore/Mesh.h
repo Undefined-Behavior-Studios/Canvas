@@ -14,6 +14,7 @@ class CMeshInstance :
     public TSceneElement<XMeshInstance>
 {
     Gem::TGemPtr<XGfxMeshData>                  m_pMeshData;
+    std::vector<Gem::TGemPtr<XGfxMaterial>>     m_Materials;        // per group of m_pMeshData; null = the group's default
     std::vector<uint32_t>                       m_SkinBoneNodes;    // nodes of the world object
     std::vector<Math::FloatMatrix4x4>           m_SkinInvBindPoses; // parallel to m_SkinBoneNodes
 
@@ -54,7 +55,38 @@ public:
     GEMMETHOD_(void, SetMeshData)(XGfxMeshData *pMesh) final
     {
         m_pMeshData = pMesh;
+        m_Materials.clear();
         NotifyBoundsChanged();
+    }
+
+    GEMMETHOD(SetMaterial)(uint32_t group, XGfxMaterial *pMaterial) final
+    {
+        if (!m_pMeshData || group >= m_pMeshData->GetNumMaterialGroups())
+            return Gem::Result::OutOfRange;
+        try
+        {
+            if (m_Materials.size() <= group)
+            {
+                if (!pMaterial)
+                    return Gem::Result::Success;
+                m_Materials.resize(m_pMeshData->GetNumMaterialGroups());
+            }
+        }
+        catch (const std::bad_alloc &)
+        {
+            return Gem::Result::OutOfMemory;
+        }
+        m_Materials[group] = pMaterial;
+        return Gem::Result::Success;
+    }
+
+    GEMMETHOD_(XGfxMaterial *, GetMaterial)(uint32_t group) final
+    {
+        if (!m_pMeshData || group >= m_pMeshData->GetNumMaterialGroups())
+            return nullptr;
+        if (group < m_Materials.size() && m_Materials[group])
+            return m_Materials[group].Get();
+        return m_pMeshData->GetMaterial(group);
     }
 
     GEMMETHOD(SetSkinBinding)(const SkinBindingDesc *pDesc) final

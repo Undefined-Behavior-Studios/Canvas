@@ -243,6 +243,37 @@ TEST(RendererTest, SceneGraphFollowsTheView)
 }
 
 //------------------------------------------------------------------------------------------------
+TEST(RendererTest, MeshItemsCarryTheirMaterials)
+{
+    // A mesh item carries the material its mesh instance draws its group with
+    RendererFixture f;
+    f.Create();
+    XRenderer *r = f.pRenderer;
+    auto pTarget = f.MakeTarget(100, 100);
+
+    Gem::TGemPtr<XWorld> pWorld;
+    ASSERT_TRUE(Succeeded(CreateTestWorld(f.pEngine, &pWorld, "World")));
+    XWorldObject *pRoot = EmplaceScene(pWorld);
+    auto pCamera = AddCamera(pRoot);
+    auto pMesh = AddTriangle(f, pRoot, FloatVector4(10.0f, 0.0f, 0.0f, 1.0f));
+    Gem::TGemPtr<XGfxMaterial> pMaterial;
+    ASSERT_TRUE(Succeeded(f.pGfxDevice->CreateMaterial(&pMaterial)));
+
+    for (XGfxMaterial *pExpected : { static_cast<XGfxMaterial *>(nullptr), pMaterial.Get() })
+    {
+        ASSERT_TRUE(Succeeded(pMesh->SetMaterial(0, pExpected)));
+        ASSERT_TRUE(Succeeded(r->BeginFrame()));
+        ASSERT_TRUE(Succeeded(r->BeginView({ pTarget, {} })));
+        ASSERT_TRUE(Succeeded(r->RenderSceneGraph(pCamera)));
+        ASSERT_TRUE(Succeeded(r->EndView()));
+        ASSERT_TRUE(Succeeded(r->EndFrame()));
+        const RecordedWorld &world = f.Recorder().Frames.back().Worlds[0];
+        ASSERT_EQ(1u, world.MeshItems.size());
+        EXPECT_EQ(pExpected, world.MeshItems[0].pMaterial);
+    }
+}
+
+//------------------------------------------------------------------------------------------------
 TEST(RendererTest, ShadowCastersOutsideTheView)
 {
     RendererFixture f;

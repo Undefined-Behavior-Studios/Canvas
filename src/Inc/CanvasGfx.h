@@ -517,7 +517,8 @@ namespace Canvas
     };
     CANVAS_ENUM_FLAG_OPERATORS(GfxMeshItemFlags)
 
-    // One draw of one material group of a mesh.  World places the mesh in world space; Bounds
+    // One draw of one material group of a mesh, with pMaterial, or with the group's default
+    // material when pMaterial is nullptr.  World places the mesh in world space; Bounds
     // are the draw's world-space bounds.  A skinned mesh's palette holds one matrix per bone of
     // its skin, mapping bind-pose geometry space to world space for the current pose; a mesh
     // without one draws unskinned.  An item with GfxMeshItemFlags::ShadowsOnly only casts
@@ -525,6 +526,7 @@ namespace Canvas
     struct GfxMeshItem
     {
         XGfxMeshData                *pMeshData     = nullptr;
+        XGfxMaterial                *pMaterial     = nullptr;
         GfxMeshItemFlags             Flags         = GfxMeshItemFlags::None;
         uint32_t                     MaterialGroup = 0;
         Math::FloatMatrix4x4         World         = {};
@@ -640,16 +642,17 @@ namespace Canvas
         // InvalidArg when a view's target is another device's, sealed, or not a view's texture as
         // GfxViewDesc describes it, its rectangle holds no pixels or extends past its target, a
         // content's index lies outside the frame's worlds or draw lists, a mesh item has no mesh
-        // data or another device's, names a material group outside it, or has a skin palette short
-        // of a bone index of the group's vertices, a light's shadow casters lie outside its
-        // world's, a shadow caster's index lies outside its world's mesh items, a world's
-        // background texture is another device's, a UI draw list has primitives and a target other
-        // than its view's, a primitive's index or a glyph run's glyphs lie outside its draw list, a
-        // glyph run or texture write has no texture or another device's, a texture write has no
-        // pixels or area, its texture is sealed, its rectangle lies partly outside its texture, or its RowPitch is less
-        // than one row of its pixels or blocks.  A frame that fails while recording, such as for
-        // want of memory, also records nothing, its draw lists' texture writes included.  Each
-        // refusal logs its reason as an error.
+        // data or another device's, a material of another device's, names a material group
+        // outside its mesh data, or has a skin palette short of a bone index of the group's
+        // vertices, a light's shadow casters lie outside its world's, a shadow caster's index lies
+        // outside its world's mesh items, a world's background texture is another device's, a UI
+        // draw list has primitives and a target other than its view's, a primitive's index or a
+        // glyph run's glyphs lie outside its draw list, a glyph run or texture write has no texture
+        // or another device's, a texture write has no pixels or area, its texture is sealed, its
+        // rectangle lies partly outside its texture, or its RowPitch is less than one row of its
+        // pixels or blocks.  A frame that fails while recording, such as for want of memory, also
+        // records nothing, its draw lists' texture writes included.  Each refusal logs its reason
+        // as an error.
         GEMMETHOD(ExecuteFrame)(const GfxFrameDesc &frame) = 0;
 
         // Presents the swap chain, showing what the frames before it drew into its back buffer.

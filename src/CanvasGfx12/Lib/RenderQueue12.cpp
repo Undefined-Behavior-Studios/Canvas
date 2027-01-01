@@ -1653,8 +1653,12 @@ void CRenderQueue12::AddMeshDraw(const Canvas::GfxMeshItem &item, uint32_t itemI
         const Canvas::Math::FloatMatrix4x4 &worldTransform = item.World;
         auto pMesh = static_cast<CMeshData12*>(pMeshData);
 
-        // The mesh data is held until the GPU finishes the frame
+        // The mesh data and the item's material are held until the GPU finishes the frame
         DeferRelease(pMeshData);
+        DeferRelease(item.pMaterial);
+
+        // The item's material, or else its group's default
+        Canvas::XGfxMaterial *pMaterial = item.pMaterial ? item.pMaterial : pMesh->GetMaterial(materialGroupIndex);
 
         // The group's index buffer, bound by the input assembler, so SV_VertexID is the index
         const Canvas::GfxResourceAllocation *pIndexEntry = pMesh->GetIndexBuffer(materialGroupIndex);
@@ -1675,9 +1679,8 @@ void CRenderQueue12::AddMeshDraw(const Canvas::GfxMeshItem &item, uint32_t itemI
         // per-tile CB, and routes the draw through the HS/DS/PS pipeline.
         if (pMesh->GetTopology() == Canvas::GfxPrimitiveTopology::PatchList4CP)
         {
-            Canvas::XGfxMaterial *pMaterialCheck = pMesh->GetMaterial(materialGroupIndex);
             const Canvas::GfxDisplacementDesc *pDisp =
-                pMaterialCheck ? pMaterialCheck->GetDisplacement() : nullptr;
+                pMaterial ? pMaterial->GetDisplacement() : nullptr;
             if (pDisp && pDisp->pDisplacementMap)
             {
                 auto pPosEntry = pMesh->GetVertexBuffer(materialGroupIndex, Canvas::GfxVertexBufferType::Position);
@@ -1689,9 +1692,9 @@ void CRenderQueue12::AddMeshDraw(const Canvas::GfxMeshItem &item, uint32_t itemI
                 tdesc.MapScale         = pDisp->MapScale;
                 tdesc.MapBias          = pDisp->MapBias;
                 tdesc.pDisplacementMap = pDisp->pDisplacementMap;
-                tdesc.pAlbedo          = pMaterialCheck->GetTexture(Canvas::MaterialLayerRole::Albedo);
-                tdesc.pAOMap           = pMaterialCheck->GetTexture(Canvas::MaterialLayerRole::AmbientOcclusion);
-                tdesc.pRoughnessMap    = pMaterialCheck->GetTexture(Canvas::MaterialLayerRole::Roughness);
+                tdesc.pAlbedo          = pMaterial->GetTexture(Canvas::MaterialLayerRole::Albedo);
+                tdesc.pAOMap           = pMaterial->GetTexture(Canvas::MaterialLayerRole::AmbientOcclusion);
+                tdesc.pRoughnessMap    = pMaterial->GetTexture(Canvas::MaterialLayerRole::Roughness);
                 tdesc.pPositions       = static_cast<CBuffer12*>(pPosEntry ->pBuffer.Get());
                 tdesc.pUV0s            = static_cast<CBuffer12*>(pUVEntry  ->pBuffer.Get());
                 tdesc.pNormals         = static_cast<CBuffer12*>(pNormEntry->pBuffer.Get());
@@ -1726,8 +1729,7 @@ void CRenderQueue12::AddMeshDraw(const Canvas::GfxMeshItem &item, uint32_t itemI
         CBuffer12* pBoneWBuf = (pBoneWEntry && pBoneWEntry->pBuffer) ? static_cast<CBuffer12*>(pBoneWEntry->pBuffer.Get()) : nullptr;
         CBuffer12* pBoneIBuf = (pBoneIEntry && pBoneIEntry->pBuffer) ? static_cast<CBuffer12*>(pBoneIEntry->pBuffer.Get()) : nullptr;
 
-        // Resolve material (may be null) and gather textures by role.
-        Canvas::XGfxMaterial *pMaterial = pMesh->GetMaterial(materialGroupIndex);
+        // Gather the material's textures by role; a group may have no material
         Canvas::Math::FloatVector4 baseColorFactor    = { 0.8f, 0.8f, 0.8f, 1.0f };
         Canvas::Math::FloatVector4 emissiveFactor     = { 0.0f, 0.0f, 0.0f, 0.0f };
         Canvas::Math::FloatVector4 roughMetalAOFactor = { 1.0f, 0.0f, 1.0f, 0.0f };
@@ -3232,6 +3234,8 @@ Gem::Result CRenderQueue12::ValidateMeshItem(const Canvas::GfxMeshItem &item, ui
     auto pMesh = static_cast<CMeshData12*>(item.pMeshData);
     if (pMesh->GetDevice() != m_pDevice)
         return RefuseFrame(Gem::Result::InvalidArg, "world %u: mesh item %u's mesh data is another device's", w, i);
+    if (item.pMaterial && static_cast<CMaterial12*>(item.pMaterial)->GetDevice() != m_pDevice)
+        return RefuseFrame(Gem::Result::InvalidArg, "world %u: mesh item %u's material is another device's", w, i);
     const uint32_t group = item.MaterialGroup;
     if (group >= pMesh->GetNumMaterialGroups())
         return RefuseFrame(Gem::Result::InvalidArg, "world %u: mesh item %u names material group %u of %u", w, i, group, pMesh->GetNumMaterialGroups());
@@ -3252,7 +3256,7 @@ Gem::Result CRenderQueue12::ValidateMeshItem(const Canvas::GfxMeshItem &item, ui
     // whole patches
     if (pMesh->GetTopology() == Canvas::GfxPrimitiveTopology::PatchList4CP)
     {
-        Canvas::XGfxMaterial *pMaterial = pMesh->GetMaterial(group);
+        Canvas::XGfxMaterial *pMaterial = item.pMaterial ? item.pMaterial : pMesh->GetMaterial(group);
         const Canvas::GfxDisplacementDesc *pDisp = pMaterial ? pMaterial->GetDisplacement() : nullptr;
         if (pDisp && pDisp->pDisplacementMap)
         {
