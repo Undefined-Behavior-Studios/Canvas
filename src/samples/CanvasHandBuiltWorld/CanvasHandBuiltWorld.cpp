@@ -12,6 +12,8 @@
 
 #include "pch.h"
 #include "QLogAdapter.h"
+#include "MeshBuilder.h"
+#include "TextureBuilder.h"
 #include "TokenParser.h"
 #include "InCommand.h"
 
@@ -129,6 +131,12 @@ FloatVector4 CubeTexelDirection(uint32_t face, uint32_t x, uint32_t y, uint32_t 
     return dir.Normalize();
 }
 
+// The direction toward the sun, which the sky draws and the sun's light shines from
+FloatVector4 SunDirection()
+{
+    return FloatVector4(0.45f, -0.35f, 0.82f, 0.0f).Normalize();
+}
+
 // The sky's linear color in direction dir: a pale horizon fading to a deep zenith above, and
 // to a dark ground below.
 FloatVector4 SkyColor(const FloatVector4 &dir)
@@ -181,6 +189,268 @@ Gem::TGemPtr<Canvas::XGfxTexture> CreateSkyCube(Canvas::XGfxDevice *pDevice, uin
 }
 
 //------------------------------------------------------------------------------------------------
+// Procedural textures.  Each is a tileable square RGBA8 image of linear color.
+
+// A hash of a texel or cell coordinate, as a number in [0, 1)
+float Hash01(uint32_t x, uint32_t y, uint32_t seed)
+{
+    uint32_t h = x * 374761393u + y * 668265263u + seed * 2246822519u;
+    h = (h ^ (h >> 13)) * 1274126177u;
+    h ^= h >> 16;
+    return float(h & 0xFFFFu) / 65536.0f;
+}
+
+// Smooth noise in [0, 1) that tiles across a width x height texel image, in square cells of
+// cell texels on a side
+float TiledValueNoise(uint32_t x, uint32_t y, uint32_t width, uint32_t height, uint32_t cell, uint32_t seed)
+{
+    const uint32_t cellsX = width / cell, cellsY = height / cell;
+    const float fx = float(x) / float(cell), fy = float(y) / float(cell);
+    const uint32_t x0 = uint32_t(fx) % cellsX, y0 = uint32_t(fy) % cellsY;
+    const uint32_t x1 = (x0 + 1) % cellsX, y1 = (y0 + 1) % cellsY;
+    const float tx = fx - std::floor(fx), ty = fy - std::floor(fy);
+    const float sx = tx * tx * (3.0f - 2.0f * tx), sy = ty * ty * (3.0f - 2.0f * ty);
+    const float a = Hash01(x0, y0, seed), b = Hash01(x1, y0, seed);
+    const float c = Hash01(x0, y1, seed), d = Hash01(x1, y1, seed);
+    return (a + (b - a) * sx) + ((c + (d - c) * sx) - (a + (b - a) * sx)) * sy;
+}
+
+// Fills a size-texel image with color(x, y)
+template <typename ColorFn>
+std::vector<uint8_t> MakeImage(uint32_t size, ColorFn color)
+{
+    std::vector<uint8_t> pixels(size_t(size) * size * 4);
+    for (uint32_t y = 0; y < size; ++y)
+    {
+        for (uint32_t x = 0; x < size; ++x)
+        {
+            const FloatVector4 c = color(x, y);
+            uint8_t *pTexel = &pixels[(size_t(y) * size + x) * 4];
+            pTexel[0] = ToUNorm8(c.X);
+            pTexel[1] = ToUNorm8(c.Y);
+            pTexel[2] = ToUNorm8(c.Z);
+            pTexel[3] = 255;
+        }
+    }
+    return pixels;
+}
+
+// Running bond brickwork: 64 x 16 texel bricks, each row offset by half a brick, in mortar.  A
+// brick that crosses the image's edge takes one tone on both sides, so the image tiles.
+std::vector<uint8_t> MakeBrickImage(uint32_t size)
+{
+    return MakeImage(size, [size](uint32_t x, uint32_t y)
+    {
+        const uint32_t row = y / 16;
+        const uint32_t shifted = x + (row % 2) * 32;
+        if (y % 16 < 2 || shifted % 64 < 2)
+            return FloatVector4(0.55f, 0.53f, 0.50f, 1.0f) * (0.9f + 0.1f * Hash01(x, y, 1));
+        const float brick = 0.75f + 0.35f * Hash01((shifted / 64) % (size / 64), row, 2);
+        return FloatVector4(0.50f, 0.20f, 0.13f, 1.0f) * (brick * (0.92f + 0.08f * Hash01(x, y, 3)));
+    });
+}
+
+// Overlapping roof tiles: 32 texel rows of 32 texel tiles, offset by half a tile each row, each
+// darker toward its lower edge, where the row below tucks under it.  A tile that crosses the
+// image's edge takes one tone on both sides, so the image tiles.
+std::vector<uint8_t> MakeRoofImage(uint32_t size)
+{
+    return MakeImage(size, [size](uint32_t x, uint32_t y)
+    {
+        const uint32_t row = y / 32;
+        const uint32_t shifted = x + (row % 2) * 16;
+        if (shifted % 32 == 0)
+            return FloatVector4(0.08f, 0.05f, 0.04f, 1.0f);
+        const float tile = 0.8f + 0.3f * Hash01((shifted / 32) % (size / 32), row, 4);
+        const float shade = 1.0f - 0.45f * float(y % 32) / 32.0f;
+        return FloatVector4(0.36f, 0.15f, 0.10f, 1.0f) * (tile * shade);
+    });
+}
+
+// Vertical planks, 32 texels wide, with grain along them
+std::vector<uint8_t> MakeWoodImage(uint32_t size)
+{
+    return MakeImage(size, [size](uint32_t x, uint32_t y)
+    {
+        const uint32_t plank = x / 32;
+        if (x % 32 == 0)
+            return FloatVector4(0.06f, 0.04f, 0.02f, 1.0f);
+        const float grain = TiledValueNoise(x * 8, y, size * 8, size, 32, 5 + plank);
+        const float tone = 0.8f + 0.25f * Hash01(plank, 0, 6);
+        return FloatVector4(0.40f, 0.26f, 0.14f, 1.0f) * (tone * (0.8f + 0.3f * grain));
+    });
+}
+
+// Grass: green blades of noise over broad patches of lighter and darker turf
+std::vector<uint8_t> MakeGrassImage(uint32_t size)
+{
+    return MakeImage(size, [size](uint32_t x, uint32_t y)
+    {
+        const float patches = TiledValueNoise(x, y, size, size, 64, 7);
+        const float blades = Hash01(x, y, 8);
+        const FloatVector4 dry(0.30f, 0.34f, 0.12f, 1.0f), lush(0.12f, 0.32f, 0.08f, 1.0f);
+        return (dry + (lush - dry) * patches) * (0.75f + 0.4f * blades);
+    });
+}
+
+//------------------------------------------------------------------------------------------------
+// The village's materials and the textures they sample
+struct VillageMaterials
+{
+    Gem::TGemPtr<Canvas::XGfxTexture> pBrickTexture, pRoofTexture, pWoodTexture, pGrassTexture;
+    Gem::TGemPtr<Canvas::XGfxMaterial> pBrick, pRoof, pWood, pGlass, pGrass;
+};
+
+Gem::TGemPtr<Canvas::XGfxMaterial> CreateMaterial(
+    Canvas::XGfxDevice *pDevice, Canvas::XGfxTexture *pAlbedo, const FloatVector4 &baseColor, float roughness)
+{
+    Gem::TGemPtr<Canvas::XGfxMaterial> pMaterial;
+    Gem::ThrowGemError(pDevice->CreateMaterial(&pMaterial));
+    if (pAlbedo)
+        Gem::ThrowGemError(pMaterial->SetTexture(Canvas::MaterialLayerRole::Albedo, pAlbedo));
+    pMaterial->SetBaseColorFactor(baseColor);
+    pMaterial->SetRoughMetalAOFactor(FloatVector4(roughness, 0.0f, 1.0f, 0.0f));
+    return pMaterial;
+}
+
+VillageMaterials CreateVillageMaterials(Canvas::XGfxDevice *pDevice)
+{
+    constexpr uint32_t kSize = 256;
+    const FloatVector4 white(1.0f, 1.0f, 1.0f, 1.0f);
+    VillageMaterials m;
+    m.pBrickTexture = Samples::CreateSealedTexture2D(pDevice, kSize, MakeBrickImage(kSize));
+    m.pRoofTexture = Samples::CreateSealedTexture2D(pDevice, kSize, MakeRoofImage(kSize));
+    m.pWoodTexture = Samples::CreateSealedTexture2D(pDevice, kSize, MakeWoodImage(kSize));
+    m.pGrassTexture = Samples::CreateSealedTexture2D(pDevice, kSize, MakeGrassImage(kSize));
+    m.pBrick = CreateMaterial(pDevice, m.pBrickTexture, white, 0.9f);
+    m.pRoof = CreateMaterial(pDevice, m.pRoofTexture, white, 0.7f);
+    m.pWood = CreateMaterial(pDevice, m.pWoodTexture, white, 0.8f);
+    m.pGlass = CreateMaterial(pDevice, nullptr, FloatVector4(0.95f, 0.80f, 0.45f, 1.0f), 0.1f);
+    m.pGrass = CreateMaterial(pDevice, m.pGrassTexture, white, 1.0f);
+    return m;
+}
+
+//------------------------------------------------------------------------------------------------
+// The house model, in meters, its origin on the ground at the center of its footprint, its front
+// door facing +X: brick walls 6 deep, 8 wide, and 3 high, with a door and windows; a tiled gable
+// roof whose ridge runs along Y at 5 m; a chimney on the roof; and a light over the door.
+//
+// Nodes: House (root), Walls, Roof, Chimney (on Roof), DoorLight
+Gem::TGemPtr<Canvas::XModel> CreateHouseModel(Canvas::XEngine *pEngine, Canvas::XGfxDevice *pDevice, const VillageMaterials &m)
+{
+    using Canvas::Math::FloatVector2;
+    auto P = [](float x, float y, float z) { return FloatVector4(x, y, z, 1.0f); };
+    auto D = [](float x, float y, float z) { return FloatVector4(x, y, z, 0.0f); };
+
+    // Walls: the box, its gable ends, the door, and windows just proud of the brick
+    Samples::MeshBuilder brick, door, windows;
+    brick.AddBox(P(-3.0f, -4.0f, 0.0f), P(3.0f, 4.0f, 3.0f), 0.5f);
+    brick.AddTriangle(P(3.0f, 4.0f, 3.0f), P(-3.0f, 4.0f, 3.0f), P(0.0f, 4.0f, 5.0f),
+        FloatVector2(0.0f, 1.0f), FloatVector2(3.0f, 1.0f), FloatVector2(1.5f, 0.0f));
+    brick.AddTriangle(P(-3.0f, -4.0f, 3.0f), P(3.0f, -4.0f, 3.0f), P(0.0f, -4.0f, 5.0f),
+        FloatVector2(0.0f, 1.0f), FloatVector2(3.0f, 1.0f), FloatVector2(1.5f, 0.0f));
+    constexpr float kProud = 0.02f;
+    door.AddQuad(P(3.0f + kProud, -0.6f, 0.0f), D(0.0f, 1.2f, 0.0f), D(0.0f, 0.0f, 2.1f), FloatVector2(1.2f, 2.1f));
+    for (float c : { -2.2f, 2.2f })
+    {
+        windows.AddQuad(P(3.0f + kProud, c - 0.6f, 1.0f), D(0.0f, 1.2f, 0.0f), D(0.0f, 0.0f, 1.1f), FloatVector2(1.0f, 1.0f));
+        windows.AddQuad(P(-3.0f - kProud, c + 0.6f, 1.0f), D(0.0f, -1.2f, 0.0f), D(0.0f, 0.0f, 1.1f), FloatVector2(1.0f, 1.0f));
+    }
+    for (float c : { -1.5f, 1.5f })
+    {
+        windows.AddQuad(P(c + 0.6f, 4.0f + kProud, 1.0f), D(-1.2f, 0.0f, 0.0f), D(0.0f, 0.0f, 1.1f), FloatVector2(1.0f, 1.0f));
+        windows.AddQuad(P(c - 0.6f, -4.0f - kProud, 1.0f), D(1.2f, 0.0f, 0.0f), D(0.0f, 0.0f, 1.1f), FloatVector2(1.0f, 1.0f));
+    }
+
+    // Roof: two tiled slopes from eaves that overhang the walls to the ridge, with wooden
+    // boards under them
+    Samples::MeshBuilder tiles, boards;
+    const FloatVector4 along(0.0f, 8.6f, 0.0f, 0.0f);
+    const FloatVector4 upFront(-3.4f, 0.0f, 2.2f, 0.0f), upBack(3.4f, 0.0f, 2.2f, 0.0f);
+    const float slope = 4.05f;
+    tiles.AddQuad(P(3.4f, -4.3f, 2.8f), along, upFront, FloatVector2(8.6f, slope) * 0.5f);
+    tiles.AddQuad(P(-3.4f, 4.3f, 2.8f), -along, upBack, FloatVector2(8.6f, slope) * 0.5f);
+    boards.AddQuad(P(3.4f, -4.3f, 2.8f), upFront, along, FloatVector2(slope, 8.6f));
+    boards.AddQuad(P(-3.4f, 4.3f, 2.8f), upBack, -along, FloatVector2(slope, 8.6f));
+
+    // Chimney: a brick stack whose base sits below the roof it rises through
+    Samples::MeshBuilder chimney;
+    chimney.AddBox(P(-0.4f, -0.4f, 0.0f), P(0.4f, 0.4f, 2.2f), 0.5f);
+
+    const Canvas::MeshDataGroupDesc wallGroups[] = { brick.Group(m.pBrick), door.Group(m.pWood), windows.Group(m.pGlass) };
+    const Canvas::MeshDataGroupDesc roofGroups[] = { tiles.Group(m.pRoof), boards.Group(m.pWood) };
+    const Canvas::MeshDataGroupDesc chimneyGroups[] = { chimney.Group(m.pBrick) };
+    auto CreateMesh = [pDevice](const Canvas::MeshDataGroupDesc *pGroups, uint32_t count, const char *name)
+    {
+        Canvas::MeshDataDesc desc;
+        desc.pGroups = pGroups;
+        desc.GroupCount = count;
+        desc.pName = name;
+        Gem::TGemPtr<Canvas::XGfxMeshData> pMesh;
+        Gem::ThrowGemError(pDevice->CreateMeshData(desc, &pMesh));
+        return pMesh;
+    };
+    const Gem::TGemPtr<Canvas::XGfxMeshData> meshData[] = {
+        CreateMesh(wallGroups, 3, "HouseWalls"),
+        CreateMesh(roofGroups, 2, "HouseRoof"),
+        CreateMesh(chimneyGroups, 1, "HouseChimney"),
+    };
+
+    // The model's tables
+    Canvas::ModelNodeDesc nodes[5];
+    nodes[0].Name = "House";
+    nodes[1].Name = "Walls";
+    nodes[1].ParentIndex = 0;
+    nodes[2].Name = "Roof";
+    nodes[2].ParentIndex = 0;
+    nodes[3].Name = "Chimney";
+    nodes[3].ParentIndex = 2;
+    nodes[3].LocalTransform.Translation = P(1.2f, 2.5f, 3.6f);
+    nodes[4].Name = "DoorLight";
+    nodes[4].ParentIndex = 0;
+    nodes[4].LocalTransform.Translation = P(3.4f, 0.0f, 2.5f);
+
+    Canvas::ModelMeshDesc meshes[3];
+    const char *meshNames[] = { "Walls", "Roof", "Chimney" };
+    for (uint32_t i = 0; i < 3; ++i)
+    {
+        meshes[i].Name = meshNames[i];
+        meshes[i].NodeIndex = i + 1;
+        meshes[i].MeshDataIndex = i;
+    }
+
+    Canvas::ModelLightDesc light;
+    light.Name = "DoorLight";
+    light.NodeIndex = 4;
+    light.Light.Type = Canvas::LightType::Point;
+    light.Light.Color = FloatVector4(1.0f, 0.75f, 0.45f, 1.0f);
+    light.Light.Intensity = 4.0f;
+    light.Light.Range = 8.0f;
+    light.Light.AttenuationQuadratic = 1.0f / (0.25f * 8.0f * 8.0f);
+
+    Canvas::XGfxMeshData *ppMeshData[] = { meshData[0], meshData[1], meshData[2] };
+    Canvas::XGfxMaterial *ppMaterials[] = { m.pBrick, m.pRoof, m.pWood, m.pGlass };
+    Canvas::XGfxTexture *ppTextures[] = { m.pBrickTexture, m.pRoofTexture, m.pWoodTexture };
+    Canvas::ModelDesc desc;
+    desc.MeshDataCount = 3;
+    desc.ppMeshData = ppMeshData;
+    desc.MaterialCount = 4;
+    desc.ppMaterials = ppMaterials;
+    desc.TextureCount = 3;
+    desc.ppTextures = ppTextures;
+    desc.NodeCount = 5;
+    desc.pNodes = nodes;
+    desc.MeshCount = 3;
+    desc.pMeshes = meshes;
+    desc.LightCount = 1;
+    desc.pLights = &light;
+
+    Gem::TGemPtr<Canvas::XModel> pModel;
+    Gem::ThrowGemError(pEngine->GetAssetLibrary()->CreateModel(desc, "House", &pModel));
+    return pModel;
+}
+
+//------------------------------------------------------------------------------------------------
 struct AppOptions
 {
     int ExitFrameCount = -1;
@@ -205,6 +475,9 @@ class CApp
     Gem::TGemPtr<Canvas::XGameSession> m_pSession;
     Gem::TGemPtr<Canvas::XWorld> m_pWorld;
     Gem::TGemPtr<Canvas::XGfxTexture> m_pSkyCube;
+    VillageMaterials m_Materials;
+    Gem::TGemPtr<Canvas::XModel> m_pHouseModel;
+    std::vector<Gem::TGemPtr<Canvas::XWorldObject>> m_VillageObjects;
 
     // The free camera is a world object of its own, which the controls move by its root node
     Gem::TGemPtr<Canvas::XWorldObject> m_pFreeCameraObject;
@@ -263,6 +536,9 @@ public:
 
             step = "create_sky";
             CreateSky();
+
+            step = "create_village";
+            CreateVillage();
 
             step = "create_camera";
             CreateFreeCamera();
@@ -363,9 +639,72 @@ private:
 
         Canvas::GfxBackgroundDesc background;
         background.pSkyboxCubemapA = m_pSkyCube;
-        background.SunDirection = FloatVector4(0.45f, -0.35f, 0.82f, 0.0f).Normalize();
+        background.SunDirection = SunDirection();
         background.SunColor = FloatVector4(1.0f, 0.95f, 0.85f, 1.0f);
         m_pWorld->GetSceneGraph()->SetBackground(&background);
+    }
+
+    // The village: grass ground, the sun and the sky's ambient light, and houses along a road
+    // that runs along X
+    void CreateVillage()
+    {
+        Canvas::XSceneGraph *pSceneGraph = m_pWorld->GetSceneGraph();
+        m_Materials = CreateVillageMaterials(m_pDevice);
+        m_pHouseModel = CreateHouseModel(m_pEngine, m_pDevice, m_Materials);
+
+        // The ground: one 200 m square of grass, its texture repeating every 4 m
+        Samples::MeshBuilder ground;
+        ground.AddQuad(FloatVector4(-100.0f, -100.0f, 0.0f, 1.0f), FloatVector4(200.0f, 0.0f, 0.0f, 0.0f),
+            FloatVector4(0.0f, 200.0f, 0.0f, 0.0f), Canvas::Math::FloatVector2(50.0f, 50.0f));
+        const Canvas::MeshDataGroupDesc groundGroup = ground.Group(m_Materials.pGrass);
+        Canvas::MeshDataDesc groundDesc;
+        groundDesc.pGroups = &groundGroup;
+        groundDesc.GroupCount = 1;
+        groundDesc.pName = "Ground";
+        Gem::TGemPtr<Canvas::XGfxMeshData> pGroundMesh;
+        Gem::ThrowGemError(m_pDevice->CreateMeshData(groundDesc, &pGroundMesh));
+        Gem::TGemPtr<Canvas::XWorldObject> pGround;
+        Gem::ThrowGemError(pSceneGraph->EmplaceWorldObject(nullptr, "Ground", &pGround));
+        Gem::ThrowGemError(pGround->EmplaceMeshInstance(pGroundMesh, 0, "Ground", nullptr));
+        m_VillageObjects.push_back(pGround);
+
+        // The sun shines from the sky's sun direction, and the sky lights what the sun misses
+        Gem::TGemPtr<Canvas::XWorldObject> pSky;
+        Gem::ThrowGemError(pSceneGraph->EmplaceWorldObject(nullptr, "SkyLights", &pSky));
+        Canvas::Transform sunTransform;
+        sunTransform.Rotation = QuaternionLookingAlong(-SunDirection(), FloatVector4(0.0f, 0.0f, 1.0f, 0.0f));
+        uint32_t sunNode = Canvas::InvalidIndex;
+        Gem::ThrowGemError(pSky->AppendNode(0, "Sun", sunTransform, &sunNode));
+        Canvas::LightDesc sun;
+        sun.Type = Canvas::LightType::Directional;
+        sun.Color = FloatVector4(1.0f, 0.95f, 0.85f, 1.0f);
+        sun.Intensity = 3.0f;
+        sun.Flags = Canvas::LightFlags::Enabled | Canvas::LightFlags::CastsShadows;
+        Gem::ThrowGemError(pSky->EmplaceLight(sun, sunNode, "Sun", nullptr));
+        Canvas::LightDesc ambient;
+        ambient.Type = Canvas::LightType::Ambient;
+        ambient.Color = FloatVector4(0.55f, 0.65f, 0.85f, 1.0f);
+        ambient.Intensity = 0.8f;
+        Gem::ThrowGemError(pSky->EmplaceLight(ambient, 0, "SkyAmbient", nullptr));
+        m_VillageObjects.push_back(pSky);
+
+        // Three houses, each front door facing the road
+        struct Placement { const char *Name; float X, Y; FloatVector4 Facing; };
+        const Placement houses[] = {
+            { "House1",  0.0f, -12.0f, FloatVector4(0.0f,  1.0f, 0.0f, 0.0f) },
+            { "House2", 14.0f, -12.0f, FloatVector4(0.0f,  1.0f, 0.0f, 0.0f) },
+            { "House3",  7.0f,  12.0f, FloatVector4(0.0f, -1.0f, 0.0f, 0.0f) },
+        };
+        for (const Placement &house : houses)
+        {
+            Gem::TGemPtr<Canvas::XWorldObject> pHouse;
+            Gem::ThrowGemError(pSceneGraph->EmplaceWorldObject(m_pHouseModel, house.Name, &pHouse));
+            Canvas::Transform placement = pHouse->GetNodeTransform(0);
+            placement.Translation = FloatVector4(house.X, house.Y, 0.0f, 1.0f);
+            placement.Rotation = QuaternionLookingAlong(house.Facing, FloatVector4(0.0f, 0.0f, 1.0f, 0.0f));
+            pHouse->SetNodeTransform(0, placement);
+            m_VillageObjects.push_back(pHouse);
+        }
     }
 
     void CreateFreeCamera()
