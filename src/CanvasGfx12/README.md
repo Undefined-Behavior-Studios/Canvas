@@ -320,7 +320,7 @@ All PSOs are created lazily on first use and cached for the lifetime of the rend
 
 **Composition pass**:
 - Slot 0: root CBV at b0 for per-frame constants (camera, light counts, light tile and z-bin parameters, shadow atlas parameters, sky/background parameters).
-- Slot 1: descriptor table with SRV[8] at t0-t7: G-buffer (normals t0, diffuse t1), the depth buffer read as R32_Float (t2), optional skybox cube A (t3), optional skybox cube B (t4), optional stars cube (t5), optional moon billboard texture (t6), optional shadow atlas (t7). Unbound slots hold null SRVs; shader flags select active branches.
+- Slot 1: descriptor table with SRV[8] at t0-t7 and SRV[1] at t11: G-buffer (normals t0, diffuse t1), the depth buffer read as R32_Float (t2), optional skybox cube A (t3), optional skybox cube B (t4), optional stars cube (t5), optional moon billboard texture (t6), optional shadow atlas (t7), and the emissive G-buffer (t11), the table's ninth descriptor, placed after the root SRVs' registers. Unbound slots hold null SRVs; shader flags select active branches.
 - Slot 2: root SRV at t8 for `StructuredBuffer<HlslLight>` (the per-frame light table, sized to `PerFrame.LightCount`). Always bound; a one-element dummy is uploaded when no lights are visible so the slot is never null.
 - Slot 3: root SRV at t9 for `StructuredBuffer<uint2>` - the light z-bins: each z-bin's lowest and highest binned light index (see [Light Binning](#light-binning)).
 - Slot 4: root SRV at t10 for `StructuredBuffer<uint>` - the light tile masks: each tile's `LightTileWordCount` mask words, back to back in tile order. A one-element dummy is bound when there are no binned lights.
@@ -428,19 +428,20 @@ The per-world constants carry `GlobalLightCount`, `LightTileCountX`, `LightTileC
 
 After a world's geometry and shadow passes are inserted, the render queue inserts a composition task that reads the G-buffers and the depth buffer in the shader-resource layout, so the task graph emits their transitions from render target and depth write. The composition shader owns every pixel of the view's rectangle: G-buffer pixels receive deferred lighting; pixels with no geometry (normal alpha == 0) are filled by the world's background. Its viewport is the view's rectangle, and `GBufferUVScale` in the per-world constants maps the view's texture coordinates onto the world's corner of the G-buffers.
 
-Two of the four G-buffer targets and the depth buffer are bound as SRVs for the lighting path:
+Three of the four G-buffer targets and the depth buffer are bound as SRVs for the lighting path:
 
 | SRV Slot | Texture |
 |---|---|
 | t0 | Normals |
 | t1 | Diffuse color |
 | t2 | Depth buffer, read as R32_Float |
+| t11 | Emissive color |
 
 The composition shader rebuilds each lit pixel's world position from its depth. It takes the pixel's view depth from its reverse-Z depth `d` as `ProjectionDepthBias / (d - ProjectionDepthScale)`, its view-space x and y from its NDC position, the view depth, and the projection's x and y terms (`ProjectionXY`), and its world position as the camera's world position plus that view-space position in the camera's basis. Built relative to the camera, the position is accurate to single precision at any distance from the world origin.
 
-The PBR and emissive targets are written by the geometry pass but are not yet consumed by the composition shader. They are reserved for a future physically-based lighting pass that will incorporate roughness, metallic, AO, and emissive terms. The current composition shader performs Lambertian diffuse lighting only.
+The composition shader lights each pixel with a Lambertian diffuse term and adds the pixel's emissive color, before exposure. Emissive light lights only the surface that emits it. Background pixels get no emissive color. The PBR target is written by the geometry pass and reserved for a physically-based lighting pass that incorporates roughness, metallic, and AO.
 
-The composition task binds the composition PSO for the view's format, sets the view's target as the single render target, and draws a fullscreen triangle over the view's rectangle. The pixel shader decodes normals, loops over the global lights and the lights its tile mask and z-bin select, accumulates contributions, applies an exposure multiplier, and writes the final color.
+The composition task binds the composition PSO for the view's format, sets the view's target as the single render target, and draws a fullscreen triangle over the view's rectangle. The pixel shader decodes normals, loops over the global lights and the lights its tile mask and z-bin select, accumulates contributions, adds the emissive color, applies an exposure multiplier, and writes the final color.
 
 ### Background and Skybox
 
@@ -742,7 +743,7 @@ CanvasGfx12 is under active development. The architecture is intended to support
 - Cascaded shadow maps for directional lights and shadow support for point / spot lights.
 - Light binning in a GPU compute pass.
 - Cone-shaped bounds for spot lights in light binning, in place of the sphere of their range.
-- Full PBR lighting in the composition shader (roughness, metallic, AO, emissive G-buffer targets are already populated by the geometry pass but not yet consumed).
+- Full PBR lighting in the composition shader (the roughness, metallic, and AO G-buffer target is already populated by the geometry pass but not yet consumed).
 - Multi-threaded command recording across the task graph.
 - Additional rendering techniques beyond the current deferred pipeline.
 - Alternative graphics backends leveraging the same CanvasCore interfaces.

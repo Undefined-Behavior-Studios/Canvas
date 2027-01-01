@@ -4,10 +4,11 @@
 // owns every output pixel, so the render-target clear color is irrelevant.
 // Outputs final lit color to the back buffer (SV_Target0).
 
-// G-buffer textures (t0-t1), the scene depth (t2), optional skybox cubes
-// (t3 = A, t4 = B), an optional stars cube (t5), and an optional moon
-// sprite (t6).  Unbound slots hold null SRVs; the shader's HasCubemap /
-// HasStars / HasMoon flags select active branches.  The sun has no
+// G-buffer textures (t0-t1, and the emissive G-buffer at t11), the scene
+// depth (t2), optional skybox cubes (t3 = A, t4 = B), an optional stars
+// cube (t5), and an optional moon sprite (t6).  Unbound slots hold null
+// SRVs; the shader's HasCubemap / HasStars / HasMoon flags select active
+// branches.  The sun has no
 // texture -- it's a procedural disc in the composite, driven by
 // SunDirAndCosRadius + SunColorAndIntensity.
 Texture2D   GBufferNormals      : register(t0);
@@ -25,6 +26,8 @@ Texture2D   MoonTexture         : register(t6);
 // SRV when no shadow casters exist this frame, in which case every
 // light's ShadowFlags is also 0 and the PCF path is skipped.
 Texture2D   ShadowAtlas         : register(t7);
+// Linear emissive color (R11G11B10_Float), added to each lit pixel's color
+Texture2D   GBufferEmissive     : register(t11);
 
 // s0: point/clamp for exact G-buffer texel fetch.
 // s1: linear/wrap for cubemap sky / stars sampling.
@@ -420,8 +423,10 @@ float4 PSComposite(FSInput input) : SV_Target0
         }
     }
 
-    // Lambertian diffuse BRDF term.
-    float3 color = albedo * totalLight * INV_PI;
+    // Lambertian diffuse BRDF term, plus the light the surface emits, which
+    // lights only the surface itself
+    float3 emissive = GBufferEmissive.Sample(PointSampler, gbufferUV).rgb;
+    float3 color = albedo * totalLight * INV_PI + emissive;
 
     // Apply camera exposure multiplier, then a simple Reinhard-style
     // exponential roll-off so highlights don't clip immediately. A future
