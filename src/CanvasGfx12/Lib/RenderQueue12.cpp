@@ -1498,14 +1498,18 @@ void CRenderQueue12::EnsureCompositePSO(DXGI_FORMAT rtvFormat)
         D3D12_COMPARISON_FUNC_GREATER_EQUAL,
         D3D12_STATIC_BORDER_COLOR_OPAQUE_WHITE);
 
-    CD3DX12_DESCRIPTOR_RANGE1 srvRange;
-    srvRange.Init(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 8, 0, 0,  // SRV[8] at t0-t7, space0
-                  D3D12_DESCRIPTOR_RANGE_FLAG_DESCRIPTORS_VOLATILE, 0);
+    // SRV[8] at t0-t7, then the emissive G-buffer at t11, after the root SRVs at t8-t10, as
+    // the table's ninth descriptor
+    CD3DX12_DESCRIPTOR_RANGE1 srvRanges[2];
+    srvRanges[0].Init(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 8, 0, 0,
+                      D3D12_DESCRIPTOR_RANGE_FLAG_DESCRIPTORS_VOLATILE, 0);
+    srvRanges[1].Init(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 11, 0,
+                      D3D12_DESCRIPTOR_RANGE_FLAG_DESCRIPTORS_VOLATILE, 8);
 
     std::vector<CD3DX12_ROOT_PARAMETER1> compositeRootParams(5);
     compositeRootParams[0].InitAsConstantBufferView(0, 0, D3D12_ROOT_DESCRIPTOR_FLAG_DATA_VOLATILE,
                                                     D3D12_SHADER_VISIBILITY_PIXEL);
-    compositeRootParams[1].InitAsDescriptorTable(1, &srvRange, D3D12_SHADER_VISIBILITY_PIXEL);
+    compositeRootParams[1].InitAsDescriptorTable(2, srvRanges, D3D12_SHADER_VISIBILITY_PIXEL);
     // Lights structured buffer as a root SRV at t8.  Root SRVs are
     // untyped; the shader's `StructuredBuffer<HlslLight>` declaration
     // supplies the element shape.  DATA_VOLATILE matches the upload
@@ -3031,10 +3035,11 @@ void CRenderQueue12::RecordWorld(const Canvas::GfxWorldDesc &world, const ViewTa
             // G-buffer Texture2D SRVs and slot 2 the depth buffer (always present);
             // slots 3-4 are skybox cube SRVs; slot 5 is the optional stars cube; slot 6
             // is the optional moon 2D billboard texture; slot 7 is the optional shadow
-            // atlas.  Unbound slots hold null SRVs (cube or 2D as appropriate) so the
-            // descriptor table stays well defined; the shader's SkyHasCubemap /
-            // HasStars / HasMoon flags select active branches.
-            constexpr UINT kCompositeSRVCount = 8;
+            // atlas; slot 8 is the emissive G-buffer, at t11.  Unbound slots hold null
+            // SRVs (cube or 2D as appropriate) so the descriptor table stays well
+            // defined; the shader's SkyHasCubemap / HasStars / HasMoon flags select
+            // active branches.
+            constexpr UINT kCompositeSRVCount = 9;
             UINT baseSlot = AllocateSRVSlots(kCompositeSRVCount);
 
             CD3DX12_CPU_DESCRIPTOR_HANDLE baseCpuHandle(m_pShaderResourceDescriptorHeap->GetCPUDescriptorHandleForHeapStart(), baseSlot, incSize);
@@ -3043,6 +3048,8 @@ void CRenderQueue12::RecordWorld(const Canvas::GfxWorldDesc &world, const ViewTa
             pD3DDevice->CreateShaderResourceView(m_pGBufferNormals->GetD3DResource(), nullptr, baseCpuHandle);
             CD3DX12_CPU_DESCRIPTOR_HANDLE diffuseSrvHandle(baseCpuHandle, 1, incSize);
             pD3DDevice->CreateShaderResourceView(m_pGBufferDiffuseColor->GetD3DResource(), nullptr, diffuseSrvHandle);
+            CD3DX12_CPU_DESCRIPTOR_HANDLE emissiveSrvHandle(baseCpuHandle, 8, incSize);
+            pD3DDevice->CreateShaderResourceView(m_pGBufferEmissive->GetD3DResource(), nullptr, emissiveSrvHandle);
 
             // Depth buffer SRV at t2, read as R32_Float for each pixel's view depth
             {
@@ -3152,6 +3159,9 @@ void CRenderQueue12::RecordWorld(const Canvas::GfxWorldDesc &world, const ViewTa
                 D3D12_BARRIER_SYNC_PIXEL_SHADING,
                 D3D12_BARRIER_ACCESS_SHADER_RESOURCE);
             DeclareGpuTextureUsage(compositeTask, m_pGBufferDiffuseColor,
+                D3D12_BARRIER_SYNC_PIXEL_SHADING,
+                D3D12_BARRIER_ACCESS_SHADER_RESOURCE);
+            DeclareGpuTextureUsage(compositeTask, m_pGBufferEmissive,
                 D3D12_BARRIER_SYNC_PIXEL_SHADING,
                 D3D12_BARRIER_ACCESS_SHADER_RESOURCE);
             DeclareGpuTextureUsage(compositeTask, m_pDepthBuffer,
