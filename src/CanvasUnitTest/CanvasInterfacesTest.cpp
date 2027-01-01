@@ -3118,6 +3118,14 @@ TEST(CanvasInterfacesTest, SceneElementEmplaceAndRemove)
     EXPECT_EQ(0.4f, outer);
     EXPECT_EQ(2u, pObject->GetElementCount());
 
+    // Each element answers QueryInterface for XSceneElement with the pointer GetElement returns
+    for (uint32_t i = 0; i < pObject->GetElementCount(); ++i)
+    {
+        Gem::TGemPtr<Canvas::XSceneElement> pElement;
+        ASSERT_TRUE(Succeeded(pObject->GetElement(i)->QueryInterface(&pElement)));
+        EXPECT_EQ(pObject->GetElement(i), pElement.Get());
+    }
+
     // An element emplaced with no output pointer is retained by its world object alone
     ASSERT_TRUE(Succeeded(pOther->EmplaceMeshInstance(nullptr, 0, "Mesh", nullptr)));
     ASSERT_EQ(1u, pOther->GetElementCount());
