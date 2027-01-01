@@ -31,13 +31,14 @@ void Detach(bool keepWorldTransform);
 | `InvalidArg`  | `pObject` was created by another engine or is in another scene graph; `node` is not one of `pObject`'s nodes; or `pObject` is this world object or attached to it, directly or in turn |
 | `OutOfMemory` | `pObject` could not list the world object as attached to it; nothing changes |
 
-### GetParent
+### GetParent, GetParentNode
 
 ```cpp
-void GetParent(XWorldObject **ppObject, uint32_t *pNode);
+XWorldObject *GetParent();
+uint32_t GetParentNode();
 ```
 
-Gives where the world object is attached: `*ppObject` receives a weak pointer to the world object it is attached to, and `*pNode` the index of that world object's node, its root node's parent. A top-level world object gives `nullptr` and 0. Either pointer may be `nullptr`. To walk up from a node, follow [`GetNodeParent`](#getnodecount-getnodename-getnodeparent) to node 0, then `GetParent` to the world object it is attached to, until `GetParent` gives `nullptr`.
+Give where the world object is attached: `GetParent` returns a weak pointer to the world object it is attached to, and `GetParentNode` the index of that world object's node, its root node's parent. For a top-level world object they return `nullptr` and `InvalidIndex`. To walk up from a node, follow [`GetNodeParent`](#getnodecount-getnodename-getnodeparent) to node 0, then `GetParent` to the world object it is attached to, until `GetParent` gives `nullptr`.
 
 ## Nodes
 
