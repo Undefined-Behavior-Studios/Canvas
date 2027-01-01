@@ -101,7 +101,6 @@ public:
         return FrameResult;
     }
     GEMMETHOD(Present)(Canvas::XGfxSwapChain *) final { return Gem::Result::Success; }
-    GEMMETHOD(FinalizeUploadAsShaderResource)(Canvas::XGfxTexture *) final { return Gem::Result::NotImplemented; }
 };
 
 // A device that forwards to a CanvasGfx12 device, with a frame recorder as its render queue

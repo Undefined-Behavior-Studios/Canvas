@@ -86,7 +86,7 @@ GEMMETHODIMP CRenderer::BeginView(const GfxViewDesc &view)
 
     // The default rectangle is the whole target; any other holds pixels and lies within it
     const GfxTextureDesc desc = view.pTarget->GetDesc();
-    if (!HasAnyFlag(desc.Flags, GfxTextureFlags::RenderTarget))
+    if (!HasAnyFlag(desc.Flags, GfxTextureFlags::RenderTarget) || view.pTarget->IsSealed())
         return Gem::Result::InvalidArg;
     const GfxRect &rect = view.Rect;
     const bool wholeTarget = rect.Left == 0 && rect.Top == 0 && rect.Right == 0 && rect.Bottom == 0;

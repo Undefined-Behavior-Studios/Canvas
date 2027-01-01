@@ -8,11 +8,7 @@
 //     <assetsDir>/sky_<preset>_{posx,negx,posy,negy,posz,negz}.png
 //
 // matching the layout produced by scripts/terrain/gen_skycube.py.  All six
-// faces must share dimensions and be RGBA8.
-//
-// Callers are responsible for scheduling the COMMON -> SHADER_RESOURCE
-// transition (via XGfxRenderQueue::FinalizeUploadAsShaderResource) before the
-// texture is sampled by the composite pass.
+// faces must share dimensions and be RGBA8.  The texture is left unsealed.
 //================================================================================================
 
 #pragma once

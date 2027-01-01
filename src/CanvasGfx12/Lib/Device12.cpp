@@ -973,6 +973,22 @@ GEMMETHODIMP CDevice12::UploadTextureRegion(
     try
     {
         auto* pDst = static_cast<CTexture12*>(pDstTexture);
+        if (pDst->IsSealed())
+        {
+            Canvas::LogError(GetLogger(), "XGfxDevice::UploadTextureRegion: '%s' is sealed",
+                pDst->GetName() ? pDst->GetName() : "");
+            return Gem::Result::InvalidArg;
+        }
+
+        // The copy queue copies into a texture in COMMON, the layout a texture has until a frame
+        // uses it
+        if (!pDst->m_CurrentLayout.m_AllSame ||
+            pDst->m_CurrentLayout.m_UniformLayout != D3D12_BARRIER_LAYOUT_COMMON)
+        {
+            Canvas::LogError(GetLogger(), "XGfxDevice::UploadTextureRegion: a frame has used '%s'",
+                pDst->GetName() ? pDst->GetName() : "");
+            return Gem::Result::InvalidArg;
+        }
         ID3D12Resource* pDstResource = pDst->GetD3DResource();
 
         constexpr uint32_t kPitchAlign = D3D12_TEXTURE_DATA_PITCH_ALIGNMENT;

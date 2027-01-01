@@ -3488,6 +3488,104 @@ TEST(CanvasInterfacesTest, ExecuteFrameChecksUIDrawLists)
     EXPECT_EQ(Gem::Result::Success, Submit(0, 0, 8, 1, UINT32_MAX));
 }
 
+// UploadTextureRegion writes a texture that no frame has used
+TEST(CanvasInterfacesTest, UploadsWriteTexturesNoFrameHasUsed)
+{
+    Gem::TGemPtr<XEngine> pEngine;
+    Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
+    CreateTestEngineAndDevice(pEngine, pDevice);
+    Canvas::XGfxRenderQueue *pQueue = pDevice->GetRenderQueue();
+    ASSERT_NE(nullptr, pQueue);
+
+    Gem::TGemPtr<Canvas::XGfxTexture> pTarget;
+    ASSERT_TRUE(Succeeded(pDevice->CreateTexture(Canvas::GfxTextureDesc::TextureDesc2D(
+        Canvas::GfxFormat::R8G8B8A8_UNorm, 8, 8,
+        Canvas::GfxTextureFlags::RenderTarget | Canvas::GfxTextureFlags::ShaderResource, 1), &pTarget)));
+    std::vector<uint8_t> pixels(8 * 8 * 4, 0x80);
+    EXPECT_EQ(Gem::Result::Success, pDevice->UploadTextureRegion(pTarget, 0, 0, 0, 8, 8, pixels.data(), 8 * 4));
+
+    // A frame that draws a box into it
+    Canvas::GfxUIBox box = {};
+    box.Rect = { 0.0f, 0.0f, 4.0f, 4.0f };
+    const Canvas::GfxUIPrimitive primitive = { Canvas::GfxUIPrimitiveType::Box, 0,
+        { 0.0f, 0.0f, 8.0f, 8.0f }, 1.0f };
+    Canvas::GfxUIDrawList drawList;
+    drawList.pTarget = pTarget;
+    drawList.pPrimitives = &primitive;
+    drawList.PrimitiveCount = 1;
+    drawList.pBoxes = &box;
+    drawList.BoxCount = 1;
+    const Canvas::GfxViewContent content = { Canvas::GfxViewContentType::UIDrawList, 0 };
+    Canvas::GfxFrameView view;
+    view.View = { pTarget, {} };
+    view.pContents = &content;
+    view.ContentCount = 1;
+    Canvas::GfxFrameDesc frame;
+    frame.pViews = &view;
+    frame.ViewCount = 1;
+    frame.pUIDrawLists = &drawList;
+    frame.UIDrawListCount = 1;
+    ASSERT_EQ(Gem::Result::Success, pQueue->ExecuteFrame(frame));
+
+    EXPECT_EQ(Gem::Result::InvalidArg, pDevice->UploadTextureRegion(pTarget, 0, 0, 0, 8, 8, pixels.data(), 8 * 4));
+}
+
+// A sealed texture keeps its contents: uploads, views, and UI texture writes into it are refused
+TEST(CanvasInterfacesTest, SealedTexturesRefuseWrites)
+{
+    Gem::TGemPtr<XEngine> pEngine;
+    Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
+    CreateTestEngineAndDevice(pEngine, pDevice);
+    Canvas::XGfxRenderQueue *pQueue = pDevice->GetRenderQueue();
+    ASSERT_NE(nullptr, pQueue);
+
+    // A texture written in two pieces, then sealed, and sealed again
+    Gem::TGemPtr<Canvas::XGfxTexture> pTexture;
+    ASSERT_TRUE(Succeeded(pDevice->CreateTexture(Canvas::GfxTextureDesc::TextureDesc2D(
+        Canvas::GfxFormat::R8G8B8A8_UNorm, 8, 8,
+        Canvas::GfxTextureFlags::RenderTarget | Canvas::GfxTextureFlags::ShaderResource, 1), &pTexture)));
+    std::vector<uint8_t> pixels(8 * 8 * 4, 0x80);
+    EXPECT_FALSE(pTexture->IsSealed());
+    EXPECT_EQ(Gem::Result::Success, pDevice->UploadTextureRegion(pTexture, 0, 0, 0, 8, 4, pixels.data(), 8 * 4));
+    EXPECT_EQ(Gem::Result::Success, pDevice->UploadTextureRegion(pTexture, 0, 0, 4, 8, 4, pixels.data(), 8 * 4));
+    EXPECT_EQ(Gem::Result::Success, pTexture->Seal());
+    EXPECT_TRUE(pTexture->IsSealed());
+    EXPECT_EQ(Gem::Result::Success, pTexture->Seal());
+    EXPECT_TRUE(pTexture->IsSealed());
+
+    // An upload into it
+    EXPECT_EQ(Gem::Result::InvalidArg, pDevice->UploadTextureRegion(pTexture, 0, 0, 0, 8, 8, pixels.data(), 8 * 4));
+
+    // A view that targets it
+    Canvas::GfxFrameView view;
+    view.View = { pTexture, {} };
+    Canvas::GfxFrameDesc frame;
+    frame.pViews = &view;
+    frame.ViewCount = 1;
+    EXPECT_EQ(Gem::Result::InvalidArg, pQueue->ExecuteFrame(frame));
+
+    // A UI texture write into it, in a view of an unsealed target
+    Gem::TGemPtr<Canvas::XGfxTexture> pTarget;
+    ASSERT_TRUE(Succeeded(pDevice->CreateTexture(Canvas::GfxTextureDesc::TextureDesc2D(
+        Canvas::GfxFormat::R8G8B8A8_UNorm, 8, 8,
+        Canvas::GfxTextureFlags::RenderTarget | Canvas::GfxTextureFlags::ShaderResource, 1), &pTarget)));
+    const Canvas::GfxViewContent content = { Canvas::GfxViewContentType::UIDrawList, 0 };
+    view.View = { pTarget, {} };
+    view.pContents = &content;
+    view.ContentCount = 1;
+    const Canvas::GfxUITextureWrite write = { pTexture, 0, 0, 8, 8, 8 * 4, pixels.data() };
+    Canvas::GfxUIDrawList drawList;
+    drawList.pTextureWrites = &write;
+    drawList.TextureWriteCount = 1;
+    frame.pUIDrawLists = &drawList;
+    frame.UIDrawListCount = 1;
+    EXPECT_EQ(Gem::Result::InvalidArg, pQueue->ExecuteFrame(frame));
+
+    // The same frame with no write
+    drawList.TextureWriteCount = 0;
+    EXPECT_EQ(Gem::Result::Success, pQueue->ExecuteFrame(frame));
+}
+
 // A frame with two views side by side in one render target, each drawing a world and then a UI
 // draw list, and the frames that fail the frame description's checks
 TEST(CanvasInterfacesTest, ExecuteFrameViews)

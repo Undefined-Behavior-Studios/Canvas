@@ -496,9 +496,10 @@ namespace Canvas
         uint32_t Bottom = 0;
     };
 
-    // A view: a single-sampled texture created with GfxTextureFlags::RenderTarget, in a format
-    // that supports blending, and the rectangle of it that the view draws into.  The default
-    // rectangle, all zeros, is the whole target; any other rectangle holds at least one pixel.
+    // A view: an unsealed, single-sampled texture created with GfxTextureFlags::RenderTarget, in
+    // a format that supports blending, and the rectangle of it that the view draws into.  The
+    // default rectangle, all zeros, is the whole target; any other rectangle holds at least one
+    // pixel.
     struct GfxViewDesc
     {
         XGfxTexture *pTarget = nullptr;
@@ -626,13 +627,13 @@ namespace Canvas
     //------------------------------------------------------------------------------------------------
     struct XGfxRenderQueue : public XObject
     {
-        GEM_INTERFACE_DECLARE(XGfxRenderQueue, 0xB73B4FC4D4E30702);
+        GEM_INTERFACE_DECLARE(XGfxRenderQueue, 0x5978CDD4101138D7);
 
         // Records the frame and submits it to the GPU.  The frame description is valid for the
         // call: the queue copies what it keeps, and holds the device resources it refers to until
         // the GPU has finished with them.  Records nothing, and returns BadPointer when an array
         // with a nonzero count is nullptr or a mesh item has a bone count and no skin palette, or
-        // InvalidArg when a view's target is another device's or not a view's texture as
+        // InvalidArg when a view's target is another device's, sealed, or not a view's texture as
         // GfxViewDesc describes it, its rectangle holds no pixels or extends past its target, a
         // content's index lies outside the frame's worlds or draw lists, a mesh item has no mesh
         // data or another device's, names a material group outside it, or has a skin palette short
@@ -641,7 +642,7 @@ namespace Canvas
         // background texture is another device's, a UI draw list has primitives and a target other
         // than its view's, a primitive's index or a glyph run's glyphs lie outside its draw list, a
         // glyph run or texture write has no texture or another device's, a texture write has no
-        // pixels or area, its rectangle lies partly outside its texture, or its RowPitch is less
+        // pixels or area, its texture is sealed, its rectangle lies partly outside its texture, or its RowPitch is less
         // than one row of its pixels or blocks.  A frame that fails while recording, such as for
         // want of memory, also records nothing, its draw lists' texture writes included.  Each
         // refusal logs its reason as an error.
@@ -652,15 +653,6 @@ namespace Canvas
         // created it.
         GEMMETHOD(Present)(XGfxSwapChain *pSwapChain) = 0;
 
-        // Finalize a one-shot texture upload by scheduling a direct-queue
-        // barrier that transitions the texture from LAYOUT_COMMON to
-        // LAYOUT_SHADER_RESOURCE. Use after XGfxDevice::UploadTextureRegion
-        // for textures that will be sampled as static SRVs (e.g. terrain
-        // heightmaps, material atlases). The render queue stamps the texture
-        // with a fence token so DATA_STATIC consumers can wait for the
-        // transition to fully retire before binding the descriptor. Calling
-        // this on a texture that is not in LAYOUT_COMMON is a no-op.
-        GEMMETHOD(FinalizeUploadAsShaderResource)(XGfxTexture *pTexture) = 0;
     };
 
     enum class GfxTextureFlags : uint32_t
@@ -760,12 +752,22 @@ namespace Canvas
     // A texture, render target, or depth buffer
     struct XGfxTexture : public XObject
     {
-        GEM_INTERFACE_DECLARE(XGfxTexture, 0x73AF29A8E1A8CFCB);
+        GEM_INTERFACE_DECLARE(XGfxTexture, 0x54D83FDE93FDF737);
 
         // The texture's description, read as a whole: the description it was created with, or
         // for a swap chain's back buffer, its format, GfxTextureFlags::RenderTarget, and the size of
         // its back buffers, which a resize changes.
         GEMMETHOD_(GfxTextureDesc, GetDesc)() = 0;
+
+        // Makes the texture's contents final for the rest of its life: it keeps what the writes
+        // before the call gave it and refuses later writes.  UploadTextureRegion returns
+        // InvalidArg for a sealed texture, and ExecuteFrame refuses a frame with a view that
+        // targets one or a texture write into one.  Sealing a sealed texture changes nothing.
+        // Returns InvalidArg for a swap chain's back buffer.
+        GEMMETHOD(Seal)() = 0;
+
+        // Whether Seal has sealed the texture
+        GEMMETHOD_(bool, IsSealed)() = 0;
     };
 
     //------------------------------------------------------------------------------------------------
@@ -854,7 +856,9 @@ namespace Canvas
         // texture via a staging copy on the device's copy queue.  The next
         // render submit gates on the copy fence.  subresourceIndex selects the destination subresource
         // (for cube/array textures: arraySlice * MipLevels + mipSlice; cube
-        // face order is posX=0, negX=1, posY=2, negY=3, posZ=4, negZ=5).
+        // face order is posX=0, negX=1, posY=2, negY=3, posZ=4, negZ=5).  Writes a texture that
+        // no frame has used.  Returns InvalidArg when the texture is sealed (see
+        // XGfxTexture::Seal) or a frame has used it.
         GEMMETHOD(UploadTextureRegion)(
             XGfxTexture *pDstTexture,
             uint32_t subresourceIndex,

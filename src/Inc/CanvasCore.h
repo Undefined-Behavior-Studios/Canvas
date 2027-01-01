@@ -1490,7 +1490,8 @@ struct XRenderer : public XObject
     // Begins a view of the frame.  Returns Gem::Result::Unavailable outside a frame or when a
     // view has begun and has yet to end, BadPointer when the target is nullptr, or InvalidArg,
     // leaving the frame unchanged, when the target was created without
-    // GfxTextureFlags::RenderTarget or the rectangle holds no pixels or extends past the target.
+    // GfxTextureFlags::RenderTarget or is sealed, or the rectangle holds no pixels or extends
+    // past the target.
     GEMMETHOD(BeginView)(const GfxViewDesc &view) = 0;
 
     // Renders the scene graph of the camera's world into the view, as the camera sees it, with
