@@ -40,7 +40,9 @@ struct DisplacedDrawDesc
     CBuffer12                   *pPositions       = nullptr;
     CBuffer12                   *pUV0s            = nullptr;
     CBuffer12                   *pNormals         = nullptr;
-    uint32_t                     CPVertexCount    = 0;
+    CBuffer12                   *pIndices         = nullptr;  // the control points' indices; nullptr when not indexed
+    D3D12_INDEX_BUFFER_VIEW      IndexView        = {};
+    uint32_t                     CPVertexCount    = 0;        // the control points a draw reads: its index count when indexed
     Canvas::Math::FloatMatrix4x4 World;
     float                        MapScale         = 0.0f;
     float                        MapBias          = 0.0f;
@@ -52,13 +54,15 @@ struct DisplacedDrawDesc
 struct MeshDraw
 {
     CBuffer12                   *pBuffers[6]      = {};  // vertex streams; [0] positions, the rest optional
+    CBuffer12                   *pIndices         = nullptr;  // index buffer; nullptr when not indexed
     CTexture12                  *pTextures[6]     = {};  // material textures, each optional
+    D3D12_INDEX_BUFFER_VIEW      IndexView        = {};
     D3D12_GPU_VIRTUAL_ADDRESS    Positions        = 0;
     D3D12_GPU_VIRTUAL_ADDRESS    ObjectConstants  = 0;
     D3D12_GPU_DESCRIPTOR_HANDLE  Streams          = {};
     D3D12_GPU_DESCRIPTOR_HANDLE  Material         = {};
     D3D12_GPU_VIRTUAL_ADDRESS    BoneMatrices     = 0;
-    UINT                         VertexCount      = 0;
+    UINT                         VertexCount      = 0;  // the index count when indexed
 };
 
 // The view a world or UI draw list draws into: its target, the target's render-target view and

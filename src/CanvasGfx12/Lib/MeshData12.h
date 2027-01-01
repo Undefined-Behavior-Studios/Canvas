@@ -29,7 +29,13 @@ public:
         Canvas::GfxResourceAllocation       TangentVB;      // empty when absent
         Canvas::GfxResourceAllocation       BoneWeightsVB;  // empty when not skinned
         Canvas::GfxResourceAllocation       BoneIndicesVB;  // empty when not skinned
-        Gem::TGemPtr<Canvas::XGfxMaterial>  pMaterial;      // may be null
+        Canvas::GfxResourceAllocation       IndexBuffer;    // empty when not indexed
+        DXGI_FORMAT                         IndexFormat = DXGI_FORMAT_UNKNOWN;  // R16_UINT or R32_UINT when indexed
+        Gem::TGemPtr<Canvas::XGfxMaterial>  pMaterial;      // the group's default; may be null
+
+        // The vertices a draw of the group reads: its index count when indexed, else its vertex
+        // count
+        uint32_t                            DrawVertexCount = 0;
 
         // The skin palette entries the group's vertices read: one more than their highest bone
         // index, weighted or not, or 0 without bone indices
@@ -68,6 +74,23 @@ public:
 
     // Internal: replace the group table wholesale (used by CDevice12::CreateMeshData).
     void SetGroups(std::vector<GroupResources> &&groups) { m_Groups = std::move(groups); }
+
+    // Group materialIndex's index buffer, or nullptr when it has no indices
+    const Canvas::GfxResourceAllocation *GetIndexBuffer(uint32_t materialIndex) const
+    {
+        return materialIndex < m_Groups.size() && m_Groups[materialIndex].IndexBuffer.pBuffer
+            ? &m_Groups[materialIndex].IndexBuffer : nullptr;
+    }
+    DXGI_FORMAT GetIndexFormat(uint32_t materialIndex) const
+    {
+        return materialIndex < m_Groups.size() ? m_Groups[materialIndex].IndexFormat : DXGI_FORMAT_UNKNOWN;
+    }
+
+    // The vertices a draw of group materialIndex reads, or 0 when it names no group
+    uint32_t GetDrawVertexCount(uint32_t materialIndex) const
+    {
+        return materialIndex < m_Groups.size() ? m_Groups[materialIndex].DrawVertexCount : 0;
+    }
 
     // The skin palette entries group materialIndex's vertices read, or 0 for none
     uint32_t GetSkinBoneCount(uint32_t materialIndex) const

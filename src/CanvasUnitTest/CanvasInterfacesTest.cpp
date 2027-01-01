@@ -3861,6 +3861,92 @@ TEST(CanvasInterfacesTest, ExecuteFrameViews)
     EXPECT_EQ(Gem::Result::BadPointer, pQueue->Present(nullptr));
 }
 
+// Mesh data groups with indices: the indices CreateMeshData refuses, and frames drawing a quad of
+// four vertices and six indices, with 16-bit and with 32-bit indices
+TEST(CanvasInterfacesTest, IndexedMeshData)
+{
+    Gem::TGemPtr<XEngine> pEngine;
+    Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
+    CreateTestEngineAndDevice(pEngine, pDevice);
+
+    // A quad, and past it enough vertices to need 32-bit indices
+    std::vector<Canvas::Math::FloatVector4> positions(0x10000, Canvas::Math::FloatVector4(0.0f, 0.0f, 0.0f, 1.0f));
+    positions[1] = Canvas::Math::FloatVector4(1.0f, 0.0f, 0.0f, 1.0f);
+    positions[2] = Canvas::Math::FloatVector4(1.0f, 1.0f, 0.0f, 1.0f);
+    positions[3] = Canvas::Math::FloatVector4(0.0f, 1.0f, 0.0f, 1.0f);
+    const std::vector<Canvas::Math::FloatVector4> normals(positions.size(), Canvas::Math::FloatVector4(0.0f, 0.0f, 1.0f, 0.0f));
+    uint32_t indices[] = { 0, 1, 2, 0, 2, 3 };
+
+    Canvas::MeshDataGroupDesc group;
+    group.VertexCount = 4;
+    group.pPositions  = positions.data();
+    group.pNormals    = normals.data();
+    group.pIndices    = indices;
+    group.IndexCount  = 6;
+    Canvas::MeshDataDesc desc;
+    desc.pGroups    = &group;
+    desc.GroupCount = 1;
+
+    Gem::TGemPtr<Canvas::XGfxMeshData> pMeshData;
+    group.pIndices = nullptr;
+    EXPECT_EQ(Gem::Result::BadPointer, pDevice->CreateMeshData(desc, &pMeshData));
+    group.pIndices = indices;
+    group.IndexCount = 5;
+    EXPECT_EQ(Gem::Result::InvalidArg, pDevice->CreateMeshData(desc, &pMeshData));
+    group.IndexCount = 6;
+    indices[5] = 4;
+    EXPECT_EQ(Gem::Result::OutOfRange, pDevice->CreateMeshData(desc, &pMeshData));
+    EXPECT_EQ(nullptr, pMeshData.Get());
+    indices[5] = 3;
+
+    // Without indices, the vertices form whole triangles
+    group.pIndices = nullptr;
+    group.IndexCount = 0;
+    EXPECT_EQ(Gem::Result::InvalidArg, pDevice->CreateMeshData(desc, &pMeshData));
+    group.pIndices = indices;
+    group.IndexCount = 6;
+
+    Gem::TGemPtr<Canvas::XGfxMeshData> pMesh16;
+    ASSERT_TRUE(Succeeded(pDevice->CreateMeshData(desc, &pMesh16)));
+    group.VertexCount = static_cast<uint32_t>(positions.size());
+    Gem::TGemPtr<Canvas::XGfxMeshData> pMesh32;
+    ASSERT_TRUE(Succeeded(pDevice->CreateMeshData(desc, &pMesh32)));
+
+    Gem::TGemPtr<Canvas::XGfxTexture> pTarget;
+    ASSERT_TRUE(Succeeded(pDevice->CreateTexture(Canvas::GfxTextureDesc::TextureDesc2D(
+        Canvas::GfxFormat::R8G8B8A8_UNorm, 64, 64,
+        Canvas::GfxTextureFlags::RenderTarget | Canvas::GfxTextureFlags::ShaderResource), &pTarget)));
+
+    Canvas::GfxMeshItem meshes[2];
+    meshes[0].pMeshData = pMesh16;
+    meshes[1].pMeshData = pMesh32;
+    for (Canvas::GfxMeshItem &mesh : meshes)
+    {
+        mesh.World = Canvas::Math::FloatMatrix4x4::Identity();
+        mesh.Bounds = Canvas::Math::AABB(
+            Canvas::Math::FloatVector4(0.0f, 0.0f, 0.0f, 1.0f), Canvas::Math::FloatVector4(1.0f, 1.0f, 0.0f, 1.0f));
+    }
+    Canvas::GfxWorldDesc world;
+    world.View = Canvas::Math::FloatMatrix4x4::Identity();
+    world.Projection = Canvas::Math::PerspectiveReverseZ(1.0f, 1.0f, 0.1f, 100.0f);
+    world.FovAngle = 1.0f;
+    world.pMeshItems = meshes;
+    world.MeshItemCount = 2;
+
+    const Canvas::GfxViewContent content = { Canvas::GfxViewContentType::World, 0 };
+    Canvas::GfxFrameView view;
+    view.View = { pTarget, {} };
+    view.pContents = &content;
+    view.ContentCount = 1;
+    Canvas::GfxFrameDesc frame;
+    frame.pViews = &view;
+    frame.ViewCount = 1;
+    frame.pWorlds = &world;
+    frame.WorldCount = 1;
+    for (uint32_t i = 0; i < 2; ++i)
+        EXPECT_EQ(Gem::Result::Success, pDevice->GetRenderQueue()->ExecuteFrame(frame)) << "frame " << i;
+}
+
 TEST(CanvasInterfacesTest, UIGraphDrawOrder)
 {
     RendererFixture f;

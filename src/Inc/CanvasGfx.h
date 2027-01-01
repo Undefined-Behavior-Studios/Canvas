@@ -280,11 +280,13 @@ namespace Canvas
 
     //------------------------------------------------------------------------------------------------
     // One material partition of a mesh. Positions/Normals are required;
-    // UV0/Tangents are optional and may be null. pMaterial is optional; when
-    // null the backend renders the group with a default/untextured material.
+    // UV0/Tangents are optional and may be null. pMaterial, the group's default
+    // material, is optional; when null the backend renders the group with a
+    // default/untextured material.
     //
-    // All vertex arrays must be VertexCount entries long. Topology is an
-    // implicit triangle list; no index buffer in this layout.
+    // All vertex arrays must be VertexCount entries long. The mesh's topology
+    // forms primitives from the IndexCount entries of pIndices, each naming a
+    // vertex of the group, or from the vertices in order when IndexCount is 0.
     struct MeshDataGroupDesc
     {
         uint32_t                        VertexCount   = 0;
@@ -295,6 +297,8 @@ namespace Canvas
         XGfxMaterial                    *pMaterial    = nullptr;   // optional
         const Canvas::Math::UIntVector4  *pBoneIndices = nullptr;  // optional, one per vertex
         const Canvas::Math::FloatVector4 *pBoneWeights = nullptr;  // optional, one per vertex
+        const uint32_t                   *pIndices    = nullptr;   // optional, IndexCount entries
+        uint32_t                        IndexCount    = 0;
     };
 
     //------------------------------------------------------------------------------------------------

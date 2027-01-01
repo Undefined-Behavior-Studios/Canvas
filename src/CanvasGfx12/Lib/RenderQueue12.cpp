@@ -1656,6 +1656,17 @@ void CRenderQueue12::AddMeshDraw(const Canvas::GfxMeshItem &item, uint32_t itemI
         // The mesh data is held until the GPU finishes the frame
         DeferRelease(pMeshData);
 
+        // The group's index buffer, bound by the input assembler, so SV_VertexID is the index
+        const Canvas::GfxResourceAllocation *pIndexEntry = pMesh->GetIndexBuffer(materialGroupIndex);
+        CBuffer12 *pIndexBuf = pIndexEntry ? static_cast<CBuffer12*>(pIndexEntry->pBuffer.Get()) : nullptr;
+        D3D12_INDEX_BUFFER_VIEW indexView = {};
+        if (pIndexBuf)
+        {
+            indexView.BufferLocation = pIndexBuf->GetD3DResource()->GetGPUVirtualAddress() + pIndexEntry->Offset;
+            indexView.SizeInBytes    = static_cast<UINT>(pIndexEntry->Size);
+            indexView.Format         = pMesh->GetIndexFormat(materialGroupIndex);
+        }
+
         // PatchList4CP + displacement-equipped material -> displaced-mesh
         // draw path.  The mesh supplies CP positions (mesh-local) and UVs
         // (already mapped into the displacement map's UV space) as ordinary
@@ -1684,7 +1695,9 @@ void CRenderQueue12::AddMeshDraw(const Canvas::GfxMeshItem &item, uint32_t itemI
                 tdesc.pPositions       = static_cast<CBuffer12*>(pPosEntry ->pBuffer.Get());
                 tdesc.pUV0s            = static_cast<CBuffer12*>(pUVEntry  ->pBuffer.Get());
                 tdesc.pNormals         = static_cast<CBuffer12*>(pNormEntry->pBuffer.Get());
-                tdesc.CPVertexCount    = pMesh->GetTotalVertexCount();
+                tdesc.pIndices         = pIndexBuf;
+                tdesc.IndexView        = indexView;
+                tdesc.CPVertexCount    = pMesh->GetDrawVertexCount(materialGroupIndex);
                 tdesc.ShadowsOnly      = Canvas::HasAnyFlag(item.Flags, Canvas::GfxMeshItemFlags::ShadowsOnly);
 
                 Gem::ThrowGemError(SubmitDisplacedDraw(tdesc, itemIndex));
@@ -1813,6 +1826,8 @@ void CRenderQueue12::AddMeshDraw(const Canvas::GfxMeshItem &item, uint32_t itemI
         draw.pBuffers[3] = pTanBuf;
         draw.pBuffers[4] = pBoneIBuf;
         draw.pBuffers[5] = pBoneWBuf;
+        draw.pIndices = pIndexBuf;
+        draw.IndexView = indexView;
         for (UINT i = 0; i < 6; ++i)
             draw.pTextures[i] = pTextures[i];
         draw.Positions = pPosBuf->GetD3DResource()->GetGPUVirtualAddress();
@@ -1820,7 +1835,7 @@ void CRenderQueue12::AddMeshDraw(const Canvas::GfxMeshItem &item, uint32_t itemI
         draw.Streams = meshStreamHandle;
         draw.Material = materialHandle;
         draw.BoneMatrices = boneMatricesGpuAddr;
-        draw.VertexCount = static_cast<UINT>(pPosBuf->GetD3DResource()->GetDesc().Width / sizeof(Canvas::Math::FloatVector4));
+        draw.VertexCount = pMesh->GetDrawVertexCount(materialGroupIndex);
         draws.push_back(draw);
     }
 }
@@ -2690,6 +2705,8 @@ void CRenderQueue12::RecordWorld(const Canvas::GfxWorldDesc &world, const ViewTa
                     D3D12_BARRIER_SYNC_VERTEX_SHADING,
                     D3D12_BARRIER_ACCESS_SHADER_RESOURCE);
             }
+            if (sub.pIndices)
+                DeclareGpuBufferUsage(task, sub.pIndices, D3D12_BARRIER_SYNC_INDEX_INPUT, D3D12_BARRIER_ACCESS_INDEX_BUFFER);
         };
 
         //==========================================================================================
@@ -2705,6 +2722,7 @@ void CRenderQueue12::RecordWorld(const Canvas::GfxWorldDesc &world, const ViewTa
             D3D12_GPU_DESCRIPTOR_HANDLE Material;
             D3D12_GPU_DESCRIPTOR_HANDLE ControlPoints;
             UINT                        ControlPointCount;
+            D3D12_INDEX_BUFFER_VIEW     IndexView;  // BufferLocation 0 when not indexed
         };
         std::vector<DisplacedGeometryDraw> displacedDraws;
         for (const DisplacedDrawDesc& sub : m_DisplacedDraws)
@@ -2728,7 +2746,7 @@ void CRenderQueue12::RecordWorld(const Canvas::GfxWorldDesc &world, const ViewTa
 
             displacedDraws.push_back({ &sub, uploadDisplacedConstants(sub),
                 srvGpuHandle(baseSrvSlot), srvGpuHandle(baseSrvSlot + 1), srvGpuHandle(baseSrvSlot + 4),
-                sub.CPVertexCount });
+                sub.CPVertexCount, sub.IndexView });
         }
 
         //==========================================================================================
@@ -2766,6 +2784,8 @@ void CRenderQueue12::RecordWorld(const Canvas::GfxWorldDesc &world, const ViewTa
                             D3D12_BARRIER_SYNC_VERTEX_SHADING,
                             D3D12_BARRIER_ACCESS_SHADER_RESOURCE);
                 }
+                if (draw.pIndices)
+                    DeclareGpuBufferUsage(task, draw.pIndices, D3D12_BARRIER_SYNC_INDEX_INPUT, D3D12_BARRIER_ACCESS_INDEX_BUFFER);
                 for (CTexture12* pTexture : draw.pTextures)
                 {
                     if (pTexture)
@@ -2815,7 +2835,13 @@ void CRenderQueue12::RecordWorld(const Canvas::GfxWorldDesc &world, const ViewTa
                         pCL->SetGraphicsRootDescriptorTable(3, draw.Streams);             // t1-t3, t10-t11
                         pCL->SetGraphicsRootDescriptorTable(4, draw.Material);            // t4-t9 material
                         pCL->SetGraphicsRootShaderResourceView(5, draw.BoneMatrices);     // t12 bone palette
-                        pCL->DrawInstanced(draw.VertexCount, 1, 0, 0);
+                        if (draw.pIndices)
+                        {
+                            pCL->IASetIndexBuffer(&draw.IndexView);
+                            pCL->DrawIndexedInstanced(draw.VertexCount, 1, 0, 0, 0);
+                        }
+                        else
+                            pCL->DrawInstanced(draw.VertexCount, 1, 0, 0);
                     }
                 }
 
@@ -2831,7 +2857,13 @@ void CRenderQueue12::RecordWorld(const Canvas::GfxWorldDesc &world, const ViewTa
                         pCL->SetGraphicsRootDescriptorTable(2, draw.Map);
                         pCL->SetGraphicsRootDescriptorTable(3, draw.Material);
                         pCL->SetGraphicsRootDescriptorTable(4, draw.ControlPoints);
-                        pCL->DrawInstanced(draw.ControlPointCount, 1, 0, 0);
+                        if (draw.IndexView.BufferLocation)
+                        {
+                            pCL->IASetIndexBuffer(&draw.IndexView);
+                            pCL->DrawIndexedInstanced(draw.ControlPointCount, 1, 0, 0, 0);
+                        }
+                        else
+                            pCL->DrawInstanced(draw.ControlPointCount, 1, 0, 0);
                     }
                 }
             });
@@ -2870,6 +2902,7 @@ void CRenderQueue12::RecordWorld(const Canvas::GfxWorldDesc &world, const ViewTa
                 D3D12_GPU_DESCRIPTOR_HANDLE Map;
                 D3D12_GPU_DESCRIPTOR_HANDLE ControlPoints;
                 UINT                        ControlPointCount;
+                D3D12_INDEX_BUFFER_VIEW     IndexView;  // BufferLocation 0 when not indexed
             };
             std::vector<ShadowDraw> shadowDraws;
 
@@ -2922,7 +2955,7 @@ void CRenderQueue12::RecordWorld(const Canvas::GfxWorldDesc &world, const ViewTa
                     // transform and displacement decode
                     shadowDraws.push_back({ &sub, tileViewport, tileScissor, firstDrawInTile, shadowCbvAddr,
                         uploadDisplacedConstants(sub), srvGpuHandle(baseSrvSlot), srvGpuHandle(baseSrvSlot + 1),
-                        sub.CPVertexCount });
+                        sub.CPVertexCount, sub.IndexView });
                     firstDrawInTile = false;
                 }
             }
@@ -2963,7 +2996,13 @@ void CRenderQueue12::RecordWorld(const Canvas::GfxWorldDesc &world, const ViewTa
                         pCL->SetGraphicsRootConstantBufferView(2, draw.ShadowConstants);
                         pCL->SetGraphicsRootDescriptorTable(3, draw.Map);
                         pCL->SetGraphicsRootDescriptorTable(4, draw.ControlPoints);
-                        pCL->DrawInstanced(draw.ControlPointCount, 1, 0, 0);
+                        if (draw.IndexView.BufferLocation)
+                        {
+                            pCL->IASetIndexBuffer(&draw.IndexView);
+                            pCL->DrawIndexedInstanced(draw.ControlPointCount, 1, 0, 0, 0);
+                        }
+                        else
+                            pCL->DrawInstanced(draw.ControlPointCount, 1, 0, 0);
                     }
                 });
                 m_GpuTaskGraph.InsertTask(task);
@@ -3223,9 +3262,6 @@ Gem::Result CRenderQueue12::ValidateMeshItem(const Canvas::GfxMeshItem &item, ui
                 !pMaterial->GetTexture(Canvas::MaterialLayerRole::AmbientOcclusion) ||
                 !pMaterial->GetTexture(Canvas::MaterialLayerRole::Roughness))
                 return RefuseFrame(Gem::Result::InvalidArg, "world %u: displaced mesh item %u's material lacks an albedo, ambient occlusion, or roughness texture", w, i);
-            const uint32_t cpCount = pMesh->GetTotalVertexCount();
-            if (cpCount == 0 || cpCount % 4u != 0)
-                return RefuseFrame(Gem::Result::InvalidArg, "world %u: displaced mesh item %u has %u control points, not whole patches of 4", w, i, cpCount);
         }
     }
     return Gem::Result::Success;
