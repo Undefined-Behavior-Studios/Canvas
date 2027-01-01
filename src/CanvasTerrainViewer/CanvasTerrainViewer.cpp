@@ -477,13 +477,10 @@ class CTerrainApp
                 "BuildTerrainMaterial failed: %s", GemResultString(mr));
             return false;
         }
-        // BuildTerrainMaterial uploads the atlases via the device copy queue
-        // but leaves them in LAYOUT_COMMON. Schedule the COMMON ->
-        // SHADER_RESOURCE finalization so the terrain PS can sample them
-        // through DATA_STATIC SRVs.
-        Gem::ThrowGemError(m_pGfxRenderQueue->FinalizeUploadAsShaderResource(matOutputs.pAlbedo));
-        Gem::ThrowGemError(m_pGfxRenderQueue->FinalizeUploadAsShaderResource(matOutputs.pAO));
-        Gem::ThrowGemError(m_pGfxRenderQueue->FinalizeUploadAsShaderResource(matOutputs.pRoughness));
+        // BuildTerrainMaterial has uploaded the atlases, so their contents are final
+        Gem::ThrowGemError(matOutputs.pAlbedo->Seal());
+        Gem::ThrowGemError(matOutputs.pAO->Seal());
+        Gem::ThrowGemError(matOutputs.pRoughness->Seal());
 
         // Upload the heightmap into an R16_UNorm 2D texture; the GPU
         // tessellation pipeline's DS samples it to lift patch vertices into Z.
@@ -498,13 +495,7 @@ class CTerrainApp
                 m_pHeightmapTexture, 0, 0, 0,
                 field.Desc.Width, field.Desc.Height,
                 field.Samples.data(), rowPitchBytes));
-            // Schedule the COMMON -> SHADER_RESOURCE transition on the
-            // render queue so the heightmap is sampleable by the terrain
-            // tessellation pipeline. The render queue stamps the texture
-            // with a fence token; the terrain drain waits for retirement
-            // before binding (terrain root sig uses DATA_STATIC SRVs).
-            Gem::ThrowGemError(m_pGfxRenderQueue->FinalizeUploadAsShaderResource(
-                m_pHeightmapTexture));
+            Gem::ThrowGemError(m_pHeightmapTexture->Seal());
         }
 
         // Build the terrain material: standard albedo / AO / roughness
@@ -753,7 +744,7 @@ class CTerrainApp
                 return false;
             }
             out.Attach(pRaw);
-            Gem::ThrowGemError(m_pGfxRenderQueue->FinalizeUploadAsShaderResource(out.Get()));
+            Gem::ThrowGemError(out->Seal());
             return true;
         };
 
@@ -784,7 +775,7 @@ class CTerrainApp
                 m_pMoonTexture, 0, 0, 0,
                 moonImg->GetWidth(), moonImg->GetHeight(),
                 moonImg->GetPixels(), moonImg->GetWidth() * 4));
-            Gem::ThrowGemError(m_pGfxRenderQueue->FinalizeUploadAsShaderResource(m_pMoonTexture.Get()));
+            Gem::ThrowGemError(m_pMoonTexture->Seal());
         }
         return true;
     }

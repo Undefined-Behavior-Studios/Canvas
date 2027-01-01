@@ -57,13 +57,13 @@ Presents the swap chain, showing what the frames drew into its back buffer. Retu
 Gem::Result BeginView(const GfxViewDesc &view);
 ```
 
-Begins a view of the frame: `view.pTarget`, a texture created with `GfxTextureFlags::RenderTarget`, and `view.Rect`, the rectangle of it the view draws into. The default rectangle, all zeros, is the whole target. Graphs rendered until `EndView` draw into the view.
+Begins a view of the frame: `view.pTarget`, an unsealed texture created with `GfxTextureFlags::RenderTarget`, and `view.Rect`, the rectangle of it the view draws into. The default rectangle, all zeros, is the whole target. Graphs rendered until `EndView` draw into the view.
 
 | Result        | When                                                                                         |
 |---------------|----------------------------------------------------------------------------------------------|
 | `Unavailable` | Called outside a frame, or a view has begun and has yet to end                               |
 | `BadPointer`  | `view.pTarget` is `nullptr`                                                                  |
-| `InvalidArg`  | The target was created without `GfxTextureFlags::RenderTarget`, or the rectangle holds no pixels or extends past the target; the frame is unchanged |
+| `InvalidArg`  | The target was created without `GfxTextureFlags::RenderTarget` or is sealed, or the rectangle holds no pixels or extends past the target; the frame is unchanged |
 
 ### EndView
 

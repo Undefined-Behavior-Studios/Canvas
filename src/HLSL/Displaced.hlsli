@@ -22,8 +22,7 @@ ConstantBuffer<HlslDisplacedConstants> PerTile : register(b1);
 Texture2D<float> DisplacementMap : register(t0);
 
 // Pre-baked material atlases sampled in the pixel shader by tile UV. All
-// three live in the same descriptor table and stay LAYOUT_SHADER_RESOURCE
-// after upload (DATA_STATIC SRVs).
+// three live in the same descriptor table.
 Texture2D<float4> AlbedoMap    : register(t1);
 Texture2D<float>  AOMap        : register(t2);
 Texture2D<float>  RoughnessMap : register(t3);

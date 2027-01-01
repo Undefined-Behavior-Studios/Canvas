@@ -116,6 +116,9 @@ TEST(RendererTest, FrameSequenceErrors)
     EXPECT_EQ(Gem::Result::BadPointer, r->BeginView({ nullptr, {} }));
     auto pTexture = f.MakeTarget(64, 32, GfxTextureFlags::ShaderResource);
     EXPECT_EQ(Gem::Result::InvalidArg, r->BeginView({ pTexture, {} })) << "not a render target";
+    auto pSealed = f.MakeTarget(64, 32);
+    ASSERT_TRUE(Succeeded(pSealed->Seal()));
+    EXPECT_EQ(Gem::Result::InvalidArg, r->BeginView({ pSealed, {} })) << "sealed";
     EXPECT_EQ(Gem::Result::InvalidArg, r->BeginView({ pTarget, { 10, 0, 10, 32 } })) << "no pixels";
     EXPECT_EQ(Gem::Result::InvalidArg, r->BeginView({ pTarget, { 0, 0, 65, 32 } })) << "past the target";
     EXPECT_EQ(Gem::Result::InvalidArg, r->BeginView({ pTarget, { 0, 0, 64, 33 } })) << "past the target";
@@ -383,23 +386,6 @@ TEST(RendererTest, DrawsThroughTheDeviceQueue)
         ASSERT_TRUE(Succeeded(pRenderer->EndView()));
         EXPECT_EQ(Gem::Result::Success, pRenderer->EndFrame()) << "frame " << frame;
     }
-}
-
-//------------------------------------------------------------------------------------------------
-TEST(RendererTest, FinalizeUploadTwiceBeforeAFrame)
-{
-    // A second finalize of a texture the pending GPU work already finalizes adds nothing, so the
-    // flush before the next frame submits one layout-only transition
-    Gem::TGemPtr<XEngine> pEngine;
-    Gem::TGemPtr<XGfxDevice> pGfxDevice;
-    CreateTestEngineAndDevice(pEngine, pGfxDevice);
-    Gem::TGemPtr<XGfxTexture> pTexture;
-    ASSERT_TRUE(Succeeded(pGfxDevice->CreateTexture(GfxTextureDesc::TextureDesc2D(
-        GfxFormat::R8G8B8A8_UNorm, 4, 4, GfxTextureFlags::ShaderResource), &pTexture)));
-    XGfxRenderQueue *pQueue = pGfxDevice->GetRenderQueue();
-    EXPECT_EQ(Gem::Result::Success, pQueue->FinalizeUploadAsShaderResource(pTexture));
-    EXPECT_EQ(Gem::Result::Success, pQueue->FinalizeUploadAsShaderResource(pTexture));
-    EXPECT_EQ(Gem::Result::Success, pQueue->ExecuteFrame(GfxFrameDesc{}));
 }
 
 //------------------------------------------------------------------------------------------------

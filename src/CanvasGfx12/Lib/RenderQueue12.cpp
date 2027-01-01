@@ -364,11 +364,6 @@ void CRenderQueue12::Flush()
     // Signal fence for the frame's work (allocator rotation depends on this)
     m_pCommandQueue->Signal(m_pFence, ++m_FenceValue);
 
-    // The upload fixups the submission holds retire with it
-    for (const Gem::TGemPtr<CTexture12>& pTexture : m_PendingUploadFixups)
-        pTexture->m_UploadFixupToken = FenceToken{ m_TimelineId, m_FenceValue };
-    m_PendingUploadFixups.clear();
-
     // Record ring buffer usage for this frame
     m_UploadRing.MarkSubmissionEnd(m_FenceValue);
 
@@ -387,7 +382,6 @@ void CRenderQueue12::Flush()
 void CRenderQueue12::DiscardUnsubmittedWork()
 {
     m_GpuTaskGraph.Discard();
-    m_PendingUploadFixups.clear();
     m_UploadRing.DiscardUnsubmitted();
     m_RTVRing.DiscardUnsubmitted();
     m_DSVRing.DiscardUnsubmitted();
@@ -979,20 +973,17 @@ void CRenderQueue12::EnsureDisplacedPSO()
         //   t0     -- displacement map  (HS curvature + DS lift)         -- ALL
         //   t1..t3 -- albedo / AO / roughness atlases                    -- PIXEL
         //   t4..t6 -- per-CP position + UV0 + normal StructuredBuffer SRVs -- VERTEX
-        // All ranges are DATA_STATIC; the render queue's
-        // FinalizeUploadAsShaderResource gate ensures their layout
-        // transitions have retired before bind time.
         CD3DX12_DESCRIPTOR_RANGE1 mapRange;
         mapRange.Init(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 0, 0,
-            D3D12_DESCRIPTOR_RANGE_FLAG_DATA_STATIC);  // t0
+            D3D12_DESCRIPTOR_RANGE_FLAG_DATA_STATIC_WHILE_SET_AT_EXECUTE);  // t0
 
         CD3DX12_DESCRIPTOR_RANGE1 materialRange;
         materialRange.Init(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 3, 1, 0,
-            D3D12_DESCRIPTOR_RANGE_FLAG_DATA_STATIC);  // t1..t3
+            D3D12_DESCRIPTOR_RANGE_FLAG_DATA_STATIC_WHILE_SET_AT_EXECUTE);  // t1..t3
 
         CD3DX12_DESCRIPTOR_RANGE1 cpRange;
         cpRange.Init(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 3, 4, 0,
-            D3D12_DESCRIPTOR_RANGE_FLAG_DATA_STATIC);  // t4..t6
+            D3D12_DESCRIPTOR_RANGE_FLAG_DATA_STATIC_WHILE_SET_AT_EXECUTE);  // t4..t6
 
         std::vector<CD3DX12_ROOT_PARAMETER1> rootParams(5);
         rootParams[0].InitAsConstantBufferView(0, 0,
@@ -1120,11 +1111,11 @@ void CRenderQueue12::EnsureDisplacedShadowPSO()
     {
         CD3DX12_DESCRIPTOR_RANGE1 mapRange;
         mapRange.Init(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 0, 0,
-            D3D12_DESCRIPTOR_RANGE_FLAG_DATA_STATIC);  // t0
+            D3D12_DESCRIPTOR_RANGE_FLAG_DATA_STATIC_WHILE_SET_AT_EXECUTE);  // t0
 
         CD3DX12_DESCRIPTOR_RANGE1 cpRange;
         cpRange.Init(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 3, 4, 0,
-            D3D12_DESCRIPTOR_RANGE_FLAG_DATA_STATIC);  // t4..t6
+            D3D12_DESCRIPTOR_RANGE_FLAG_DATA_STATIC_WHILE_SET_AT_EXECUTE);  // t4..t6
 
         std::vector<CD3DX12_ROOT_PARAMETER1> rootParams(5);
         rootParams[0].InitAsConstantBufferView(0, 0,
@@ -1653,61 +1644,6 @@ Gem::Result CRenderQueue12::UploadTextureRegion(
 }
 
 //------------------------------------------------------------------------------------------------
-GEMMETHODIMP CRenderQueue12::FinalizeUploadAsShaderResource(Canvas::XGfxTexture *pTexture)
-{
-    if (!pTexture)
-        return Gem::Result::BadPointer;
-
-    try
-    {
-        auto* pDst = static_cast<CTexture12*>(pTexture);
-
-        // No-op if the texture isn't in LAYOUT_COMMON: either it was already
-        // finalized once (now SHADER_RESOURCE) or it lives in some other
-        // layout that this helper isn't designed to handle.
-        if (!pDst->m_CurrentLayout.m_AllSame ||
-            pDst->m_CurrentLayout.m_UniformLayout != D3D12_BARRIER_LAYOUT_COMMON)
-        {
-            return Gem::Result::Success;
-        }
-
-        // A finalize the frame graph already holds covers this one
-        for (const Gem::TGemPtr<CTexture12>& pPending : m_PendingUploadFixups)
-        {
-            if (pPending.Get() == pDst)
-                return Gem::Result::Success;
-        }
-
-        // A task with a layout-only usage, which records nothing: the graph's fixup barrier
-        // applies the COMMON -> DIRECT_QUEUE_SHADER_RESOURCE transition.  Cross-queue
-        // synchronization with the device's copy queue is handled by Flush() (it issues a Wait
-        // against the copy queue fence before dispatching this graph).
-        auto& taskGraph = m_GpuTaskGraph;
-        auto& fixupTask = taskGraph.CreateTask("FinalizeUploadAsShaderResource");
-        Canvas::GpuTextureUsage usage;
-        usage.pTexture = pDst;
-        usage.Layout = D3D12_BARRIER_LAYOUT_DIRECT_QUEUE_SHADER_RESOURCE;
-        taskGraph.DeclareTextureUsage(fixupTask, usage);
-        m_PendingUploadFixups.reserve(m_PendingUploadFixups.size() + 1);
-        taskGraph.InsertTask(fixupTask);
-
-        // Flush stamps the texture's m_UploadFixupToken once it submits the task.  DATA_STATIC
-        // SRV consumers (e.g. the displaced draw) wait for the token before binding the
-        // descriptor: D3D12 forbids state changes on a DATA_STATIC-bound resource while the
-        // binding CL is in flight, and the COMMON -> SHADER_RESOURCE transition is such a change.
-        m_PendingUploadFixups.emplace_back(pDst);
-
-        return Gem::Result::Success;
-    }
-    catch (Gem::GemError& e) { return e.Result(); }
-    catch (_com_error& e)    { return ResultFromHRESULT(e.Error()); }
-    catch (...)
-    {
-        return ResultFromCurrentException();
-    }
-}
-
-//------------------------------------------------------------------------------------------------
 void CRenderQueue12::AddMeshDraw(const Canvas::GfxMeshItem &item, uint32_t itemIndex, std::vector<MeshDraw> &draws)
 {
     // ValidateMeshItem has checked the item's mesh data, material group, and streams
@@ -2152,6 +2088,8 @@ Gem::Result CRenderQueue12::ValidateUIDrawList(const Canvas::GfxUIDrawList &draw
 
         // The region lies within the texture, and each row of pData holds a row of the region
         auto* pTexture = static_cast<CTexture12*>(write.pTexture);
+        if (pTexture->IsSealed())
+            return RefuseFrame(Gem::Result::InvalidArg, "UI draw list %u: texture write %u's texture is sealed", d, i);
         if (uint64_t(write.X) + write.Width > pTexture->m_Desc.Width ||
             uint64_t(write.Y) + write.Height > pTexture->m_Desc.Height)
             return RefuseFrame(Gem::Result::InvalidArg, "UI draw list %u: texture write %u lies partly outside its texture", d, i);
@@ -2685,21 +2623,6 @@ void CRenderQueue12::RecordWorld(const Canvas::GfxWorldDesc &world, const ViewTa
         for (uint32_t i = 0; i < world.MeshItemCount; ++i)
             AddMeshDraw(world.pMeshItems[i], i, meshDraws);
 
-        // The displaced root signatures declare their texture SRV ranges DATA_STATIC, which
-        // forbids any state change on a resource while a command list that binds it is in
-        // flight.  So a displaced draw binds a texture only once its upload's COMMON ->
-        // SHADER_RESOURCE fixup has retired on the GPU; until then the draw is skipped, and the
-        // scene graph submits it again next frame.
-        auto isReady = [this](Canvas::XGfxTexture* pTexture) -> bool
-        {
-            auto* pSurf = static_cast<CTexture12*>(pTexture);
-            if (!pSurf || !pSurf->m_UploadFixupToken.IsValid())
-                return true;
-            ID3D12Fence* pFence = m_pDevice->GetResourceManager().GetTimelineFence(
-                pSurf->m_UploadFixupToken.TimelineId);
-            return pFence && pFence->GetCompletedValue() >= pSurf->m_UploadFixupToken.Value;
-        };
-
         // Descriptors and constants of the displaced draws, in the geometry and shadow passes
         ID3D12Device* pD3DDevice = m_pDevice->GetD3DDevice();
         const UINT incSize = m_CbvSrvUavIncrement;
@@ -2788,11 +2711,6 @@ void CRenderQueue12::RecordWorld(const Canvas::GfxWorldDesc &world, const ViewTa
         {
             if (sub.ShadowsOnly)
                 continue;
-            if (!isReady(sub.pDisplacementMap) || !isReady(sub.pAlbedo) ||
-                !isReady(sub.pAOMap)           || !isReady(sub.pRoughnessMap))
-            {
-                continue;
-            }
 
             // Seven contiguous SRV slots, which three descriptor tables index into:
             //   base+0      -> t0  displacement map     (visibility ALL)
@@ -2989,8 +2907,6 @@ void CRenderQueue12::RecordWorld(const Canvas::GfxWorldDesc &world, const ViewTa
                     if (drawIndex == kNoDisplacedDraw)
                         continue;
                     const DisplacedDrawDesc& sub = m_DisplacedDraws[drawIndex];
-                    if (!isReady(sub.pDisplacementMap))
-                        continue;
 
                     // Four contiguous SRV slots: t0 displacement map, t4..t6 positions / UVs /
                     // normals.  Two descriptor tables index into the block (t0 at base, CP
@@ -3390,6 +3306,8 @@ Gem::Result CRenderQueue12::ValidateFrame(const Canvas::GfxFrameDesc &frame) con
         if (!IsOwnTexture(frameView.View.pTarget))
             return RefuseFrame(Gem::Result::InvalidArg, "view %u: its target is another device's", v);
         auto *pTarget = static_cast<CTexture12*>(frameView.View.pTarget);
+        if (pTarget->IsSealed())
+            return RefuseFrame(Gem::Result::InvalidArg, "view %u: its target is sealed", v);
         ID3D12Resource *pResource = pTarget->GetD3DResource();
         if (!pResource)
             return RefuseFrame(Gem::Result::InvalidArg, "view %u: its target has no resource", v);

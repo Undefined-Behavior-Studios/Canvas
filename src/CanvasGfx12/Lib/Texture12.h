@@ -8,7 +8,6 @@
 
 #include "D3D12ResourceUtils.h"
 #include "CanvasGfx12.h"
-#include "FenceToken.h"
 
 //------------------------------------------------------------------------------------------------
 class CTexture12 :
@@ -44,6 +43,13 @@ public:
     {
         std::lock_guard<std::mutex> lock(m_GfxDescMutex);
         return m_GfxDesc;
+    }
+
+    GEMMETHOD(Seal)() final;
+
+    GEMMETHOD_(bool, IsSealed)() final
+    {
+        return m_Sealed.load(std::memory_order_acquire);
     }
 
     // Makes the texture pResource, such as a swap chain's next back buffer, taking its
@@ -82,18 +88,12 @@ public:
     class CDevice12* m_pDevice;  // Weak pointer to the device that created this texture
     class CSwapChain12* m_pOwnerSwapChain;
 
-    // Fence token set when an upload + SHADER_RESOURCE fixup barrier has been
-    // queued via UploadTextureRegion. The render queue must not bind this
-    // texture through a DATA_STATIC SRV range until this token has retired
-    // on the GPU: D3D12 considers the layout transition that put the texture
-    // in SHADER_RESOURCE to be a "state change", and DATA_STATIC promises no
-    // such change happens during any in-flight CL that has the descriptor
-    // bound. Waiting for retirement guarantees the change is in the past.
-    // Default-constructed token is invalid -> treated as "no pending upload".
-    FenceToken m_UploadFixupToken;
-
 private:
     // The description GetDesc returns, which Rename resizes
     std::mutex m_GfxDescMutex;
     Canvas::GfxTextureDesc m_GfxDesc;
+
+    // Whether Seal has sealed the texture.  Another thread may read it while the update thread
+    // seals the texture.
+    std::atomic<bool> m_Sealed = false;
 };

@@ -320,7 +320,6 @@ public:
     // XGfxRenderQueue methods
     GEMMETHOD(ExecuteFrame)(const Canvas::GfxFrameDesc &frame) final;
     GEMMETHOD(Present)(Canvas::XGfxSwapChain *pSwapChain) final;
-    GEMMETHOD(FinalizeUploadAsShaderResource)(Canvas::XGfxTexture *pTexture) final;
 
     // Internal: queue a displaced-mesh draw for mesh item itemIndex, called by AddMeshDraw when it
     // detects a PatchList4CP mesh paired with a displacement-enabled material.
@@ -574,10 +573,6 @@ private:
     // the back buffer's transition for present
     Canvas::CGpuTaskGraph m_GpuTaskGraph;         // Frame: uploads, passes, and UI, in order
     Canvas::CGpuTaskGraph m_PresentGpuTaskGraph;  // Present: back buffer -> COMMON
-
-    // Textures whose FinalizeUploadAsShaderResource task the frame graph holds.  Flush stamps
-    // each one's m_UploadFixupToken with the fence value that retires the submission.
-    std::vector<Gem::TGemPtr<CTexture12>> m_PendingUploadFixups;
 };
 
 #ifdef _MSC_VER
