@@ -298,7 +298,7 @@ std::vector<uint8_t> MakeGrassImage(uint32_t size)
 struct VillageMaterials
 {
     Gem::TGemPtr<Canvas::XGfxTexture> pBrickTexture, pRoofTexture, pWoodTexture, pGrassTexture;
-    Gem::TGemPtr<Canvas::XGfxMaterial> pBrick, pRoof, pWood, pGlass, pGrass, pIron;
+    Gem::TGemPtr<Canvas::XGfxMaterial> pBrick, pRoof, pWood, pGlass, pGrass, pIron, pPlaster, pCloth;
     Gem::TGemPtr<Canvas::XGfxMaterial> pDoorPaints[3];
 };
 
@@ -329,6 +329,8 @@ VillageMaterials CreateVillageMaterials(Canvas::XGfxDevice *pDevice)
     m.pGlass = CreateMaterial(pDevice, nullptr, FloatVector4(0.95f, 0.80f, 0.45f, 1.0f), 0.1f);
     m.pGrass = CreateMaterial(pDevice, m.pGrassTexture, white, 1.0f);
     m.pIron = CreateMaterial(pDevice, nullptr, FloatVector4(0.08f, 0.08f, 0.09f, 1.0f), 0.4f);
+    m.pPlaster = CreateMaterial(pDevice, nullptr, FloatVector4(0.85f, 0.82f, 0.75f, 1.0f), 0.95f);
+    m.pCloth = CreateMaterial(pDevice, nullptr, FloatVector4(0.65f, 0.08f, 0.10f, 1.0f), 0.9f);
     m.pDoorPaints[0] = CreateMaterial(pDevice, m.pWoodTexture, FloatVector4(0.75f, 0.15f, 0.12f, 1.0f), 0.5f);
     m.pDoorPaints[1] = CreateMaterial(pDevice, m.pWoodTexture, FloatVector4(0.15f, 0.45f, 0.25f, 1.0f), 0.5f);
     m.pDoorPaints[2] = CreateMaterial(pDevice, m.pWoodTexture, FloatVector4(0.20f, 0.30f, 0.70f, 1.0f), 0.5f);
@@ -530,6 +532,268 @@ Gem::TGemPtr<Canvas::XModel> CreateLampPostModel(Canvas::XEngine *pEngine, Canva
     return pModel;
 }
 
+// The windmill model, in meters, its origin on the ground at the center of its tower, its sails
+// facing +X: a plaster tower 10 m high under a wooden cap, and a rotor at the front of the cap
+// with four wooden sails, which the looping clip "Turn" turns about +X once every 8 seconds.
+//
+// Nodes: Windmill (root), Tower, Rotor
+Gem::TGemPtr<Canvas::XModel> CreateWindmillModel(Canvas::XEngine *pEngine, Canvas::XGfxDevice *pDevice, const VillageMaterials &m)
+{
+    auto P = [](float x, float y, float z) { return FloatVector4(x, y, z, 1.0f); };
+
+    Samples::MeshBuilder plaster, cap;
+    plaster.AddBox(P(-1.5f, -1.5f, 0.0f), P(1.5f, 1.5f, 10.0f), 0.5f);
+    cap.AddBox(P(-1.8f, -1.8f, 10.0f), P(1.8f, 1.8f, 11.0f), 0.5f);
+
+    // The sails, in the rotor's space: a hub, and four sails in its YZ plane, each 6 m long
+    Samples::MeshBuilder sails;
+    sails.AddBox(P(0.0f, -0.35f, -0.35f), P(0.5f, 0.35f, 0.35f), 1.0f);
+    sails.AddBox(P(0.2f, -0.3f, 0.35f), P(0.3f, 0.3f, 6.0f), 0.5f);
+    sails.AddBox(P(0.2f, -0.3f, -6.0f), P(0.3f, 0.3f, -0.35f), 0.5f);
+    sails.AddBox(P(0.2f, 0.35f, -0.3f), P(0.3f, 6.0f, 0.3f), 0.5f);
+    sails.AddBox(P(0.2f, -6.0f, -0.3f), P(0.3f, -0.35f, 0.3f), 0.5f);
+
+    const Canvas::MeshDataGroupDesc towerGroups[] = { plaster.Group(m.pPlaster), cap.Group(m.pWood) };
+    const Canvas::MeshDataGroupDesc sailGroups[] = { sails.Group(m.pWood) };
+    auto CreateMesh = [pDevice](const Canvas::MeshDataGroupDesc *pGroups, uint32_t count, const char *name)
+    {
+        Canvas::MeshDataDesc desc;
+        desc.pGroups = pGroups;
+        desc.GroupCount = count;
+        desc.pName = name;
+        Gem::TGemPtr<Canvas::XGfxMeshData> pMesh;
+        Gem::ThrowGemError(pDevice->CreateMeshData(desc, &pMesh));
+        return pMesh;
+    };
+    const Gem::TGemPtr<Canvas::XGfxMeshData> meshData[] = {
+        CreateMesh(towerGroups, 2, "WindmillTower"),
+        CreateMesh(sailGroups, 1, "WindmillSails"),
+    };
+
+    Canvas::ModelNodeDesc nodes[3];
+    nodes[0].Name = "Windmill";
+    nodes[1].Name = "Tower";
+    nodes[1].ParentIndex = 0;
+    nodes[2].Name = "Rotor";
+    nodes[2].ParentIndex = 0;
+    nodes[2].LocalTransform.Translation = P(1.8f, 0.0f, 9.0f);
+
+    Canvas::ModelMeshDesc meshes[2];
+    meshes[0].Name = "Tower";
+    meshes[0].NodeIndex = 1;
+    meshes[0].MeshDataIndex = 0;
+    meshes[1].Name = "Sails";
+    meshes[1].NodeIndex = 2;
+    meshes[1].MeshDataIndex = 1;
+
+    // The rotor turns about +X through keys a quarter turn apart, so each segment's spherical
+    // interpolation turns the short way, forward
+    Canvas::AnimationTargetDesc target;
+    target.Type = Canvas::AnimationTargetType::NodeRotation;
+    target.Index = 2;
+    constexpr uint32_t kKeys = 5;
+    constexpr float kPeriod = 8.0f;
+    float times[kKeys];
+    float rotations[kKeys * 4];
+    for (uint32_t k = 0; k < kKeys; ++k)
+    {
+        const float half = 0.5f * float(Canvas::Math::Pi) * 0.5f * float(k);
+        times[k] = kPeriod * float(k) / float(kKeys - 1);
+        rotations[k * 4 + 0] = std::sin(half);
+        rotations[k * 4 + 1] = 0.0f;
+        rotations[k * 4 + 2] = 0.0f;
+        rotations[k * 4 + 3] = std::cos(half);
+    }
+    Canvas::AnimationTrackDesc track;
+    track.ValueType = Canvas::AnimationValueType::Quaternion;
+    track.pTimes = times;
+    track.pValues = rotations;
+    track.KeyCount = kKeys;
+    const uint32_t trackTarget = 0;
+    Canvas::AnimationClipDesc clip;
+    clip.Name = "Turn";
+    clip.Duration = kPeriod;
+    clip.pTracks = &track;
+    clip.pTrackTargets = &trackTarget;
+    clip.TrackCount = 1;
+
+    Canvas::XGfxMeshData *ppMeshData[] = { meshData[0], meshData[1] };
+    Canvas::XGfxMaterial *ppMaterials[] = { m.pPlaster, m.pWood };
+    Canvas::XGfxTexture *ppTextures[] = { m.pWoodTexture };
+    Canvas::ModelDesc desc;
+    desc.MeshDataCount = 2;
+    desc.ppMeshData = ppMeshData;
+    desc.MaterialCount = 2;
+    desc.ppMaterials = ppMaterials;
+    desc.TextureCount = 1;
+    desc.ppTextures = ppTextures;
+    desc.NodeCount = 3;
+    desc.pNodes = nodes;
+    desc.MeshCount = 2;
+    desc.pMeshes = meshes;
+    desc.AnimationTargetCount = 1;
+    desc.pAnimationTargets = &target;
+    desc.AnimationClipCount = 1;
+    desc.pAnimationClips = &clip;
+
+    Gem::TGemPtr<Canvas::XModel> pModel;
+    Gem::ThrowGemError(pEngine->GetAssetLibrary()->CreateModel(desc, "Windmill", &pModel));
+    return pModel;
+}
+
+// The banner model, in meters, its origin at the foot of its pole, its cloth facing +X: an iron
+// pole 6.3 m high with an arm along +Y at 6 m, and a cloth 1.6 m wide and 3 m long hanging from
+// the arm, skinned to a chain of three bones 1 m apart, which the looping clip "Sway" swings.
+//
+// Nodes: Banner (root), Pole, Bone0 (the arm's hanger), Bone1 (on Bone0), Bone2 (on Bone1),
+// Cloth
+Gem::TGemPtr<Canvas::XModel> CreateBannerModel(Canvas::XEngine *pEngine, Canvas::XGfxDevice *pDevice, const VillageMaterials &m)
+{
+    using Canvas::Math::FloatVector2;
+    auto P = [](float x, float y, float z) { return FloatVector4(x, y, z, 1.0f); };
+    auto D = [](float x, float y, float z) { return FloatVector4(x, y, z, 0.0f); };
+    constexpr float kTop = 6.0f, kLength = 3.0f, kBoneSpacing = 1.0f;
+    constexpr uint32_t kBones = 3, kRows = 12;
+
+    Samples::MeshBuilder iron;
+    iron.AddBox(P(-0.06f, -0.06f, 0.0f), P(0.06f, 0.06f, kTop + 0.3f), 1.0f);
+    iron.AddBox(P(-0.04f, 0.06f, kTop), P(0.04f, 2.0f, kTop + 0.08f), 1.0f);
+
+    // The cloth, in rows front and back, each vertex skinned to the two bones nearest its
+    // height: Bone0 alone at the top, Bone2 alone from Bone2 down
+    Samples::MeshBuilder cloth;
+    const float rowHeight = kLength / float(kRows);
+    for (uint32_t r = 0; r < kRows; ++r)
+    {
+        const float bottom = kTop - rowHeight * float(r + 1);
+        cloth.AddQuad(P(0.01f, 0.2f, bottom), D(0.0f, 1.6f, 0.0f), D(0.0f, 0.0f, rowHeight), FloatVector2(1.0f, 1.0f));
+        cloth.AddQuad(P(-0.01f, 1.8f, bottom), D(0.0f, -1.6f, 0.0f), D(0.0f, 0.0f, rowHeight), FloatVector2(1.0f, 1.0f));
+    }
+    std::vector<Canvas::Math::UIntVector4> boneIndices;
+    std::vector<FloatVector4> boneWeights;
+    for (const FloatVector4 &position : cloth.Positions)
+    {
+        const float s = std::clamp((kTop - position.Z) / kBoneSpacing, 0.0f, float(kBones - 1));
+        const uint32_t bone = std::min(uint32_t(s), kBones - 2);
+        const float f = s - float(bone);
+        boneIndices.push_back(Canvas::Math::UIntVector4(bone, bone + 1, 0, 0));
+        boneWeights.push_back(FloatVector4(1.0f - f, f, 0.0f, 0.0f));
+    }
+    Canvas::MeshDataGroupDesc clothGroup = cloth.Group(m.pCloth);
+    clothGroup.pBoneIndices = boneIndices.data();
+    clothGroup.pBoneWeights = boneWeights.data();
+
+    const Canvas::MeshDataGroupDesc poleGroup = iron.Group(m.pIron);
+    auto CreateMesh = [pDevice](const Canvas::MeshDataGroupDesc *pGroup, const char *name)
+    {
+        Canvas::MeshDataDesc desc;
+        desc.pGroups = pGroup;
+        desc.GroupCount = 1;
+        desc.pName = name;
+        Gem::TGemPtr<Canvas::XGfxMeshData> pMesh;
+        Gem::ThrowGemError(pDevice->CreateMeshData(desc, &pMesh));
+        return pMesh;
+    };
+    const Gem::TGemPtr<Canvas::XGfxMeshData> meshData[] = {
+        CreateMesh(&poleGroup, "BannerPole"),
+        CreateMesh(&clothGroup, "BannerCloth"),
+    };
+
+    Canvas::ModelNodeDesc nodes[6];
+    nodes[0].Name = "Banner";
+    nodes[1].Name = "Pole";
+    nodes[1].ParentIndex = 0;
+    nodes[2].Name = "Bone0";
+    nodes[2].ParentIndex = 0;
+    nodes[2].LocalTransform.Translation = P(0.0f, 1.0f, kTop);
+    nodes[3].Name = "Bone1";
+    nodes[3].ParentIndex = 2;
+    nodes[3].LocalTransform.Translation = P(0.0f, 0.0f, -kBoneSpacing);
+    nodes[4].Name = "Bone2";
+    nodes[4].ParentIndex = 3;
+    nodes[4].LocalTransform.Translation = P(0.0f, 0.0f, -kBoneSpacing);
+    nodes[5].Name = "Cloth";
+    nodes[5].ParentIndex = 0;
+
+    // Each bone's inverse bind pose maps the cloth's space, the model's, to the bone's space
+    const uint32_t boneNodes[kBones] = { 2, 3, 4 };
+    FloatMatrix4x4 invBindPoses[kBones];
+    for (uint32_t b = 0; b < kBones; ++b)
+    {
+        invBindPoses[b] = Canvas::Math::IdentityMatrix<float, 4, 4>();
+        invBindPoses[b][3] = FloatVector4(0.0f, -1.0f, -(kTop - kBoneSpacing * float(b)), 1.0f);
+    }
+
+    Canvas::ModelMeshDesc meshes[2];
+    meshes[0].Name = "Pole";
+    meshes[0].NodeIndex = 1;
+    meshes[0].MeshDataIndex = 0;
+    meshes[1].Name = "Cloth";
+    meshes[1].NodeIndex = 5;
+    meshes[1].MeshDataIndex = 1;
+    meshes[1].BoneCount = kBones;
+    meshes[1].pBoneNodeIndices = boneNodes;
+    meshes[1].pInvBindPoses = invBindPoses;
+
+    // Bone1 and Bone2 swing about +X, across the cloth, Bone2 a quarter period behind
+    constexpr uint32_t kKeys = 13;
+    constexpr float kPeriod = 3.0f;
+    const float amplitudes[] = { 0.15f, 0.2f };
+    float times[kKeys];
+    float rotations[2][kKeys * 4];
+    for (uint32_t k = 0; k < kKeys; ++k)
+    {
+        times[k] = kPeriod * float(k) / float(kKeys - 1);
+        for (uint32_t t = 0; t < 2; ++t)
+        {
+            const float phase = 2.0f * float(Canvas::Math::Pi) * (float(k) / float(kKeys - 1) - 0.25f * float(t));
+            const float half = 0.5f * amplitudes[t] * std::sin(phase);
+            rotations[t][k * 4 + 0] = std::sin(half);
+            rotations[t][k * 4 + 1] = 0.0f;
+            rotations[t][k * 4 + 2] = 0.0f;
+            rotations[t][k * 4 + 3] = std::cos(half);
+        }
+    }
+    Canvas::AnimationTargetDesc targets[2];
+    Canvas::AnimationTrackDesc tracks[2];
+    const uint32_t trackTargets[] = { 0, 1 };
+    for (uint32_t t = 0; t < 2; ++t)
+    {
+        targets[t].Type = Canvas::AnimationTargetType::NodeRotation;
+        targets[t].Index = boneNodes[t + 1];
+        tracks[t].ValueType = Canvas::AnimationValueType::Quaternion;
+        tracks[t].pTimes = times;
+        tracks[t].pValues = rotations[t];
+        tracks[t].KeyCount = kKeys;
+    }
+    Canvas::AnimationClipDesc clip;
+    clip.Name = "Sway";
+    clip.Duration = kPeriod;
+    clip.pTracks = tracks;
+    clip.pTrackTargets = trackTargets;
+    clip.TrackCount = 2;
+
+    Canvas::XGfxMeshData *ppMeshData[] = { meshData[0], meshData[1] };
+    Canvas::XGfxMaterial *ppMaterials[] = { m.pIron, m.pCloth };
+    Canvas::ModelDesc desc;
+    desc.MeshDataCount = 2;
+    desc.ppMeshData = ppMeshData;
+    desc.MaterialCount = 2;
+    desc.ppMaterials = ppMaterials;
+    desc.NodeCount = 6;
+    desc.pNodes = nodes;
+    desc.MeshCount = 2;
+    desc.pMeshes = meshes;
+    desc.AnimationTargetCount = 2;
+    desc.pAnimationTargets = targets;
+    desc.AnimationClipCount = 1;
+    desc.pAnimationClips = &clip;
+
+    Gem::TGemPtr<Canvas::XModel> pModel;
+    Gem::ThrowGemError(pEngine->GetAssetLibrary()->CreateModel(desc, "Banner", &pModel));
+    return pModel;
+}
+
 // A weak pointer to the mesh instance of pObject named name; throws Gem::Result::NotFound when
 // it has none
 Canvas::XMeshInstance *FindMeshInstance(Canvas::XWorldObject *pObject, const char *name)
@@ -572,6 +836,8 @@ class CApp
     VillageMaterials m_Materials;
     Gem::TGemPtr<Canvas::XModel> m_pHouseModel;
     Gem::TGemPtr<Canvas::XModel> m_pLampPostModel;
+    Gem::TGemPtr<Canvas::XModel> m_pWindmillModel;
+    Gem::TGemPtr<Canvas::XModel> m_pBannerModel;
     std::vector<Gem::TGemPtr<Canvas::XWorldObject>> m_VillageObjects;
 
     // The free camera is a world object of its own, which the controls move by its root node
@@ -747,6 +1013,8 @@ private:
         m_Materials = CreateVillageMaterials(m_pDevice);
         m_pHouseModel = CreateHouseModel(m_pEngine, m_pDevice, m_Materials);
         m_pLampPostModel = CreateLampPostModel(m_pEngine, m_pDevice, m_Materials);
+        m_pWindmillModel = CreateWindmillModel(m_pEngine, m_pDevice, m_Materials);
+        m_pBannerModel = CreateBannerModel(m_pEngine, m_pDevice, m_Materials);
 
         // The ground: one 200 m square of grass, its texture repeating every 4 m
         Samples::MeshBuilder ground;
@@ -812,6 +1080,26 @@ private:
             Gem::ThrowGemError(pLamp->Attach(pHouse, lampSpot, false));
             m_VillageObjects.push_back(pLamp);
         }
+
+        // A windmill past the end of the road, its sails turning toward the village
+        Gem::TGemPtr<Canvas::XWorldObject> pWindmill;
+        Gem::ThrowGemError(pSceneGraph->EmplaceWorldObject(m_pWindmillModel, "Windmill", &pWindmill));
+        Canvas::Transform windmillPlacement = pWindmill->GetNodeTransform(0);
+        windmillPlacement.Translation = FloatVector4(40.0f, 6.0f, 0.0f, 1.0f);
+        windmillPlacement.Rotation = QuaternionLookingAlong(FloatVector4(-1.0f, 0.0f, 0.0f, 0.0f), FloatVector4(0.0f, 0.0f, 1.0f, 0.0f));
+        pWindmill->SetNodeTransform(0, windmillPlacement);
+        Gem::ThrowGemError(pWindmill->GetAnimationController()->PlayByName("Turn", 0.0f));
+        m_VillageObjects.push_back(pWindmill);
+
+        // A banner beside the road, its cloth facing the village's end and swaying
+        Gem::TGemPtr<Canvas::XWorldObject> pBanner;
+        Gem::ThrowGemError(pSceneGraph->EmplaceWorldObject(m_pBannerModel, "Banner", &pBanner));
+        Canvas::Transform bannerPlacement = pBanner->GetNodeTransform(0);
+        bannerPlacement.Translation = FloatVector4(-6.0f, -5.0f, 0.0f, 1.0f);
+        bannerPlacement.Rotation = QuaternionLookingAlong(FloatVector4(-1.0f, 0.0f, 0.0f, 0.0f), FloatVector4(0.0f, 0.0f, 1.0f, 0.0f));
+        pBanner->SetNodeTransform(0, bannerPlacement);
+        Gem::ThrowGemError(pBanner->GetAnimationController()->PlayByName("Sway", 0.0f));
+        m_VillageObjects.push_back(pBanner);
     }
 
     void CreateFreeCamera()
