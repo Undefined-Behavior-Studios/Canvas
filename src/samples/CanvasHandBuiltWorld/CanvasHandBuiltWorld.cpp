@@ -7,6 +7,7 @@
 //   Right mouse button: hold to control the camera (hides the cursor)
 //   WASD / Space-Ctrl : move, while the right mouse button is held
 //   Mouse             : look, while the right mouse button is held
+//   Tab               : switch between the village and the night world
 //   Alt+Enter         : toggle borderless fullscreen
 //   Esc               : exit
 
@@ -299,7 +300,8 @@ struct VillageMaterials
 {
     Gem::TGemPtr<Canvas::XGfxTexture> pBrickTexture, pRoofTexture, pWoodTexture, pGrassTexture;
     Gem::TGemPtr<Canvas::XGfxMaterial> pBrick, pRoof, pWood, pGlass, pGrass, pIron, pPlaster, pCloth;
-    Gem::TGemPtr<Canvas::XGfxMaterial> pDoorPaints[3];
+    Gem::TGemPtr<Canvas::XGfxMaterial> pStem, pBloom;
+    Gem::TGemPtr<Canvas::XGfxMaterial> pDoorPaints[3], pBloomPaints[3];
 };
 
 Gem::TGemPtr<Canvas::XGfxMaterial> CreateMaterial(
@@ -331,6 +333,11 @@ VillageMaterials CreateVillageMaterials(Canvas::XGfxDevice *pDevice)
     m.pIron = CreateMaterial(pDevice, nullptr, FloatVector4(0.08f, 0.08f, 0.09f, 1.0f), 0.4f);
     m.pPlaster = CreateMaterial(pDevice, nullptr, FloatVector4(0.85f, 0.82f, 0.75f, 1.0f), 0.95f);
     m.pCloth = CreateMaterial(pDevice, nullptr, FloatVector4(0.65f, 0.08f, 0.10f, 1.0f), 0.9f);
+    m.pStem = CreateMaterial(pDevice, nullptr, FloatVector4(0.15f, 0.45f, 0.12f, 1.0f), 0.8f);
+    m.pBloom = CreateMaterial(pDevice, nullptr, FloatVector4(0.95f, 0.80f, 0.15f, 1.0f), 0.7f);
+    m.pBloomPaints[0] = CreateMaterial(pDevice, nullptr, FloatVector4(0.90f, 0.35f, 0.60f, 1.0f), 0.7f);
+    m.pBloomPaints[1] = CreateMaterial(pDevice, nullptr, FloatVector4(0.55f, 0.30f, 0.85f, 1.0f), 0.7f);
+    m.pBloomPaints[2] = CreateMaterial(pDevice, nullptr, FloatVector4(0.95f, 0.95f, 0.90f, 1.0f), 0.7f);
     m.pDoorPaints[0] = CreateMaterial(pDevice, m.pWoodTexture, FloatVector4(0.75f, 0.15f, 0.12f, 1.0f), 0.5f);
     m.pDoorPaints[1] = CreateMaterial(pDevice, m.pWoodTexture, FloatVector4(0.15f, 0.45f, 0.25f, 1.0f), 0.5f);
     m.pDoorPaints[2] = CreateMaterial(pDevice, m.pWoodTexture, FloatVector4(0.20f, 0.30f, 0.70f, 1.0f), 0.5f);
@@ -794,6 +801,40 @@ Gem::TGemPtr<Canvas::XModel> CreateBannerModel(Canvas::XEngine *pEngine, Canvas:
     return pModel;
 }
 
+// The flower mesh, in meters, its origin at the foot of its stem: a green stem 0.5 m high, and a
+// bloom on it, yellow unless a mesh instance gives its group a material of its own
+constexpr uint32_t kFlowerStemGroup = 0;
+constexpr uint32_t kFlowerBloomGroup = 1;
+
+Gem::TGemPtr<Canvas::XGfxMeshData> CreateFlowerMesh(Canvas::XGfxDevice *pDevice, const VillageMaterials &m)
+{
+    auto P = [](float x, float y, float z) { return FloatVector4(x, y, z, 1.0f); };
+    Samples::MeshBuilder stem, bloom;
+    stem.AddBox(P(-0.015f, -0.015f, 0.0f), P(0.015f, 0.015f, 0.5f), 1.0f);
+    bloom.AddBox(P(-0.08f, -0.08f, 0.5f), P(0.08f, 0.08f, 0.56f), 1.0f);
+    Canvas::MeshDataGroupDesc groups[2];
+    groups[kFlowerStemGroup] = stem.Group(m.pStem);
+    groups[kFlowerBloomGroup] = bloom.Group(m.pBloom);
+    Canvas::MeshDataDesc desc;
+    desc.pGroups = groups;
+    desc.GroupCount = 2;
+    desc.pName = "Flower";
+    Gem::TGemPtr<Canvas::XGfxMeshData> pMesh;
+    Gem::ThrowGemError(pDevice->CreateMeshData(desc, &pMesh));
+    return pMesh;
+}
+
+// A meadow of flowers around (X, Y) on the ground, a world object of its own while the app has
+// it emplaced.  Failed is set when emplacing it fails, until the camera leaves it.
+struct Region
+{
+    const char *Name;
+    float X, Y;
+    uint32_t Seed;
+    Gem::TGemPtr<Canvas::XWorldObject> pObject;
+    bool Failed = false;
+};
+
 // A weak pointer to the mesh instance of pObject named name; throws Gem::Result::NotFound when
 // it has none
 Canvas::XMeshInstance *FindMeshInstance(Canvas::XWorldObject *pObject, const char *name)
@@ -838,7 +879,14 @@ class CApp
     Gem::TGemPtr<Canvas::XModel> m_pLampPostModel;
     Gem::TGemPtr<Canvas::XModel> m_pWindmillModel;
     Gem::TGemPtr<Canvas::XModel> m_pBannerModel;
+    Gem::TGemPtr<Canvas::XGfxMeshData> m_pGroundMesh;
+    Gem::TGemPtr<Canvas::XGfxMeshData> m_pFlowerMesh;
     std::vector<Gem::TGemPtr<Canvas::XWorldObject>> m_VillageObjects;
+    std::vector<Region> m_Regions;
+
+    // The night world, a second world of the session, with a fixed camera of its own
+    Gem::TGemPtr<Canvas::XWorld> m_pNightWorld;
+    Gem::TGemPtr<Canvas::XCamera> m_pNightCamera;
 
     // The free camera is a world object of its own, which the controls move by its root node
     Gem::TGemPtr<Canvas::XWorldObject> m_pFreeCameraObject;
@@ -903,6 +951,9 @@ public:
 
             step = "create_camera";
             CreateFreeCamera();
+
+            step = "create_night_world";
+            CreateNightWorld();
             return true;
         }
         catch (const Gem::GemError &e)
@@ -950,6 +1001,7 @@ public:
 
             HandleResize();
             HandleInputAndCamera(dtime);
+            UpdateRegions();
             if (m_pInput->IsKeyDown(Key::Escape))
                 running = false;
 
@@ -969,7 +1021,7 @@ public:
     }
 
 private:
-    // Draws one view of the whole back buffer: the free camera's view of the world.  Returns
+    // Draws one view of the whole back buffer: the active world's camera's view of it.  Returns
     // false, having logged why, when the frame fails.
     bool RenderFrame()
     {
@@ -980,7 +1032,8 @@ private:
 
             Gem::ThrowGemError(m_pRenderer->BeginFrame());
             Gem::ThrowGemError(m_pRenderer->BeginView({ pBackBuffer, {} }));
-            Gem::ThrowGemError(m_pRenderer->RenderSceneGraph(m_pFreeCamera));
+            const bool night = m_pSession->GetActiveWorld() == m_pNightWorld.Get();
+            Gem::ThrowGemError(m_pRenderer->RenderSceneGraph(night ? m_pNightCamera.Get() : m_pFreeCamera.Get()));
             Gem::ThrowGemError(m_pRenderer->EndView());
             Gem::ThrowGemError(m_pRenderer->EndFrame());
             Gem::ThrowGemError(m_pRenderer->Present(m_pSwapChain));
@@ -1025,11 +1078,10 @@ private:
         groundDesc.pGroups = &groundGroup;
         groundDesc.GroupCount = 1;
         groundDesc.pName = "Ground";
-        Gem::TGemPtr<Canvas::XGfxMeshData> pGroundMesh;
-        Gem::ThrowGemError(m_pDevice->CreateMeshData(groundDesc, &pGroundMesh));
+        Gem::ThrowGemError(m_pDevice->CreateMeshData(groundDesc, &m_pGroundMesh));
         Gem::TGemPtr<Canvas::XWorldObject> pGround;
         Gem::ThrowGemError(pSceneGraph->EmplaceWorldObject(nullptr, "Ground", &pGround));
-        Gem::ThrowGemError(pGround->EmplaceMeshInstance(pGroundMesh, 0, "Ground", nullptr));
+        Gem::ThrowGemError(pGround->EmplaceMeshInstance(m_pGroundMesh, 0, "Ground", nullptr));
         m_VillageObjects.push_back(pGround);
 
         // The sun shines from the sky's sun direction, and the sky lights what the sun misses
@@ -1100,6 +1152,141 @@ private:
         pBanner->SetNodeTransform(0, bannerPlacement);
         Gem::ThrowGemError(pBanner->GetAnimationController()->PlayByName("Sway", 0.0f));
         m_VillageObjects.push_back(pBanner);
+
+        // Two meadows, one behind the camera's start and one past the windmill, which
+        // UpdateRegions emplaces and removes as the camera nears and leaves them
+        m_pFlowerMesh = CreateFlowerMesh(m_pDevice, m_Materials);
+        m_Regions = {
+            { "WestMeadow", -35.0f, 22.0f, 1, nullptr },
+            { "EastMeadow", 62.0f, -22.0f, 2, nullptr },
+        };
+    }
+
+    // Emplaces each region of the village within kEmplaceDistance of the camera, and removes
+    // each beyond kRemoveDistance, while the village is the active world.  The gap between the
+    // two keeps a camera at the boundary from emplacing and removing a region every frame.  A
+    // region that fails to emplace stays out until the camera leaves it and comes back.
+    void UpdateRegions()
+    {
+        constexpr float kEmplaceDistance = 40.0f;
+        constexpr float kRemoveDistance = 50.0f;
+        if (m_pSession->GetActiveWorld() != m_pWorld.Get())
+            return;
+        const FloatVector4 camera = m_pFreeCameraObject->GetNodeTransform(0).Translation;
+        for (Region &region : m_Regions)
+        {
+            const float dx = camera.X - region.X, dy = camera.Y - region.Y;
+            const float distance = std::sqrt(dx * dx + dy * dy);
+            if (!region.pObject && !region.Failed && distance < kEmplaceDistance)
+            {
+                region.pObject = EmplaceRegion(region);
+                region.Failed = !region.pObject;
+                if (region.pObject)
+                    Canvas::LogInfo(m_pLogger.Get(), "Emplaced region %s", region.Name);
+            }
+            else if (distance > kRemoveDistance)
+            {
+                region.Failed = false;
+                if (region.pObject)
+                {
+                    Gem::ThrowGemError(m_pWorld->GetSceneGraph()->RemoveWorldObject(region.pObject));
+                    region.pObject = nullptr;
+                    Canvas::LogInfo(m_pLogger.Get(), "Removed region %s", region.Name);
+                }
+            }
+        }
+    }
+
+    // A region's world object: a root node at its center, and a node for each flower, scattered
+    // within 14 m of it, with a mesh instance of the flower mesh in a bloom color of its own.
+    // Returns nullptr, having logged why and removed what it made, when it fails.
+    Gem::TGemPtr<Canvas::XWorldObject> EmplaceRegion(const Region &region)
+    {
+        Gem::TGemPtr<Canvas::XWorldObject> pRegion;
+        try
+        {
+            BuildRegion(region, pRegion);
+            return pRegion;
+        }
+        catch (const Gem::GemError &e)
+        {
+            Canvas::LogError(m_pLogger.Get(), "Emplacing region %s failed: %s", region.Name, GemResultString(e.Result()));
+            if (pRegion)
+                m_pWorld->GetSceneGraph()->RemoveWorldObject(pRegion);
+            return nullptr;
+        }
+    }
+
+    // Makes region's world object in pRegion and its flowers, throwing Gem::GemError on failure
+    void BuildRegion(const Region &region, Gem::TGemPtr<Canvas::XWorldObject> &pRegion)
+    {
+        constexpr uint32_t kFlowers = 240;
+        constexpr float kRadius = 14.0f;
+        Canvas::XGfxMaterial *blooms[] = {
+            nullptr, m_Materials.pBloomPaints[0], m_Materials.pBloomPaints[1], m_Materials.pBloomPaints[2] };
+
+        Gem::ThrowGemError(m_pWorld->GetSceneGraph()->EmplaceWorldObject(nullptr, region.Name, &pRegion));
+        Canvas::Transform center = pRegion->GetNodeTransform(0);
+        center.Translation = FloatVector4(region.X, region.Y, 0.0f, 1.0f);
+        pRegion->SetNodeTransform(0, center);
+        for (uint32_t i = 0; i < kFlowers; ++i)
+        {
+            const float angle = 2.0f * float(Canvas::Math::Pi) * Hash01(i, 0, region.Seed);
+            const float r = kRadius * std::sqrt(Hash01(i, 1, region.Seed));
+            const float yaw = 2.0f * float(Canvas::Math::Pi) * Hash01(i, 2, region.Seed);
+            const float scale = 0.7f + 0.6f * Hash01(i, 3, region.Seed);
+            Canvas::Transform flower;
+            flower.Translation = FloatVector4(r * std::cos(angle), r * std::sin(angle), 0.0f, 1.0f);
+            flower.Rotation = FloatQuaternion(0.0f, 0.0f, std::sin(0.5f * yaw), std::cos(0.5f * yaw));
+            flower.Scale = FloatVector4(scale, scale, scale, 0.0f);
+            uint32_t node = Canvas::InvalidIndex;
+            Gem::ThrowGemError(pRegion->AppendNode(0, "Flower", flower, &node));
+            Gem::TGemPtr<Canvas::XMeshInstance> pFlower;
+            Gem::ThrowGemError(pRegion->EmplaceMeshInstance(m_pFlowerMesh, node, "Flower", &pFlower));
+            Gem::ThrowGemError(pFlower->SetMaterial(kFlowerBloomGroup, blooms[uint32_t(Hash01(i, 4, region.Seed) * 4.0f) % 4]));
+        }
+    }
+
+    // The night world: the village's ground under a dark sky, lit by the moonlight's ambient
+    // light and three lamp posts, seen from a fixed camera.  It shares the village's models and
+    // mesh data.
+    void CreateNightWorld()
+    {
+        Gem::ThrowGemError(m_pSession->EmplaceWorld("Night", &m_pNightWorld));
+        Canvas::XSceneGraph *pSceneGraph = m_pNightWorld->GetSceneGraph();
+        Canvas::GfxBackgroundDesc background;
+        background.SolidColor = FloatVector4(0.01f, 0.015f, 0.04f, 1.0f);
+        pSceneGraph->SetBackground(&background);
+
+        Gem::TGemPtr<Canvas::XWorldObject> pGround;
+        Gem::ThrowGemError(pSceneGraph->EmplaceWorldObject(nullptr, "Ground", &pGround));
+        Gem::ThrowGemError(pGround->EmplaceMeshInstance(m_pGroundMesh, 0, "Ground", nullptr));
+        Canvas::LightDesc moonlight;
+        moonlight.Type = Canvas::LightType::Ambient;
+        moonlight.Color = FloatVector4(0.35f, 0.45f, 0.8f, 1.0f);
+        moonlight.Intensity = 0.15f;
+        Gem::ThrowGemError(pGround->EmplaceLight(moonlight, 0, "Moonlight", nullptr));
+
+        for (int i = 0; i < 3; ++i)
+        {
+            Gem::TGemPtr<Canvas::XWorldObject> pLamp;
+            const std::string name = "NightLamp" + std::to_string(i + 1);
+            Gem::ThrowGemError(pSceneGraph->EmplaceWorldObject(m_pLampPostModel, name.c_str(), &pLamp));
+            Canvas::Transform placement = pLamp->GetNodeTransform(0);
+            placement.Translation = FloatVector4(6.0f * float(i), 3.0f * float(i % 2 == 0 ? 1 : -1), 0.0f, 1.0f);
+            pLamp->SetNodeTransform(0, placement);
+        }
+
+        Gem::TGemPtr<Canvas::XWorldObject> pCameraObject;
+        Gem::ThrowGemError(pSceneGraph->EmplaceWorldObject(nullptr, "NightCamera", &pCameraObject));
+        Canvas::CameraDesc camera;
+        camera.NearClip = 0.1f;
+        camera.FarClip = 200.0f;
+        Gem::ThrowGemError(pCameraObject->EmplaceCamera(camera, 0, "NightCamera", &m_pNightCamera));
+        Canvas::Transform view;
+        view.Translation = FloatVector4(-10.0f, 0.0f, 2.5f, 1.0f);
+        view.Rotation = QuaternionLookingAlong(FloatVector4(1.0f, 0.0f, -0.08f, 0.0f), FloatVector4(0.0f, 0.0f, 1.0f, 0.0f));
+        pCameraObject->SetNodeTransform(0, view);
     }
 
     void CreateFreeCamera()
@@ -1145,9 +1332,15 @@ private:
         if (hasFocus && (m_pInput->IsKeyDown(Key::LeftAlt) || m_pInput->IsKeyDown(Key::RightAlt)) && m_pInput->IsKeyPressed(Key::Enter))
             m_pWindow->SetFullscreen(!m_pWindow->IsFullscreen());
 
-        // Holding the right mouse button controls the camera: it captures the mouse, which hides
-        // the cursor, and mouse look and WASD move the camera.  Otherwise the pointer is free.
-        const bool cameraControl = hasFocus && m_pInput->IsMouseButtonDown(MouseButton::Right);
+        // Tab switches worlds, at the session's next update
+        const bool village = m_pSession->GetActiveWorld() == m_pWorld.Get();
+        if (hasFocus && m_pInput->IsKeyPressed(Key::Tab))
+            Gem::ThrowGemError(m_pSession->ActivateWorld(village ? m_pNightWorld.Get() : m_pWorld.Get()));
+
+        // Holding the right mouse button controls the village's camera: it captures the mouse,
+        // which hides the cursor, and mouse look and WASD move the camera.  Otherwise the pointer
+        // is free.
+        const bool cameraControl = hasFocus && village && m_pInput->IsMouseButtonDown(MouseButton::Right);
         if (cameraControl != m_pWindow->IsMouseCaptured())
             m_pWindow->SetMouseCaptured(cameraControl);
         if (!cameraControl)
