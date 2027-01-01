@@ -154,7 +154,9 @@ The rules that depend on an asset's content, such as an image's shape, a mesh's 
 
 ### Imports
 
-`cpkg` reads an import's exchange file, an FBX file (see [Exchange Formats](PackageSource.md#exchange-formats)), with ufbx, and converts its content to CanvasPkg data, in CanvasPkg's [conventions](../CanvasPkg/README.md#conventions): it converts units and axes, applies an import's `scale` and `rotation`, triangulates, generates missing normals, identifies bones, and samples clips (see below). It then applies everything else the [import](PackageSource.md#imports) declares: which content is built, its names, replacements, the node hierarchy's `parent`, and edits.
+`cpkg` reads an import's exchange file, an FBX file (see [Exchange Formats](PackageSource.md#exchange-formats)), with ufbx, and converts its content to CanvasPkg data, in CanvasPkg's [conventions](../CanvasPkg/README.md#conventions): it converts units and axes, applies an import's `scale` and `rotation`, triangulates, generates missing normals, indexes meshes, identifies bones, and samples clips (see below). It then applies everything else the [import](PackageSource.md#imports) declares: which content is built, its names, replacements, the node hierarchy's `parent`, and edits.
+
+An imported mesh's groups are indexed. The triangle corners of a group that have equal values in every vertex stream become one vertex, which the indices of every triangle using it name. The build then orders each group's triangles so that those sharing vertices are close together, for the GPU's reuse of shaded vertices, and its vertices in the order the triangles first use them, for the locality of vertex fetches.
 
 Where an FBX file bound its meshes to a bone is the skin cluster's bind matrix for the bone, or else the bone's entry in the file's bind pose, or else the bone's transform. A skinned mesh's bind pose for a bone is the inverse of the cluster's matrix from the mesh's geometry to the bone.
 

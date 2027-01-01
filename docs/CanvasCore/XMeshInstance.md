@@ -1,6 +1,6 @@
 # XMeshInstance
 
-A mesh placed in a world: a [scene element](XSceneElement.md) that holds the mesh data the renderer draws at its node. Mesh data, an `XGfxMeshData` the graphics device creates, holds the geometry and materials, and many mesh instances may draw the same mesh data. A skinned mesh instance also has a **skin**, which deforms its geometry with its bones: [nodes](XWorldObject.md#nodes) of its own world object.
+A mesh placed in a world: a [scene element](XSceneElement.md) that holds the mesh data the renderer draws at its node. Mesh data, an `XGfxMeshData` the graphics device creates, holds the geometry in groups, each with a default material, and many mesh instances may draw the same mesh data. Each mesh instance draws each group with the group's default material or with a material of its own (see [Materials](#materials)), so instances of one mesh can differ in their materials. A skinned mesh instance also has a **skin**, which deforms its geometry with its bones: [nodes](XWorldObject.md#nodes) of its own world object.
 
 Inherits [`XSceneElement`](XSceneElement.md). Made on a node by [`XWorldObject::EmplaceMeshInstance`](XWorldObject.md#emplacecamera-emplacelight-emplacemeshinstance), and by instantiating a [model](XModel.md) that has meshes, which gives each skinned mesh its skin.
 
@@ -13,7 +13,25 @@ XGfxMeshData *GetMeshData();
 void SetMeshData(XGfxMeshData *pMesh);
 ```
 
-`GetMeshData` returns a weak pointer to the mesh data the instance draws, or `nullptr` when it has none. `SetMeshData` makes the instance draw `pMesh`, and holds it, or draw nothing when `pMesh` is `nullptr`. The instance's [local bounds](XSceneElement.md#getlocalbounds) are the mesh data's bounds, or empty when it has none.
+`GetMeshData` returns a weak pointer to the mesh data the instance draws, or `nullptr` when it has none. `SetMeshData` makes the instance draw `pMesh`, and holds it, or draw nothing when `pMesh` is `nullptr`. It also releases the instance's materials, so the instance draws each group of `pMesh` with the group's default material. The instance's [local bounds](XSceneElement.md#getlocalbounds) are the mesh data's bounds, or empty when it has none.
+
+## Materials
+
+A mesh instance has a material for each group of its mesh data, which replaces the group's default material for that instance alone. A group the instance sets no material for draws with its default. Setting every group's material, such as to draw an instance in one highlight material, is one `SetMaterial` call per group.
+
+### SetMaterial, GetMaterial
+
+```cpp
+Gem::Result SetMaterial(uint32_t group, XGfxMaterial *pMaterial);
+XGfxMaterial *GetMaterial(uint32_t group);
+```
+
+`SetMaterial` makes the instance draw group `group` of its mesh data with `pMaterial`, and holds it, releasing the material it replaces. When `pMaterial` is `nullptr`, the group draws with its default material. `GetMaterial` returns a weak pointer to the material the instance draws group `group` with: its own, or else the group's default, or `nullptr` when the group has neither or `group` is out of range.
+
+| Result        | When                                                              |
+|---------------|-------------------------------------------------------------------|
+| `OutOfRange`  | The instance has no mesh data, or `group` names no group of it    |
+| `OutOfMemory` | The instance's materials cannot be stored                         |
 
 ## Skin Binding
 

@@ -576,11 +576,14 @@ A **mesh instance** is a shared `MeshData` drawn at a node, deformed by its bone
 ```cpp
 struct CpkgModelMeshInstance
 {
-    CpkgSpan<char>  MeshData;        // asset path to a MeshData; required
-    int32_t         NodeIndex = -1;  // the node this mesh instance attaches to; required
-    uint32_t        Padding   = 0;
+    CpkgSpan<char>            MeshData;        // asset path to a MeshData; required
+    CpkgSpan<CpkgSpan<char>>  Materials;       // per group, an asset path to a Material; empty = each group's own
+    int32_t                   NodeIndex = -1;  // the node this mesh instance attaches to; required
+    uint32_t                  Padding   = 0;
 };
 ```
+
+**A mesh instance may draw its mesh with materials of its own.** Entry `g` of `Materials` is the material the mesh instance draws group `g` of its mesh with, in place of the group's own `Material`. A group past the end of `Materials`, or whose entry is empty, draws with its own `Material`. So the houses of a village can draw one house mesh, each with its own wall material. `Materials.Count` is at most the mesh's `Groups.Count`, and a payload with more is malformed.
 
 **A mesh instance binds a skinned mesh's bones to nodes.** When its `MeshData` is skinned, each bone of the mesh follows the node of the mesh instance's bundle that has the bone's name, such as the bone nodes of a character's body and cape rigs.
 
@@ -711,13 +714,14 @@ struct CpkgAABB
 // One material partition of a mesh. The vertex count is Positions.Count.
 struct CpkgMeshDataGroup
 {
-    CpkgSpan<char>                  Material;            // asset path to a Material; empty = none
+    CpkgSpan<char>                  Material;            // asset path to a Material; the group's default; empty = none
     CpkgSpan<CpkgVertexPosition>    Positions;           // required by every topology
     CpkgSpan<CpkgVertexNormal>      Normals;             // required by every topology
     CpkgSpan<CpkgVertexUV>          UV0;                 // required by PatchList4CP, optional otherwise
     CpkgSpan<CpkgVertexTangent>     Tangents;            // optional
     CpkgSpan<CpkgVertexBoneIndices> BoneIndices;         // optional; indices into the mesh's Bones, see Skinned Meshes
     CpkgSpan<CpkgVertexBoneWeights> BoneWeights;         // optional
+    CpkgSpan<uint32_t>              Indices;             // optional; empty = the vertices in order
 };
 
 struct CpkgMeshData
@@ -734,6 +738,8 @@ struct CpkgMeshData
 **A mesh has at least one group, and every group has at least one vertex.** `Groups.Count` and each group's `Positions.Count` are nonzero, matching `CreateMeshData`, which rejects a zero `GroupCount` or `VertexCount`. Every non-empty stream's `Count` must equal the group's `Positions.Count`. A mesh is skinned in full or not at all: when `Bones` is non-empty, every group carries both `BoneIndices` and `BoneWeights`, and when it is empty, no group carries either. A payload that breaks any of these rules is malformed.
 
 **`LocalBounds` is either empty or well-formed.** Empty is the exact sentinel `Min = {+FLT_MAX, +FLT_MAX, +FLT_MAX}`, `Max = {-FLT_MAX, -FLT_MAX, -FLT_MAX}`: `CpkgAABB`'s default, and the state `Canvas::Math::AABB::IsEmpty` recognizes. It means the mesh declares no bounds. Otherwise `Min[i] <= Max[i]` must hold on every axis, which also excludes NaN. Any other box, including one that is inside-out on some axes or inverted without matching the sentinel, is not empty, and is malformed.
+
+**A group's primitives are formed from its `Indices`, or from its vertices in order when `Indices` is empty.** Each index names a vertex of the group, and `Topology` forms a primitive from each run of indices or vertices: three for a `TriangleList` triangle, four for a `PatchList4CP` patch. A group's index count, or its vertex count when it has no indices, is a multiple of that run, and each index is less than the group's `Positions.Count`. A payload that breaks either rule is malformed.
 
 **Which streams are required depends on `Topology`**, matching what the backend enforces in `CreateMeshData`: `TriangleList` requires `Positions` and `Normals`; `PatchList4CP` requires `Positions`, `Normals`, and `UV0` (per-control-point map UVs, and the base direction along which displacement extends each control point). `Tangents`, `BoneIndices`, and `BoneWeights` are optional under either topology.
 

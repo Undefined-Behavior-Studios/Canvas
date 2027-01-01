@@ -6,7 +6,7 @@ Inherits [`XObject`](XObject.md). Created by [`XAssetLibrary::CreateModel`](XAss
 
 ## Instances
 
-An instance of a model is a [world object](XWorldObject.md) whose root node, node 0, is the instance root. The instance's node `i + 1` is model node `i`, with its name and local transform, under its parent's node, or under the instance root for a model node with no parent. Each mesh, camera, and light becomes an element of the same name on its model node's node, a skinned mesh with the skin of its bones' nodes, and the clips are played through the instance's [animation controller](XAnimationController.md).
+An instance of a model is a [world object](XWorldObject.md) whose root node, node 0, is the instance root. The instance's node `i + 1` is model node `i`, with its name and local transform, under its parent's node, or under the instance root for a model node with no parent. Each mesh, camera, and light becomes an element of the same name on its model node's node, a mesh with the materials it draws its groups with, a skinned mesh with the skin of its bones' nodes, and the clips are played through the instance's [animation controller](XAnimationController.md).
 
 ## Device Resources
 
