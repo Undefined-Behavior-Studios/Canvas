@@ -944,9 +944,19 @@ std::unordered_map<const ufbx_material *, int32_t> ImportMaterials(
         outMat.BaseColorFactor = PickRoleFactor(
             pMat->pbr.base_color, pMat->fbx.diffuse_color,
             Math::FloatVector4(1.0f, 1.0f, 1.0f, 1.0f));
+        // An FBX material emits its emission color scaled by its emission factor, from the
+        // same family as the color
         outMat.EmissiveFactor = PickRoleFactor(
             pMat->pbr.emission_color, pMat->fbx.emission_color,
             Math::FloatVector4(0.0f, 0.0f, 0.0f, 0.0f));
+        const ufbx_material_map &emissionFactor =
+            pMat->pbr.emission_color.has_value ? pMat->pbr.emission_factor : pMat->fbx.emission_factor;
+        if (emissionFactor.has_value)
+        {
+            const float factor = static_cast<float>(emissionFactor.value_real);
+            outMat.EmissiveFactor = Math::FloatVector4(
+                outMat.EmissiveFactor[0] * factor, outMat.EmissiveFactor[1] * factor, outMat.EmissiveFactor[2] * factor, 0.0f);
+        }
 
         // Roughness, metallic and AO are scalar PBR maps in ufbx. The classic
         // FBX side has no real equivalent, so use the same map for both
