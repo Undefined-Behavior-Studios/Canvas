@@ -811,6 +811,22 @@ TEST(CanvasFbxTest, BlenderGeometryIsInMeters)
     EXPECT_LT(height, 2.0f);
 }
 
+// Blender writes a white emission color with an emission factor of 0 for a material that
+// emits nothing, so the imported emissive factor is the color scaled by the factor
+TEST(CanvasFbxTest, EmissionColorIsScaledByItsFactor)
+{
+    ImportedFixture f;
+    if (!f.Load("Tick.fbx"))
+        GTEST_SKIP() << "FBX asset not available";
+    ASSERT_FALSE(f.Scene.Materials.empty());
+    for (const Canvas::Fbx::ImportedMaterial &material : f.Scene.Materials)
+    {
+        EXPECT_EQ(0.0f, material.EmissiveFactor.X) << material.Name;
+        EXPECT_EQ(0.0f, material.EmissiveFactor.Y) << material.Name;
+        EXPECT_EQ(0.0f, material.EmissiveFactor.Z) << material.Name;
+    }
+}
+
 // Imported characters must face +X with their left on +Y (the Canvas local basis): the left
 // hand sits on the +Y side of the right hand. Both assets face their file's front axis.
 static void ExpectLeftHandOnPositiveY(const ImportedFixture &f, std::string_view leftHand, std::string_view rightHand)
