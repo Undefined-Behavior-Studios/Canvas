@@ -187,16 +187,10 @@ Gem::Result CreateMeshFromCpu(Canvas::XGfxDevice* pDevice,
                               const char* name,
                               Canvas::XGfxMeshData** ppOut)
 {
-    Canvas::MeshDataGroupDesc group = {};
-    group.VertexCount = static_cast<uint32_t>(cpu.Positions.size());
-    group.pPositions  = cpu.Positions.data();
-    group.pNormals    = cpu.Normals.data();
-
-    Canvas::MeshDataDesc desc = {};
-    desc.pGroups    = &group;
-    desc.GroupCount = 1;
-    desc.pName      = name;
-    desc.Topology   = Canvas::GfxPrimitiveTopology::TriangleList;
+    const Canvas::MeshDataGroupDesc group = Canvas::MeshDataGroupDesc::PositionsAndNormals(
+        static_cast<uint32_t>(cpu.Positions.size()), cpu.Positions.data(), cpu.Normals.data());
+    Canvas::MeshDataDesc desc = Canvas::MeshDataDesc::OneGroup(group);
+    desc.pName = name;
 
     return pDevice->CreateMeshData(desc, ppOut);
 }

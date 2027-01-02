@@ -30,7 +30,10 @@ Gem::TGemPtr<XMeshInstance> AddTriangle(RendererFixture &f, XWorldObject *pObjec
     const FloatVector4 normals[] = {
         FloatVector4(-1.0f, 0.0f, 0.0f, 0.0f), FloatVector4(-1.0f, 0.0f, 0.0f, 0.0f), FloatVector4(-1.0f, 0.0f, 0.0f, 0.0f) };
     Gem::TGemPtr<XGfxMeshData> pMeshData;
-    EXPECT_TRUE(Succeeded(f.pGfxDevice->CreateDebugMeshData(3, positions, normals, &pMeshData, "Triangle")));
+    const MeshDataGroupDesc group = MeshDataGroupDesc::PositionsAndNormals(3, positions, normals);
+    MeshDataDesc desc = MeshDataDesc::OneGroup(group);
+    desc.pName = "Triangle";
+    EXPECT_TRUE(Succeeded(f.pGfxDevice->CreateMeshData(desc, &pMeshData)));
     Gem::TGemPtr<XMeshInstance> pMesh;
     Transform transform;
     transform.Translation = position;

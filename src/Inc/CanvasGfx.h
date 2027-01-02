@@ -299,6 +299,17 @@ namespace Canvas
         const Canvas::Math::FloatVector4 *pBoneWeights = nullptr;  // optional, one per vertex
         const uint32_t                   *pIndices    = nullptr;   // optional, IndexCount entries
         uint32_t                        IndexCount    = 0;
+
+        // A group of vertexCount vertices with positions and normals only
+        static MeshDataGroupDesc PositionsAndNormals(uint32_t vertexCount,
+            const Canvas::Math::FloatVector4 *pPositions, const Canvas::Math::FloatVector4 *pNormals)
+        {
+            MeshDataGroupDesc group;
+            group.VertexCount = vertexCount;
+            group.pPositions  = pPositions;
+            group.pNormals    = pNormals;
+            return group;
+        }
     };
 
     //------------------------------------------------------------------------------------------------
@@ -326,6 +337,15 @@ namespace Canvas
         // GetLocalBounds inflates outward by the paired material's
         // displacement magnitude automatically.
         Canvas::Math::AABB              LocalBounds;
+
+        // A desc of the one group group, which it points at, so group outlives the desc's use
+        static MeshDataDesc OneGroup(const MeshDataGroupDesc &group)
+        {
+            MeshDataDesc desc;
+            desc.pGroups    = &group;
+            desc.GroupCount = 1;
+            return desc;
+        }
     };
 
     //------------------------------------------------------------------------------------------------
@@ -799,7 +819,7 @@ namespace Canvas
     // refer to it weakly, so the app releases the device after every one of them.
     struct XGfxDevice : public XObject
     {
-        GEM_INTERFACE_DECLARE(XGfxDevice, 0x40F25F93BBC6F6E1);
+        GEM_INTERFACE_DECLARE(XGfxDevice, 0x0343E92BE589D8FD);
 
         // The device's render queue, which it creates with itself.
         GEMMETHOD_(XGfxRenderQueue *, GetRenderQueue)() = 0;
@@ -811,41 +831,9 @@ namespace Canvas
         GEMMETHOD(CreateTexture)(const GfxTextureDesc &desc, XGfxTexture **ppTexture) = 0;
         GEMMETHOD(CreateBuffer)(uint64_t sizeInBytes, GfxMemoryUsage memoryUsage, XGfxBuffer **ppBuffer) = 0;
 
-        // Primary mesh-data factory: multi-group, supports UV0 / tangents /
-        // per-group materials. Group count >= 1.
+        // Creates mesh data from desc: one or more groups, each with its vertex streams,
+        // optional indices, and a default material.
         GEMMETHOD(CreateMeshData)(const MeshDataDesc &desc, XGfxMeshData **ppMesh) = 0;
-
-        // Debug mesh-data factory: single-group TriangleList wrapper for
-        // ad-hoc debug geometry.  Positions / normals are required;
-        // VertexCount must be a multiple of 3.
-        GEMMETHOD(CreateDebugMeshData)(
-            uint32_t vertexCount,
-            const Canvas::Math::FloatVector4 *positions,
-            const Canvas::Math::FloatVector4 *normals,
-            XGfxMeshData **ppMesh,
-            const char* name = nullptr) = 0;
-
-        // Convenience wrapper around the descriptor-form CreateMeshData for the
-        // common single-group, position+normal-only case. Non-virtual; calls
-        // through to the primary virtual.
-        Gem::Result CreateMeshData(
-            uint32_t vertexCount,
-            const Canvas::Math::FloatVector4 *positions,
-            const Canvas::Math::FloatVector4 *normals,
-            XGfxMeshData **ppMesh,
-            const char *name = nullptr)
-        {
-            MeshDataGroupDesc group;
-            group.VertexCount = vertexCount;
-            group.pPositions  = positions;
-            group.pNormals    = normals;
-
-            MeshDataDesc desc;
-            desc.pGroups    = &group;
-            desc.GroupCount = 1;
-            desc.pName      = name;
-            return CreateMeshData(desc, ppMesh);
-        }
 
         // Allocate a GPU buffer and optionally upload initial data.
         // If `inOut` already holds a buffer, it is retired to the pool for future reuse.

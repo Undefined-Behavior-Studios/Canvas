@@ -58,18 +58,6 @@ public:
     GEMMETHOD(CreateTexture)(const Canvas::GfxTextureDesc &desc, Canvas::XGfxTexture **ppTexture) final;
     GEMMETHOD(CreateBuffer)(uint64_t sizeInBytes, Canvas::GfxMemoryUsage memoryUsage, Canvas::XGfxBuffer **ppBuffer) final;
     GEMMETHOD(CreateMeshData)(const Canvas::MeshDataDesc &desc, Canvas::XGfxMeshData **ppMesh) final;
-    GEMMETHOD(CreateDebugMeshData)(
-        uint32_t vertexCount,
-        const Canvas::Math::FloatVector4 *positions,
-        const Canvas::Math::FloatVector4 *normals,
-        Canvas::XGfxMeshData **ppMesh,
-        const char* name = nullptr) final;
-
-    // Bring the inherited non-virtual single-stream wrapper into scope so
-    // overload resolution finds it on a CDevice12* (the descriptor-form
-    // override above would otherwise hide it).
-    using Canvas::XGfxDevice::CreateMeshData;
-
     ID3D12Device16 *GetD3DDevice() const { return m_pD3DDevice; }
 
     // Reports the device's support for feature, as of the D3D12 SDK version CanvasGfx12 is built

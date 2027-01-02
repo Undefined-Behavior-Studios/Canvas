@@ -899,17 +899,6 @@ GEMMETHODIMP CDevice12::CreateMeshData(
 }
 
 //------------------------------------------------------------------------------------------------
-GEMMETHODIMP CDevice12::CreateDebugMeshData(
-    uint32_t vertexCount,
-    const Canvas::Math::FloatVector4 *positions,
-    const Canvas::Math::FloatVector4 *normals,
-    Canvas::XGfxMeshData **ppMesh,
-    const char* name)
-{
-    return CreateMeshData(vertexCount, positions, normals, ppMesh, name);
-}
-
-//------------------------------------------------------------------------------------------------
 GEMMETHODIMP CDevice12::FlushUploads()
 {
     try

@@ -87,6 +87,8 @@ struct MeshDataGroupDesc
 };
 ```
 
+`MeshDataGroupDesc::PositionsAndNormals(vertexCount, pPositions, pNormals)` makes a group of positions and normals only, and `MeshDataDesc::OneGroup(group)` a desc of one group, which points at `group`.
+
 A group's primitives are formed from its indices, or from its vertices in order when `IndexCount` is 0. Each index names a vertex of the group, and the mesh's `Topology` forms a primitive from each run of indices or vertices: three for a `TriangleList` triangle, four for a `PatchList4CP` patch. Primitives that share an index share its vertex, which the GPU can fetch and shade once for all of them. Indexed groups whose indices keep triangles that share vertices close together, and whose vertices are in the order the indices first use them, draw fastest.
 
 | Result        | When                                                                                  |

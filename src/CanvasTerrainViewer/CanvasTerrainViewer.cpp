@@ -634,9 +634,7 @@ class CTerrainApp
                 group.pIndices    = cpIndices.data();
                 group.IndexCount  = static_cast<uint32_t>(cpIndices.size());
 
-                Canvas::MeshDataDesc meshDesc = {};
-                meshDesc.pGroups    = &group;
-                meshDesc.GroupCount = 1;
+                Canvas::MeshDataDesc meshDesc = Canvas::MeshDataDesc::OneGroup(group);
                 meshDesc.pName      = meshName;
                 meshDesc.Topology   = Canvas::GfxPrimitiveTopology::PatchList4CP;
                 // LocalBounds left empty: engine computes from CP positions

@@ -134,10 +134,6 @@ public:
     GEMMETHOD(CreateTexture)(const Canvas::GfxTextureDesc &desc, Canvas::XGfxTexture **ppTexture) final { return pInner->CreateTexture(desc, ppTexture); }
     GEMMETHOD(CreateBuffer)(uint64_t size, Canvas::GfxMemoryUsage usage, Canvas::XGfxBuffer **ppBuffer) final { return pInner->CreateBuffer(size, usage, ppBuffer); }
     GEMMETHOD(CreateMeshData)(const Canvas::MeshDataDesc &desc, Canvas::XGfxMeshData **ppMesh) final { return pInner->CreateMeshData(desc, ppMesh); }
-    GEMMETHOD(CreateDebugMeshData)(uint32_t vertexCount, const Canvas::Math::FloatVector4 *positions, const Canvas::Math::FloatVector4 *normals, Canvas::XGfxMeshData **ppMesh, const char *name) final
-    {
-        return pInner->CreateDebugMeshData(vertexCount, positions, normals, ppMesh, name);
-    }
     GEMMETHOD(AllocateStructuredBuffer)(uint32_t count, uint32_t stride, const void *pData, Canvas::XGfxRenderQueue *pRQ, Canvas::GfxResourceAllocation &inOut) final
     {
         return pInner->AllocateStructuredBuffer(count, stride, pData, pRQ, inOut);
