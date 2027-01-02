@@ -18,12 +18,7 @@ class CCamera :
     float m_NearClip = 0.1f;
     float m_FarClip = 1000.f;
     float m_FovAngle = float(Math::Pi / 4);
-    float m_AspectRatio = 16.f / 9.f;
     float m_ExposureStops = 0.f;
-
-    // The projection matrix, cached until a clip, field-of-view, or aspect ratio setter changes it
-    bool m_ProjectionMatrixDirty = true;
-    Math::FloatMatrix4x4 m_ProjectionMatrix;
 
 public:
     BEGIN_GEM_INTERFACE_MAP()
@@ -52,27 +47,18 @@ public:
     GEMMETHOD_(void, SetNearClip)(float nearClip) final 
     { 
         m_NearClip = nearClip; 
-        m_ProjectionMatrixDirty = true;
     }
     
     GEMMETHOD_(void, SetFarClip)(float farClip) final 
     { 
         m_FarClip = farClip; 
-        m_ProjectionMatrixDirty = true;
     }
     
     GEMMETHOD_(void, SetFovAngle)(float fovAngle) final 
     { 
         m_FovAngle = fovAngle; 
-        m_ProjectionMatrixDirty = true;
     }
     
-    GEMMETHOD_(void, SetAspectRatio)(float aspectRatio) final 
-    { 
-        m_AspectRatio = aspectRatio; 
-        m_ProjectionMatrixDirty = true;
-    }
-
     GEMMETHOD_(void, SetExposureStops)(float stops) final
     {
         m_ExposureStops = stops;
@@ -81,12 +67,11 @@ public:
     GEMMETHOD_(float, GetNearClip)() final { return m_NearClip; }
     GEMMETHOD_(float, GetFarClip)() final { return m_FarClip; }
     GEMMETHOD_(float, GetFovAngle)() final { return m_FovAngle; }
-    GEMMETHOD_(float, GetAspectRatio)() final { return m_AspectRatio; }
     GEMMETHOD_(float, GetExposureStops)() final { return m_ExposureStops; }
 
     GEMMETHOD_(Math::FloatMatrix4x4, GetViewMatrix)() final;
-    GEMMETHOD_(Math::FloatMatrix4x4, GetProjectionMatrix)() final;
-    GEMMETHOD_(Math::FloatMatrix4x4, GetViewProjectionMatrix)() final;
+    GEMMETHOD_(Math::FloatMatrix4x4, GetProjectionMatrix)(float aspectRatio) final;
+    GEMMETHOD_(Math::FloatMatrix4x4, GetViewProjectionMatrix)(float aspectRatio) final;
 };
 
 }

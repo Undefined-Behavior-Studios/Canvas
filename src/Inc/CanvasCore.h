@@ -646,7 +646,6 @@ enum class AnimationAttribute : uint32_t
     NearClip,
     FarClip,
     FovAngle,
-    AspectRatio,
     ExposureStops,
 };
 
@@ -746,12 +745,11 @@ extern Gem::Result CANVAS_API LoadPluginLibrary(const char *path, struct XPlugin
 struct
 XCamera : public XSceneElement
 {
-    GEM_INTERFACE_DECLARE(XCamera, 0xF843CB62E97CA1E2);
+    GEM_INTERFACE_DECLARE(XCamera, 0x122A921B642E584B);
 
     GEMMETHOD_(void, SetNearClip)(float nearClip) = 0;
     GEMMETHOD_(void, SetFarClip)(float nearClip) = 0;
     GEMMETHOD_(void, SetFovAngle)(float fovAngle) = 0;
-    GEMMETHOD_(void, SetAspectRatio)(float aspectRatio) = 0;
 
     // Exposure compensation in photographic stops. 0.0 = 1x (neutral),
     // +1 doubles scene brightness, -1 halves it. Applied as a uniform
@@ -761,12 +759,12 @@ XCamera : public XSceneElement
     GEMMETHOD_(float, GetNearClip)() = 0;
     GEMMETHOD_(float, GetFarClip)() = 0;
     GEMMETHOD_(float, GetFovAngle)() = 0;
-    GEMMETHOD_(float, GetAspectRatio)() = 0;
     GEMMETHOD_(float, GetExposureStops)() = 0;
 
     GEMMETHOD_(Math::FloatMatrix4x4, GetViewMatrix)() = 0;
-    GEMMETHOD_(Math::FloatMatrix4x4, GetProjectionMatrix)() = 0;
-    GEMMETHOD_(Math::FloatMatrix4x4, GetViewProjectionMatrix)() = 0;
+    // The projection for a view whose width divided by its height is aspectRatio
+    GEMMETHOD_(Math::FloatMatrix4x4, GetProjectionMatrix)(float aspectRatio) = 0;
+    GEMMETHOD_(Math::FloatMatrix4x4, GetViewProjectionMatrix)(float aspectRatio) = 0;
 };
 
 //------------------------------------------------------------------------------------------------
@@ -1166,7 +1164,6 @@ struct CameraDesc
     float           NearClip      = 0.1f;
     float           FarClip       = 1000.0f;
     float           FovAngle      = static_cast<float>(Math::Pi / 4);
-    float           AspectRatio   = 16.0f / 9.0f;
     float           ExposureStops = 0.0f;
 };
 

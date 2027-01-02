@@ -11,8 +11,9 @@ Inherits [`XSceneElement`](XSceneElement.md). Made on a node by [`XWorldObject::
 | `NearClip`      | 0.1            | The distance to the near clip plane                                      |
 | `FarClip`       | 1000           | The distance to the far clip plane, greater than `NearClip`              |
 | `FovAngle`      | pi / 4         | The vertical field of view, in radians                                   |
-| `AspectRatio`   | 16 / 9         | The width of the view divided by its height, for `GetProjectionMatrix`; [`XRenderer::RenderSceneGraph`](XRenderer.md#renderscenegraph) takes it from the view it renders into |
 | `ExposureStops` | 0              | The exposure, in photographic stops: the scene's brightness is multiplied by 2 to the power `ExposureStops` |
+
+A camera draws with the aspect ratio of the view it is drawn into, its width divided by its height: [`XRenderer::RenderSceneGraph`](XRenderer.md#renderscenegraph) takes it from the view's rectangle. The vertical field of view stays `FovAngle` in every view, so a wider view shows more horizontally.
 
 `CameraDesc` holds the same properties, with the same defaults: [`XWorldObject::EmplaceCamera`](XWorldObject.md#emplacecamera-emplacelight-emplacemeshinstance) makes a camera from one, and a camera of a [model](XAssetLibrary.md#cameras) holds one.
 
@@ -22,12 +23,10 @@ Inherits [`XSceneElement`](XSceneElement.md). Made on a node by [`XWorldObject::
 void SetNearClip(float nearClip);
 void SetFarClip(float farClip);
 void SetFovAngle(float fovAngle);
-void SetAspectRatio(float aspectRatio);
 void SetExposureStops(float stops);
 float GetNearClip();
 float GetFarClip();
 float GetFovAngle();
-float GetAspectRatio();
 float GetExposureStops();
 ```
 
@@ -46,15 +45,15 @@ Returns the matrix that maps world space to the camera's view space, which puts 
 ### GetProjectionMatrix
 
 ```cpp
-Math::FloatMatrix4x4 GetProjectionMatrix();
+Math::FloatMatrix4x4 GetProjectionMatrix(float aspectRatio);
 ```
 
-Returns the perspective projection from view space to clip space, made by `Math::PerspectiveReverseZ` from the lens properties. The depth is reversed: 1 at the near clip plane and 0 at the far one.
+Returns the perspective projection from view space to clip space for a view whose width divided by its height is `aspectRatio`, made by `Math::PerspectiveReverseZ` from the lens properties. `XRenderer::RenderSceneGraph` draws with the projection for the view's rectangle, and an app that picks or unprojects points in a view passes that view's aspect ratio. The depth is reversed: 1 at the near clip plane and 0 at the far one.
 
 ### GetViewProjectionMatrix
 
 ```cpp
-Math::FloatMatrix4x4 GetViewProjectionMatrix();
+Math::FloatMatrix4x4 GetViewProjectionMatrix(float aspectRatio);
 ```
 
-Returns the view matrix times the projection matrix, which maps world space to clip space.
+Returns the view matrix times the projection matrix for `aspectRatio`, which maps world space to clip space.

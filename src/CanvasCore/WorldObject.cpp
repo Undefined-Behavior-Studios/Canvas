@@ -315,7 +315,6 @@ GEMMETHODIMP CWorldObject::EmplaceCamera(const CameraDesc &desc, uint32_t node, 
     pCamera->SetNearClip(desc.NearClip);
     pCamera->SetFarClip(desc.FarClip);
     pCamera->SetFovAngle(desc.FovAngle);
-    pCamera->SetAspectRatio(desc.AspectRatio);
     pCamera->SetExposureStops(desc.ExposureStops);
     result = AddElement(pCamera, pCamera, node);
     if (Gem::Failed(result))
