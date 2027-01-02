@@ -63,6 +63,7 @@ struct MeshDraw
     D3D12_GPU_DESCRIPTOR_HANDLE  Material         = {};
     D3D12_GPU_VIRTUAL_ADDRESS    BoneMatrices     = 0;
     UINT                         VertexCount      = 0;  // the index count when indexed
+    bool                         ShadowsOnly      = false;  // Only casts shadows, drawing nothing in the G-buffers
 };
 
 // The view a world or UI draw list draws into: its target, the target's render-target view and
@@ -123,6 +124,9 @@ public:
     // first shadow-casting light submission.
     CComPtr<ID3D12RootSignature> m_pDisplacedShadowRootSig;
     CComPtr<ID3D12PipelineState> m_pDisplacedShadowPSO;
+    // Depth-only mesh PSO for shadow-atlas tiles: VSPrimary on the geometry pass's root
+    // signature, with no PS.  Created lazily on the first shadow pass that draws a mesh.
+    CComPtr<ID3D12PipelineState> m_pMeshShadowPSO;
     // The text, rect, and composite pipelines draw into views of any render-target format.  Each
     // keeps one pipeline state per format it has drawn into, so none is released while recorded
     // work may still use it, and m_p*PSO is the one for m_*PSOFormat.
@@ -429,6 +433,9 @@ public:
     // Lazily create the depth-only displaced shadow PSO + root sig used
     // for rendering shadow-atlas tiles.  Idempotent.
     void EnsureDisplacedShadowPSO();
+
+    // Lazily create the depth-only mesh shadow PSO.  Idempotent.
+    void EnsureMeshShadowPSO();
 
     ID3D12PipelineState* GetActiveDisplacedPSO()
     {

@@ -1079,6 +1079,56 @@ void CRenderQueue12::EnsureDisplacedPSOWireframe()
 }
 
 //------------------------------------------------------------------------------------------------
+// Depth-only mesh shadow PSO.  VSPrimary, with no PS, on the geometry pass's root signature, so
+// a mesh casts from the same vertices, skinned or not, that it draws into the G-buffers; the
+// shadow pass binds a per-frame constant buffer whose ViewProj is the light's shadow matrix.
+// It culls no faces, so a one-sided mesh, such as a cloth or a leaf, casts from either side, and
+// bakes in the displaced shadow PSO's caster-side bias.
+void CRenderQueue12::EnsureMeshShadowPSO()
+{
+    if (m_pMeshShadowPSO)
+        return;
+    EnsureDefaultPSO();  // its root signature
+
+    auto vs = LoadShaderBytecode(GetShaderDirectory() / "VSPrimary.cso");
+    if (vs.empty())
+    {
+        Canvas::LogError(m_pDevice->GetLogger(), "Failed to load mesh shadow shader bytecode (VS: MISSING)");
+        Gem::ThrowGemError(Gem::Result::Fail);
+    }
+
+    D3D12_GRAPHICS_PIPELINE_STATE_DESC psoDesc = {};
+    psoDesc.pRootSignature = m_pDefaultRootSig;
+    psoDesc.VS = { vs.data(), vs.size() };
+    psoDesc.PS = { nullptr, 0 };  // depth-only
+    psoDesc.InputLayout = { nullptr, 0 };
+
+    // No culling, and the displaced shadow PSO's reverse-Z caster bias (see EnsureDisplacedShadowPSO)
+    psoDesc.RasterizerState = CD3DX12_RASTERIZER_DESC(D3D12_DEFAULT);
+    psoDesc.RasterizerState.CullMode = D3D12_CULL_MODE_NONE;
+    psoDesc.RasterizerState.DepthBias            = -100;
+    psoDesc.RasterizerState.DepthBiasClamp       = 0.0f;
+    psoDesc.RasterizerState.SlopeScaledDepthBias = -2.0f;
+
+    psoDesc.BlendState        = CD3DX12_BLEND_DESC(D3D12_DEFAULT);
+    psoDesc.DepthStencilState = CD3DX12_DEPTH_STENCIL_DESC(D3D12_DEFAULT);
+    psoDesc.DepthStencilState.DepthFunc = D3D12_COMPARISON_FUNC_GREATER_EQUAL;  // reverse-Z
+    psoDesc.DSVFormat = DXGI_FORMAT_D32_FLOAT;
+
+    psoDesc.SampleMask = UINT_MAX;
+    psoDesc.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
+    psoDesc.NumRenderTargets = 0;
+    psoDesc.SampleDesc.Count   = 1;
+    psoDesc.SampleDesc.Quality = 0;
+
+    ThrowFailedHResult(m_pDevice->GetD3DDevice()->CreateGraphicsPipelineState(
+        &psoDesc, IID_PPV_ARGS(&m_pMeshShadowPSO)));
+    SetD3D12DebugName(m_pMeshShadowPSO, GetName(), "MeshShadowPSO");
+
+    Canvas::LogInfo(m_pDevice->GetLogger(), "Mesh shadow PSO created (VS, depth-only, reverse-Z)");
+}
+
+//------------------------------------------------------------------------------------------------
 // Depth-only displaced shadow PSO.  Shares the displaced VS + HS bytecode
 // with the geometry-pass PSO so shadow tessellation matches receiver
 // tessellation; pairs them with DSDisplacedShadow (writes only
@@ -1712,11 +1762,6 @@ void CRenderQueue12::AddMeshDraw(const Canvas::GfxMeshItem &item, uint32_t itemI
             }
         }
 
-        // The shadow passes draw only displaced meshes, so an item that only casts shadows
-        // draws nothing here
-        if (Canvas::HasAnyFlag(item.Flags, Canvas::GfxMeshItemFlags::ShadowsOnly))
-            return;
-
         // Fetch all per-group vertex streams. Position is required; the rest
         // are optional and gated by MATERIAL_FLAG_HAS_* bits in the per-object CB.
         auto pPosEntry      = pMesh->GetVertexBuffer(materialGroupIndex, Canvas::GfxVertexBufferType::Position);
@@ -1842,6 +1887,7 @@ void CRenderQueue12::AddMeshDraw(const Canvas::GfxMeshItem &item, uint32_t itemI
         draw.Material = materialHandle;
         draw.BoneMatrices = boneMatricesGpuAddr;
         draw.VertexCount = pMesh->GetDrawVertexCount(materialGroupIndex);
+        draw.ShadowsOnly = Canvas::HasAnyFlag(item.Flags, Canvas::GfxMeshItemFlags::ShadowsOnly);
         draws.push_back(draw);
     }
 }
@@ -2638,11 +2684,25 @@ void CRenderQueue12::RecordWorld(const Canvas::GfxWorldDesc &world, const ViewTa
         
         D3D12_GPU_VIRTUAL_ADDRESS frameCBVAddress = hw.GpuAddress;
 
-        // The world's mesh items, in order.  Displaced meshes queue into m_DisplacedDraws.
+        // The world's mesh items, in order.  Displaced meshes queue into m_DisplacedDraws.  The
+        // shadow pass finds each caster's draw by its item; the geometry pass draws the ones that
+        // do not only cast shadows.
+        constexpr uint32_t kNoMeshDraw = UINT32_MAX;
         std::vector<MeshDraw> meshDraws;
+        std::vector<uint32_t> meshDrawByItem(world.MeshItemCount, kNoMeshDraw);
         meshDraws.reserve(world.MeshItemCount);
         for (uint32_t i = 0; i < world.MeshItemCount; ++i)
+        {
+            const size_t before = meshDraws.size();
             AddMeshDraw(world.pMeshItems[i], i, meshDraws);
+            if (meshDraws.size() != before)
+                meshDrawByItem[i] = static_cast<uint32_t>(before);
+        }
+        std::vector<MeshDraw> geometryDraws;
+        geometryDraws.reserve(meshDraws.size());
+        for (const MeshDraw& draw : meshDraws)
+            if (!draw.ShadowsOnly)
+                geometryDraws.push_back(draw);
 
         // Descriptors and constants of the displaced draws, in the geometry and shadow passes
         ID3D12Device* pD3DDevice = m_pDevice->GetD3DDevice();
@@ -2715,6 +2775,20 @@ void CRenderQueue12::RecordWorld(const Canvas::GfxWorldDesc &world, const ViewTa
                 DeclareGpuBufferUsage(task, sub.pIndices, D3D12_BARRIER_SYNC_INDEX_INPUT, D3D12_BARRIER_ACCESS_INDEX_BUFFER);
         };
 
+        // The vertex streams and indices a mesh draw reads, in the geometry and shadow passes
+        auto declareMeshGeometry = [this](Canvas::CGpuTask& task, const MeshDraw& draw)
+        {
+            for (CBuffer12* pBuffer : draw.pBuffers)
+            {
+                if (pBuffer)
+                    DeclareGpuBufferUsage(task, pBuffer,
+                        D3D12_BARRIER_SYNC_VERTEX_SHADING,
+                        D3D12_BARRIER_ACCESS_SHADER_RESOURCE);
+            }
+            if (draw.pIndices)
+                DeclareGpuBufferUsage(task, draw.pIndices, D3D12_BARRIER_SYNC_INDEX_INPUT, D3D12_BARRIER_ACCESS_INDEX_BUFFER);
+        };
+
         //==========================================================================================
         // Displaced-mesh draws: GPU-tessellated patch lists writing into the G-buffer, with the
         // same MRT shape as the mesh draws, so the composite picks up displaced pixels uniformly
@@ -2781,17 +2855,9 @@ void CRenderQueue12::RecordWorld(const Canvas::GfxWorldDesc &world, const ViewTa
             DeclareGpuTextureUsage(task, m_pDepthBuffer,
                 D3D12_BARRIER_SYNC_DEPTH_STENCIL,
                 D3D12_BARRIER_ACCESS_DEPTH_STENCIL_WRITE);
-            for (const MeshDraw& draw : meshDraws)
+            for (const MeshDraw& draw : geometryDraws)
             {
-                for (CBuffer12* pBuffer : draw.pBuffers)
-                {
-                    if (pBuffer)
-                        DeclareGpuBufferUsage(task, pBuffer,
-                            D3D12_BARRIER_SYNC_VERTEX_SHADING,
-                            D3D12_BARRIER_ACCESS_SHADER_RESOURCE);
-                }
-                if (draw.pIndices)
-                    DeclareGpuBufferUsage(task, draw.pIndices, D3D12_BARRIER_SYNC_INDEX_INPUT, D3D12_BARRIER_ACCESS_INDEX_BUFFER);
+                declareMeshGeometry(task, draw);
                 for (CTexture12* pTexture : draw.pTextures)
                 {
                     if (pTexture)
@@ -2813,7 +2879,7 @@ void CRenderQueue12::RecordWorld(const Canvas::GfxWorldDesc &world, const ViewTa
 
             // The recording function runs when the graph is dispatched, so it reads the draws from
             // the graph's arena
-            const std::span<const MeshDraw> passMeshDraws = m_GpuTaskGraph.CopyToArena(std::span<const MeshDraw>(meshDraws));
+            const std::span<const MeshDraw> passMeshDraws = m_GpuTaskGraph.CopyToArena(std::span<const MeshDraw>(geometryDraws));
             const std::span<const DisplacedGeometryDraw> passDisplacedDraws =
                 m_GpuTaskGraph.CopyToArena(std::span<const DisplacedGeometryDraw>(displacedDraws));
             m_GpuTaskGraph.SetRecordFunction(task, [this, passMeshDraws, passDisplacedDraws, gbufferRTVs, depthDSV, worldViewport, worldScissor,
@@ -2877,17 +2943,16 @@ void CRenderQueue12::RecordWorld(const Canvas::GfxWorldDesc &world, const ViewTa
         }
 
         //==========================================================================================
-        // Shadow pass: depth-only displaced-mesh draws into per-light atlas tiles.  The first
-        // draw into a tile clears it; the rest accumulate depth.  The composite's
+        // Shadow pass: depth-only draws of each light's casters, mesh and displaced, into the
+        // light's atlas tile.  Each resolved light's tile is cleared first.  The composite's
         // SHADER_RESOURCE declaration on the atlas finishes the DSV-write -> SRV-read transition.
         //==========================================================================================
         bool anyResolvedShadowCaster = false;
         for (const auto& c : m_PendingShadowCasters)
             if (c.Resolved) { anyResolvedShadowCaster = true; break; }
 
-        if (anyResolvedShadowCaster && !m_DisplacedDraws.empty())
+        if (anyResolvedShadowCaster)
         {
-            EnsureDisplacedShadowPSO();
             // Create the atlas DSV every frame.  The DSV descriptor heap is a fence-protected
             // ring (m_DSVRing), and a cached handle would eventually be overwritten by a DSV of
             // another resource (m_pDepthBuffer in particular), after which the shadow pass
@@ -2897,12 +2962,23 @@ void CRenderQueue12::RecordWorld(const Canvas::GfxWorldDesc &world, const ViewTa
             const uint64_t shadowCbAlignedSize =
                 (sizeof(Canvas::Math::FloatMatrix4x4) + cbAlignment - 1) & ~(cbAlignment - 1);
 
+            // A mesh caster's draw into a light's tile, with per-frame constants whose ViewProj
+            // is the light's shadow matrix
+            struct MeshShadowDraw
+            {
+                uint32_t                    DrawIndex;  // into meshDraws
+                D3D12_VIEWPORT              Viewport;
+                D3D12_RECT                  Scissor;
+                D3D12_GPU_VIRTUAL_ADDRESS   FrameConstants;
+            };
+            std::vector<MeshShadowDraw> meshShadowDraws;
+            std::vector<D3D12_RECT> tiles;
+
             struct ShadowDraw
             {
                 const DisplacedDrawDesc    *pDesc;
                 D3D12_VIEWPORT              Viewport;
                 D3D12_RECT                  Scissor;
-                bool                        ClearTile;
                 D3D12_GPU_VIRTUAL_ADDRESS   ShadowConstants;
                 D3D12_GPU_VIRTUAL_ADDRESS   Constants;
                 D3D12_GPU_DESCRIPTOR_HANDLE Map;
@@ -2936,13 +3012,31 @@ void CRenderQueue12::RecordWorld(const Canvas::GfxWorldDesc &world, const ViewTa
                     static_cast<LONG>(caster.TilePixelX + caster.TilePixelSize),
                     static_cast<LONG>(caster.TilePixelY + caster.TilePixelSize) };
 
-                bool firstDrawInTile = true;
+                tiles.push_back(tileScissor);
 
-                // The light's casters that are displaced draws
+                // The frame constants the light's mesh casters draw with, made once they need them
+                D3D12_GPU_VIRTUAL_ADDRESS lightFrameCbvAddr = 0;
+
                 const Canvas::GfxLightItem& light = *caster.pLightItem;
                 for (uint32_t c = light.FirstShadowCaster; c < light.FirstShadowCaster + light.ShadowCasterCount; ++c)
                 {
-                    const uint32_t drawIndex = m_DisplacedDrawByItem[world.pShadowCasters[c]];
+                    const uint32_t itemIndex = world.pShadowCasters[c];
+                    if (meshDrawByItem[itemIndex] != kNoMeshDraw)
+                    {
+                        if (!lightFrameCbvAddr)
+                        {
+                            HlslTypes::HlslPerFrameConstants lightFrame = frameConstants;
+                            memcpy(&lightFrame.ViewProj, &caster.ShadowViewProj, sizeof(lightFrame.ViewProj));
+                            HostWriteAllocation lightFrameHw;
+                            Gem::ThrowGemError(m_UploadRing.AllocateFromRing(cbSize, lightFrameHw));
+                            memcpy(lightFrameHw.pMapped, &lightFrame, sizeof(lightFrame));
+                            lightFrameCbvAddr = lightFrameHw.GpuAddress;
+                        }
+                        meshShadowDraws.push_back({ meshDrawByItem[itemIndex], tileViewport, tileScissor, lightFrameCbvAddr });
+                        continue;
+                    }
+
+                    const uint32_t drawIndex = m_DisplacedDrawByItem[itemIndex];
                     if (drawIndex == kNoDisplacedDraw)
                         continue;
                     const DisplacedDrawDesc& sub = m_DisplacedDraws[drawIndex];
@@ -2959,45 +3053,91 @@ void CRenderQueue12::RecordWorld(const Canvas::GfxWorldDesc &world, const ViewTa
 
                     // The shadow domain shader reuses HlslDisplacedConstants for the world
                     // transform and displacement decode
-                    shadowDraws.push_back({ &sub, tileViewport, tileScissor, firstDrawInTile, shadowCbvAddr,
+                    shadowDraws.push_back({ &sub, tileViewport, tileScissor, shadowCbvAddr,
                         uploadDisplacedConstants(sub), srvGpuHandle(baseSrvSlot), srvGpuHandle(baseSrvSlot + 1),
                         sub.CPVertexCount, sub.IndexView });
-                    firstDrawInTile = false;
                 }
             }
 
-            if (!shadowDraws.empty())
+            if (!tiles.empty())
             {
-                ID3D12PipelineState* pShadowPSO = m_pDisplacedShadowPSO;
+                ID3D12PipelineState* pMeshShadowPSO = nullptr;
+                if (!meshShadowDraws.empty())
+                {
+                    EnsureMeshShadowPSO();
+                    pMeshShadowPSO = m_pMeshShadowPSO;
+                }
+                ID3D12PipelineState* pShadowPSO = nullptr;
+                if (!shadowDraws.empty())
+                {
+                    EnsureDisplacedShadowPSO();
+                    pShadowPSO = m_pDisplacedShadowPSO;
+                }
 
                 auto& task = CreateGpuTask("ShadowPass");
                 DeclareGpuTextureUsage(task, m_pShadowAtlas.Get(),
                     D3D12_BARRIER_SYNC_DEPTH_STENCIL,
                     D3D12_BARRIER_ACCESS_DEPTH_STENCIL_WRITE);
+                for (const MeshShadowDraw& draw : meshShadowDraws)
+                    declareMeshGeometry(task, meshDraws[draw.DrawIndex]);
                 for (const ShadowDraw& draw : shadowDraws)
                     declareDisplacedGeometry(task, *draw.pDesc);
 
                 // The recording function runs when the graph is dispatched, so it reads the draws
                 // from the graph's arena
+                const std::span<const D3D12_RECT> passTiles =
+                    m_GpuTaskGraph.CopyToArena(std::span<const D3D12_RECT>(tiles));
+                const std::span<const MeshDraw> passCasterDraws =
+                    m_GpuTaskGraph.CopyToArena(std::span<const MeshDraw>(meshDraws));
+                const std::span<const MeshShadowDraw> passMeshShadowDraws =
+                    m_GpuTaskGraph.CopyToArena(std::span<const MeshShadowDraw>(meshShadowDraws));
                 const std::span<const ShadowDraw> passShadowDraws =
                     m_GpuTaskGraph.CopyToArena(std::span<const ShadowDraw>(shadowDraws));
-                m_GpuTaskGraph.SetRecordFunction(task, [this, passShadowDraws, atlasDSV, pShadowPSO, frameCBVAddress](ID3D12GraphicsCommandList* pCL)
+                m_GpuTaskGraph.SetRecordFunction(task, [this, passTiles, passCasterDraws, passMeshShadowDraws, passShadowDraws, atlasDSV,
+                                                        pMeshShadowPSO, pShadowPSO, frameCBVAddress](ID3D12GraphicsCommandList* pCL)
                 {
+                    // Reverse-Z far plane = 0.0; the clear is limited to the lights' tiles
+                    pCL->ClearDepthStencilView(atlasDSV, D3D12_CLEAR_FLAG_DEPTH, 0.0f, 0,
+                        static_cast<UINT>(passTiles.size()), passTiles.data());
+                    pCL->OMSetRenderTargets(0, nullptr, FALSE, &atlasDSV);
+                    pCL->SetDescriptorHeaps(2, m_DescriptorHeapsArray);
+
+                    if (!passMeshShadowDraws.empty())
+                    {
+                        pCL->SetPipelineState(pMeshShadowPSO);
+                        pCL->SetGraphicsRootSignature(m_pDefaultRootSig);
+                        pCL->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+                        for (const MeshShadowDraw& shadow : passMeshShadowDraws)
+                        {
+                            const MeshDraw& draw = passCasterDraws[shadow.DrawIndex];
+                            pCL->RSSetViewports(1, &shadow.Viewport);
+                            pCL->RSSetScissorRects(1, &shadow.Scissor);
+                            pCL->SetGraphicsRootConstantBufferView(0, shadow.FrameConstants);  // b0, the light's ViewProj
+                            pCL->SetGraphicsRootShaderResourceView(1, draw.Positions);
+                            pCL->SetGraphicsRootConstantBufferView(2, draw.ObjectConstants);
+                            pCL->SetGraphicsRootDescriptorTable(3, draw.Streams);
+                            pCL->SetGraphicsRootDescriptorTable(4, draw.Material);
+                            pCL->SetGraphicsRootShaderResourceView(5, draw.BoneMatrices);
+                            if (draw.pIndices)
+                            {
+                                pCL->IASetIndexBuffer(&draw.IndexView);
+                                pCL->DrawIndexedInstanced(draw.VertexCount, 1, 0, 0, 0);
+                            }
+                            else
+                                pCL->DrawInstanced(draw.VertexCount, 1, 0, 0);
+                        }
+                    }
+
+                    if (passShadowDraws.empty())
+                        return;
                     pCL->SetPipelineState(pShadowPSO);
                     pCL->SetGraphicsRootSignature(m_pDisplacedShadowRootSig);
-                    pCL->OMSetRenderTargets(0, nullptr, FALSE, &atlasDSV);
                     pCL->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_4_CONTROL_POINT_PATCHLIST);
-                    pCL->SetDescriptorHeaps(2, m_DescriptorHeapsArray);
                     pCL->SetGraphicsRootConstantBufferView(0, frameCBVAddress);
                     for (const ShadowDraw& draw : passShadowDraws)
                     {
                         pCL->RSSetViewports(1, &draw.Viewport);
                         pCL->RSSetScissorRects(1, &draw.Scissor);
-                        if (draw.ClearTile)
-                        {
-                            // Reverse-Z far plane = 0.0; the clear is limited to the tile
-                            pCL->ClearDepthStencilView(atlasDSV, D3D12_CLEAR_FLAG_DEPTH, 0.0f, 0, 1, &draw.Scissor);
-                        }
                         pCL->SetGraphicsRootConstantBufferView(1, draw.Constants);
                         pCL->SetGraphicsRootConstantBufferView(2, draw.ShadowConstants);
                         pCL->SetGraphicsRootDescriptorTable(3, draw.Map);

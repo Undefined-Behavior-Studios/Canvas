@@ -480,6 +480,7 @@ class CApp
         sun.Type      = Canvas::LightType::Directional;
         sun.Color     = Canvas::Math::FloatVector4(1.0f, 0.95f, 0.85f, 0.0f);
         sun.Intensity = 1.0f;
+        sun.Flags     = Canvas::LightFlags::Enabled | Canvas::LightFlags::CastsShadows;
 
         // A directional light emits along its node's +X (forward) row.
         Canvas::Transform sunTransform;
