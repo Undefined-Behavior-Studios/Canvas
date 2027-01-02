@@ -1555,7 +1555,10 @@ Gem::TGemPtr<Canvas::XGfxMeshData> CreateTriangle(Canvas::XGfxDevice *pDevice, c
     FloatVector4 positions[] = { {0, 0, 0, 1}, {1, 0, 0, 1}, {0, 1, 0, 1} };
     FloatVector4 normals[]   = { {0, 0, 1, 0}, {0, 0, 1, 0}, {0, 0, 1, 0} };
     Gem::TGemPtr<Canvas::XGfxMeshData> pMesh;
-    EXPECT_TRUE(Succeeded(pDevice->CreateDebugMeshData(3, positions, normals, &pMesh, name)));
+    const Canvas::MeshDataGroupDesc group = Canvas::MeshDataGroupDesc::PositionsAndNormals(3, positions, normals);
+    Canvas::MeshDataDesc desc = Canvas::MeshDataDesc::OneGroup(group);
+    desc.pName = name;
+    EXPECT_TRUE(Succeeded(pDevice->CreateMeshData(desc, &pMesh)));
     return pMesh;
 }
 
@@ -3764,7 +3767,8 @@ TEST(CanvasInterfacesTest, ExecuteFrameViews)
         Canvas::Math::FloatVector4(0.0f, 0.0f, 1.0f, 0.0f),
     };
     Gem::TGemPtr<Canvas::XGfxMeshData> pMeshData;
-    ASSERT_TRUE(Succeeded(pDevice->CreateMeshData(3, positions, normals, &pMeshData)));
+    ASSERT_TRUE(Succeeded(pDevice->CreateMeshData(
+        Canvas::MeshDataDesc::OneGroup(Canvas::MeshDataGroupDesc::PositionsAndNormals(3, positions, normals)), &pMeshData)));
 
     Canvas::GfxMeshItem mesh;
     mesh.pMeshData = pMeshData;
@@ -3870,7 +3874,8 @@ TEST(CanvasInterfacesTest, ExecuteFrameViews)
         views[1].View.pTarget = pTarget;
 
         Gem::TGemPtr<Canvas::XGfxMeshData> pOtherMeshData;
-        ASSERT_TRUE(Succeeded(pOtherDevice->CreateMeshData(3, positions, normals, &pOtherMeshData)));
+        ASSERT_TRUE(Succeeded(pOtherDevice->CreateMeshData(
+            Canvas::MeshDataDesc::OneGroup(Canvas::MeshDataGroupDesc::PositionsAndNormals(3, positions, normals)), &pOtherMeshData)));
         mesh.pMeshData = pOtherMeshData;
         Expect(Gem::Result::InvalidArg, "mesh data of another device");
         mesh.pMeshData = pMeshData;
@@ -3977,17 +3982,11 @@ TEST(CanvasInterfacesTest, ExecuteFrameViews)
         Canvas::Math::FloatVector4(1.0f, 0.0f, 0.0f, 0.0f),
         Canvas::Math::FloatVector4(1.0f, 0.0f, 0.0f, 0.0f),
     };
-    Canvas::MeshDataGroupDesc skinnedGroup;
-    skinnedGroup.VertexCount = 3;
-    skinnedGroup.pPositions = positions;
-    skinnedGroup.pNormals = normals;
+    Canvas::MeshDataGroupDesc skinnedGroup = Canvas::MeshDataGroupDesc::PositionsAndNormals(3, positions, normals);
     skinnedGroup.pBoneIndices = boneIndices;
     skinnedGroup.pBoneWeights = boneWeights;
-    Canvas::MeshDataDesc skinnedDesc;
-    skinnedDesc.pGroups = &skinnedGroup;
-    skinnedDesc.GroupCount = 1;
     Gem::TGemPtr<Canvas::XGfxMeshData> pSkinnedMeshData;
-    ASSERT_TRUE(Succeeded(pDevice->CreateMeshData(skinnedDesc, &pSkinnedMeshData)));
+    ASSERT_TRUE(Succeeded(pDevice->CreateMeshData(Canvas::MeshDataDesc::OneGroup(skinnedGroup), &pSkinnedMeshData)));
     const Canvas::Math::FloatMatrix4x4 palette[4] = {
         Canvas::Math::FloatMatrix4x4::Identity(), Canvas::Math::FloatMatrix4x4::Identity(),
         Canvas::Math::FloatMatrix4x4::Identity(), Canvas::Math::FloatMatrix4x4::Identity() };
@@ -4032,15 +4031,10 @@ TEST(CanvasInterfacesTest, IndexedMeshData)
     const std::vector<Canvas::Math::FloatVector4> normals(positions.size(), Canvas::Math::FloatVector4(0.0f, 0.0f, 1.0f, 0.0f));
     uint32_t indices[] = { 0, 1, 2, 0, 2, 3 };
 
-    Canvas::MeshDataGroupDesc group;
-    group.VertexCount = 4;
-    group.pPositions  = positions.data();
-    group.pNormals    = normals.data();
+    Canvas::MeshDataGroupDesc group = Canvas::MeshDataGroupDesc::PositionsAndNormals(4, positions.data(), normals.data());
     group.pIndices    = indices;
     group.IndexCount  = 6;
-    Canvas::MeshDataDesc desc;
-    desc.pGroups    = &group;
-    desc.GroupCount = 1;
+    const Canvas::MeshDataDesc desc = Canvas::MeshDataDesc::OneGroup(group);
 
     Gem::TGemPtr<Canvas::XGfxMeshData> pMeshData;
     group.pIndices = nullptr;

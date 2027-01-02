@@ -384,10 +384,8 @@ Gem::Result BuildTerrainMesh(
     group.pIndices    = indices.data();
     group.IndexCount  = static_cast<uint32_t>(indices.size());
 
-    MeshDataDesc desc{};
-    desc.pGroups    = &group;
-    desc.GroupCount = 1;
-    desc.pName      = name;
+    MeshDataDesc desc = MeshDataDesc::OneGroup(group);
+    desc.pName = name;
 
     return pDevice->CreateMeshData(desc, ppMesh);
 }

@@ -757,9 +757,7 @@ Gem::TGemPtr<Canvas::XModel> CreateBannerModel(Canvas::XEngine *pEngine, Canvas:
     const Canvas::MeshDataGroupDesc poleGroup = iron.Group(m.pIron);
     auto CreateMesh = [pDevice](const Canvas::MeshDataGroupDesc *pGroup, const char *name)
     {
-        Canvas::MeshDataDesc desc;
-        desc.pGroups = pGroup;
-        desc.GroupCount = 1;
+        Canvas::MeshDataDesc desc = Canvas::MeshDataDesc::OneGroup(*pGroup);
         desc.pName = name;
         Gem::TGemPtr<Canvas::XGfxMeshData> pMesh;
         Gem::ThrowGemError(pDevice->CreateMeshData(desc, &pMesh));
@@ -1210,9 +1208,7 @@ private:
         ground.AddQuad(FloatVector4(-100.0f, -100.0f, 0.0f, 1.0f), FloatVector4(200.0f, 0.0f, 0.0f, 0.0f),
             FloatVector4(0.0f, 200.0f, 0.0f, 0.0f), Canvas::Math::FloatVector2(50.0f, 50.0f));
         const Canvas::MeshDataGroupDesc groundGroup = ground.Group(m_Materials.pGrass);
-        Canvas::MeshDataDesc groundDesc;
-        groundDesc.pGroups = &groundGroup;
-        groundDesc.GroupCount = 1;
+        Canvas::MeshDataDesc groundDesc = Canvas::MeshDataDesc::OneGroup(groundGroup);
         groundDesc.pName = "Ground";
         Gem::ThrowGemError(m_pDevice->CreateMeshData(groundDesc, &m_pGroundMesh));
         Gem::TGemPtr<Canvas::XWorldObject> pGround;

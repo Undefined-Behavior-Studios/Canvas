@@ -38,7 +38,10 @@ Gem::TGemPtr<XGfxMeshData> MakeTriangle(XGfxDevice* device, const FloatVector4& 
         FloatVector4(0.0f, 0.0f, 1.0f, 0.0f),
     };
     Gem::TGemPtr<XGfxMeshData> pMeshData;
-    EXPECT_TRUE(Succeeded(device->CreateDebugMeshData(3, positions, normals, &pMeshData, "Triangle")));
+    const MeshDataGroupDesc group = MeshDataGroupDesc::PositionsAndNormals(3, positions, normals);
+    MeshDataDesc desc = MeshDataDesc::OneGroup(group);
+    desc.pName = "Triangle";
+    EXPECT_TRUE(Succeeded(device->CreateMeshData(desc, &pMeshData)));
     return pMeshData;
 }
 
@@ -359,16 +362,10 @@ TEST(WorldCullerTest, DisplacementInflatesBounds)
         FloatVector4(0.0f, 0.0f, 1.0f, 0.0f),
         FloatVector4(0.0f, 0.0f, 1.0f, 0.0f),
     };
-    MeshDataGroupDesc group;
-    group.VertexCount = 3;
-    group.pPositions  = positions;
-    group.pNormals    = normals;
-    group.pMaterial   = pMaterial;
-    MeshDataDesc desc;
-    desc.pGroups    = &group;
-    desc.GroupCount = 1;
+    MeshDataGroupDesc group = MeshDataGroupDesc::PositionsAndNormals(3, positions, normals);
+    group.pMaterial = pMaterial;
     Gem::TGemPtr<XGfxMeshData> pMeshData;
-    EXPECT_TRUE(Succeeded(f.pDevice->CreateMeshData(desc, &pMeshData)));
+    EXPECT_TRUE(Succeeded(f.pDevice->CreateMeshData(MeshDataDesc::OneGroup(group), &pMeshData)));
 
     // Just behind the camera: x spans [-2, -1] until displacement grows it past the near plane
     auto pMesh = MakeMesh(MakeNode(f.Root, FloatVector4(-2.0f, 0.0f, 0.0f, 1.0f)), pMeshData);
