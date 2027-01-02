@@ -8,6 +8,7 @@
 //   WASD / Space-Ctrl : move, while the right mouse button is held
 //   Mouse             : look, while the right mouse button is held
 //   C                 : switch the village's view among the free camera and the models' cameras
+//   N                 : switch the village between day and night
 //   Tab               : switch between the village and the night world
 //   Alt+Enter         : toggle borderless fullscreen
 //   Esc               : exit
@@ -139,13 +140,23 @@ FloatVector4 SunDirection()
     return FloatVector4(0.45f, -0.35f, 0.82f, 0.0f).Normalize();
 }
 
-// The sky's linear color in direction dir: a pale horizon fading to a deep zenith above, and
-// to a dark ground below.
-FloatVector4 SkyColor(const FloatVector4 &dir)
+// The linear colors of a sky: at its zenith, at its horizon, and of the ground below
+struct SkyPalette
 {
-    const FloatVector4 zenith(0.10f, 0.28f, 0.70f, 1.0f);
-    const FloatVector4 horizon(0.70f, 0.80f, 0.92f, 1.0f);
-    const FloatVector4 ground(0.18f, 0.16f, 0.13f, 1.0f);
+    FloatVector4 Zenith, Horizon, Ground;
+};
+const SkyPalette kDaySky = {
+    FloatVector4(0.10f, 0.28f, 0.70f, 1.0f), FloatVector4(0.70f, 0.80f, 0.92f, 1.0f), FloatVector4(0.18f, 0.16f, 0.13f, 1.0f) };
+const SkyPalette kNightSky = {
+    FloatVector4(0.004f, 0.007f, 0.025f, 1.0f), FloatVector4(0.03f, 0.04f, 0.08f, 1.0f), FloatVector4(0.01f, 0.01f, 0.015f, 1.0f) };
+
+// The sky's linear color in direction dir: its horizon fading to its zenith above, and to its
+// ground below.
+FloatVector4 SkyColor(const SkyPalette &sky, const FloatVector4 &dir)
+{
+    const FloatVector4 &zenith = sky.Zenith;
+    const FloatVector4 &horizon = sky.Horizon;
+    const FloatVector4 &ground = sky.Ground;
     if (dir.Z >= 0.0f)
     {
         const float t = std::sqrt(dir.Z);
@@ -160,8 +171,19 @@ uint8_t ToUNorm8(float value)
     return uint8_t(std::clamp(value, 0.0f, 1.0f) * 255.0f + 0.5f);
 }
 
-// Creates a cube map of the sky, uploads its six faces, and seals it.
-Gem::TGemPtr<Canvas::XGfxTexture> CreateSkyCube(Canvas::XGfxDevice *pDevice, uint32_t size)
+// A hash of a texel or cell coordinate, as a number in [0, 1)
+float Hash01(uint32_t x, uint32_t y, uint32_t seed)
+{
+    uint32_t h = x * 374761393u + y * 668265263u + seed * 2246822519u;
+    h = (h ^ (h >> 13)) * 1274126177u;
+    h ^= h >> 16;
+    return float(h & 0xFFFFu) / 65536.0f;
+}
+
+// Creates a size-texel cube map whose texel in direction dir is texel(dir), an RGBA color,
+// uploads its six faces, and seals it.
+template <typename TexelFn>
+Gem::TGemPtr<Canvas::XGfxTexture> CreateCube(Canvas::XGfxDevice *pDevice, uint32_t size, TexelFn texel)
 {
     const Canvas::GfxTextureDesc desc = Canvas::GfxTextureDesc::TextureDescCube(
         Canvas::GfxFormat::R8G8B8A8_UNorm, size, 1, Canvas::GfxTextureFlags::ShaderResource);
@@ -175,12 +197,12 @@ Gem::TGemPtr<Canvas::XGfxTexture> CreateSkyCube(Canvas::XGfxDevice *pDevice, uin
         {
             for (uint32_t x = 0; x < size; ++x)
             {
-                const FloatVector4 color = SkyColor(CubeTexelDirection(face, x, y, size));
+                const FloatVector4 color = texel(CubeTexelDirection(face, x, y, size));
                 uint8_t *pTexel = &pixels[(size_t(y) * size + x) * 4];
                 pTexel[0] = ToUNorm8(color.X);
                 pTexel[1] = ToUNorm8(color.Y);
                 pTexel[2] = ToUNorm8(color.Z);
-                pTexel[3] = 255;
+                pTexel[3] = ToUNorm8(color.W);
             }
         }
         // A one-mip cube's subresource index is its face index
@@ -190,17 +212,34 @@ Gem::TGemPtr<Canvas::XGfxTexture> CreateSkyCube(Canvas::XGfxDevice *pDevice, uin
     return pCube;
 }
 
+// A cube map of a sky of palette sky
+Gem::TGemPtr<Canvas::XGfxTexture> CreateSkyCube(Canvas::XGfxDevice *pDevice, uint32_t size, const SkyPalette &sky)
+{
+    return CreateCube(pDevice, size, [&sky](const FloatVector4 &dir) { return SkyColor(sky, dir); });
+}
+
+// A cube map of stars for the background's stars layer: about one texel in 300 is a star, of
+// a random brightness and a white, blue, or warm tint, its coverage in alpha
+Gem::TGemPtr<Canvas::XGfxTexture> CreateStarsCube(Canvas::XGfxDevice *pDevice, uint32_t size)
+{
+    return CreateCube(pDevice, size, [size](const FloatVector4 &dir)
+    {
+        const uint32_t x = uint32_t((dir.X + 1.0f) * 0.5f * float(size) * 4.0f);
+        const uint32_t y = uint32_t((dir.Y + 1.0f) * 0.5f * float(size) * 4.0f);
+        const uint32_t z = uint32_t((dir.Z + 1.0f) * 0.5f * float(size) * 4.0f);
+        const float chance = Hash01(x ^ (z * 7919u), y, 21);
+        if (chance > 1.0f / 300.0f)
+            return FloatVector4(0.0f, 0.0f, 0.0f, 0.0f);
+        const float brightness = 0.3f + 0.7f * Hash01(x, y ^ z, 22);
+        const float tint = Hash01(y, x ^ z, 23);
+        const FloatVector4 color = tint < 0.6f ? FloatVector4(1.0f, 1.0f, 1.0f, 1.0f)
+            : tint < 0.8f ? FloatVector4(0.75f, 0.85f, 1.0f, 1.0f) : FloatVector4(1.0f, 0.85f, 0.65f, 1.0f);
+        return FloatVector4(color.X, color.Y, color.Z, brightness);
+    });
+}
+
 //------------------------------------------------------------------------------------------------
 // Procedural textures.  Each is a tileable square RGBA8 image of linear color.
-
-// A hash of a texel or cell coordinate, as a number in [0, 1)
-float Hash01(uint32_t x, uint32_t y, uint32_t seed)
-{
-    uint32_t h = x * 374761393u + y * 668265263u + seed * 2246822519u;
-    h = (h ^ (h >> 13)) * 1274126177u;
-    h ^= h >> 16;
-    return float(h & 0xFFFFu) / 65536.0f;
-}
 
 // Smooth noise in [0, 1) that tiles across a width x height texel image, in square cells of
 // cell texels on a side
@@ -898,7 +937,9 @@ class CApp
     Gem::TGemPtr<Canvas::XGfxSwapChain> m_pSwapChain;
     Gem::TGemPtr<Canvas::XGameSession> m_pSession;
     Gem::TGemPtr<Canvas::XWorld> m_pWorld;
-    Gem::TGemPtr<Canvas::XGfxTexture> m_pSkyCube;
+    Gem::TGemPtr<Canvas::XGfxTexture> m_pSkyCube, m_pNightSkyCube, m_pStarsCube;
+    Gem::TGemPtr<Canvas::XLight> m_pSun, m_pSkyAmbient;
+    bool m_Night = false;
     VillageMaterials m_Materials;
     Gem::TGemPtr<Canvas::XModel> m_pHouseModel;
     Gem::TGemPtr<Canvas::XModel> m_pLampPostModel;
@@ -989,6 +1030,7 @@ public:
 
             step = "create_village";
             CreateVillage();
+            ApplyTimeOfDay();
 
             step = "create_camera";
             CreateFreeCamera();
@@ -1111,15 +1153,44 @@ private:
         return true;
     }
 
-    // The world's background: a procedural sky cube map with the sun's disc in it.
+    // The village's skies: a procedural day sky, and a night sky with stars.  ApplyTimeOfDay
+    // sets the village's background.
     void CreateSky()
     {
-        m_pSkyCube = CreateSkyCube(m_pDevice, 128);
+        m_pSkyCube = CreateSkyCube(m_pDevice, 128, kDaySky);
+        m_pNightSkyCube = CreateSkyCube(m_pDevice, 128, kNightSky);
+        m_pStarsCube = CreateStarsCube(m_pDevice, 512);
+    }
 
+    // Sets the village to day or night: its background, with the sun's disc by day and stars by
+    // night; its sun, which by night is moonlight from the same direction; the sky's ambient
+    // light; and the glass, which by night glows in every window and lantern, since every house
+    // and lamp post shares the one glass material.
+    void ApplyTimeOfDay()
+    {
         Canvas::GfxBackgroundDesc background;
-        background.pSkyboxCubemapA = m_pSkyCube;
         background.SunDirection = SunDirection();
-        background.SunColor = FloatVector4(1.0f, 0.95f, 0.85f, 1.0f);
+        if (m_Night)
+        {
+            background.pSkyboxCubemapA = m_pNightSkyCube;
+            background.pStarsCubemap = m_pStarsCube;
+            background.StarsIntensity = 1.5f;
+            m_pSun->SetColor(FloatVector4(0.55f, 0.65f, 1.0f, 1.0f));
+            m_pSun->SetIntensity(0.25f);
+            m_pSkyAmbient->SetColor(FloatVector4(0.25f, 0.3f, 0.5f, 1.0f));
+            m_pSkyAmbient->SetIntensity(0.15f);
+            m_Materials.pGlass->SetEmissiveFactor(FloatVector4(2.0f, 1.5f, 0.6f, 0.0f));
+        }
+        else
+        {
+            background.pSkyboxCubemapA = m_pSkyCube;
+            background.SunColor = FloatVector4(1.0f, 0.95f, 0.85f, 1.0f);
+            m_pSun->SetColor(FloatVector4(1.0f, 0.95f, 0.85f, 1.0f));
+            m_pSun->SetIntensity(3.0f);
+            m_pSkyAmbient->SetColor(FloatVector4(0.55f, 0.65f, 0.85f, 1.0f));
+            m_pSkyAmbient->SetIntensity(0.8f);
+            m_Materials.pGlass->SetEmissiveFactor(FloatVector4(0.0f, 0.0f, 0.0f, 0.0f));
+        }
         m_pWorld->GetSceneGraph()->SetBackground(&background);
     }
 
@@ -1161,12 +1232,12 @@ private:
         sun.Color = FloatVector4(1.0f, 0.95f, 0.85f, 1.0f);
         sun.Intensity = 3.0f;
         sun.Flags = Canvas::LightFlags::Enabled | Canvas::LightFlags::CastsShadows;
-        Gem::ThrowGemError(pSky->EmplaceLight(sun, sunNode, "Sun", nullptr));
+        Gem::ThrowGemError(pSky->EmplaceLight(sun, sunNode, "Sun", &m_pSun));
         Canvas::LightDesc ambient;
         ambient.Type = Canvas::LightType::Ambient;
         ambient.Color = FloatVector4(0.55f, 0.65f, 0.85f, 1.0f);
         ambient.Intensity = 0.8f;
-        Gem::ThrowGemError(pSky->EmplaceLight(ambient, 0, "SkyAmbient", nullptr));
+        Gem::ThrowGemError(pSky->EmplaceLight(ambient, 0, "SkyAmbient", &m_pSkyAmbient));
         m_VillageObjects.push_back(pSky);
 
         // Three houses, each front door facing the road and painted a color of its own, and a
@@ -1335,7 +1406,7 @@ private:
         Gem::TGemPtr<Canvas::XUINode> pPanel;
         Gem::ThrowGemError(m_pHudGraph->GetRootNode()->EmplaceChildNode("HudPanel", &pPanel));
         pPanel->SetLocalPosition(Canvas::Math::FloatVector2(8.0f, 8.0f));
-        pPanel->SetSize(Canvas::Math::FloatVector2(420.0f, 92.0f));
+        pPanel->SetSize(Canvas::Math::FloatVector2(420.0f, 114.0f));
         pPanel->SetBackgroundColor(Canvas::UIColor{ 0.1f, 0.1f, 0.1f, 0.7f });
         pPanel->SetCornerRadii({ 8.0f, 8.0f, 8.0f, 8.0f });
 
@@ -1360,6 +1431,8 @@ private:
         }
         std::string text = std::string("World: ") + (night ? "Night" : "Village") + "  (Tab)\n";
         text += std::string("View: ") + (night ? "Night camera" : m_VillageViews[m_VillageView].Label) + (night ? "\n" : "  (C)\n");
+        if (!night)
+            text += std::string("Time: ") + (m_Night ? "Night" : "Day") + "  (N)\n";
         text += "Regions: " + (regions.empty() ? std::string("none") : regions);
         if (text != m_HudShown)
         {
@@ -1460,9 +1533,14 @@ private:
         if (hasFocus && m_pInput->IsKeyPressed(Key::Tab))
             Gem::ThrowGemError(m_pSession->ActivateWorld(village ? m_pNightWorld.Get() : m_pWorld.Get()));
 
-        // C switches the village's view
+        // C switches the village's view, and N switches it between day and night
         if (hasFocus && village && m_pInput->IsKeyPressed(Key::C))
             m_VillageView = (m_VillageView + 1) % m_VillageViews.size();
+        if (hasFocus && village && m_pInput->IsKeyPressed(Key::N))
+        {
+            m_Night = !m_Night;
+            ApplyTimeOfDay();
+        }
 
         // Holding the right mouse button controls the village's free camera, while it is the
         // view: it captures the mouse, which hides the cursor, and mouse look and WASD move the
