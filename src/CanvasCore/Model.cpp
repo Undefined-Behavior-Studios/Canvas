@@ -30,20 +30,38 @@ bool HasArray(const T *p, uint32_t count)
     return count == 0 || p != nullptr;
 }
 
-// Bounds of every mesh at rest, relative to the instance root.  Nodes are listed parents
-// first, so each node's parent global is composed before the node's own.  A skinned vertex
-// blends its bones' palette matrices, so a skinned mesh's bounds are the union of its mesh
-// bounds under its node's global and under each bone's rest palette matrix, the bone's inverse
-// bind matrix times its node's global.
-Math::AABB ComputeBounds(const ModelContent &content)
+// Each node's model-space matrix at rest, relative to the instance root.  Nodes are listed
+// parents first, so each node's parent global is composed before the node's own.
+std::vector<Math::FloatMatrix4x4> ComputeNodeGlobals(const std::vector<ModelNodeData> &nodes)
 {
-    std::vector<Math::FloatMatrix4x4> globals(content.Nodes.size());
-    for (size_t i = 0; i < content.Nodes.size(); ++i)
+    std::vector<Math::FloatMatrix4x4> globals(nodes.size());
+    for (size_t i = 0; i < nodes.size(); ++i)
     {
-        const ModelNodeData &node = content.Nodes[i];
+        const ModelNodeData &node = nodes[i];
         const Math::FloatMatrix4x4 local = node.LocalTransform.ToMatrix();
         globals[i] = node.ParentIndex == InvalidIndex ? local : local * globals[node.ParentIndex];
     }
+    return globals;
+}
+
+// True when an affine matrix's linear block can be inverted, by the threshold
+// Math::AffineInverse uses
+bool IsInvertibleAffine(const Math::FloatMatrix4x4 &m)
+{
+    const float det =
+        m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) -
+        m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0]) +
+        m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
+    return std::abs(det) >= 1e-12f;
+}
+
+// Bounds of every mesh at rest, relative to the instance root.  A skinned vertex blends its
+// bones' palette matrices, so a skinned mesh's bounds are the union of its mesh bounds under
+// its node's global and under each bone's rest palette matrix, the bone's inverse bind matrix
+// times its node's global.
+Math::AABB ComputeBounds(const ModelContent &content)
+{
+    const std::vector<Math::FloatMatrix4x4> globals = ComputeNodeGlobals(content.Nodes);
 
     Math::AABB bounds;
     bounds.Reset();
@@ -166,6 +184,7 @@ public:
 
     Gem::Result CopyMeshes()
     {
+        std::vector<Math::FloatMatrix4x4> globals;  // the nodes' model-space matrices, once a mesh needs them
         m_Content.Meshes.reserve(m_Desc.MeshCount);
         for (uint32_t i = 0; i < m_Desc.MeshCount; ++i)
         {
@@ -174,8 +193,8 @@ public:
                 return Fail(Gem::Result::OutOfRange, "mesh", i, "is on a node that does not exist");
             if (src.MeshDataIndex >= m_Content.MeshData.size())
                 return Fail(Gem::Result::OutOfRange, "mesh", i, "names mesh data that does not exist");
-            if (!HasArray(src.pBoneNodeIndices, src.BoneCount) || !HasArray(src.pInvBindPoses, src.BoneCount))
-                return Fail(Gem::Result::BadPointer, "mesh", i, "has a nullptr skin table");
+            if (!HasArray(src.pBoneNodeIndices, src.BoneCount))
+                return Fail(Gem::Result::BadPointer, "mesh", i, "has a nullptr skin bone table");
             for (uint32_t b = 0; b < src.BoneCount; ++b)
                 if (src.pBoneNodeIndices[b] >= m_Content.Nodes.size())
                     return Fail(Gem::Result::OutOfRange, "mesh", i, "has a skin bone on a node that does not exist");
@@ -194,7 +213,25 @@ public:
             if (src.BoneCount > 0)
             {
                 mesh.BoneNodeIndices.assign(src.pBoneNodeIndices, src.pBoneNodeIndices + src.BoneCount);
-                mesh.InvBindPoses.assign(src.pInvBindPoses, src.pInvBindPoses + src.BoneCount);
+                if (src.pInvBindPoses)
+                {
+                    mesh.InvBindPoses.assign(src.pInvBindPoses, src.pInvBindPoses + src.BoneCount);
+                }
+                else
+                {
+                    // The mesh is bound in the pose the model's nodes hold: each bone's inverse
+                    // bind matrix maps the mesh node's space to the bone node's
+                    if (globals.empty())
+                        globals = ComputeNodeGlobals(m_Content.Nodes);
+                    mesh.InvBindPoses.reserve(src.BoneCount);
+                    for (uint32_t b = 0; b < src.BoneCount; ++b)
+                    {
+                        const Math::FloatMatrix4x4 &bone = globals[src.pBoneNodeIndices[b]];
+                        if (!IsInvertibleAffine(bone))
+                            return Fail(Gem::Result::InvalidArg, "mesh", i, "has a skin bone whose node cannot be inverted");
+                        mesh.InvBindPoses.push_back(globals[src.NodeIndex] * Math::AffineInverse(bone));
+                    }
+                }
             }
             if (src.MaterialCount > 0)
                 mesh.MaterialIndices.assign(src.pMaterialIndices, src.pMaterialIndices + src.MaterialCount);

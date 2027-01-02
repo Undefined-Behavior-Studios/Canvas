@@ -1924,13 +1924,20 @@ TEST(CanvasInterfacesTest, ModelValidatesIndices)
     EXPECT_EQ(Gem::Result::OutOfRange, TryCreateModel(pEngine, desc));
     light.NodeIndex = 3;
 
-    // A skinned mesh's bones are nodes of the model, and its skin tables are present.
+    // A skinned mesh's bones are nodes of the model, and its bone table is present.
     skinBone = 4;
     EXPECT_EQ(Gem::Result::OutOfRange, TryCreateModel(pEngine, desc));
     skinBone = 2;
+
+    // With no inverse bind poses, the mesh is bound in its nodes' pose, whose bone nodes are
+    // invertible; a bone node of zero scale is not, but given poses need no inverse.
     mesh.pInvBindPoses = nullptr;
-    EXPECT_EQ(Gem::Result::BadPointer, TryCreateModel(pEngine, desc));
+    EXPECT_TRUE(Succeeded(TryCreateModel(pEngine, desc)));
+    nodes[1].LocalTransform.Scale = FloatVector4(1.0f, 0.0f, 1.0f, 0.0f);
+    EXPECT_EQ(Gem::Result::InvalidArg, TryCreateModel(pEngine, desc));
     mesh.pInvBindPoses = &invBind;
+    EXPECT_TRUE(Succeeded(TryCreateModel(pEngine, desc)));
+    nodes[1].LocalTransform.Scale = FloatVector4(1.0f, 1.0f, 1.0f, 0.0f);
     mesh.pBoneNodeIndices = nullptr;
     EXPECT_EQ(Gem::Result::BadPointer, TryCreateModel(pEngine, desc));
     mesh.pBoneNodeIndices = &skinBone;
@@ -2390,6 +2397,66 @@ TEST(CanvasInterfacesTest, SkeletonBonesAreNodes)
     pInstance->SetNodeTransform(kneeNode, rest);
     SetNodeRotation(pReference, refKnee, kneeRest.Rotation);
     EXPECT_TRUE(AlmostEqual(pInstance->GetNodeGlobalMatrix(socketNode), pReference->GetNodeGlobalMatrix(refSocket)));
+}
+
+// A mesh with no inverse bind poses is bound in the pose its model's nodes hold, so at rest
+// each bone's palette matrix is the mesh node's global matrix, and the mesh's vertices stay
+// where the mesh node puts them, wherever the mesh node is.
+TEST(CanvasInterfacesTest, ModelDerivesInverseBindPoses)
+{
+    using namespace Canvas::Math;
+
+    Gem::TGemPtr<XEngine> pEngine;
+    Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
+    CreateTestEngineAndDevice(pEngine, pDevice);
+
+    // The mesh node and the bones are rotated, scaled, and moved away from the origin
+    Canvas::Transform meshPlace = Translation(2.0f, -1.0f, 3.0f);
+    meshPlace.Rotation = FloatQuaternion::FromEulerXYZ(0.3f, 0.0f, 1.1f);
+    meshPlace.Scale = FloatVector4(2.0f, 2.0f, 2.0f, 0.0f);
+    Canvas::Transform upperPlace = Translation(0.0f, 0.0f, 4.0f);
+    upperPlace.Rotation = FloatQuaternion::FromEulerXYZ(0.0f, 0.7f, 0.0f);
+    Canvas::Transform lowerPlace = Translation(0.0f, 0.0f, -1.5f);
+    lowerPlace.Rotation = FloatQuaternion::FromEulerXYZ(0.4f, 0.0f, -0.2f);
+    lowerPlace.Scale = FloatVector4(1.0f, 0.5f, 1.5f, 0.0f);
+
+    ModelTables tables(pEngine, "BoundAtRest");
+    const uint32_t armature = tables.AddNode("Armature", InvalidIndex, Translation(0.0f, 5.0f, 0.0f));
+    const uint32_t body     = tables.AddNode("Body", armature, meshPlace);
+    const uint32_t upper    = tables.AddNode("Upper", armature, upperPlace);
+    const uint32_t lower    = tables.AddNode("Lower", upper, lowerPlace);
+    const uint32_t boneNodeIndices[2] = { lower, upper };
+    Canvas::ModelMeshDesc mesh{};
+    mesh.NodeIndex        = body;
+    mesh.MeshDataIndex    = tables.AddMeshData(CreateTriangle(pDevice, "Tri"));
+    mesh.BoneCount        = 2;
+    mesh.pBoneNodeIndices = boneNodeIndices;
+    tables.AddMesh(mesh);
+    auto pModel = tables.Create();
+    ASSERT_NE(pModel.Get(), nullptr);
+
+    Gem::TGemPtr<Canvas::XWorld> pWorld;
+    EXPECT_TRUE(Succeeded(CreateTestWorld(pEngine, &pWorld, "TestWorld")));
+    Gem::TGemPtr<Canvas::XWorldObject> pInstance;
+    ASSERT_TRUE(Succeeded(InstantiateModel(pWorld, pModel, nullptr, 0, &pInstance)));
+    Canvas::XMeshInstance *pMesh = FindElement<Canvas::XMeshInstance>(pInstance, body + 1);
+    ASSERT_NE(pMesh, nullptr);
+    ASSERT_EQ(2u, pMesh->GetSkinBoneCount());
+
+    const FloatMatrix4x4 meshGlobal = pInstance->GetNodeGlobalMatrix(body + 1);
+    FloatMatrix4x4 palette[2];
+    ASSERT_TRUE(Succeeded(pMesh->ComputeSkinMatrices(palette, 2)));
+    for (uint32_t b = 0; b < 2; ++b)
+        EXPECT_TRUE(AlmostEqual(meshGlobal, palette[b])) << "bone " << b;
+
+    // The model's bounds are the mesh's bounds under its node, which its rest palette repeats
+    const AABB expected = pMesh->GetMeshData()->GetLocalBounds().Transform(meshGlobal);
+    const AABB bounds = pModel->GetBounds();
+    for (int c = 0; c < 3; ++c)
+    {
+        EXPECT_NEAR(expected.Min[c], bounds.Min[c], 1e-4f) << "axis " << c;
+        EXPECT_NEAR(expected.Max[c], bounds.Max[c], 1e-4f) << "axis " << c;
+    }
 }
 
 // A skinned mesh instance's palette maps its geometry through each bone's inverse bind pose

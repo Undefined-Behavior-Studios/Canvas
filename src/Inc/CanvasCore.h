@@ -1145,7 +1145,9 @@ struct ModelNodeDesc
 
 // A mesh on a model node: mesh data of the model, placed on the node.  A skinned mesh has
 // BoneCount skin bones, model nodes named by index, whose nodes in each instance become its
-// skin (see SkinBindingDesc); an unskinned mesh has BoneCount 0.
+// skin (see SkinBindingDesc); an unskinned mesh has BoneCount 0.  When pInvBindPoses is
+// nullptr, the mesh is bound in the pose the model's nodes hold, and each bone's inverse bind
+// matrix is the mesh node's model-space matrix times the inverse of the bone node's.
 struct ModelMeshDesc
 {
     const char*                     Name             = nullptr;
