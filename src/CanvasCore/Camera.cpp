@@ -101,30 +101,19 @@ GEMMETHODIMP_(Math::FloatMatrix4x4) CCamera::GetViewMatrix()
 }
 
 //------------------------------------------------------------------------------------------------
-GEMMETHODIMP_(Math::FloatMatrix4x4) CCamera::GetProjectionMatrix()
+GEMMETHODIMP_(Math::FloatMatrix4x4) CCamera::GetProjectionMatrix(float aspectRatio)
 {
-    if (m_ProjectionMatrixDirty)
-    {
-        // Projection consumes view space (X=right, Y=up, Z=forward, LHS).
-        // The view matrix is responsible for the world(X-fwd,Y-left,Z-up)
-        // -> view(X-right,Y-up,Z-forward) basis remap.
-        m_ProjectionMatrix = Math::PerspectiveReverseZ(
-            m_FovAngle,
-            m_AspectRatio,
-            m_NearClip,
-            m_FarClip
-        );
-        
-        m_ProjectionMatrixDirty = false;
-    }
-    return m_ProjectionMatrix;
+    // Projection consumes view space (X=right, Y=up, Z=forward, LHS).
+    // The view matrix is responsible for the world(X-fwd,Y-left,Z-up)
+    // -> view(X-right,Y-up,Z-forward) basis remap.
+    return Math::PerspectiveReverseZ(m_FovAngle, aspectRatio, m_NearClip, m_FarClip);
 }
 
 //------------------------------------------------------------------------------------------------
-GEMMETHODIMP_(Math::FloatMatrix4x4) CCamera::GetViewProjectionMatrix()
+GEMMETHODIMP_(Math::FloatMatrix4x4) CCamera::GetViewProjectionMatrix(float aspectRatio)
 {
     // ViewProjection = View * Projection
-    return GetViewMatrix() * GetProjectionMatrix();
+    return GetViewMatrix() * GetProjectionMatrix(aspectRatio);
 }
 
 }

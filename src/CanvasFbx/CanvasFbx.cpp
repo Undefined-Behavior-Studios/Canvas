@@ -2040,7 +2040,6 @@ Gem::Result BuildModel(
                 desc.Camera.NearClip    = srcCamera.NearClip;
                 desc.Camera.FarClip     = srcCamera.FarClip;
                 desc.Camera.FovAngle    = srcCamera.FovAngle;
-                desc.Camera.AspectRatio = srcCamera.AspectRatio;
                 cameraTable.push_back(desc);
             }
         }

@@ -376,17 +376,16 @@ class CApp
         const float nearClip = pCamera->GetNearClip();
         const float farClip = pCamera->GetFarClip();
         const float fovAngle = pCamera->GetFovAngle();
-        const float aspectRatio = pCamera->GetAspectRatio();
 
         Canvas::LogInfo(m_pLogger.Get(),
-            "%s: camera='%s' pos=(%.3f, %.3f, %.3f) forward=(%.3f, %.3f, %.3f) left=(%.3f, %.3f, %.3f) up=(%.3f, %.3f, %.3f) near=%.3f far=%.3f fov=%.3f aspect=%.3f",
+            "%s: camera='%s' pos=(%.3f, %.3f, %.3f) forward=(%.3f, %.3f, %.3f) left=(%.3f, %.3f, %.3f) up=(%.3f, %.3f, %.3f) near=%.3f far=%.3f fov=%.3f",
             label,
             pCamera->GetName(),
             position[0], position[1], position[2],
             forward[0], forward[1], forward[2],
             left[0], left[1], left[2],
             up[0], up[1], up[2],
-            nearClip, farClip, fovAngle, aspectRatio);
+            nearClip, farClip, fovAngle);
     }
 
     void LogSceneBounds(const char *label, const Canvas::Math::AABB &bounds)

@@ -989,7 +989,6 @@ TEST(CanvasInterfacesTest, CameraTest)
     const float nearClip = 0.1f;
     const float farClip = 1000.0f;
     pCamera->SetFovAngle(fov);
-    pCamera->SetAspectRatio(aspect);
     pCamera->SetNearClip(nearClip);
     pCamera->SetFarClip(farClip);
 
@@ -1008,10 +1007,10 @@ TEST(CanvasInterfacesTest, CameraTest)
     // Update scene graph and camera (simulates frame update)
     EXPECT_TRUE(Succeeded(pWorld->Update(0.0f)));
 
-    // Get initial matrices - this will compute and cache them
+    // Get initial matrices, for a view of aspect ratio 16:9
     auto viewMatrix1 = pCamera->GetViewMatrix();
-    auto projMatrix1 = pCamera->GetProjectionMatrix();
-    auto viewProjMatrix1 = pCamera->GetViewProjectionMatrix();
+    auto projMatrix1 = pCamera->GetProjectionMatrix(aspect);
+    auto viewProjMatrix1 = pCamera->GetViewProjectionMatrix(aspect);
 
     // Verify matrices are not identity
     auto identity = FloatMatrix4x4::Identity();
@@ -1058,11 +1057,11 @@ TEST(CanvasInterfacesTest, CameraTest)
     EXPECT_FALSE(AlmostEqual(viewMatrix1, viewMatrix2)); // Should be different
 
     // Projection should remain the same (no parameters changed)
-    auto projMatrix2 = pCamera->GetProjectionMatrix();
+    auto projMatrix2 = pCamera->GetProjectionMatrix(aspect);
     EXPECT_TRUE(AlmostEqual(projMatrix1, projMatrix2));
 
     // View-projection should be different
-    auto viewProjMatrix2 = pCamera->GetViewProjectionMatrix();
+    auto viewProjMatrix2 = pCamera->GetViewProjectionMatrix(aspect);
     EXPECT_FALSE(AlmostEqual(viewProjMatrix1, viewProjMatrix2));
 
     // Test 2: Modify parent node B's transform
@@ -1082,32 +1081,30 @@ TEST(CanvasInterfacesTest, CameraTest)
     EXPECT_FALSE(AlmostEqual(viewMatrix3, viewMatrix4)); // Should be different
 
     // Test 4: Modify projection parameters
-    // This should invalidate projection and view-projection matrices
     pCamera->SetFovAngle(float(3.14159265358979323846 / 3.0)); // 60 degrees
-    auto projMatrix3 = pCamera->GetProjectionMatrix();
+    auto projMatrix3 = pCamera->GetProjectionMatrix(aspect);
     EXPECT_FALSE(AlmostEqual(projMatrix2, projMatrix3)); // Should be different
 
-    auto viewProjMatrix3 = pCamera->GetViewProjectionMatrix();
+    auto viewProjMatrix3 = pCamera->GetViewProjectionMatrix(aspect);
     EXPECT_FALSE(AlmostEqual(viewProjMatrix2, viewProjMatrix3));
 
     // Verify new view-projection is correct product
     auto viewMatrixCurrent = pCamera->GetViewMatrix();
-    auto projMatrixCurrent = pCamera->GetProjectionMatrix();
+    auto projMatrixCurrent = pCamera->GetProjectionMatrix(aspect);
     auto expectedViewProjCurrent = viewMatrixCurrent * projMatrixCurrent;
     EXPECT_TRUE(AlmostEqual(viewProjMatrix3, expectedViewProjCurrent));
 
-    // Test 5: Modify aspect ratio
-    pCamera->SetAspectRatio(4.0f / 3.0f);
-    auto projMatrix4 = pCamera->GetProjectionMatrix();
+    // Test 5: A view of another aspect ratio gets another projection
+    auto projMatrix4 = pCamera->GetProjectionMatrix(4.0f / 3.0f);
     EXPECT_FALSE(AlmostEqual(projMatrix3, projMatrix4));
 
     // Test 6: Modify near/far clip planes
     pCamera->SetNearClip(0.5f);
-    auto projMatrix5 = pCamera->GetProjectionMatrix();
+    auto projMatrix5 = pCamera->GetProjectionMatrix(4.0f / 3.0f);
     EXPECT_FALSE(AlmostEqual(projMatrix4, projMatrix5));
 
     pCamera->SetFarClip(500.0f);
-    auto projMatrix6 = pCamera->GetProjectionMatrix();
+    auto projMatrix6 = pCamera->GetProjectionMatrix(4.0f / 3.0f);
     EXPECT_FALSE(AlmostEqual(projMatrix5, projMatrix6));
 }
 
@@ -1146,13 +1143,13 @@ TEST(CanvasInterfacesTest, CameraNodeReparenting)
 
     EXPECT_TRUE(Succeeded(pWorld->Update(0.0f)));
     auto viewMatrix1 = pCamera->GetViewMatrix();
-    auto viewProjMatrix1 = pCamera->GetViewProjectionMatrix();
+    auto viewProjMatrix1 = pCamera->GetViewProjectionMatrix(16.0f / 9.0f);
 
     // Moving the camera's world object from A to B moves the camera, whose matrices follow
     ASSERT_TRUE(Succeeded(pRig->Attach(pBase, nodeB, false)));
     EXPECT_TRUE(Succeeded(pWorld->Update(0.0f)));
     auto viewMatrix2 = pCamera->GetViewMatrix();
-    auto viewProjMatrix2 = pCamera->GetViewProjectionMatrix();
+    auto viewProjMatrix2 = pCamera->GetViewProjectionMatrix(16.0f / 9.0f);
     EXPECT_FALSE(AlmostEqual(viewMatrix1, viewMatrix2));
     EXPECT_FALSE(AlmostEqual(viewProjMatrix1, viewProjMatrix2));
 
@@ -1201,7 +1198,7 @@ TEST(CanvasInterfacesTest, CameraMatrixConsistency)
 
     // Set camera parameters
     pCamera->SetFovAngle(float(3.14159265358979323846 / 4.0));
-    pCamera->SetAspectRatio(16.0f / 9.0f);
+    const float aspect = 16.0f / 9.0f;
     pCamera->SetNearClip(0.1f);
     pCamera->SetFarClip(1000.0f);
 
@@ -1213,12 +1210,11 @@ TEST(CanvasInterfacesTest, CameraMatrixConsistency)
 
     EXPECT_TRUE(Succeeded(pWorld->Update(0.0f)));
 
-    // Test: Calling GetViewProjectionMatrix should compute all three matrices
-    auto viewProjMatrix = pCamera->GetViewProjectionMatrix();
+    // The view-projection matrix is the view matrix times the projection matrix
+    auto viewProjMatrix = pCamera->GetViewProjectionMatrix(aspect);
 
-    // Now calling individual getters should return cached values (not recompute)
     auto viewMatrix = pCamera->GetViewMatrix();
-    auto projMatrix = pCamera->GetProjectionMatrix();
+    auto projMatrix = pCamera->GetProjectionMatrix(aspect);
 
     // Verify view-projection is the correct product
     auto expectedViewProj = viewMatrix * projMatrix;
@@ -1229,8 +1225,8 @@ TEST(CanvasInterfacesTest, CameraMatrixConsistency)
     EXPECT_TRUE(Succeeded(pWorld->Update(0.0f)));
 
     auto viewMatrix2 = pCamera->GetViewMatrix();
-    auto projMatrix2 = pCamera->GetProjectionMatrix();
-    auto viewProjMatrix2 = pCamera->GetViewProjectionMatrix();
+    auto projMatrix2 = pCamera->GetProjectionMatrix(aspect);
+    auto viewProjMatrix2 = pCamera->GetViewProjectionMatrix(aspect);
 
     // Verify consistency
     auto expectedViewProj2 = viewMatrix2 * projMatrix2;
@@ -1238,8 +1234,8 @@ TEST(CanvasInterfacesTest, CameraMatrixConsistency)
 
     // Test: Multiple calls without changes should return same matrices
     auto viewMatrix3 = pCamera->GetViewMatrix();
-    auto projMatrix3 = pCamera->GetProjectionMatrix();
-    auto viewProjMatrix3 = pCamera->GetViewProjectionMatrix();
+    auto projMatrix3 = pCamera->GetProjectionMatrix(aspect);
+    auto viewProjMatrix3 = pCamera->GetViewProjectionMatrix(aspect);
 
     EXPECT_TRUE(AlmostEqual(viewMatrix2, viewMatrix3));
     EXPECT_TRUE(AlmostEqual(projMatrix2, projMatrix3));
@@ -3057,7 +3053,6 @@ TEST(CanvasInterfacesTest, SceneElementEmplaceAndRemove)
     cameraDesc.NearClip      = 0.5f;
     cameraDesc.FarClip       = 50.0f;
     cameraDesc.FovAngle      = 1.0f;
-    cameraDesc.AspectRatio   = 2.0f;
     cameraDesc.ExposureStops = 1.5f;
     Gem::TGemPtr<Canvas::XCamera> pCamera;
     ASSERT_TRUE(Succeeded(pObject->EmplaceCamera(cameraDesc, a, "Camera", &pCamera)));
@@ -3067,7 +3062,6 @@ TEST(CanvasInterfacesTest, SceneElementEmplaceAndRemove)
     EXPECT_EQ(0.5f, pCamera->GetNearClip());
     EXPECT_EQ(50.0f, pCamera->GetFarClip());
     EXPECT_EQ(1.0f, pCamera->GetFovAngle());
-    EXPECT_EQ(2.0f, pCamera->GetAspectRatio());
     EXPECT_EQ(1.5f, pCamera->GetExposureStops());
 
     Canvas::LightDesc lightDesc;

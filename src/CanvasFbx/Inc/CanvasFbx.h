@@ -194,7 +194,7 @@ struct ImportedCamera
   float               NearClip        = 0.1f;
   float               FarClip         = 1000.0f;
   float               FovAngle        = static_cast<float>(Math::Pi / 4.0); // radians, vertical when available
-  float               AspectRatio     = 16.0f / 9.0f;
+  float               AspectRatio     = 16.0f / 9.0f;               // the film's, which a horizontal field of view is fit to
 };
 
 //------------------------------------------------------------------------------------------------

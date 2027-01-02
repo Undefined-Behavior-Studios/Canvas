@@ -177,8 +177,7 @@ GEMMETHODIMP CRenderer::RenderSceneGraph(XCamera *pCamera)
         const ViewData &view = m_Views.back();
         const float aspect = static_cast<float>(view.Width) / static_cast<float>(view.Height);
         const Math::FloatMatrix4x4 viewMatrix = pCamera->GetViewMatrix();
-        const Math::FloatMatrix4x4 projection = Math::PerspectiveReverseZ(
-            pCamera->GetFovAngle(), aspect, pCamera->GetNearClip(), pCamera->GetFarClip());
+        const Math::FloatMatrix4x4 projection = pCamera->GetProjectionMatrix(aspect);
         const Math::Frustum frustum = Math::Frustum::FromViewProjection(viewMatrix * projection, /*reverseZ*/ true);
 
         CWorldCuller &culler = pSceneGraph->GetCuller();
