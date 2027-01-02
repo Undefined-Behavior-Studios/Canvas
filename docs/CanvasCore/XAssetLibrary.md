@@ -93,10 +93,13 @@ struct ModelMeshDesc
 
 A `pMeshes` entry is a mesh that draws the mesh data `MeshDataIndex` on the node `NodeIndex`. Each instance's mesh instance draws group `g` of the mesh data with the [material](XMeshInstance.md#materials) `ppMaterials[pMaterialIndices[g]]`, for each of the first `MaterialCount` groups. A group past `MaterialCount`, or whose entry is `InvalidIndex`, draws with its default material. A skinned mesh has `BoneCount` skin bones: skin bone `i` is the model node `pBoneNodeIndices[i]`, with the inverse bind matrix `pInvBindPoses[i]`, and each instance's mesh instance has the [skin](XMeshInstance.md#skin-binding) of those model nodes' nodes in the instance. An unskinned mesh has `BoneCount` 0.
 
+When `pInvBindPoses` is `nullptr`, the mesh is bound in the pose the model's nodes hold, their `LocalTransform`s, as a hand-built model usually is. Each bone's inverse bind matrix is then the mesh node's model-space matrix times the inverse of the bone node's model-space matrix, so it maps the mesh's space to the bone's. A mesh bound in another pose, such as one an exchange format stores, gives its inverse bind matrices.
+
 | Result       | When                                                                              |
 |--------------|-----------------------------------------------------------------------------------|
 | `OutOfRange` | `NodeIndex` or `MeshDataIndex` names no entry, a skin bone names no node, `MaterialCount` is more than the mesh data's group count, or an entry of `pMaterialIndices` other than `InvalidIndex` names no material |
-| `BadPointer` | `BoneCount` is not 0 and `pBoneNodeIndices` or `pInvBindPoses` is `nullptr`, or `MaterialCount` is not 0 and `pMaterialIndices` is `nullptr` |
+| `BadPointer` | `BoneCount` is not 0 and `pBoneNodeIndices` is `nullptr`, or `MaterialCount` is not 0 and `pMaterialIndices` is `nullptr` |
+| `InvalidArg` | `pInvBindPoses` is `nullptr` and a skin bone's model-space matrix cannot be inverted, such as a node of zero scale |
 
 ### Cameras
 

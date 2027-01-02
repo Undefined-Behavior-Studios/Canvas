@@ -780,14 +780,8 @@ Gem::TGemPtr<Canvas::XModel> CreateBannerModel(Canvas::XEngine *pEngine, Canvas:
     nodes[5].Name = "Cloth";
     nodes[5].ParentIndex = 0;
 
-    // Each bone's inverse bind pose maps the cloth's space, the model's, to the bone's space
+    // The cloth is bound in the pose the nodes hold, so CreateModel derives its inverse bind poses
     const uint32_t boneNodes[kBones] = { 2, 3, 4 };
-    FloatMatrix4x4 invBindPoses[kBones];
-    for (uint32_t b = 0; b < kBones; ++b)
-    {
-        invBindPoses[b] = Canvas::Math::IdentityMatrix<float, 4, 4>();
-        invBindPoses[b][3] = FloatVector4(0.0f, -1.0f, -(kTop - kBoneSpacing * float(b)), 1.0f);
-    }
 
     Canvas::ModelMeshDesc meshes[2];
     meshes[0].Name = "Pole";
@@ -798,7 +792,6 @@ Gem::TGemPtr<Canvas::XModel> CreateBannerModel(Canvas::XEngine *pEngine, Canvas:
     meshes[1].MeshDataIndex = 1;
     meshes[1].BoneCount = kBones;
     meshes[1].pBoneNodeIndices = boneNodes;
-    meshes[1].pInvBindPoses = invBindPoses;
 
     // Bone1 and Bone2 swing about +X, across the cloth, Bone2 a quarter period behind
     constexpr uint32_t kKeys = 13;
