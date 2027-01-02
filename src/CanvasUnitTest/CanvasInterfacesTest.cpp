@@ -3539,6 +3539,28 @@ TEST(CanvasInterfacesTest, UINodeBoxProperties)
     EXPECT_EQ(0.0f, pNode->GetOpacity());
 }
 
+TEST(CanvasInterfacesTest, DeviceCreatesOnlyTexturesOfFormatsItHas)
+{
+    Gem::TGemPtr<XEngine> pEngine;
+    Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
+    CreateTestEngineAndDevice(pEngine, pDevice);
+
+    // A 10-bit color format makes a texture of that format
+    Gem::TGemPtr<Canvas::XGfxTexture> pTexture;
+    ASSERT_TRUE(Succeeded(pDevice->CreateTexture(Canvas::GfxTextureDesc::TextureDesc2D(
+        Canvas::GfxFormat::R10G10B10A2_UNorm, 4, 4, Canvas::GfxTextureFlags::RenderTarget, 1), nullptr, &pTexture)));
+    EXPECT_EQ(Canvas::GfxFormat::R10G10B10A2_UNorm, pTexture->GetDesc().Format);
+
+    // A format the backend has no texture format for is rejected, with no texture
+    for (Canvas::GfxFormat format : { Canvas::GfxFormat::Unknown, Canvas::GfxFormat::R8G8B8_UNorm, Canvas::GfxFormat::R8G8B8_Int })
+    {
+        Gem::TGemPtr<Canvas::XGfxTexture> pRejected;
+        EXPECT_EQ(Gem::Result::InvalidArg, pDevice->CreateTexture(Canvas::GfxTextureDesc::TextureDesc2D(
+            format, 4, 4, Canvas::GfxTextureFlags::ShaderResource, 1), nullptr, &pRejected));
+        EXPECT_EQ(nullptr, pRejected.Get());
+    }
+}
+
 TEST(CanvasInterfacesTest, DeviceFactoriesNameTheirObjects)
 {
     Gem::TGemPtr<XEngine> pEngine;

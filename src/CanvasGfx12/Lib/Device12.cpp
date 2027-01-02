@@ -443,6 +443,12 @@ GEMMETHODIMP CDevice12::CreateTexture(const Canvas::GfxTextureDesc &desc, const 
         
         resourceDesc.MipLevels = static_cast<UINT16>(desc.MipLevels);
         resourceDesc.Format = CanvasFormatToDXGIFormat(desc.Format);
+        if (resourceDesc.Format == DXGI_FORMAT_UNKNOWN)
+        {
+            Canvas::LogError(GetLogger(), "XGfxDevice::CreateTexture: '%s' has format %u, which this backend cannot create",
+                name ? name : "", static_cast<uint32_t>(desc.Format));
+            throw Gem::GemError(Gem::Result::InvalidArg);
+        }
         resourceDesc.SampleDesc.Count = 1;
         resourceDesc.SampleDesc.Quality = 0;
         resourceDesc.Layout = D3D12_TEXTURE_LAYOUT_UNKNOWN;
