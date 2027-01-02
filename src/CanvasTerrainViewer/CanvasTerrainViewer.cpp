@@ -775,7 +775,7 @@ class CTerrainApp
         }
         {
             Canvas::GfxTextureDesc desc = Canvas::GfxTextureDesc::TextureDesc2D(
-                Canvas::GfxFormat::R8G8B8A8_UNorm,
+                Canvas::GfxFormat::R8G8B8A8_UNorm_SRGB,
                 moonImg->GetWidth(), moonImg->GetHeight(),
                 Canvas::GfxTextureFlags::ShaderResource);
             Gem::ThrowGemError(m_pGfxDevice->CreateTexture(desc, "Moon", &m_pMoonTexture));

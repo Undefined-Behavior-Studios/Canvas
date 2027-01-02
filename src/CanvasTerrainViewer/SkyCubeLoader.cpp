@@ -71,7 +71,7 @@ bool LoadSkyCube(
     const uint32_t faceSize = faces[0]->GetWidth();
 
     GfxTextureDesc desc = GfxTextureDesc::TextureDescCube(
-        GfxFormat::R8G8B8A8_UNorm,
+        GfxFormat::R8G8B8A8_UNorm_SRGB,
         faceSize,
         /*arraySize*/ 1,
         GfxTextureFlags::ShaderResource);

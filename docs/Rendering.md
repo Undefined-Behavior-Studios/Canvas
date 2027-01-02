@@ -52,6 +52,8 @@ Examples of frame sequences:
 
 ## Textures
 
+A texture of a format ending `_SRGB`, such as `R8G8B8A8_UNorm_SRGB`, holds sRGB-encoded color, and sampling it gives linear values. A texture of the same format without `_SRGB` holds the same bytes as linear values. Materials light every role's texture as linear values, so an image of sRGB-encoded color, such as an authored albedo or emissive image, is a texture of an `_SRGB` format, and an image of data, such as a normal or roughness map, is not.
+
 Three things write a texture's contents:
 
 - `XGfxDevice::UploadTextureRegion`, which copies CPU data into a region of one subresource of a texture that no frame has used.

@@ -12,6 +12,8 @@
 namespace Canvas
 {
 
+// A format ending _SRGB holds sRGB-encoded color, which sampling decodes to linear values; the
+// same format without it holds the same bytes as linear values.
 enum class GfxFormat : uint32_t
 {
     Unknown,
@@ -53,6 +55,7 @@ enum class GfxFormat : uint32_t
     R10G10B10A2_UInt,
     R11G11B10_Float,
     R8G8B8A8_UNorm,
+    R8G8B8A8_UNorm_SRGB,
     R8G8B8A8_UInt,
     R8G8B8A8_Norm,
     R8G8B8A8_Int,
@@ -62,13 +65,17 @@ enum class GfxFormat : uint32_t
     R8G8B8_Int,
     R8_UNorm,
     BC1_UNorm,
+    BC1_UNorm_SRGB,
     BC2_UNorm,
+    BC2_UNorm_SRGB,
     BC3_UNorm,
+    BC3_UNorm_SRGB,
     BC4_UNorm,
     BC4_Norm,
     BC5_UNorm,
     BC5_Norm,
     BC7_UNorm,
+    BC7_UNorm_SRGB,
 };
 
 } // namespace Canvas

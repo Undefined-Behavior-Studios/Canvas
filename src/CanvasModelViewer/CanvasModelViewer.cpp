@@ -43,6 +43,7 @@ constexpr const char *kDefaultGfxValidation = "off";
 bool LoadFbxTexture(
     Canvas::XGfxDevice*                    pDevice,
     const Canvas::Fbx::ImportedTextureRef& ref,
+    bool                                   srgb,
     Gem::TGemPtr<Canvas::XGfxTexture>&     outTexture,
     Canvas::XLogger*                       pLogger)
 {
@@ -71,9 +72,10 @@ bool LoadFbxTexture(
         }
     }
 
+    // The image's bytes, as sRGB-encoded color for a color role or linear data for the others
     Canvas::GfxTextureDesc desc = Canvas::GfxTextureDesc::TextureDesc2D(
-        Canvas::GfxFormat::R8G8B8A8_UNorm, img->GetWidth(), img->GetHeight(),
-        Canvas::GfxTextureFlags::ShaderResource);
+        srgb ? Canvas::GfxFormat::R8G8B8A8_UNorm_SRGB : Canvas::GfxFormat::R8G8B8A8_UNorm,
+        img->GetWidth(), img->GetHeight(), Canvas::GfxTextureFlags::ShaderResource);
     const std::string textureName = std::filesystem::path(ref.AbsoluteFilePath).filename().string();
     Gem::Result r = pDevice->CreateTexture(desc, textureName.c_str(), &outTexture);
     if (Gem::Failed(r))
@@ -576,10 +578,11 @@ class CApp
         buildOpts.TextureLoader = [pLocalLogger](
             Canvas::XGfxDevice *pDev,
             const Canvas::Fbx::ImportedTextureRef &ref,
+            bool srgb,
             Canvas::XGfxTexture **ppTexture) -> bool
         {
             Gem::TGemPtr<Canvas::XGfxTexture> texture;
-            if (!LoadFbxTexture(pDev, ref, texture, pLocalLogger))
+            if (!LoadFbxTexture(pDev, ref, srgb, texture, pLocalLogger))
                 return false;
             *ppTexture = texture.Detach();
             return true;

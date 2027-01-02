@@ -334,13 +334,17 @@ CANVASFBX_API Gem::Result ImportScene(
 //------------------------------------------------------------------------------------------------
 // Callback for application-specific texture decoding.
 //
-// Called once per entry in ImportedScene::Textures. Return true and write an
-// AddRef'd texture to *ppTexture on success. Return false (and leave
-// *ppTexture null) to leave the corresponding material slot unbound.
+// Called for each entry in ImportedScene::Textures that a material binds, once for each color
+// space it is bound in: srgb is true for the albedo and emissive roles, whose images hold
+// sRGB-encoded color, such as a texture of an _SRGB format, and false for the normal,
+// roughness, metallic, and ambient-occlusion roles, whose images hold linear data. Return
+// true and write an AddRef'd texture to *ppTexture on success. Return false (and leave
+// *ppTexture null) to leave the corresponding material slots unbound.
 //------------------------------------------------------------------------------------------------
 using TextureLoadFn = std::function<bool(
     Canvas::XGfxDevice  *pDevice,
     const ImportedTextureRef &ref,
+    bool                 srgb,
     Canvas::XGfxTexture **ppTexture)>;
 
 //------------------------------------------------------------------------------------------------

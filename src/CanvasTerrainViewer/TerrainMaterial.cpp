@@ -209,8 +209,9 @@ Gem::Result BuildTerrainMaterial(
         return pDevice->UploadTextureRegion(out.Get(), 0, 0, 0, W, H, data.data(), W * bpp);
     };
 
+    // The albedo blends the atlas's sRGB-encoded color, so it is sRGB-encoded too
     Gem::Result r;
-    r = MakeAndUpload("TerrainAlbedo", GfxFormat::R8G8B8A8_UNorm, 4, albedoPixels, outputs->pAlbedo);
+    r = MakeAndUpload("TerrainAlbedo", GfxFormat::R8G8B8A8_UNorm_SRGB, 4, albedoPixels, outputs->pAlbedo);
     if (Gem::Failed(r)) { LogError(pLogger, "BuildTerrainMaterial: albedo texture failed"); return r; }
     r = MakeAndUpload("TerrainAO", GfxFormat::R8_UNorm,       1, aoPixels,    outputs->pAO);
     if (Gem::Failed(r)) { LogError(pLogger, "BuildTerrainMaterial: AO texture failed");    return r; }
