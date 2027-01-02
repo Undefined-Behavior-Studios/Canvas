@@ -830,6 +830,8 @@ namespace Canvas
         // XObject::SetName does.  The name is what the engine's object log and the backend's
         // debug names show.
         GEMMETHOD(CreateMaterial)(_In_opt_z_ const char *name, XGfxMaterial **ppMaterial) = 0;
+        // CreateTexture returns InvalidArg for a format the backend cannot create, such as
+        // Unknown.
         GEMMETHOD(CreateTexture)(const GfxTextureDesc &desc, _In_opt_z_ const char *name, XGfxTexture **ppTexture) = 0;
         GEMMETHOD(CreateBuffer)(uint64_t sizeInBytes, GfxMemoryUsage memoryUsage, _In_opt_z_ const char *name, XGfxBuffer **ppBuffer) = 0;
 
