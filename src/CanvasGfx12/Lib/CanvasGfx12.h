@@ -77,11 +77,12 @@ inline Gem::Result ResultFromCurrentException() noexcept
 // D3D12 debug naming - UTF-8 via SetPrivateData(WKPDID_D3DDebugObjectName)
 //================================================================================================
 
+// Sets pObject's debug name to name, or clears it when name is nullptr
 inline void SetD3D12DebugName(ID3D12Object* pObject, const char* name)
 {
-    if (pObject && name)
+    if (pObject)
         pObject->SetPrivateData(WKPDID_D3DDebugObjectName,
-                                static_cast<UINT>(strlen(name)), name);
+                                name ? static_cast<UINT>(strlen(name)) : 0, name);
 }
 
 inline void SetD3D12DebugName(ID3D12Object* pObject, const char* prefix, const char* suffix)

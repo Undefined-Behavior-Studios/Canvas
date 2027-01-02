@@ -1781,7 +1781,7 @@ Gem::Result BuildModel(
     {
         const ImportedMaterial &srcMat = scene.Materials[i];
         Gem::TGemPtr<Canvas::XGfxMaterial> pMaterial;
-        gr = pDevice->CreateMaterial(&pMaterial);
+        gr = pDevice->CreateMaterial(srcMat.Name.empty() ? nullptr : srcMat.Name.c_str(), &pMaterial);
         if (Gem::Failed(gr))
         {
             Canvas::LogWarn(pLogger, "BuildModel: failed to create material %zu '%s'", i, srcMat.Name.c_str());
@@ -1879,10 +1879,9 @@ Gem::Result BuildModel(
         Canvas::MeshDataDesc desc{};
         desc.pGroups    = groups.data();
         desc.GroupCount = static_cast<uint32_t>(groups.size());
-        desc.pName      = srcMesh.Name.c_str();
 
         Gem::TGemPtr<Canvas::XGfxMeshData> pMeshData;
-        gr = pDevice->CreateMeshData(desc, &pMeshData);
+        gr = pDevice->CreateMeshData(desc, srcMesh.Name.c_str(), &pMeshData);
         if (Gem::Failed(gr))
         {
             Canvas::LogWarn(pLogger, "BuildModel: failed to create mesh data for '%s'", srcMesh.Name.c_str());

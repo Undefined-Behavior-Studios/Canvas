@@ -180,15 +180,15 @@ float Hash01(uint32_t x, uint32_t y, uint32_t seed)
     return float(h & 0xFFFFu) / 65536.0f;
 }
 
-// Creates a size-texel cube map whose texel in direction dir is texel(dir), an RGBA color,
-// uploads its six faces, and seals it.
+// Creates a size-texel cube map named name whose texel in direction dir is texel(dir), an RGBA
+// color, uploads its six faces, and seals it.
 template <typename TexelFn>
-Gem::TGemPtr<Canvas::XGfxTexture> CreateCube(Canvas::XGfxDevice *pDevice, uint32_t size, TexelFn texel)
+Gem::TGemPtr<Canvas::XGfxTexture> CreateCube(Canvas::XGfxDevice *pDevice, const char *name, uint32_t size, TexelFn texel)
 {
     const Canvas::GfxTextureDesc desc = Canvas::GfxTextureDesc::TextureDescCube(
         Canvas::GfxFormat::R8G8B8A8_UNorm, size, 1, Canvas::GfxTextureFlags::ShaderResource);
     Gem::TGemPtr<Canvas::XGfxTexture> pCube;
-    Gem::ThrowGemError(pDevice->CreateTexture(desc, &pCube));
+    Gem::ThrowGemError(pDevice->CreateTexture(desc, name, &pCube));
 
     std::vector<uint8_t> pixels(size_t(size) * size * 4);
     for (uint32_t face = 0; face < 6; ++face)
@@ -213,16 +213,16 @@ Gem::TGemPtr<Canvas::XGfxTexture> CreateCube(Canvas::XGfxDevice *pDevice, uint32
 }
 
 // A cube map of a sky of palette sky
-Gem::TGemPtr<Canvas::XGfxTexture> CreateSkyCube(Canvas::XGfxDevice *pDevice, uint32_t size, const SkyPalette &sky)
+Gem::TGemPtr<Canvas::XGfxTexture> CreateSkyCube(Canvas::XGfxDevice *pDevice, const char *name, uint32_t size, const SkyPalette &sky)
 {
-    return CreateCube(pDevice, size, [&sky](const FloatVector4 &dir) { return SkyColor(sky, dir); });
+    return CreateCube(pDevice, name, size, [&sky](const FloatVector4 &dir) { return SkyColor(sky, dir); });
 }
 
 // A cube map of stars for the background's stars layer: about one texel in 300 is a star, of
 // a random brightness and a white, blue, or warm tint, its coverage in alpha
 Gem::TGemPtr<Canvas::XGfxTexture> CreateStarsCube(Canvas::XGfxDevice *pDevice, uint32_t size)
 {
-    return CreateCube(pDevice, size, [size](const FloatVector4 &dir)
+    return CreateCube(pDevice, "Stars", size, [size](const FloatVector4 &dir)
     {
         const uint32_t x = uint32_t((dir.X + 1.0f) * 0.5f * float(size) * 4.0f);
         const uint32_t y = uint32_t((dir.Y + 1.0f) * 0.5f * float(size) * 4.0f);
@@ -344,11 +344,11 @@ struct VillageMaterials
     Gem::TGemPtr<Canvas::XGfxMaterial> pDoorPaints[3], pBloomPaints[3];
 };
 
-Gem::TGemPtr<Canvas::XGfxMaterial> CreateMaterial(
-    Canvas::XGfxDevice *pDevice, Canvas::XGfxTexture *pAlbedo, const FloatVector4 &baseColor, float roughness)
+Gem::TGemPtr<Canvas::XGfxMaterial> CreateMaterial(Canvas::XGfxDevice *pDevice, const char *name,
+    Canvas::XGfxTexture *pAlbedo, const FloatVector4 &baseColor, float roughness)
 {
     Gem::TGemPtr<Canvas::XGfxMaterial> pMaterial;
-    Gem::ThrowGemError(pDevice->CreateMaterial(&pMaterial));
+    Gem::ThrowGemError(pDevice->CreateMaterial(name, &pMaterial));
     if (pAlbedo)
         Gem::ThrowGemError(pMaterial->SetTexture(Canvas::MaterialLayerRole::Albedo, pAlbedo));
     pMaterial->SetBaseColorFactor(baseColor);
@@ -361,26 +361,26 @@ VillageMaterials CreateVillageMaterials(Canvas::XGfxDevice *pDevice)
     constexpr uint32_t kSize = 256;
     const FloatVector4 white(1.0f, 1.0f, 1.0f, 1.0f);
     VillageMaterials m;
-    m.pBrickTexture = Samples::CreateSealedTexture2D(pDevice, kSize, MakeBrickImage(kSize));
-    m.pRoofTexture = Samples::CreateSealedTexture2D(pDevice, kSize, MakeRoofImage(kSize));
-    m.pWoodTexture = Samples::CreateSealedTexture2D(pDevice, kSize, MakeWoodImage(kSize));
-    m.pGrassTexture = Samples::CreateSealedTexture2D(pDevice, kSize, MakeGrassImage(kSize));
-    m.pBrick = CreateMaterial(pDevice, m.pBrickTexture, white, 0.9f);
-    m.pRoof = CreateMaterial(pDevice, m.pRoofTexture, white, 0.7f);
-    m.pWood = CreateMaterial(pDevice, m.pWoodTexture, white, 0.8f);
-    m.pGlass = CreateMaterial(pDevice, nullptr, FloatVector4(0.95f, 0.80f, 0.45f, 1.0f), 0.1f);
-    m.pGrass = CreateMaterial(pDevice, m.pGrassTexture, white, 1.0f);
-    m.pIron = CreateMaterial(pDevice, nullptr, FloatVector4(0.08f, 0.08f, 0.09f, 1.0f), 0.4f);
-    m.pPlaster = CreateMaterial(pDevice, nullptr, FloatVector4(0.85f, 0.82f, 0.75f, 1.0f), 0.95f);
-    m.pCloth = CreateMaterial(pDevice, nullptr, FloatVector4(0.65f, 0.08f, 0.10f, 1.0f), 0.9f);
-    m.pStem = CreateMaterial(pDevice, nullptr, FloatVector4(0.15f, 0.45f, 0.12f, 1.0f), 0.8f);
-    m.pBloom = CreateMaterial(pDevice, nullptr, FloatVector4(0.95f, 0.80f, 0.15f, 1.0f), 0.7f);
-    m.pBloomPaints[0] = CreateMaterial(pDevice, nullptr, FloatVector4(0.90f, 0.35f, 0.60f, 1.0f), 0.7f);
-    m.pBloomPaints[1] = CreateMaterial(pDevice, nullptr, FloatVector4(0.55f, 0.30f, 0.85f, 1.0f), 0.7f);
-    m.pBloomPaints[2] = CreateMaterial(pDevice, nullptr, FloatVector4(0.95f, 0.95f, 0.90f, 1.0f), 0.7f);
-    m.pDoorPaints[0] = CreateMaterial(pDevice, m.pWoodTexture, FloatVector4(0.75f, 0.15f, 0.12f, 1.0f), 0.5f);
-    m.pDoorPaints[1] = CreateMaterial(pDevice, m.pWoodTexture, FloatVector4(0.15f, 0.45f, 0.25f, 1.0f), 0.5f);
-    m.pDoorPaints[2] = CreateMaterial(pDevice, m.pWoodTexture, FloatVector4(0.20f, 0.30f, 0.70f, 1.0f), 0.5f);
+    m.pBrickTexture = Samples::CreateSealedTexture2D(pDevice, "Brick", kSize, MakeBrickImage(kSize));
+    m.pRoofTexture = Samples::CreateSealedTexture2D(pDevice, "Roof", kSize, MakeRoofImage(kSize));
+    m.pWoodTexture = Samples::CreateSealedTexture2D(pDevice, "Wood", kSize, MakeWoodImage(kSize));
+    m.pGrassTexture = Samples::CreateSealedTexture2D(pDevice, "Grass", kSize, MakeGrassImage(kSize));
+    m.pBrick = CreateMaterial(pDevice, "Brick", m.pBrickTexture, white, 0.9f);
+    m.pRoof = CreateMaterial(pDevice, "Roof", m.pRoofTexture, white, 0.7f);
+    m.pWood = CreateMaterial(pDevice, "Wood", m.pWoodTexture, white, 0.8f);
+    m.pGlass = CreateMaterial(pDevice, "Glass", nullptr, FloatVector4(0.95f, 0.80f, 0.45f, 1.0f), 0.1f);
+    m.pGrass = CreateMaterial(pDevice, "Grass", m.pGrassTexture, white, 1.0f);
+    m.pIron = CreateMaterial(pDevice, "Iron", nullptr, FloatVector4(0.08f, 0.08f, 0.09f, 1.0f), 0.4f);
+    m.pPlaster = CreateMaterial(pDevice, "Plaster", nullptr, FloatVector4(0.85f, 0.82f, 0.75f, 1.0f), 0.95f);
+    m.pCloth = CreateMaterial(pDevice, "Cloth", nullptr, FloatVector4(0.65f, 0.08f, 0.10f, 1.0f), 0.9f);
+    m.pStem = CreateMaterial(pDevice, "Stem", nullptr, FloatVector4(0.15f, 0.45f, 0.12f, 1.0f), 0.8f);
+    m.pBloom = CreateMaterial(pDevice, "Bloom", nullptr, FloatVector4(0.95f, 0.80f, 0.15f, 1.0f), 0.7f);
+    m.pBloomPaints[0] = CreateMaterial(pDevice, "PinkBloom", nullptr, FloatVector4(0.90f, 0.35f, 0.60f, 1.0f), 0.7f);
+    m.pBloomPaints[1] = CreateMaterial(pDevice, "VioletBloom", nullptr, FloatVector4(0.55f, 0.30f, 0.85f, 1.0f), 0.7f);
+    m.pBloomPaints[2] = CreateMaterial(pDevice, "WhiteBloom", nullptr, FloatVector4(0.95f, 0.95f, 0.90f, 1.0f), 0.7f);
+    m.pDoorPaints[0] = CreateMaterial(pDevice, "RedDoor", m.pWoodTexture, FloatVector4(0.75f, 0.15f, 0.12f, 1.0f), 0.5f);
+    m.pDoorPaints[1] = CreateMaterial(pDevice, "GreenDoor", m.pWoodTexture, FloatVector4(0.15f, 0.45f, 0.25f, 1.0f), 0.5f);
+    m.pDoorPaints[2] = CreateMaterial(pDevice, "BlueDoor", m.pWoodTexture, FloatVector4(0.20f, 0.30f, 0.70f, 1.0f), 0.5f);
     return m;
 }
 
@@ -449,9 +449,8 @@ Gem::TGemPtr<Canvas::XModel> CreateHouseModel(Canvas::XEngine *pEngine, Canvas::
         Canvas::MeshDataDesc desc;
         desc.pGroups = pGroups;
         desc.GroupCount = count;
-        desc.pName = name;
         Gem::TGemPtr<Canvas::XGfxMeshData> pMesh;
-        Gem::ThrowGemError(pDevice->CreateMeshData(desc, &pMesh));
+        Gem::ThrowGemError(pDevice->CreateMeshData(desc, name, &pMesh));
         return pMesh;
     };
     const Gem::TGemPtr<Canvas::XGfxMeshData> meshData[] = {
@@ -546,9 +545,8 @@ Gem::TGemPtr<Canvas::XModel> CreateLampPostModel(Canvas::XEngine *pEngine, Canva
     Canvas::MeshDataDesc meshDesc;
     meshDesc.pGroups = groups;
     meshDesc.GroupCount = 2;
-    meshDesc.pName = "LampPost";
     Gem::TGemPtr<Canvas::XGfxMeshData> pMeshData;
-    Gem::ThrowGemError(pDevice->CreateMeshData(meshDesc, &pMeshData));
+    Gem::ThrowGemError(pDevice->CreateMeshData(meshDesc, "LampPost", &pMeshData));
 
     Canvas::ModelNodeDesc nodes[3];
     nodes[0].Name = "LampPost";
@@ -620,9 +618,8 @@ Gem::TGemPtr<Canvas::XModel> CreateWindmillModel(Canvas::XEngine *pEngine, Canva
         Canvas::MeshDataDesc desc;
         desc.pGroups = pGroups;
         desc.GroupCount = count;
-        desc.pName = name;
         Gem::TGemPtr<Canvas::XGfxMeshData> pMesh;
-        Gem::ThrowGemError(pDevice->CreateMeshData(desc, &pMesh));
+        Gem::ThrowGemError(pDevice->CreateMeshData(desc, name, &pMesh));
         return pMesh;
     };
     const Gem::TGemPtr<Canvas::XGfxMeshData> meshData[] = {
@@ -758,9 +755,8 @@ Gem::TGemPtr<Canvas::XModel> CreateBannerModel(Canvas::XEngine *pEngine, Canvas:
     auto CreateMesh = [pDevice](const Canvas::MeshDataGroupDesc *pGroup, const char *name)
     {
         Canvas::MeshDataDesc desc = Canvas::MeshDataDesc::OneGroup(*pGroup);
-        desc.pName = name;
         Gem::TGemPtr<Canvas::XGfxMeshData> pMesh;
-        Gem::ThrowGemError(pDevice->CreateMeshData(desc, &pMesh));
+        Gem::ThrowGemError(pDevice->CreateMeshData(desc, name, &pMesh));
         return pMesh;
     };
     const Gem::TGemPtr<Canvas::XGfxMeshData> meshData[] = {
@@ -880,9 +876,8 @@ Gem::TGemPtr<Canvas::XGfxMeshData> CreateFlowerMesh(Canvas::XGfxDevice *pDevice,
     Canvas::MeshDataDesc desc;
     desc.pGroups = groups;
     desc.GroupCount = 2;
-    desc.pName = "Flower";
     Gem::TGemPtr<Canvas::XGfxMeshData> pMesh;
-    Gem::ThrowGemError(pDevice->CreateMeshData(desc, &pMesh));
+    Gem::ThrowGemError(pDevice->CreateMeshData(desc, "Flower", &pMesh));
     return pMesh;
 }
 
@@ -1155,8 +1150,8 @@ private:
     // sets the village's background.
     void CreateSky()
     {
-        m_pSkyCube = CreateSkyCube(m_pDevice, 128, kDaySky);
-        m_pNightSkyCube = CreateSkyCube(m_pDevice, 128, kNightSky);
+        m_pSkyCube = CreateSkyCube(m_pDevice, "DaySky", 128, kDaySky);
+        m_pNightSkyCube = CreateSkyCube(m_pDevice, "NightSky", 128, kNightSky);
         m_pStarsCube = CreateStarsCube(m_pDevice, 512);
     }
 
@@ -1209,8 +1204,7 @@ private:
             FloatVector4(0.0f, 200.0f, 0.0f, 0.0f), Canvas::Math::FloatVector2(50.0f, 50.0f));
         const Canvas::MeshDataGroupDesc groundGroup = ground.Group(m_Materials.pGrass);
         Canvas::MeshDataDesc groundDesc = Canvas::MeshDataDesc::OneGroup(groundGroup);
-        groundDesc.pName = "Ground";
-        Gem::ThrowGemError(m_pDevice->CreateMeshData(groundDesc, &m_pGroundMesh));
+        Gem::ThrowGemError(m_pDevice->CreateMeshData(groundDesc, "Ground", &m_pGroundMesh));
         Gem::TGemPtr<Canvas::XWorldObject> pGround;
         Gem::ThrowGemError(pSceneGraph->EmplaceWorldObject(nullptr, "Ground", &pGround));
         Gem::ThrowGemError(pGround->EmplaceMeshInstance(m_pGroundMesh, 0, "Ground", nullptr));

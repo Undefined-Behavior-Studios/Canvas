@@ -77,7 +77,7 @@ bool LoadSkyCube(
         GfxTextureFlags::ShaderResource);
 
     Gem::TGemPtr<XGfxTexture> pCube;
-    Gem::Result hr = pDevice->CreateTexture(desc, &pCube);
+    Gem::Result hr = pDevice->CreateTexture(desc, "SkyCube", &pCube);
     if (Gem::Failed(hr))
     {
         LogError(pLogger,

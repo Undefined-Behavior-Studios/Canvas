@@ -368,7 +368,7 @@ GEMMETHODIMP CDevice12::CreateSwapChain(const Canvas::NativeWindow &window, bool
 }
 
 //------------------------------------------------------------------------------------------------
-GEMMETHODIMP CDevice12::CreateMaterial(Canvas::XGfxMaterial **ppMaterial)
+GEMMETHODIMP CDevice12::CreateMaterial(const char *name, Canvas::XGfxMaterial **ppMaterial)
 {
     Canvas::CFunctionSentinel sentinel("XGfxDevice::CreateMaterial", GetLogger());
 
@@ -381,7 +381,7 @@ GEMMETHODIMP CDevice12::CreateMaterial(Canvas::XGfxMaterial **ppMaterial)
     {
         Gem::TGemPtr<CMaterial12> pMaterial;
         Gem::ThrowGemError(TGfxObject<Canvas::XGfxMaterial>::CreateAndRegister<CMaterial12>(
-            &pMaterial, GetEngine(), this, "Material"));
+            &pMaterial, GetEngine(), this, name));
         *ppMaterial = pMaterial.Detach();
         return Gem::Result::Success;
     }
@@ -399,7 +399,7 @@ GEMMETHODIMP CDevice12::CreateMaterial(Canvas::XGfxMaterial **ppMaterial)
 }
 
 //------------------------------------------------------------------------------------------------
-GEMMETHODIMP CDevice12::CreateTexture(const Canvas::GfxTextureDesc &desc, Canvas::XGfxTexture **ppTexture)
+GEMMETHODIMP CDevice12::CreateTexture(const Canvas::GfxTextureDesc &desc, const char *name, Canvas::XGfxTexture **ppTexture)
 {
     Canvas::CFunctionSentinel sentinel("XGfxDevice::CreateTexture", GetLogger());
     
@@ -517,7 +517,7 @@ GEMMETHODIMP CDevice12::CreateTexture(const Canvas::GfxTextureDesc &desc, Canvas
         
         // Create and register the CTexture12 wrapper
         Gem::TGemPtr<CTexture12> pTexture;
-        Gem::ThrowGemError(TGfxObject<CTexture12>::CreateAndRegister<CTexture12>(&pTexture, GetEngine(), this, pResource, initialLayout, desc, "Texture"));
+        Gem::ThrowGemError(TGfxObject<Canvas::XGfxTexture>::CreateAndRegister<CTexture12>(&pTexture, GetEngine(), this, pResource, initialLayout, desc, name));
         
         return pTexture->QueryInterface(ppTexture);
     }
@@ -541,7 +541,7 @@ GEMMETHODIMP CDevice12::CreateTexture(const Canvas::GfxTextureDesc &desc, Canvas
 }
 
 //------------------------------------------------------------------------------------------------
-GEMMETHODIMP CDevice12::CreateBuffer(uint64_t sizeInBytes, Canvas::GfxMemoryUsage memoryUsage, Canvas::XGfxBuffer **ppBuffer)
+GEMMETHODIMP CDevice12::CreateBuffer(uint64_t sizeInBytes, Canvas::GfxMemoryUsage memoryUsage, const char *name, Canvas::XGfxBuffer **ppBuffer)
 {
     Canvas::CFunctionSentinel sentinel("XGfxDevice::CreateBuffer", GetLogger());
     
@@ -590,12 +590,16 @@ GEMMETHODIMP CDevice12::CreateBuffer(uint64_t sizeInBytes, Canvas::GfxMemoryUsag
             nullptr,
             IID_PPV_ARGS(&pResource)));
         
-        // Create and register the CBuffer12 wrapper
-        const char* bufferName = (memoryUsage == Canvas::GfxMemoryUsage::HostWrite) ? "CanvasGfx_UploadBuffer"
-                               : (memoryUsage == Canvas::GfxMemoryUsage::DeviceLocal) ? "CanvasGfx_DeviceBuffer"
-                               : "CanvasGfx_Buffer";
+        // Create and register the CBuffer12 wrapper.  An unnamed buffer's resource takes a debug
+        // name of its memory usage.
         Gem::TGemPtr<CBuffer12> pBuffer;
-        Gem::ThrowGemError(TGfxObject<CBuffer12>::CreateAndRegister<CBuffer12>(&pBuffer, GetEngine(), pResource, bufferName));
+        Gem::ThrowGemError(TGfxObject<Canvas::XGfxBuffer>::CreateAndRegister<CBuffer12>(&pBuffer, GetEngine(), pResource, name));
+        if (!name)
+        {
+            SetD3D12DebugName(pResource, (memoryUsage == Canvas::GfxMemoryUsage::HostWrite) ? "CanvasGfx_UploadBuffer"
+                                       : (memoryUsage == Canvas::GfxMemoryUsage::DeviceLocal) ? "CanvasGfx_DeviceBuffer"
+                                       : "CanvasGfx_Buffer");
+        }
         
         return pBuffer->QueryInterface(ppBuffer);
     }
@@ -621,6 +625,7 @@ GEMMETHODIMP CDevice12::CreateBuffer(uint64_t sizeInBytes, Canvas::GfxMemoryUsag
 //------------------------------------------------------------------------------------------------
 GEMMETHODIMP CDevice12::CreateMeshData(
     const Canvas::MeshDataDesc &desc,
+    const char *name,
     Canvas::XGfxMeshData **ppMesh)
 {
     if (!ppMesh)
@@ -666,7 +671,7 @@ GEMMETHODIMP CDevice12::CreateMeshData(
         totalVertexCount += g.VertexCount;
     }
 
-    const char *baseName = desc.pName;
+    const char *baseName = name;
 
     try
     {
@@ -807,7 +812,7 @@ GEMMETHODIMP CDevice12::CreateMeshData(
             Gem::ThrowGemError(m_ResourceManager.Alloc(bufDesc, D3D12_BARRIER_LAYOUT_UNDEFINED, alloc, streamName.c_str()));
 
             Gem::TGemPtr<CBuffer12> pBuffer;
-            Gem::ThrowGemError(TGfxObject<CBuffer12>::CreateAndRegister<CBuffer12>(
+            Gem::ThrowGemError(TGfxObject<Canvas::XGfxBuffer>::CreateAndRegister<CBuffer12>(
                 &pBuffer, GetEngine(), alloc.pResource, streamName.c_str()));
             pBuffer->SetAllocationTracking(this, alloc.AllocationKey, alloc.SizeInUnits, alloc.AllocatorTier);
 
@@ -949,7 +954,7 @@ GEMMETHODIMP CDevice12::AllocateStructuredBuffer(uint32_t elementCount, uint32_t
             Gem::ThrowGemError(m_ResourceManager.Alloc(bufferDesc, D3D12_BARRIER_LAYOUT_UNDEFINED, alloc));
 
             Gem::TGemPtr<CBuffer12> pBuffer;
-            Gem::ThrowGemError(TGfxObject<CBuffer12>::CreateAndRegister<CBuffer12>(
+            Gem::ThrowGemError(TGfxObject<Canvas::XGfxBuffer>::CreateAndRegister<CBuffer12>(
                 &pBuffer, GetEngine(), alloc.pResource, "StructuredBuffer"));
             pBuffer->SetAllocationTracking(this, alloc.AllocationKey, alloc.SizeInUnits, alloc.AllocatorTier);
 

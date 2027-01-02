@@ -130,10 +130,10 @@ public:
 
     GEMMETHOD_(Canvas::XGfxRenderQueue *, GetRenderQueue)() final { return pRecorder.Get(); }
     GEMMETHOD(CreateSwapChain)(const Canvas::NativeWindow &, bool, Canvas::XGfxSwapChain **, Canvas::GfxFormat, uint32_t) final { return Gem::Result::NotImplemented; }
-    GEMMETHOD(CreateMaterial)(Canvas::XGfxMaterial **ppMaterial) final { return pInner->CreateMaterial(ppMaterial); }
-    GEMMETHOD(CreateTexture)(const Canvas::GfxTextureDesc &desc, Canvas::XGfxTexture **ppTexture) final { return pInner->CreateTexture(desc, ppTexture); }
-    GEMMETHOD(CreateBuffer)(uint64_t size, Canvas::GfxMemoryUsage usage, Canvas::XGfxBuffer **ppBuffer) final { return pInner->CreateBuffer(size, usage, ppBuffer); }
-    GEMMETHOD(CreateMeshData)(const Canvas::MeshDataDesc &desc, Canvas::XGfxMeshData **ppMesh) final { return pInner->CreateMeshData(desc, ppMesh); }
+    GEMMETHOD(CreateMaterial)(const char *name, Canvas::XGfxMaterial **ppMaterial) final { return pInner->CreateMaterial(name, ppMaterial); }
+    GEMMETHOD(CreateTexture)(const Canvas::GfxTextureDesc &desc, const char *name, Canvas::XGfxTexture **ppTexture) final { return pInner->CreateTexture(desc, name, ppTexture); }
+    GEMMETHOD(CreateBuffer)(uint64_t size, Canvas::GfxMemoryUsage usage, const char *name, Canvas::XGfxBuffer **ppBuffer) final { return pInner->CreateBuffer(size, usage, name, ppBuffer); }
+    GEMMETHOD(CreateMeshData)(const Canvas::MeshDataDesc &desc, const char *name, Canvas::XGfxMeshData **ppMesh) final { return pInner->CreateMeshData(desc, name, ppMesh); }
     GEMMETHOD(AllocateStructuredBuffer)(uint32_t count, uint32_t stride, const void *pData, Canvas::XGfxRenderQueue *pRQ, Canvas::GfxResourceAllocation &inOut) final
     {
         return pInner->AllocateStructuredBuffer(count, stride, pData, pRQ, inOut);
@@ -223,7 +223,7 @@ struct RendererFixture
     {
         Gem::TGemPtr<Canvas::XGfxTexture> pTexture;
         EXPECT_TRUE(Succeeded(pGfxDevice->CreateTexture(
-            Canvas::GfxTextureDesc::TextureDesc2D(Canvas::GfxFormat::R8G8B8A8_UNorm, width, height, flags), &pTexture)));
+            Canvas::GfxTextureDesc::TextureDesc2D(Canvas::GfxFormat::R8G8B8A8_UNorm, width, height, flags), nullptr, &pTexture)));
         return pTexture;
     }
 };

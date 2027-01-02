@@ -1557,8 +1557,7 @@ Gem::TGemPtr<Canvas::XGfxMeshData> CreateTriangle(Canvas::XGfxDevice *pDevice, c
     Gem::TGemPtr<Canvas::XGfxMeshData> pMesh;
     const Canvas::MeshDataGroupDesc group = Canvas::MeshDataGroupDesc::PositionsAndNormals(3, positions, normals);
     Canvas::MeshDataDesc desc = Canvas::MeshDataDesc::OneGroup(group);
-    desc.pName = name;
-    EXPECT_TRUE(Succeeded(pDevice->CreateMeshData(desc, &pMesh)));
+    EXPECT_TRUE(Succeeded(pDevice->CreateMeshData(desc, name, &pMesh)));
     return pMesh;
 }
 
@@ -1820,7 +1819,7 @@ TEST(CanvasInterfacesTest, ModelResources)
     EXPECT_EQ(0u, meshIndex);
 
     Gem::TGemPtr<Canvas::XGfxMaterial> pMaterial;
-    EXPECT_TRUE(Succeeded(pDevice->CreateMaterial(&pMaterial)));
+    EXPECT_TRUE(Succeeded(pDevice->CreateMaterial(nullptr, &pMaterial)));
     tables.AddMaterial(pMaterial);
 
     // A mesh names mesh data of the model.
@@ -1961,9 +1960,8 @@ Gem::TGemPtr<Canvas::XGfxMeshData> CreateTwoGroupMesh(Canvas::XGfxDevice *pDevic
     Canvas::MeshDataDesc desc;
     desc.pGroups    = groups;
     desc.GroupCount = 2;
-    desc.pName      = "TwoGroups";
     Gem::TGemPtr<Canvas::XGfxMeshData> pMesh;
-    EXPECT_TRUE(Succeeded(pDevice->CreateMeshData(desc, &pMesh)));
+    EXPECT_TRUE(Succeeded(pDevice->CreateMeshData(desc, "TwoGroups", &pMesh)));
     return pMesh;
 }
 
@@ -1976,8 +1974,8 @@ TEST(CanvasInterfacesTest, MeshInstanceMaterials)
 
     Gem::TGemPtr<Canvas::XGfxMaterial> pDefault;
     Gem::TGemPtr<Canvas::XGfxMaterial> pOwn;
-    ASSERT_TRUE(Succeeded(pDevice->CreateMaterial(&pDefault)));
-    ASSERT_TRUE(Succeeded(pDevice->CreateMaterial(&pOwn)));
+    ASSERT_TRUE(Succeeded(pDevice->CreateMaterial(nullptr, &pDefault)));
+    ASSERT_TRUE(Succeeded(pDevice->CreateMaterial(nullptr, &pOwn)));
     auto pMeshData = CreateTwoGroupMesh(pDevice, pDefault);
 
     Gem::TGemPtr<Canvas::XWorld> pWorld;
@@ -2018,8 +2016,8 @@ TEST(CanvasInterfacesTest, ModelMeshMaterials)
 
     Gem::TGemPtr<Canvas::XGfxMaterial> pDefault;
     Gem::TGemPtr<Canvas::XGfxMaterial> pOwn;
-    ASSERT_TRUE(Succeeded(pDevice->CreateMaterial(&pDefault)));
-    ASSERT_TRUE(Succeeded(pDevice->CreateMaterial(&pOwn)));
+    ASSERT_TRUE(Succeeded(pDevice->CreateMaterial(nullptr, &pDefault)));
+    ASSERT_TRUE(Succeeded(pDevice->CreateMaterial(nullptr, &pOwn)));
 
     ModelTables tables(pEngine, "Materials");
     const uint32_t meshData = tables.AddMeshData(CreateTwoGroupMesh(pDevice, pDefault));
@@ -3541,6 +3539,51 @@ TEST(CanvasInterfacesTest, UINodeBoxProperties)
     EXPECT_EQ(0.0f, pNode->GetOpacity());
 }
 
+TEST(CanvasInterfacesTest, DeviceFactoriesNameTheirObjects)
+{
+    Gem::TGemPtr<XEngine> pEngine;
+    Gem::TGemPtr<Canvas::XGfxDevice> pDevice;
+    CreateTestEngineAndDevice(pEngine, pDevice);
+
+    // Each factory names the object it creates, or gives it no name
+    Gem::TGemPtr<Canvas::XGfxTexture> pTexture, pUnnamedTexture;
+    const Canvas::GfxTextureDesc textureDesc = Canvas::GfxTextureDesc::TextureDesc2D(
+        Canvas::GfxFormat::R8G8B8A8_UNorm, 4, 4, Canvas::GfxTextureFlags::ShaderResource, 1);
+    ASSERT_TRUE(Succeeded(pDevice->CreateTexture(textureDesc, "Brick", &pTexture)));
+    ASSERT_TRUE(Succeeded(pDevice->CreateTexture(textureDesc, nullptr, &pUnnamedTexture)));
+    EXPECT_STREQ("Brick", pTexture->GetName());
+    EXPECT_EQ(nullptr, pUnnamedTexture->GetName());
+
+    Gem::TGemPtr<Canvas::XGfxMaterial> pMaterial, pUnnamedMaterial;
+    ASSERT_TRUE(Succeeded(pDevice->CreateMaterial("Glass", &pMaterial)));
+    ASSERT_TRUE(Succeeded(pDevice->CreateMaterial(nullptr, &pUnnamedMaterial)));
+    EXPECT_STREQ("Glass", pMaterial->GetName());
+    EXPECT_EQ(nullptr, pUnnamedMaterial->GetName());
+
+    Gem::TGemPtr<Canvas::XGfxBuffer> pBuffer, pUnnamedBuffer;
+    ASSERT_TRUE(Succeeded(pDevice->CreateBuffer(256, Canvas::GfxMemoryUsage::DeviceLocal, "Particles", &pBuffer)));
+    ASSERT_TRUE(Succeeded(pDevice->CreateBuffer(256, Canvas::GfxMemoryUsage::HostWrite, nullptr, &pUnnamedBuffer)));
+    EXPECT_STREQ("Particles", pBuffer->GetName());
+    EXPECT_EQ(nullptr, pUnnamedBuffer->GetName());
+
+    const Canvas::Math::FloatVector4 positions[] = { {0, 0, 0, 1}, {1, 0, 0, 1}, {0, 1, 0, 1} };
+    const Canvas::Math::FloatVector4 normals[] = { {0, 0, 1, 0}, {0, 0, 1, 0}, {0, 0, 1, 0} };
+    const Canvas::MeshDataGroupDesc group = Canvas::MeshDataGroupDesc::PositionsAndNormals(3, positions, normals);
+    Gem::TGemPtr<Canvas::XGfxMeshData> pMesh, pUnnamedMesh;
+    ASSERT_TRUE(Succeeded(pDevice->CreateMeshData(Canvas::MeshDataDesc::OneGroup(group), "Walls", &pMesh)));
+    ASSERT_TRUE(Succeeded(pDevice->CreateMeshData(Canvas::MeshDataDesc::OneGroup(group), nullptr, &pUnnamedMesh)));
+    EXPECT_STREQ("Walls", pMesh->GetName());
+    EXPECT_EQ(nullptr, pUnnamedMesh->GetName());
+
+    // SetName renames an object, or removes its name
+    pTexture->SetName("Roof");
+    EXPECT_STREQ("Roof", pTexture->GetName());
+    pBuffer->SetName(nullptr);
+    EXPECT_EQ(nullptr, pBuffer->GetName());
+    pUnnamedMaterial->SetName("Iron");
+    EXPECT_STREQ("Iron", pUnnamedMaterial->GetName());
+}
+
 TEST(CanvasInterfacesTest, DeviceHoldsItsRenderQueue)
 {
     Gem::TGemPtr<XEngine> pEngine;
@@ -3573,7 +3616,7 @@ TEST(CanvasInterfacesTest, ExecuteFrameChecksUIDrawLists)
     Gem::TGemPtr<Canvas::XGfxTexture> pTexture;
     const Canvas::GfxTextureDesc desc = Canvas::GfxTextureDesc::TextureDesc2D(
         Canvas::GfxFormat::R8G8B8A8_UNorm, 64, 32, Canvas::GfxTextureFlags::ShaderResource, 1);
-    ASSERT_TRUE(Succeeded(pDevice->CreateTexture(desc, &pTexture)));
+    ASSERT_TRUE(Succeeded(pDevice->CreateTexture(desc, nullptr, &pTexture)));
     const Canvas::GfxTextureDesc textureDesc = pTexture->GetDesc();
     EXPECT_EQ(Canvas::GfxFormat::R8G8B8A8_UNorm, textureDesc.Format);
     EXPECT_EQ(Canvas::GfxTextureDimension::Dimension2D, textureDesc.Dimension);
@@ -3586,7 +3629,7 @@ TEST(CanvasInterfacesTest, ExecuteFrameChecksUIDrawLists)
     Gem::TGemPtr<Canvas::XGfxTexture> pTarget;
     ASSERT_TRUE(Succeeded(pDevice->CreateTexture(Canvas::GfxTextureDesc::TextureDesc2D(
         Canvas::GfxFormat::R8G8B8A8_UNorm, 64, 32,
-        Canvas::GfxTextureFlags::RenderTarget | Canvas::GfxTextureFlags::ShaderResource, 1), &pTarget)));
+        Canvas::GfxTextureFlags::RenderTarget | Canvas::GfxTextureFlags::ShaderResource, 1), nullptr, &pTarget)));
     const Canvas::GfxViewContent content = { Canvas::GfxViewContentType::UIDrawList, 0 };
     Canvas::GfxFrameView view;
     view.View = { pTarget, {} };
@@ -3651,7 +3694,7 @@ TEST(CanvasInterfacesTest, UploadsWriteTexturesNoFrameHasUsed)
     Gem::TGemPtr<Canvas::XGfxTexture> pTarget;
     ASSERT_TRUE(Succeeded(pDevice->CreateTexture(Canvas::GfxTextureDesc::TextureDesc2D(
         Canvas::GfxFormat::R8G8B8A8_UNorm, 8, 8,
-        Canvas::GfxTextureFlags::RenderTarget | Canvas::GfxTextureFlags::ShaderResource, 1), &pTarget)));
+        Canvas::GfxTextureFlags::RenderTarget | Canvas::GfxTextureFlags::ShaderResource, 1), nullptr, &pTarget)));
     std::vector<uint8_t> pixels(8 * 8 * 4, 0x80);
     EXPECT_EQ(Gem::Result::Success, pDevice->UploadTextureRegion(pTarget, 0, 0, 0, 8, 8, pixels.data(), 8 * 4));
 
@@ -3694,7 +3737,7 @@ TEST(CanvasInterfacesTest, SealedTexturesRefuseWrites)
     Gem::TGemPtr<Canvas::XGfxTexture> pTexture;
     ASSERT_TRUE(Succeeded(pDevice->CreateTexture(Canvas::GfxTextureDesc::TextureDesc2D(
         Canvas::GfxFormat::R8G8B8A8_UNorm, 8, 8,
-        Canvas::GfxTextureFlags::RenderTarget | Canvas::GfxTextureFlags::ShaderResource, 1), &pTexture)));
+        Canvas::GfxTextureFlags::RenderTarget | Canvas::GfxTextureFlags::ShaderResource, 1), nullptr, &pTexture)));
     std::vector<uint8_t> pixels(8 * 8 * 4, 0x80);
     EXPECT_FALSE(pTexture->IsSealed());
     EXPECT_EQ(Gem::Result::Success, pDevice->UploadTextureRegion(pTexture, 0, 0, 0, 8, 4, pixels.data(), 8 * 4));
@@ -3719,7 +3762,7 @@ TEST(CanvasInterfacesTest, SealedTexturesRefuseWrites)
     Gem::TGemPtr<Canvas::XGfxTexture> pTarget;
     ASSERT_TRUE(Succeeded(pDevice->CreateTexture(Canvas::GfxTextureDesc::TextureDesc2D(
         Canvas::GfxFormat::R8G8B8A8_UNorm, 8, 8,
-        Canvas::GfxTextureFlags::RenderTarget | Canvas::GfxTextureFlags::ShaderResource, 1), &pTarget)));
+        Canvas::GfxTextureFlags::RenderTarget | Canvas::GfxTextureFlags::ShaderResource, 1), nullptr, &pTarget)));
     const Canvas::GfxViewContent content = { Canvas::GfxViewContentType::UIDrawList, 0 };
     view.View = { pTarget, {} };
     view.pContents = &content;
@@ -3751,10 +3794,10 @@ TEST(CanvasInterfacesTest, ExecuteFrameViews)
     Gem::TGemPtr<Canvas::XGfxTexture> pTarget;
     ASSERT_TRUE(Succeeded(pDevice->CreateTexture(Canvas::GfxTextureDesc::TextureDesc2D(
         Canvas::GfxFormat::R8G8B8A8_UNorm, 128, 64,
-        Canvas::GfxTextureFlags::RenderTarget | Canvas::GfxTextureFlags::ShaderResource, 1), &pTarget)));
+        Canvas::GfxTextureFlags::RenderTarget | Canvas::GfxTextureFlags::ShaderResource, 1), nullptr, &pTarget)));
     Gem::TGemPtr<Canvas::XGfxTexture> pTexture;
     ASSERT_TRUE(Succeeded(pDevice->CreateTexture(Canvas::GfxTextureDesc::TextureDesc2D(
-        Canvas::GfxFormat::R8G8B8A8_UNorm, 128, 64, Canvas::GfxTextureFlags::ShaderResource, 1), &pTexture)));
+        Canvas::GfxFormat::R8G8B8A8_UNorm, 128, 64, Canvas::GfxTextureFlags::ShaderResource, 1), nullptr, &pTexture)));
 
     const Canvas::Math::FloatVector4 positions[] = {
         Canvas::Math::FloatVector4(0.0f, 0.0f, 0.0f, 1.0f),
@@ -3768,7 +3811,7 @@ TEST(CanvasInterfacesTest, ExecuteFrameViews)
     };
     Gem::TGemPtr<Canvas::XGfxMeshData> pMeshData;
     ASSERT_TRUE(Succeeded(pDevice->CreateMeshData(
-        Canvas::MeshDataDesc::OneGroup(Canvas::MeshDataGroupDesc::PositionsAndNormals(3, positions, normals)), &pMeshData)));
+        Canvas::MeshDataDesc::OneGroup(Canvas::MeshDataGroupDesc::PositionsAndNormals(3, positions, normals)), nullptr, &pMeshData)));
 
     Canvas::GfxMeshItem mesh;
     mesh.pMeshData = pMeshData;
@@ -3868,20 +3911,20 @@ TEST(CanvasInterfacesTest, ExecuteFrameViews)
         ASSERT_NE(nullptr, pOtherDevice.Get());
         Gem::TGemPtr<Canvas::XGfxTexture> pOtherTarget;
         ASSERT_TRUE(Succeeded(pOtherDevice->CreateTexture(Canvas::GfxTextureDesc::TextureDesc2D(
-            Canvas::GfxFormat::R8G8B8A8_UNorm, 128, 64, Canvas::GfxTextureFlags::RenderTarget, 1), &pOtherTarget)));
+            Canvas::GfxFormat::R8G8B8A8_UNorm, 128, 64, Canvas::GfxTextureFlags::RenderTarget, 1), nullptr, &pOtherTarget)));
         views[1].View.pTarget = pOtherTarget;
         Expect(Gem::Result::InvalidArg, "target of another device");
         views[1].View.pTarget = pTarget;
 
         Gem::TGemPtr<Canvas::XGfxMeshData> pOtherMeshData;
         ASSERT_TRUE(Succeeded(pOtherDevice->CreateMeshData(
-            Canvas::MeshDataDesc::OneGroup(Canvas::MeshDataGroupDesc::PositionsAndNormals(3, positions, normals)), &pOtherMeshData)));
+            Canvas::MeshDataDesc::OneGroup(Canvas::MeshDataGroupDesc::PositionsAndNormals(3, positions, normals)), nullptr, &pOtherMeshData)));
         mesh.pMeshData = pOtherMeshData;
         Expect(Gem::Result::InvalidArg, "mesh data of another device");
         mesh.pMeshData = pMeshData;
 
         Gem::TGemPtr<Canvas::XGfxMaterial> pOtherMaterial;
-        ASSERT_TRUE(Succeeded(pOtherDevice->CreateMaterial(&pOtherMaterial)));
+        ASSERT_TRUE(Succeeded(pOtherDevice->CreateMaterial(nullptr, &pOtherMaterial)));
         mesh.pMaterial = pOtherMaterial;
         Expect(Gem::Result::InvalidArg, "material of another device");
         mesh.pMaterial = nullptr;
@@ -3927,7 +3970,7 @@ TEST(CanvasInterfacesTest, ExecuteFrameViews)
 
     Gem::TGemPtr<Canvas::XGfxTexture> pIntegerTarget;
     ASSERT_TRUE(Succeeded(pDevice->CreateTexture(Canvas::GfxTextureDesc::TextureDesc2D(
-        Canvas::GfxFormat::R32_UInt, 128, 64, Canvas::GfxTextureFlags::RenderTarget, 1), &pIntegerTarget)));
+        Canvas::GfxFormat::R32_UInt, 128, 64, Canvas::GfxTextureFlags::RenderTarget, 1), nullptr, &pIntegerTarget)));
     views[1].View.pTarget = pIntegerTarget;
     views[1].ContentCount = 1;
     Expect(Gem::Result::InvalidArg, "target format that does not blend");
@@ -3986,7 +4029,7 @@ TEST(CanvasInterfacesTest, ExecuteFrameViews)
     skinnedGroup.pBoneIndices = boneIndices;
     skinnedGroup.pBoneWeights = boneWeights;
     Gem::TGemPtr<Canvas::XGfxMeshData> pSkinnedMeshData;
-    ASSERT_TRUE(Succeeded(pDevice->CreateMeshData(Canvas::MeshDataDesc::OneGroup(skinnedGroup), &pSkinnedMeshData)));
+    ASSERT_TRUE(Succeeded(pDevice->CreateMeshData(Canvas::MeshDataDesc::OneGroup(skinnedGroup), nullptr, &pSkinnedMeshData)));
     const Canvas::Math::FloatMatrix4x4 palette[4] = {
         Canvas::Math::FloatMatrix4x4::Identity(), Canvas::Math::FloatMatrix4x4::Identity(),
         Canvas::Math::FloatMatrix4x4::Identity(), Canvas::Math::FloatMatrix4x4::Identity() };
@@ -4038,36 +4081,36 @@ TEST(CanvasInterfacesTest, IndexedMeshData)
 
     Gem::TGemPtr<Canvas::XGfxMeshData> pMeshData;
     group.pIndices = nullptr;
-    EXPECT_EQ(Gem::Result::BadPointer, pDevice->CreateMeshData(desc, &pMeshData));
+    EXPECT_EQ(Gem::Result::BadPointer, pDevice->CreateMeshData(desc, nullptr, &pMeshData));
     group.pIndices = indices;
     group.IndexCount = 5;
-    EXPECT_EQ(Gem::Result::InvalidArg, pDevice->CreateMeshData(desc, &pMeshData));
+    EXPECT_EQ(Gem::Result::InvalidArg, pDevice->CreateMeshData(desc, nullptr, &pMeshData));
     group.IndexCount = 6;
     indices[5] = 4;
-    EXPECT_EQ(Gem::Result::OutOfRange, pDevice->CreateMeshData(desc, &pMeshData));
+    EXPECT_EQ(Gem::Result::OutOfRange, pDevice->CreateMeshData(desc, nullptr, &pMeshData));
     EXPECT_EQ(nullptr, pMeshData.Get());
     indices[5] = 3;
 
     // Without indices, the vertices form whole triangles
     group.pIndices = nullptr;
     group.IndexCount = 0;
-    EXPECT_EQ(Gem::Result::InvalidArg, pDevice->CreateMeshData(desc, &pMeshData));
+    EXPECT_EQ(Gem::Result::InvalidArg, pDevice->CreateMeshData(desc, nullptr, &pMeshData));
     group.pIndices = indices;
     group.IndexCount = 6;
 
     Gem::TGemPtr<Canvas::XGfxMeshData> pMesh16;
-    ASSERT_TRUE(Succeeded(pDevice->CreateMeshData(desc, &pMesh16)));
+    ASSERT_TRUE(Succeeded(pDevice->CreateMeshData(desc, nullptr, &pMesh16)));
     group.VertexCount = static_cast<uint32_t>(positions.size());
     Gem::TGemPtr<Canvas::XGfxMeshData> pMesh32;
-    ASSERT_TRUE(Succeeded(pDevice->CreateMeshData(desc, &pMesh32)));
+    ASSERT_TRUE(Succeeded(pDevice->CreateMeshData(desc, nullptr, &pMesh32)));
 
     Gem::TGemPtr<Canvas::XGfxTexture> pTarget;
     ASSERT_TRUE(Succeeded(pDevice->CreateTexture(Canvas::GfxTextureDesc::TextureDesc2D(
         Canvas::GfxFormat::R8G8B8A8_UNorm, 64, 64,
-        Canvas::GfxTextureFlags::RenderTarget | Canvas::GfxTextureFlags::ShaderResource), &pTarget)));
+        Canvas::GfxTextureFlags::RenderTarget | Canvas::GfxTextureFlags::ShaderResource), nullptr, &pTarget)));
 
     Gem::TGemPtr<Canvas::XGfxMaterial> pMaterial;
-    ASSERT_TRUE(Succeeded(pDevice->CreateMaterial(&pMaterial)));
+    ASSERT_TRUE(Succeeded(pDevice->CreateMaterial(nullptr, &pMaterial)));
     pMaterial->SetBaseColorFactor(Canvas::Math::FloatVector4(1.0f, 0.0f, 0.0f, 1.0f));
     Canvas::GfxMeshItem meshes[2];
     meshes[0].pMeshData = pMesh16;

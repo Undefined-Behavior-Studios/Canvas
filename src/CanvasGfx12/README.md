@@ -108,6 +108,8 @@ Key factory methods:
 | `AllocateStructuredBuffer` | Pooled buffer via resource manager, staged through copy queue |
 | `UploadTextureRegion` | Texture upload via copy queue staging |
 
+Each factory names its object with the `name` it takes, and a texture's or buffer's D3D12 resource takes the same debug name, which PIX and the debug layer show. `SetName` on a texture or buffer renames its resource too. An unnamed buffer's resource takes a debug name of its memory usage, such as `CanvasGfx_UploadBuffer`. Mesh data names its stream buffers from its name when it is created, such as `Walls_Positions`, and keeps those names when `SetName` renames the mesh data. The render queue names its own textures, such as `DepthBuffer`, `ShadowAtlas`, and `GBufferNormals`.
+
 Memory usage types map directly to D3D12 heap types:
 
 | Canvas Usage | D3D12 Heap Type |

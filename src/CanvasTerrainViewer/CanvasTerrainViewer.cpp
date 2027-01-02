@@ -489,7 +489,7 @@ class CTerrainApp
                 Canvas::GfxFormat::R16_UNorm,
                 field.Desc.Width, field.Desc.Height,
                 Canvas::GfxTextureFlags::ShaderResource);
-            Gem::ThrowGemError(m_pGfxDevice->CreateTexture(hd, &m_pHeightmapTexture));
+            Gem::ThrowGemError(m_pGfxDevice->CreateTexture(hd, "TerrainHeightmap", &m_pHeightmapTexture));
             const uint32_t rowPitchBytes = field.Desc.Width * sizeof(uint16_t);
             Gem::ThrowGemError(m_pGfxDevice->UploadTextureRegion(
                 m_pHeightmapTexture, 0, 0, 0,
@@ -503,7 +503,7 @@ class CTerrainApp
         // and the tessellation-LOD knobs. The engine picks the
         // displacement render path automatically when DrawMesh sees a
         // procedural-patch mesh whose material has displacement attached.
-        Gem::ThrowGemError(m_pGfxDevice->CreateMaterial(&m_pTerrainMaterial));
+        Gem::ThrowGemError(m_pGfxDevice->CreateMaterial("Terrain", &m_pTerrainMaterial));
         m_pTerrainMaterial->SetTexture(Canvas::MaterialLayerRole::Albedo,           matOutputs.pAlbedo);
         m_pTerrainMaterial->SetTexture(Canvas::MaterialLayerRole::AmbientOcclusion, matOutputs.pAO);
         m_pTerrainMaterial->SetTexture(Canvas::MaterialLayerRole::Roughness,        matOutputs.pRoughness);
@@ -635,13 +635,12 @@ class CTerrainApp
                 group.IndexCount  = static_cast<uint32_t>(cpIndices.size());
 
                 Canvas::MeshDataDesc meshDesc = Canvas::MeshDataDesc::OneGroup(group);
-                meshDesc.pName      = meshName;
                 meshDesc.Topology   = Canvas::GfxPrimitiveTopology::PatchList4CP;
                 // LocalBounds left empty: engine computes from CP positions
                 // and inflates by the material's displacement magnitude.
 
                 Gem::TGemPtr<Canvas::XGfxMeshData> pMesh;
-                Gem::ThrowGemError(m_pGfxDevice->CreateMeshData(meshDesc, &pMesh));
+                Gem::ThrowGemError(m_pGfxDevice->CreateMeshData(meshDesc, meshName, &pMesh));
 
                 // Subtile placement is relative to the terrain root, which
                 // carries the heightfield's world origin.
@@ -779,7 +778,7 @@ class CTerrainApp
                 Canvas::GfxFormat::R8G8B8A8_UNorm,
                 moonImg->GetWidth(), moonImg->GetHeight(),
                 Canvas::GfxTextureFlags::ShaderResource);
-            Gem::ThrowGemError(m_pGfxDevice->CreateTexture(desc, &m_pMoonTexture));
+            Gem::ThrowGemError(m_pGfxDevice->CreateTexture(desc, "Moon", &m_pMoonTexture));
             Gem::ThrowGemError(m_pGfxDevice->UploadTextureRegion(
                 m_pMoonTexture, 0, 0, 0,
                 moonImg->GetWidth(), moonImg->GetHeight(),

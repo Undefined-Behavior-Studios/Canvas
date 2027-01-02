@@ -74,7 +74,8 @@ bool LoadFbxTexture(
     Canvas::GfxTextureDesc desc = Canvas::GfxTextureDesc::TextureDesc2D(
         Canvas::GfxFormat::R8G8B8A8_UNorm, img->GetWidth(), img->GetHeight(),
         Canvas::GfxTextureFlags::ShaderResource);
-    Gem::Result r = pDevice->CreateTexture(desc, &outTexture);
+    const std::string textureName = std::filesystem::path(ref.AbsoluteFilePath).filename().string();
+    Gem::Result r = pDevice->CreateTexture(desc, textureName.c_str(), &outTexture);
     if (Gem::Failed(r))
     {
         Canvas::LogWarn(pLogger, "LoadFbxTexture: CreateTexture failed for '%s'",

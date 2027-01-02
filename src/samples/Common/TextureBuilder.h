@@ -35,10 +35,10 @@ inline std::vector<uint8_t> DownsampleRGBA8(const std::vector<uint8_t> &pixels, 
 }
 
 //------------------------------------------------------------------------------------------------
-// Creates an R8G8B8A8_UNorm texture from a square image size texels on a side, size a power of
-// two, uploads it and the mips below it, and seals it.
+// Creates an R8G8B8A8_UNorm texture named name from a square image size texels on a side, size
+// a power of two, uploads it and the mips below it, and seals it.
 inline Gem::TGemPtr<Canvas::XGfxTexture> CreateSealedTexture2D(
-    Canvas::XGfxDevice *pDevice, uint32_t size, std::vector<uint8_t> pixels)
+    Canvas::XGfxDevice *pDevice, const char *name, uint32_t size, std::vector<uint8_t> pixels)
 {
     uint32_t mipCount = 1;
     while ((size >> mipCount) != 0)
@@ -46,7 +46,7 @@ inline Gem::TGemPtr<Canvas::XGfxTexture> CreateSealedTexture2D(
 
     Gem::TGemPtr<Canvas::XGfxTexture> pTexture;
     Gem::ThrowGemError(pDevice->CreateTexture(Canvas::GfxTextureDesc::TextureDesc2D(
-        Canvas::GfxFormat::R8G8B8A8_UNorm, size, size, Canvas::GfxTextureFlags::ShaderResource, mipCount), &pTexture));
+        Canvas::GfxFormat::R8G8B8A8_UNorm, size, size, Canvas::GfxTextureFlags::ShaderResource, mipCount), name, &pTexture));
 
     // A 2D texture's subresource index is its mip level
     for (uint32_t mip = 0; mip < mipCount; ++mip)

@@ -61,7 +61,7 @@ CSwapChain12::CSwapChain12(Canvas::XEngine* pEngine, HWND hWnd, bool Windowed, c
 
     // Create and register the texture with the engine
     Gem::TGemPtr<CTexture12> pTexture;
-    Gem::ThrowGemError(TGfxObject<CTexture12>::CreateAndRegister(&pTexture, m_pEngine, m_pRenderQueue->GetDevice(), pBackBuffer, D3D12_BARRIER_LAYOUT_COMMON,
+    Gem::ThrowGemError(TGfxObject<Canvas::XGfxTexture>::CreateAndRegister<CTexture12>(&pTexture, m_pEngine, m_pRenderQueue->GetDevice(), pBackBuffer, D3D12_BARRIER_LAYOUT_COMMON,
         Canvas::GfxTextureDesc::TextureDesc2D(Format, static_cast<uint32_t>(pBackBuffer->GetDesc().Width),
             pBackBuffer->GetDesc().Height, Canvas::GfxTextureFlags::RenderTarget),
         "SwapChainBackBuffer"));

@@ -198,23 +198,23 @@ Gem::Result BuildTerrainMaterial(
     }
 
     // Create + upload the three textures.
-    auto MakeAndUpload = [&](GfxFormat fmt, uint32_t bpp,
+    auto MakeAndUpload = [&](const char *name, GfxFormat fmt, uint32_t bpp,
                              const std::vector<uint8_t>& data,
                              Gem::TGemPtr<XGfxTexture>& out) -> Gem::Result
     {
         GfxTextureDesc desc = GfxTextureDesc::TextureDesc2D(fmt, W, H, GfxTextureFlags::ShaderResource);
-        Gem::Result r = pDevice->CreateTexture(desc, &out);
+        Gem::Result r = pDevice->CreateTexture(desc, name, &out);
         if (Gem::Failed(r))
             return r;
         return pDevice->UploadTextureRegion(out.Get(), 0, 0, 0, W, H, data.data(), W * bpp);
     };
 
     Gem::Result r;
-    r = MakeAndUpload(GfxFormat::R8G8B8A8_UNorm, 4, albedoPixels, outputs->pAlbedo);
+    r = MakeAndUpload("TerrainAlbedo", GfxFormat::R8G8B8A8_UNorm, 4, albedoPixels, outputs->pAlbedo);
     if (Gem::Failed(r)) { LogError(pLogger, "BuildTerrainMaterial: albedo texture failed"); return r; }
-    r = MakeAndUpload(GfxFormat::R8_UNorm,       1, aoPixels,    outputs->pAO);
+    r = MakeAndUpload("TerrainAO", GfxFormat::R8_UNorm,       1, aoPixels,    outputs->pAO);
     if (Gem::Failed(r)) { LogError(pLogger, "BuildTerrainMaterial: AO texture failed");    return r; }
-    r = MakeAndUpload(GfxFormat::R8_UNorm,       1, roughPixels, outputs->pRoughness);
+    r = MakeAndUpload("TerrainRoughness", GfxFormat::R8_UNorm,       1, roughPixels, outputs->pRoughness);
     if (Gem::Failed(r)) { LogError(pLogger, "BuildTerrainMaterial: roughness texture failed"); return r; }
 
     LogInfo(pLogger,

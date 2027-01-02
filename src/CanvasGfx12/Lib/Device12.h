@@ -54,10 +54,10 @@ public:
     // XGfxDevice methods
     GEMMETHOD_(Canvas::XGfxRenderQueue *, GetRenderQueue)() final;
     GEMMETHOD(CreateSwapChain)(const Canvas::NativeWindow &window, bool Windowed, Canvas::XGfxSwapChain **ppSwapChain, Canvas::GfxFormat Format, uint32_t NumBuffers) final;
-    GEMMETHOD(CreateMaterial)(Canvas::XGfxMaterial **ppMaterial) final;
-    GEMMETHOD(CreateTexture)(const Canvas::GfxTextureDesc &desc, Canvas::XGfxTexture **ppTexture) final;
-    GEMMETHOD(CreateBuffer)(uint64_t sizeInBytes, Canvas::GfxMemoryUsage memoryUsage, Canvas::XGfxBuffer **ppBuffer) final;
-    GEMMETHOD(CreateMeshData)(const Canvas::MeshDataDesc &desc, Canvas::XGfxMeshData **ppMesh) final;
+    GEMMETHOD(CreateMaterial)(_In_opt_z_ const char *name, Canvas::XGfxMaterial **ppMaterial) final;
+    GEMMETHOD(CreateTexture)(const Canvas::GfxTextureDesc &desc, _In_opt_z_ const char *name, Canvas::XGfxTexture **ppTexture) final;
+    GEMMETHOD(CreateBuffer)(uint64_t sizeInBytes, Canvas::GfxMemoryUsage memoryUsage, _In_opt_z_ const char *name, Canvas::XGfxBuffer **ppBuffer) final;
+    GEMMETHOD(CreateMeshData)(const Canvas::MeshDataDesc &desc, _In_opt_z_ const char *name, Canvas::XGfxMeshData **ppMesh) final;
     ID3D12Device16 *GetD3DDevice() const { return m_pD3DDevice; }
 
     // Reports the device's support for feature, as of the D3D12 SDK version CanvasGfx12 is built

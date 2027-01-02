@@ -27,11 +27,14 @@ public:
         m_pOwnerSwapChain(nullptr),
         m_GfxDesc(desc)
     {
-        if (name != nullptr)
-        {
-            SetName(name);
-            SetD3D12DebugName(pResource, name);
-        }
+        SetName(name);
+    }
+
+    // The texture's name, which is also its resource's debug name
+    GEMMETHOD_(void, SetName)(const char *szName) final
+    {
+        TGfxObject::SetName(szName);
+        SetD3D12DebugName(GetD3DResource(), szName);
     }
 
     void Initialize() {}
