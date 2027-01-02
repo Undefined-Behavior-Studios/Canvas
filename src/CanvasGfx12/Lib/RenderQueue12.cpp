@@ -599,7 +599,7 @@ void CRenderQueue12::EnsureShadowAtlas()
         Canvas::GfxFormat::D32_Float, atlasSize, atlasSize, flags);
 
     Gem::TGemPtr<Canvas::XGfxTexture> pTexture;
-    Gem::ThrowGemError(m_pDevice->CreateTexture(desc, &pTexture));
+    Gem::ThrowGemError(m_pDevice->CreateTexture(desc, "ShadowAtlas", &pTexture));
 
     Gem::TGemPtr<CTexture12> pShadowTexture;
     pTexture->QueryInterface(&pShadowTexture);
@@ -662,7 +662,7 @@ void CRenderQueue12::EnsureDepthBuffer(UINT width, UINT height)
         Canvas::GfxTextureFlags::DepthStencil | Canvas::GfxTextureFlags::ShaderResource);
     
     Gem::TGemPtr<Canvas::XGfxTexture> pTexture;
-    Gem::ThrowGemError(m_pDevice->CreateTexture(desc, &pTexture));
+    Gem::ThrowGemError(m_pDevice->CreateTexture(desc, "DepthBuffer", &pTexture));
     
     Gem::TGemPtr<CTexture12> pDepthTexture;
     pTexture->QueryInterface(&pDepthTexture);
@@ -699,7 +699,7 @@ void CRenderQueue12::EnsureGBuffers(UINT width, UINT height)
             m_GBufferNormalsFormat, width, height, flags);
         
         Gem::TGemPtr<Canvas::XGfxTexture> pTexture;
-        Gem::ThrowGemError(m_pDevice->CreateTexture(desc, &pTexture));
+        Gem::ThrowGemError(m_pDevice->CreateTexture(desc, "GBufferNormals", &pTexture));
         
         Gem::TGemPtr<CTexture12> pGBuffer;
         pTexture->QueryInterface(&pGBuffer);
@@ -712,7 +712,7 @@ void CRenderQueue12::EnsureGBuffers(UINT width, UINT height)
             m_GBufferDiffuseFormat, width, height, flags);
         
         Gem::TGemPtr<Canvas::XGfxTexture> pTexture;
-        Gem::ThrowGemError(m_pDevice->CreateTexture(desc, &pTexture));
+        Gem::ThrowGemError(m_pDevice->CreateTexture(desc, "GBufferDiffuseColor", &pTexture));
         
         Gem::TGemPtr<CTexture12> pGBuffer;
         pTexture->QueryInterface(&pGBuffer);
@@ -725,7 +725,7 @@ void CRenderQueue12::EnsureGBuffers(UINT width, UINT height)
             m_GBufferPBRFormat, width, height, flags);
 
         Gem::TGemPtr<Canvas::XGfxTexture> pTexture;
-        Gem::ThrowGemError(m_pDevice->CreateTexture(desc, &pTexture));
+        Gem::ThrowGemError(m_pDevice->CreateTexture(desc, "GBufferPBR", &pTexture));
 
         Gem::TGemPtr<CTexture12> pGBuffer;
         pTexture->QueryInterface(&pGBuffer);
@@ -738,7 +738,7 @@ void CRenderQueue12::EnsureGBuffers(UINT width, UINT height)
             m_GBufferEmissiveFormat, width, height, flags);
 
         Gem::TGemPtr<Canvas::XGfxTexture> pTexture;
-        Gem::ThrowGemError(m_pDevice->CreateTexture(desc, &pTexture));
+        Gem::ThrowGemError(m_pDevice->CreateTexture(desc, "GBufferEmissive", &pTexture));
 
         Gem::TGemPtr<CTexture12> pGBuffer;
         pTexture->QueryInterface(&pGBuffer);

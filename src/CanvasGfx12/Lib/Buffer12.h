@@ -31,11 +31,14 @@ public:
         : TGfxObject(pEngine),
           CResource(pResource)
     {
-        if (name != nullptr)
-        {
-            SetName(name);
-            SetD3D12DebugName(pResource, name);
-        }
+        SetName(name);
+    }
+
+    // The buffer's name, which is also its resource's debug name
+    GEMMETHOD_(void, SetName)(const char *szName) final
+    {
+        TGfxObject::SetName(szName);
+        SetD3D12DebugName(GetD3DResource(), szName);
     }
 
     ~CBuffer12();

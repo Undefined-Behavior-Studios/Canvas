@@ -317,7 +317,6 @@ namespace Canvas
     {
         const MeshDataGroupDesc        *pGroups       = nullptr;
         uint32_t                        GroupCount    = 0;
-        const char                     *pName         = nullptr;
 
         // Topology for all groups of this mesh.  Patch topologies feed the
         // displaced-mesh pipeline when paired with a displacement-equipped
@@ -819,7 +818,7 @@ namespace Canvas
     // refer to it weakly, so the app releases the device after every one of them.
     struct XGfxDevice : public XObject
     {
-        GEM_INTERFACE_DECLARE(XGfxDevice, 0x0343E92BE589D8FD);
+        GEM_INTERFACE_DECLARE(XGfxDevice, 0x28DA2DB35B6D0098);
 
         // The device's render queue, which it creates with itself.
         GEMMETHOD_(XGfxRenderQueue *, GetRenderQueue)() = 0;
@@ -827,13 +826,16 @@ namespace Canvas
         // Creates a swap chain for window, presented through the device's render queue.
         // Returns InvalidArg when window is not a window of this backend's platform.
         GEMMETHOD(CreateSwapChain)(const NativeWindow &window, bool Windowed, XGfxSwapChain **ppSwapChain, GfxFormat Format, uint32_t NumBuffers) = 0;
-        GEMMETHOD(CreateMaterial)(XGfxMaterial **ppMaterial) = 0;
-        GEMMETHOD(CreateTexture)(const GfxTextureDesc &desc, XGfxTexture **ppTexture) = 0;
-        GEMMETHOD(CreateBuffer)(uint64_t sizeInBytes, GfxMemoryUsage memoryUsage, XGfxBuffer **ppBuffer) = 0;
+        // Each factory names the object it creates name, which may be nullptr for none, as
+        // XObject::SetName does.  The name is what the engine's object log and the backend's
+        // debug names show.
+        GEMMETHOD(CreateMaterial)(_In_opt_z_ const char *name, XGfxMaterial **ppMaterial) = 0;
+        GEMMETHOD(CreateTexture)(const GfxTextureDesc &desc, _In_opt_z_ const char *name, XGfxTexture **ppTexture) = 0;
+        GEMMETHOD(CreateBuffer)(uint64_t sizeInBytes, GfxMemoryUsage memoryUsage, _In_opt_z_ const char *name, XGfxBuffer **ppBuffer) = 0;
 
         // Creates mesh data from desc: one or more groups, each with its vertex streams,
         // optional indices, and a default material.
-        GEMMETHOD(CreateMeshData)(const MeshDataDesc &desc, XGfxMeshData **ppMesh) = 0;
+        GEMMETHOD(CreateMeshData)(const MeshDataDesc &desc, _In_opt_z_ const char *name, XGfxMeshData **ppMesh) = 0;
 
         // Allocate a GPU buffer and optionally upload initial data.
         // If `inOut` already holds a buffer, it is retired to the pool for future reuse.

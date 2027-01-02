@@ -32,8 +32,7 @@ Gem::TGemPtr<XMeshInstance> AddTriangle(RendererFixture &f, XWorldObject *pObjec
     Gem::TGemPtr<XGfxMeshData> pMeshData;
     const MeshDataGroupDesc group = MeshDataGroupDesc::PositionsAndNormals(3, positions, normals);
     MeshDataDesc desc = MeshDataDesc::OneGroup(group);
-    desc.pName = "Triangle";
-    EXPECT_TRUE(Succeeded(f.pGfxDevice->CreateMeshData(desc, &pMeshData)));
+    EXPECT_TRUE(Succeeded(f.pGfxDevice->CreateMeshData(desc, "Triangle", &pMeshData)));
     Gem::TGemPtr<XMeshInstance> pMesh;
     Transform transform;
     transform.Translation = position;
@@ -260,7 +259,7 @@ TEST(RendererTest, MeshItemsCarryTheirMaterials)
     auto pCamera = AddCamera(pRoot);
     auto pMesh = AddTriangle(f, pRoot, FloatVector4(10.0f, 0.0f, 0.0f, 1.0f));
     Gem::TGemPtr<XGfxMaterial> pMaterial;
-    ASSERT_TRUE(Succeeded(f.pGfxDevice->CreateMaterial(&pMaterial)));
+    ASSERT_TRUE(Succeeded(f.pGfxDevice->CreateMaterial(nullptr, &pMaterial)));
 
     for (XGfxMaterial *pExpected : { static_cast<XGfxMaterial *>(nullptr), pMaterial.Get() })
     {
@@ -385,7 +384,7 @@ TEST(RendererTest, DrawsThroughTheDeviceQueue)
     Gem::TGemPtr<XRenderer> pRenderer = f.pRenderer;
     Gem::TGemPtr<XGfxTexture> pTarget;
     ASSERT_TRUE(Succeeded(f.pGfxDevice->CreateTexture(GfxTextureDesc::TextureDesc2D(
-        GfxFormat::R8G8B8A8_UNorm, 128, 64, GfxTextureFlags::RenderTarget | GfxTextureFlags::ShaderResource), &pTarget)));
+        GfxFormat::R8G8B8A8_UNorm, 128, 64, GfxTextureFlags::RenderTarget | GfxTextureFlags::ShaderResource), nullptr, &pTarget)));
 
     Gem::TGemPtr<XWorld> pWorld;
     ASSERT_TRUE(Succeeded(CreateTestWorld(f.pEngine, &pWorld, "World")));

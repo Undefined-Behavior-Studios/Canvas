@@ -147,7 +147,7 @@ Gem::Result CUIGlyphAtlas::EnsurePage(XGfxDevice *pDevice)
     const uint32_t atlasSize = Cache.GetAtlasSize();
     GfxTextureDesc desc = GfxTextureDesc::TextureDesc2D(
         GfxFormat::R8_UNorm, atlasSize, atlasSize, GfxTextureFlags::ShaderResource, 1);
-    return pDevice->CreateTexture(desc, &pPage);
+    return pDevice->CreateTexture(desc, "GlyphAtlasPage", &pPage);
 }
 
 //------------------------------------------------------------------------------------------------

@@ -189,10 +189,7 @@ Gem::Result CreateMeshFromCpu(Canvas::XGfxDevice* pDevice,
 {
     const Canvas::MeshDataGroupDesc group = Canvas::MeshDataGroupDesc::PositionsAndNormals(
         static_cast<uint32_t>(cpu.Positions.size()), cpu.Positions.data(), cpu.Normals.data());
-    Canvas::MeshDataDesc desc = Canvas::MeshDataDesc::OneGroup(group);
-    desc.pName = name;
-
-    return pDevice->CreateMeshData(desc, ppOut);
+    return pDevice->CreateMeshData(Canvas::MeshDataDesc::OneGroup(group), name, ppOut);
 }
 
 // Build the row-vector basis matrix that orients an object's local +X
