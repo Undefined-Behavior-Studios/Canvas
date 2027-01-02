@@ -1742,45 +1742,44 @@ Gem::Result BuildModel(
     std::deque<std::vector<AnimationInterpolation>>     interpolationStorage;
 
     // -----------------------------------------------------------------
-    // Textures: invoke the caller's loader for each referenced image.
-    // Failed loads remain null; downstream material binding checks.
+    // Textures: the caller's loader makes each image a material binds, once
+    // for each color space it is bound in: sRGB for the albedo and emissive
+    // roles, linear for the others.  A failed load leaves its slots unbound.
     // -----------------------------------------------------------------
-    std::vector<Gem::TGemPtr<Canvas::XGfxTexture>> textures(scene.Textures.size());
-    if (options.TextureLoader)
+    struct LoadedTexture
     {
-        for (size_t i = 0; i < scene.Textures.size(); ++i)
+        Gem::TGemPtr<Canvas::XGfxTexture> pTexture;
+        bool Tried = false;
+    };
+    std::vector<LoadedTexture> linearTextures(scene.Textures.size()), srgbTextures(scene.Textures.size());
+    auto BindRole = [&](Canvas::XGfxMaterial *pMaterial,
+                        Canvas::MaterialLayerRole role,
+                        int32_t textureIndex)
+    {
+        if (!options.TextureLoader || textureIndex < 0 || static_cast<size_t>(textureIndex) >= scene.Textures.size())
+            return;
+        const size_t index = static_cast<size_t>(textureIndex);
+        const bool srgb = role == Canvas::MaterialLayerRole::Albedo || role == Canvas::MaterialLayerRole::Emissive;
+        LoadedTexture &loaded = (srgb ? srgbTextures : linearTextures)[index];
+        if (!loaded.Tried)
         {
+            loaded.Tried = true;
             Canvas::XGfxTexture *pTexture = nullptr;
-            if (options.TextureLoader(pDevice, scene.Textures[i], &pTexture))
+            if (options.TextureLoader(pDevice, scene.Textures[index], srgb, &pTexture))
             {
-                textures[i].Attach(pTexture);
+                loaded.pTexture.Attach(pTexture);
                 textureTable.push_back(pTexture);
             }
             else
             {
                 Canvas::LogWarn(pLogger,
                     "BuildModel: texture %zu failed to load (path='%s', embedded=%s); slot will be unbound",
-                    i, scene.Textures[i].AbsoluteFilePath.c_str(),
-                    scene.Textures[i].Embedded ? "true" : "false");
+                    index, scene.Textures[index].AbsoluteFilePath.c_str(),
+                    scene.Textures[index].Embedded ? "true" : "false");
             }
         }
-    }
-
-    // -----------------------------------------------------------------
-    // Helper: bind a texture to a material role when the index is valid
-    // -----------------------------------------------------------------
-    auto BindRole = [&](Canvas::XGfxMaterial *pMaterial,
-                        Canvas::MaterialLayerRole role,
-                        int32_t textureIndex)
-    {
-        if (textureIndex < 0)
-            return;
-        if (static_cast<size_t>(textureIndex) >= textures.size())
-            return;
-        Canvas::XGfxTexture *pTexture = textures[static_cast<size_t>(textureIndex)].Get();
-        if (!pTexture)
-            return;
-        pMaterial->SetTexture(role, pTexture);
+        if (loaded.pTexture)
+            pMaterial->SetTexture(role, loaded.pTexture);
     };
 
     // -----------------------------------------------------------------

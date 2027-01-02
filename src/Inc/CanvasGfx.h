@@ -172,6 +172,8 @@ namespace Canvas
         // Bind a texture to a specific material role. Pass nullptr to clear.
         // Implementations may reject roles they don't support (e.g. unused
         // roles in a fixed PBR layer set); see backend documentation.
+        // The material reads each role's texture as linear values, which a
+        // texture of an _SRGB format decodes from sRGB-encoded color.
         GEMMETHOD(SetTexture)(MaterialLayerRole role, XGfxTexture *pTexture) = 0;
         GEMMETHOD_(XGfxTexture *, GetTexture)(MaterialLayerRole role) = 0;
 
